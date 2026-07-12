@@ -1,12 +1,18 @@
-// Lightspeed's entry point: one MultiAppHost, with Home as the shell
-// root. Programs register here as they come into existence; until
-// then this is the smallest thing that opens the window and speaks.
+// Lightspeed's entry point: services, the program registry, and one
+// MultiAppHost with Home as the shell root. The null opener is a
+// placeholder until the Windows shell opener lands with the file tools.
 
+using Lightspeed.Core;
+using Lightspeed.Home;
 using Srui;
 
 using var host = new MultiAppHost("Lightspeed");
+var shell = new Shell(
+    host,
+    new[] { HomeProgram.Definition },
+    SettingsStore.ForUser(),
+    new NullFileOpener());
 
-var home = host.Add("Home");
-_ = new ListBox(home.App, "Programs", Array.Empty<string>(), numbered: true);
-
+shell.Spawn("Home");
 host.Run();
+shell.SaveState();

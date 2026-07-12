@@ -10,6 +10,7 @@
 
   <ItemGroup>
     <ProjectReference Include="..\Lightspeed.Core\Lightspeed.Core.csproj" />
+    <ProjectReference Include="..\Lightspeed.Home\Lightspeed.Home.csproj" />
     <ProjectReference Include="..\..\srui\Srui.Net\Srui.Net.csproj" />
   </ItemGroup>
 

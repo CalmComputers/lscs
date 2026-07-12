@@ -1,5 +1,6 @@
 <Solution>
   <Project Path="Lightspeed/Lightspeed.csproj" />
   <Project Path="Lightspeed.Core/Lightspeed.Core.csproj" />
+  <Project Path="Lightspeed.Home/Lightspeed.Home.csproj" />
   <Project Path="Lightspeed.Tests/Lightspeed.Tests.csproj" />
 </Solution>
