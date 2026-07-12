@@ -53,7 +53,7 @@ public static class HomeProgram
             new FrequentProvider(shell.Recency),
         }, streaming);
         session.Warning += app.Announce;
-        var hub = new SearchHub(app, session);
+        var hub = new SearchList(app, "Search", session);
         hub.Activated += () =>
         {
             if (hub.SelectedResult is not { } result)

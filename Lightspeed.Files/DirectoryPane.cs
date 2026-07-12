@@ -77,6 +77,8 @@ public class DirectoryPane : ListBox<FileEntry>, ICommandOwner
 
     public string FullPathOf(FileEntry entry) => Path.Combine(CurrentDirectory, entry.Name);
 
+    internal FileIndexService Index => _index;
+
     /// <summary>The marked paths, or the selected entry when nothing
     /// is marked — the operand of every multi-file verb.</summary>
     public IReadOnlyList<string> MarkedPaths()
@@ -616,6 +618,13 @@ public class DirectoryPane : ListBox<FileEntry>, ICommandOwner
             Name = "New Folder",
             Binding = KeyCombo.CtrlShift(Key.Char('n')),
             Execute = () => Post(() => FileDialogs.PushNewFolder(this)),
+        });
+        Commands.Add(new Command
+        {
+            Name = "Find",
+            Description = "Search this folder and everything under it",
+            Binding = KeyCombo.WithCtrl(Key.Char('f')),
+            Execute = () => Post(() => FileDialogs.PushFindInFolder(this)),
         });
         Commands.Add(new Command
         {

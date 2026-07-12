@@ -86,9 +86,12 @@ public sealed class FileIndexService : IDisposable
 
     /// <summary>Name search: a substring pass first, a fuzzy pass only
     /// when substring finds nothing. Returns up to <paramref name="cap"/>
-    /// raw hits in index order — ranking is the caller's. Empty until
-    /// the index is ready. Safe from any thread.</summary>
-    public IReadOnlyList<IndexHit> Search(string query, int cap, CancellationToken cancellation)
+    /// raw hits in index order — ranking is the caller's. With
+    /// <paramref name="underDirectory"/>, only hits inside that
+    /// directory (recursively) count, so the cap is spent inside the
+    /// scope. Empty until the index is ready. Safe from any thread.</summary>
+    public IReadOnlyList<IndexHit> Search(
+        string query, int cap, CancellationToken cancellation, string? underDirectory = null)
     {
         if (!_ready || query.Length == 0 || cap <= 0)
             return Array.Empty<IndexHit>();
@@ -96,11 +99,18 @@ public sealed class FileIndexService : IDisposable
         _lock.EnterReadLock();
         try
         {
+            int? scope = null;
+            if (underDirectory is not null)
+            {
+                if (!_directories.TryGetValue(NormalizeDir(underDirectory), out var scopeIndex))
+                    return Array.Empty<IndexHit>();
+                scope = scopeIndex;
+            }
             var hits = new List<IndexHit>();
-            Scan(hits, cap, cancellation,
+            Scan(hits, cap, cancellation, scope,
                 name => name.Contains(query, StringComparison.OrdinalIgnoreCase));
             if (hits.Count == 0 && !cancellation.IsCancellationRequested)
-                Scan(hits, cap, cancellation,
+                Scan(hits, cap, cancellation, scope,
                     name => Core.SearchScoring.MatchScore(query, name) is not null);
             return hits;
         }
@@ -111,7 +121,7 @@ public sealed class FileIndexService : IDisposable
     }
 
     private void Scan(List<IndexHit> hits, int cap, CancellationToken cancellation,
-        Func<string, bool> matches)
+        int? scope, Func<string, bool> matches)
     {
         for (var i = 0; i < _nodes.Count && hits.Count < cap; i++)
         {
@@ -120,9 +130,20 @@ public sealed class FileIndexService : IDisposable
             var node = _nodes[i];
             if (node.Deleted || node.Parent < 0 || !matches(node.Name))
                 continue;
+            if (scope is { } root && !IsUnder(i, root))
+                continue;
             if (PathOf(i) is { } path)
                 hits.Add(new IndexHit(path, node.Name, node.IsDirectory));
         }
+    }
+
+    /// <summary>Whether the node sits (strictly) inside the scope node.</summary>
+    private bool IsUnder(int index, int scope)
+    {
+        for (var current = _nodes[index].Parent; current >= 0; current = _nodes[current].Parent)
+            if (current == scope)
+                return true;
+        return false;
     }
 
     /// <summary>The directory's entries in index order, or null when

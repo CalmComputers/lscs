@@ -1,12 +1,11 @@
-using Lightspeed.Core;
 using Srui;
 
-namespace Lightspeed.Home;
+namespace Lightspeed.Core;
 
 /// <summary>A search result as a list line: "title, category". The
 /// score is precomputed by the engine, so the widget's ranking is the
 /// session's ranking.</summary>
-internal sealed class SearchResultItem : IListItem
+public sealed class SearchResultItem : IListItem
 {
     public SearchResult Result { get; }
 
@@ -18,17 +17,20 @@ internal sealed class SearchResultItem : IListItem
     public int? FilterScore(string query) => Result.Score;
 }
 
-/// <summary>The launcher's search field: a filter list over a live
-/// SearchSession. Every filter change re-queries the session and swaps
-/// the items before the results are reported, so what is spoken is
-/// what the engine ranked. Enter activates the selection (via the
-/// widget's Activated event, raised at drain time).</summary>
-internal sealed class SearchHub : FilterListBox<SearchResultItem>
+/// <summary>A filter list over a live SearchSession — the launcher's
+/// hub and the in-folder overlay are both this widget. Every filter
+/// change re-queries the session and swaps the items before the
+/// results are reported, so what is spoken is what the engine ranked.
+/// Enter activates the selection (via the widget's Activated event,
+/// raised at drain time); the owner reads <see cref="SelectedResult"/>
+/// and acts. While streaming, the owner's ticker drives
+/// <see cref="PollAndRefresh"/>.</summary>
+public class SearchList : FilterListBox<SearchResultItem>
 {
     private readonly SearchSession _session;
 
-    public SearchHub(IWidgetContainer parent, SearchSession session)
-        : base(parent, "Search", Array.Empty<SearchResultItem>())
+    public SearchList(IWidgetContainer parent, string name, SearchSession session)
+        : base(parent, name, Array.Empty<SearchResultItem>())
     {
         _session = session;
         session.SetQuery("");
@@ -37,6 +39,8 @@ internal sealed class SearchHub : FilterListBox<SearchResultItem>
 
     /// <summary>The engine result under the cursor.</summary>
     public SearchResult? SelectedResult => SelectedItem?.Result;
+
+    public bool Searching => _session.Searching;
 
     protected override void OnFilterChanged(string filter)
     {
@@ -90,8 +94,6 @@ internal sealed class SearchHub : FilterListBox<SearchResultItem>
             Announce(count == 1 ? "1 result" : $"{count} results");
         }
     }
-
-    public bool Searching => _session.Searching;
 
     private List<SearchResultItem> Rebuild() =>
         _session.Results.Select(result => new SearchResultItem(result)).ToList();

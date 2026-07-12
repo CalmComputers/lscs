@@ -59,6 +59,21 @@ public sealed class FileIndexServiceTests : IDisposable
     }
 
     [Fact]
+    public void ScopedSearchOnlyCountsTheSubtree()
+    {
+        using var index = BuiltIndex();
+        var scoped = index.Search("notes", 10, CancellationToken.None,
+            underDirectory: Path.Combine(_root, "docs"));
+        Assert.Single(scoped);
+        var elsewhere = index.Search("notes", 10, CancellationToken.None,
+            underDirectory: Path.Combine(_root, "music"));
+        Assert.Empty(elsewhere);
+        var unknown = index.Search("notes", 10, CancellationToken.None,
+            underDirectory: Path.Combine(_root, "nowhere"));
+        Assert.Empty(unknown);
+    }
+
+    [Fact]
     public void ListChildrenReflectsTheTree()
     {
         using var index = BuiltIndex();

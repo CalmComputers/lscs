@@ -1,3 +1,4 @@
+using Lightspeed.Core;
 using Srui;
 
 namespace Lightspeed.Files;
@@ -81,6 +82,52 @@ public static class FileDialogs
             pane.DeleteMarked(permanent);
         };
         app.SetCancel(no);
+        dialog.AnnounceOpened();
+    }
+
+    /// <summary>The in-folder search overlay: a live results list over
+    /// the pane's current subtree. Picking a result reveals it in the
+    /// pane — the closing focus restore then reads the revealed
+    /// selection, so the reveal itself needs no words.</summary>
+    public static void PushFindInFolder(DirectoryPane pane)
+    {
+        var app = pane.App;
+        var session = new SearchSession(
+            Array.Empty<ISearchProvider>(),
+            new IStreamingSearchProvider[]
+            {
+                new FilesystemSearchProvider(pane.Index, underDirectory: pane.CurrentDirectory),
+            });
+        session.Warning += app.Announce;
+
+        var dialog = app.OpenDialog();
+        _ = new Label(dialog, $"Search in {DirectoryPane.DisplayName(pane.CurrentDirectory)}");
+        var list = new SearchList(dialog, "", session);
+
+        var ticker = app.StartTicker(100);
+        ticker.Tick += () =>
+        {
+            if (list.Searching)
+                list.PollAndRefresh();
+        };
+        dialog.Closed += () =>
+        {
+            ticker.Stop();
+            session.Dispose();
+        };
+
+        list.Activated += () =>
+        {
+            if (list.SelectedResult is not { } result
+                || result.Action is not SearchAction.OpenPath(var path))
+                return;
+            // Reveal first, close second: the close's focus-restore
+            // announcement reads the freshly revealed selection.
+            if (pane.RevealPath(path))
+                dialog.Close();
+            else
+                app.Announce($"Could not reveal {Path.GetFileName(path)}");
+        };
         dialog.AnnounceOpened();
     }
 

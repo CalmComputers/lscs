@@ -14,8 +14,16 @@ public sealed class FilesystemSearchProvider : IStreamingSearchProvider
     public const int ResultCap = 200;
 
     private readonly FileIndexService _index;
+    private readonly string? _underDirectory;
 
-    public FilesystemSearchProvider(FileIndexService index) => _index = index;
+    /// <summary>Unscoped, the whole index; with
+    /// <paramref name="underDirectory"/>, only that folder's subtree —
+    /// the in-folder search overlay's form.</summary>
+    public FilesystemSearchProvider(FileIndexService index, string? underDirectory = null)
+    {
+        _index = index;
+        _underDirectory = underDirectory;
+    }
 
     public IEnumerable<IReadOnlyList<SearchResult>> Search(
         string query, CancellationToken cancellation)
@@ -23,7 +31,7 @@ public sealed class FilesystemSearchProvider : IStreamingSearchProvider
         if (query.Length < MinQueryLength || !_index.IsReady)
             yield break;
 
-        var hits = _index.Search(query, ScanCap, cancellation);
+        var hits = _index.Search(query, ScanCap, cancellation, _underDirectory);
         var results = new List<SearchResult>(hits.Count);
         foreach (var hit in hits)
         {
