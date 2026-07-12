@@ -9,6 +9,11 @@
 
   <ItemGroup>
     <ProjectReference Include="..\Lightspeed.Core\Lightspeed.Core.csproj" />
+    <ProjectReference Include="..\Lightspeed.Files\Lightspeed.Files.csproj" />
+  </ItemGroup>
+
+  <ItemGroup>
+    <InternalsVisibleTo Include="Lightspeed.Tests" />
   </ItemGroup>
 
 </Project>

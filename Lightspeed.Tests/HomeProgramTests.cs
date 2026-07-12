@@ -13,9 +13,13 @@ public sealed class HomeProgramTests
         Build = context => _ = new ListBox(context.App, name + " list", Array.Empty<string>()),
     };
 
-    private static ShellTestUi HomeWith(params ProgramDefinition[] others)
+    private static ShellTestUi HomeWith(params ProgramDefinition[] others) =>
+        HomeWithRoot(HomeProgram.Create(), others);
+
+    private static ShellTestUi HomeWithRoot(
+        ProgramDefinition home, params ProgramDefinition[] others)
     {
-        var definitions = new List<ProgramDefinition> { HomeProgram.Definition };
+        var definitions = new List<ProgramDefinition> { home };
         definitions.AddRange(others);
         return new ShellTestUi(definitions.ToArray());
     }
@@ -133,6 +137,62 @@ public sealed class HomeProgramTests
         Assert.True(ui.Input(InputKind.Activate));
         ui.Drain();
         Assert.True(editor.IsActive);
+    }
+
+    /// <summary>Gated fake filesystem: like the real provider it
+    /// ignores short queries (including the hub's browse-mode empty
+    /// query), so exactly one worker ever reaches the gate.</summary>
+    private sealed class GatedStreamer : IStreamingSearchProvider
+    {
+        private readonly SemaphoreSlim _gate = new(0);
+        public required Func<string, IReadOnlyList<SearchResult>> Batch { get; init; }
+
+        public void Release() => _gate.Release();
+
+        public IEnumerable<IReadOnlyList<SearchResult>> Search(
+            string query, CancellationToken cancellation)
+        {
+            if (query.Length < 2)
+                yield break;
+            _gate.Wait(TimeSpan.FromSeconds(10));
+            yield return Batch(query);
+        }
+    }
+
+    [Fact]
+    public void StreamedResultsLandSilentlyAndCompletionSpeaksTheCount()
+    {
+        var streamer = new GatedStreamer
+        {
+            Batch = query => new[]
+            {
+                new SearchResult("path:c:\\zz-streamed.txt", "zz-streamed.txt", "file", 5,
+                    new SearchAction.OpenPath(@"C:\zz-streamed.txt")),
+            },
+        };
+        using var ui = HomeWithRoot(HomeProgram.CreateWithStreaming(new[] { streamer }));
+        ui.Shell.Spawn("Home");
+        ui.Drain();
+
+        ui.Host.HandleInput(InputEvent.TypeChar('z'));
+        ui.Host.HandleInput(InputEvent.TypeChar('z'));
+        ui.Drain();
+
+        streamer.Release();
+        var heard = new List<string>();
+        for (var i = 0; i < 500 && !heard.Any(s => s.Contains("1 result")); i++)
+        {
+            Thread.Sleep(10);
+            ui.Tick();
+            heard.AddRange(ui.Spoken());
+        }
+        Assert.Contains(heard, s => s.Contains("1 result"));
+        // The arrival itself said nothing beyond the completion count.
+        Assert.DoesNotContain(heard, s => s.Contains("zz-streamed") && !s.Contains("results"));
+
+        // The streamed result is live under the cursor.
+        ui.Input(InputKind.SpeakFocus);
+        Assert.Contains(ui.Spoken(), s => s.Contains("zz-streamed.txt"));
     }
 
     [Fact]

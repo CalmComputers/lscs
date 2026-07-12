@@ -63,6 +63,36 @@ internal sealed class SearchHub : FilterListBox<SearchResultItem>
         return base.OnInput(input);
     }
 
+    /// <summary>Drains async batches into the list: the swap is silent
+    /// and the cursor stays on its item, so arriving results never
+    /// yank the user; completion speaks the final count. Driven by the
+    /// owner's ticker while the session is searching.</summary>
+    public void PollAndRefresh()
+    {
+        var wasSearching = _session.Searching;
+        if (!_session.Poll())
+            return;
+        var kept = SelectedResult?.Key;
+        SetItemsSilently(Rebuild());
+        if (kept is not null)
+        {
+            var results = Results;
+            for (var i = 0; i < results.Count; i++)
+                if (results[i].Result.Key == kept)
+                {
+                    SelectedResultIndex = i;
+                    break;
+                }
+        }
+        if (wasSearching && !_session.Searching && Filter.Length > 0)
+        {
+            var count = Results.Count;
+            Announce(count == 1 ? "1 result" : $"{count} results");
+        }
+    }
+
+    public bool Searching => _session.Searching;
+
     private List<SearchResultItem> Rebuild() =>
         _session.Results.Select(result => new SearchResultItem(result)).ToList();
 }

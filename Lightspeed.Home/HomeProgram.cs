@@ -1,4 +1,5 @@
 using Lightspeed.Core;
+using Lightspeed.Files;
 using Srui;
 
 namespace Lightspeed.Home;
@@ -13,16 +14,33 @@ namespace Lightspeed.Home;
 /// </summary>
 public static class HomeProgram
 {
-    public static ProgramDefinition Definition { get; } = new()
+    /// <summary>Home's registration. The index feeds filesystem search
+    /// and readiness announcements; without one, the hub searches
+    /// programs and history only.</summary>
+    public static ProgramDefinition Create(FileIndexService? index = null) => Definition(
+        index,
+        index is null
+            ? Array.Empty<IStreamingSearchProvider>()
+            : new IStreamingSearchProvider[] { new FilesystemSearchProvider(index) });
+
+    /// <summary>The test seam: arbitrary streaming sources.</summary>
+    internal static ProgramDefinition CreateWithStreaming(
+        IReadOnlyList<IStreamingSearchProvider> streaming) => Definition(null, streaming);
+
+    private static ProgramDefinition Definition(
+        FileIndexService? index, IReadOnlyList<IStreamingSearchProvider> streaming) => new()
     {
         Name = "Home",
         UserVisible = false,
         Closable = false,
         SingleInstance = true,
-        Build = Build,
+        Build = context => Build(context, index, streaming),
     };
 
-    private static void Build(ProgramContext context)
+    private static void Build(
+        ProgramContext context,
+        FileIndexService? index,
+        IReadOnlyList<IStreamingSearchProvider> streaming)
     {
         var shell = context.Shell;
         var app = context.App;
@@ -33,7 +51,7 @@ public static class HomeProgram
             new ProgramProvider(shell.Definitions),
             new RecentProvider(shell.Recency),
             new FrequentProvider(shell.Recency),
-        });
+        }, streaming);
         session.Warning += app.Announce;
         var hub = new SearchHub(app, session);
         hub.Activated += () =>
@@ -79,6 +97,18 @@ public static class HomeProgram
             .ToList();
         shell.Host.AppsChanged += RefreshTasks;
         RefreshTasks();
+
+        // The pulse: drain index announcements, and while a search is
+        // streaming, feed arrived batches to the hub.
+        var ticker = app.StartTicker(100);
+        ticker.Tick += () =>
+        {
+            if (index is not null)
+                foreach (var message in index.DrainAnnouncements())
+                    app.Announce(message);
+            if (hub.Searching)
+                hub.PollAndRefresh();
+        };
     }
 
     private static void Dispatch(Shell shell, SearchAction action)
