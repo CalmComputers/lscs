@@ -185,6 +185,7 @@ public sealed class FrequentEntry
     public int LastDay { get; set; }
 }
 
+[JsonSourceGenerationOptions(WriteIndented = true)]
 [JsonSerializable(typeof(RecencySettings))]
 public sealed partial class RecencyJsonContext : JsonSerializerContext
 {

@@ -1,0 +1,188 @@
+using System.Text.Json.Serialization;
+
+namespace Lightspeed.Core;
+
+/// <summary>Routing-level program metadata: what the launcher lists and
+/// what the router matches extensions against. How a program actually
+/// starts lives with the host, not here.</summary>
+public sealed record ProgramInfo(
+    string Name,
+    bool UserVisible,
+    bool Closable,
+    bool OpensFolders,
+    IReadOnlyList<string> FileExtensions);
+
+/// <summary>Where a path should open. <c>Internal</c> spawns a
+/// Lightspeed program, <c>External</c> launches an executable with the
+/// path as its argument, <c>RunExecutable</c> runs the path itself, and
+/// <c>SystemDialog</c> hands off to the Windows Open With dialog.</summary>
+public abstract record OpenRoute
+{
+    public sealed record Internal(string Program) : OpenRoute;
+    public sealed record External(string Exe) : OpenRoute;
+    public sealed record RunExecutable : OpenRoute;
+    public sealed record SystemDialog : OpenRoute;
+}
+
+/// <summary>The OS shell boundary: launching files and enumerating
+/// Open With handlers. The Windows implementation lives in
+/// Lightspeed.Files; tests substitute their own.</summary>
+public interface IFileOpener
+{
+    void OpenWithExe(string path, string exe);
+    void OpenWithSystemDefault(string path);
+    void OpenWithSystemDialog(string path);
+
+    /// <summary>Recommended handlers for a no-dot, lowercase extension.</summary>
+    IReadOnlyList<ShellHandler> EnumerateHandlers(string extension);
+}
+
+/// <summary>An Open With candidate from the shell: a display name and
+/// the executable path that both launches it and identifies it when the
+/// choice is remembered.</summary>
+public sealed record ShellHandler(string Name, string Exe);
+
+/// <summary>Extensions whose content is the program: activating one
+/// runs it rather than opening it in something. PowerShell scripts are
+/// deliberately absent — stock Windows does not run them on
+/// activation, and neither do we.</summary>
+public static class Executables
+{
+    private static readonly string[] Extensions = { "exe", "com", "bat", "cmd", "msi" };
+
+    public static bool IsExecutableExtension(string extension) =>
+        Extensions.Contains(extension, StringComparer.OrdinalIgnoreCase);
+
+    public static bool IsExecutablePath(string path) =>
+        IsExecutableExtension(ExtensionOf(path));
+
+    /// <summary>The path's extension, lowercase, without the dot;
+    /// empty when there is none.</summary>
+    public static string ExtensionOf(string path)
+    {
+        var ext = Path.GetExtension(path);
+        return ext.Length == 0 ? "" : ext[1..].ToLowerInvariant();
+    }
+}
+
+/// <summary>
+/// Resolves how a path opens. The ladder for a file: the user's
+/// remembered per-extension choice, then the program registry by
+/// extension, then the executable rule; a folder goes to the first
+/// folder-opening program. Null means unresolved — the caller shows
+/// the Open With chooser. Extension keys are lowercase and dotless
+/// throughout.
+/// </summary>
+public sealed class FileRouter
+{
+    private readonly IReadOnlyList<ProgramInfo> _programs;
+    private readonly Dictionary<string, SavedOpener> _overrides =
+        new(StringComparer.OrdinalIgnoreCase);
+
+    public FileRouter(IReadOnlyList<ProgramInfo> programs) => _programs = programs;
+
+    public IReadOnlyList<ProgramInfo> Programs => _programs;
+
+    public OpenRoute? Resolve(string path, bool isDirectory)
+    {
+        if (isDirectory)
+        {
+            var opener = _programs.FirstOrDefault(p => p.OpensFolders);
+            return opener is null ? null : new OpenRoute.Internal(opener.Name);
+        }
+
+        var extension = Executables.ExtensionOf(path);
+
+        if (_overrides.TryGetValue(extension, out var saved))
+        {
+            var route = RouteFor(saved);
+            if (route is not null)
+                return route;
+        }
+
+        var program = _programs.FirstOrDefault(p =>
+            p.FileExtensions.Contains(extension, StringComparer.OrdinalIgnoreCase));
+        if (program is not null)
+            return new OpenRoute.Internal(program.Name);
+
+        if (Executables.IsExecutableExtension(extension))
+            return new OpenRoute.RunExecutable();
+
+        return null;
+    }
+
+    /// <summary>The route a remembered choice denotes, or null when it
+    /// no longer resolves (an internal program that went away) so the
+    /// ladder falls through.</summary>
+    private OpenRoute? RouteFor(SavedOpener saved) => saved.Kind switch
+    {
+        OpenerKind.Internal when _programs.Any(p =>
+            string.Equals(p.Name, saved.Program, StringComparison.Ordinal)) =>
+            new OpenRoute.Internal(saved.Program!),
+        OpenerKind.External when !string.IsNullOrEmpty(saved.Exe) =>
+            new OpenRoute.External(saved.Exe!),
+        OpenerKind.Executable => new OpenRoute.RunExecutable(),
+        _ => null,
+    };
+
+    public void SetOverride(string extension, SavedOpener opener) =>
+        _overrides[Normalize(extension)] = opener;
+
+    public void ClearOverride(string extension) =>
+        _overrides.Remove(Normalize(extension));
+
+    public SavedOpener? OverrideFor(string extension) =>
+        _overrides.TryGetValue(Normalize(extension), out var saved) ? saved : null;
+
+    private static string Normalize(string extension) =>
+        extension.TrimStart('.').ToLowerInvariant();
+
+    public RoutingSettings ToSettings() => new()
+    {
+        Overrides = _overrides
+            .OrderBy(pair => pair.Key, StringComparer.Ordinal)
+            .Select(pair => new OverrideEntry { Extension = pair.Key, Opener = pair.Value })
+            .ToList(),
+    };
+
+    public void LoadSettings(RoutingSettings settings)
+    {
+        _overrides.Clear();
+        foreach (var entry in settings.Overrides)
+            _overrides[Normalize(entry.Extension)] = entry.Opener;
+    }
+}
+
+/// <summary>The persisted shape of the router's overrides, a
+/// settings-store document named "routing".</summary>
+public sealed class RoutingSettings
+{
+    public List<OverrideEntry> Overrides { get; set; } = new();
+}
+
+public sealed class OverrideEntry
+{
+    public string Extension { get; set; } = "";
+    public SavedOpener Opener { get; set; } = new();
+}
+
+public enum OpenerKind
+{
+    Internal,
+    External,
+    Executable,
+}
+
+/// <summary>A remembered Open With choice for one extension.</summary>
+public sealed class SavedOpener
+{
+    public OpenerKind Kind { get; set; }
+    public string? Program { get; set; }
+    public string? Exe { get; set; }
+}
+
+[JsonSourceGenerationOptions(UseStringEnumConverter = true, WriteIndented = true)]
+[JsonSerializable(typeof(RoutingSettings))]
+public sealed partial class RoutingJsonContext : JsonSerializerContext
+{
+}
