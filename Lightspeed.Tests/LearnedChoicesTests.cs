@@ -1,0 +1,96 @@
+using Lightspeed.Core;
+using Xunit;
+
+namespace Lightspeed.Tests;
+
+public sealed class LearnedChoicesTests
+{
+    private int _today = 1000;
+    private LearnedChoices NewChoices() => new(() => _today);
+
+    private static SearchResult PathResult(string path) => new(
+        SearchKeys.ForPath(path), Path.GetFileName(path), "file", 1,
+        new SearchAction.OpenPath(path));
+
+    private static SearchResult ProgramResult(string name) => new(
+        SearchKeys.ForProgram(name), name, "program", 1, new SearchAction.Spawn(name));
+
+    [Fact]
+    public void LearnsAndRecallsByNormalizedQuery()
+    {
+        var learned = NewChoices();
+        learned.Learn("  My   NOTES ", PathResult(@"C:\notes.txt"));
+
+        var picks = learned.For("my notes");
+        Assert.Equal(SearchKeys.ForPath(@"C:\notes.txt"), Assert.Single(picks).Key);
+    }
+
+    [Fact]
+    public void RepeatPicksCountUpAndOrderFirst()
+    {
+        var learned = NewChoices();
+        learned.Learn("n", PathResult(@"C:\a.txt"));
+        learned.Learn("n", PathResult(@"C:\b.txt"));
+        learned.Learn("n", PathResult(@"C:\b.txt"));
+
+        var picks = learned.For("n");
+        Assert.Equal(2, picks[0].Count);
+        Assert.Equal(SearchKeys.ForPath(@"C:\b.txt"), picks[0].Key);
+    }
+
+    [Fact]
+    public void UnusedEntriesExpire()
+    {
+        var learned = NewChoices();
+        learned.Learn("n", PathResult(@"C:\a.txt"));
+        _today += LearnedChoices.ExpiryDays + 1;
+        Assert.Empty(learned.For("n"));
+    }
+
+    [Fact]
+    public void PicksPerQueryAreCapped()
+    {
+        var learned = NewChoices();
+        for (var i = 0; i < LearnedChoices.MaxPerQuery + 3; i++)
+            learned.Learn("n", PathResult($@"C:\{i}.txt"));
+        Assert.Equal(LearnedChoices.MaxPerQuery, learned.For("n").Count);
+    }
+
+    [Fact]
+    public void UnlearnableKeysAreIgnored()
+    {
+        var learned = NewChoices();
+        learned.Learn("n", new SearchResult("weird:thing", "thing", "misc", 1, null));
+        Assert.Empty(learned.For("n"));
+    }
+
+    [Fact]
+    public void EmptyQueriesLearnNothing()
+    {
+        var learned = NewChoices();
+        learned.Learn("   ", PathResult(@"C:\a.txt"));
+        Assert.Empty(learned.For(""));
+    }
+
+    [Fact]
+    public void SettingsRoundTripPreservesPicksAndDropsExpired()
+    {
+        var learned = NewChoices();
+        learned.Learn("keep", ProgramResult("Editor"));
+        var settings = learned.ToSettings();
+        settings.Entries.Add(new LearnedEntry
+        {
+            Query = "stale",
+            Key = SearchKeys.ForPath(@"C:\old.txt"),
+            Title = "old.txt",
+            Category = "file",
+            Count = 5,
+            LastDay = _today - LearnedChoices.ExpiryDays - 10,
+        });
+
+        var restored = LearnedChoices.FromSettings(settings, () => _today);
+
+        Assert.Equal("Editor", Assert.Single(restored.For("keep")).Title);
+        Assert.Empty(restored.For("stale"));
+    }
+}

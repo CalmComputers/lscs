@@ -1,0 +1,174 @@
+using System.Threading.Channels;
+
+namespace Lightspeed.Core;
+
+/// <summary>A synchronous result source: runs on the app thread per
+/// query, so it must be cheap. Providers pre-score their results
+/// (<see cref="SearchScoring"/>); the session only merges and sorts.
+/// Given the empty query, a provider returns what browsing should show
+/// (or nothing).</summary>
+public interface ISearchProvider
+{
+    IEnumerable<SearchResult> Search(string query);
+}
+
+/// <summary>An asynchronous result source (the filesystem). Called on
+/// a worker thread; yields batches, checks the token between them, and
+/// caps its own output.</summary>
+public interface IStreamingSearchProvider
+{
+    IEnumerable<IReadOnlyList<SearchResult>> Search(string query, CancellationToken cancellation);
+}
+
+/// <summary>
+/// One live search: a query, an ordered provider list, and the merged
+/// result pool. Sync providers fill the pool inside
+/// <see cref="SetQuery"/>; streaming providers run on worker threads
+/// and their batches arrive through <see cref="Poll"/>. Results are
+/// deduplicated by key — the first provider to claim a key wins, so
+/// provider order is precedence — and sorted by score. Stale batches
+/// from a superseded query are dropped by generation stamp. Everything
+/// public here runs on the app thread.
+/// </summary>
+public sealed class SearchSession : IDisposable
+{
+    private readonly IReadOnlyList<ISearchProvider> _providers;
+    private readonly IReadOnlyList<IStreamingSearchProvider> _streaming;
+
+    private readonly List<SearchResult> _results = new();
+    private readonly HashSet<string> _keys = new(StringComparer.Ordinal);
+    private readonly Channel<Message> _incoming = Channel.CreateUnbounded<Message>();
+    private long _generation;
+    private int _pendingStreams;
+    private CancellationTokenSource? _cancellation;
+
+    private readonly record struct Message(
+        long Generation, IReadOnlyList<SearchResult>? Batch, string? Error);
+
+    /// <summary>A streaming provider failed; the message says how. The
+    /// search itself carries on with whatever else arrives.</summary>
+    public event Action<string>? Warning;
+
+    public SearchSession(
+        IReadOnlyList<ISearchProvider> providers,
+        IReadOnlyList<IStreamingSearchProvider>? streaming = null)
+    {
+        _providers = providers;
+        _streaming = streaming ?? Array.Empty<IStreamingSearchProvider>();
+    }
+
+    public string Query { get; private set; } = "";
+
+    /// <summary>Best first; stable across polls for unchanged scores.</summary>
+    public IReadOnlyList<SearchResult> Results => _results;
+
+    /// <summary>Whether streaming providers are still working on the
+    /// current query.</summary>
+    public bool Searching => _pendingStreams > 0;
+
+    /// <summary>Starts a new search: cancels in-flight streams, gathers
+    /// every sync provider, and kicks off the streaming ones.</summary>
+    public void SetQuery(string query)
+    {
+        Query = query;
+        _cancellation?.Cancel();
+        _cancellation?.Dispose();
+        _cancellation = new CancellationTokenSource();
+        var generation = ++_generation;
+        _results.Clear();
+        _keys.Clear();
+
+        foreach (var provider in _providers)
+            Add(provider.Search(query));
+        Sort();
+
+        _pendingStreams = _streaming.Count;
+        foreach (var provider in _streaming)
+            StartStream(provider, query, generation, _cancellation.Token);
+    }
+
+    /// <summary>Drains arrived batches into the pool. True when the
+    /// results (or <see cref="Searching"/>) changed — the caller's
+    /// signal to refresh what the user sees. Call it from a ticker
+    /// while <see cref="Searching"/>.</summary>
+    public bool Poll()
+    {
+        var changed = false;
+        while (_incoming.Reader.TryRead(out var message))
+        {
+            if (message.Generation != _generation)
+                continue;
+            if (message.Error is { } error)
+                Warning?.Invoke(error);
+            if (message.Batch is { } batch)
+            {
+                if (Add(batch))
+                {
+                    Sort();
+                    changed = true;
+                }
+            }
+            else
+            {
+                _pendingStreams--;
+                changed = true;
+            }
+        }
+        return changed;
+    }
+
+    public void Dispose()
+    {
+        _cancellation?.Cancel();
+        _cancellation?.Dispose();
+        _cancellation = null;
+    }
+
+    private void StartStream(
+        IStreamingSearchProvider provider, string query, long generation, CancellationToken token)
+    {
+        Task.Run(() =>
+        {
+            string? error = null;
+            try
+            {
+                foreach (var batch in provider.Search(query, token))
+                {
+                    if (token.IsCancellationRequested)
+                        break;
+                    if (batch.Count > 0)
+                        _incoming.Writer.TryWrite(new Message(generation, batch, null));
+                }
+            }
+            catch (OperationCanceledException)
+            {
+            }
+            catch (Exception e)
+            {
+                error = $"Search source failed: {e.Message}";
+            }
+            _incoming.Writer.TryWrite(new Message(generation, null, error));
+        }, CancellationToken.None);
+    }
+
+    private bool Add(IEnumerable<SearchResult> results)
+    {
+        var added = false;
+        foreach (var result in results)
+            if (_keys.Add(result.Key))
+            {
+                _results.Add(result);
+                added = true;
+            }
+        return added;
+    }
+
+    private void Sort() => _results.Sort(static (a, b) =>
+    {
+        var byScore = b.Score.CompareTo(a.Score);
+        if (byScore != 0)
+            return byScore;
+        var byTitle = string.CompareOrdinal(a.Title, b.Title);
+        return byTitle != 0 ? byTitle : string.CompareOrdinal(a.Key, b.Key);
+    });
+}

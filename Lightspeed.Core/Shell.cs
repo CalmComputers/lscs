@@ -15,6 +15,7 @@ public sealed class Shell
     public IReadOnlyList<ProgramDefinition> Definitions { get; }
     public SettingsStore Settings { get; }
     public RecencyService Recency { get; }
+    public LearnedChoices Learned { get; }
     public FileRouter Router { get; }
     public IFileOpener Opener { get; }
 
@@ -43,6 +44,8 @@ public sealed class Shell
         Opener = opener;
         Recency = RecencyService.FromSettings(
             settings.Load("recency", RecencyJsonContext.Default.RecencySettings));
+        Learned = LearnedChoices.FromSettings(
+            settings.Load("learned", LearnedJsonContext.Default.LearnedSettings));
         Router = new FileRouter(definitions);
         Router.LoadSettings(settings.Load("routing", RoutingJsonContext.Default.RoutingSettings));
         Host.UnhandledInput = HandleHostInput;
@@ -163,6 +166,7 @@ public sealed class Shell
     public void SaveState()
     {
         Settings.Save("recency", Recency.ToSettings(), RecencyJsonContext.Default.RecencySettings);
+        Settings.Save("learned", Learned.ToSettings(), LearnedJsonContext.Default.LearnedSettings);
         Settings.Save("routing", Router.ToSettings(), RoutingJsonContext.Default.RoutingSettings);
     }
 }
