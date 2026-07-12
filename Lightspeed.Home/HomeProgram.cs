@@ -79,7 +79,7 @@ public static class HomeProgram
                 .Where(definition => definition.UserVisible)
                 .Select(definition => new ProgramItem(definition))
                 .ToList(),
-            numbered: true, activateItems: true);
+            activateItems: true);
         programs.Activated += () =>
         {
             if (programs.SelectedItem is { } item)
@@ -87,7 +87,7 @@ public static class HomeProgram
         };
 
         var tasks = new ListBox<TaskItem>(
-            app, "Tasks", Array.Empty<TaskItem>(), numbered: true, activateItems: true);
+            app, "Tasks", Array.Empty<TaskItem>(), activateItems: true);
         tasks.Activated += () =>
         {
             if (tasks.SelectedItem is { } item && !item.Hosted.IsClosed)
