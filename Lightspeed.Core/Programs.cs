@@ -25,6 +25,12 @@ public abstract record Capability
     /// <summary>I can open folders. The first registered program with
     /// this capability is where activated directories go.</summary>
     public sealed record OpensFolders : Capability;
+
+    /// <summary>I contribute results to the launcher's search (saved
+    /// playlists, and whatever else a program wants findable). The
+    /// factory runs once per search session, after the program
+    /// providers and before recents in precedence.</summary>
+    public sealed record ContributesSearch(Func<Shell, ISearchProvider> Factory) : Capability;
 }
 
 /// <summary>

@@ -15,10 +15,29 @@ public sealed class Command
     public required string Name { get; init; }
     public string? Description { get; init; }
     public KeyCombo? Binding { get; set; }
+
+    /// <summary>Additional combos that invoke the command (media keys
+    /// beside a keyboard binding). The palette shows only
+    /// <see cref="Binding"/>.</summary>
+    public IReadOnlyList<KeyCombo> ExtraBindings { get; init; } = Array.Empty<KeyCombo>();
+
     public required Action Execute { get; init; }
     public Func<bool>? Enabled { get; init; }
 
     public bool IsEnabled => Enabled?.Invoke() ?? true;
+
+    internal bool Matches(in InputEvent input)
+    {
+        if (Binding is { } binding && input.Is(binding))
+            return true;
+        foreach (var extra in ExtraBindings)
+            if (input.Is(extra))
+                return true;
+        return false;
+    }
+
+    internal bool BindsCombo(KeyCombo combo) =>
+        Binding == combo || ExtraBindings.Contains(combo);
 }
 
 /// <summary>Implemented by widgets that carry commands. The palette
@@ -45,13 +64,17 @@ public sealed class CommandSet
         return command;
     }
 
+    /// <summary>Drop every command — for owners whose set has a
+    /// dynamic tail (one command per saved playlist) and rebuilds.</summary>
+    public void Clear() => _commands.Clear();
+
     /// <summary>Runs the first enabled command bound to the input.
     /// A disabled command's combo falls through untouched.</summary>
     public bool TryHandle(in InputEvent input)
     {
         foreach (var command in _commands)
         {
-            if (command.Binding is not { } binding || !input.Is(binding))
+            if (!command.Matches(input))
                 continue;
             if (!command.IsEnabled)
                 continue;
@@ -62,5 +85,5 @@ public sealed class CommandSet
     }
 
     public bool Reserves(KeyCombo combo) =>
-        _commands.Any(command => command.Binding == combo);
+        _commands.Any(command => command.BindsCombo(combo));
 }

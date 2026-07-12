@@ -45,13 +45,18 @@ public static class HomeProgram
         var shell = context.Shell;
         var app = context.App;
 
-        var session = new SearchSession(new ISearchProvider[]
+        var providers = new List<ISearchProvider>
         {
             new LearnedProvider(shell.Learned, shell.Definitions),
             new ProgramProvider(shell.Definitions),
-            new RecentProvider(shell.Recency),
-            new FrequentProvider(shell.Recency),
-        }, streaming);
+        };
+        foreach (var definition in shell.Definitions)
+            foreach (var contributed in definition.Capabilities
+                .OfType<Capability.ContributesSearch>())
+                providers.Add(contributed.Factory(shell));
+        providers.Add(new RecentProvider(shell.Recency));
+        providers.Add(new FrequentProvider(shell.Recency));
+        var session = new SearchSession(providers, streaming);
         session.Warning += app.Announce;
         var hub = new SearchList(app, "Search", session);
         hub.Activated += () =>
