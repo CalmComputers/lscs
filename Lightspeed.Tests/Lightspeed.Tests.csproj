@@ -15,6 +15,7 @@
 
   <ItemGroup>
     <ProjectReference Include="..\Lightspeed.Core\Lightspeed.Core.csproj" />
+    <ProjectReference Include="..\Lightspeed.Files\Lightspeed.Files.csproj" />
     <ProjectReference Include="..\Lightspeed.Home\Lightspeed.Home.csproj" />
   </ItemGroup>
 
