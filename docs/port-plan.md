@@ -1,0 +1,67 @@
+# Lightspeed Port Plan
+
+This is the working design and roadmap for building Lightspeed in C# on SRUI. It is a planning document: as pieces land, their descriptions move into a real architecture document and are pruned from here. The Rust codebase at c:\lightspeed is a behavior reference only — Lightspeed C# is a new project with no compatibility obligations toward it, its config format, or its exact announcement wording. What carries over is the ideas: the launcher's learned, frecency-ranked search; the provider-merged result model; the live whole-volume file index; the merged-timeline media player; and the screen-reader-first announcement discipline throughout.
+
+# 1. What SRUI Provides
+
+The toolkit (c:\srui, consumed by ProjectReference) already covers everything the Rust version built by hand at the platform layer: the accessible widget tree, focus and navigation, dialogs and layers, shortcuts and key binding with reservation queries, speech through Prism, clipboard, and game audio. Most importantly, MultiAppHost (srui docs/architecture.md, section 10) is the task model: one window, one shared reader and sound manager, hosted apps with ctrl+tab MRU switching, graded switch announcements, background apps that keep running silently with opt-in announcements, drain-time inter-app messaging, and a close protocol. Lightspeed programs are hosted apps; Home is the launcher app fronting the rest, rebuilt from MultiAppHost.Apps on AppsChanged.
+
+Programs are written natively in the retained SRUI idiom (the SruiTasks pattern): an application shell class, composite panels as Group subclasses, behavior by overriding On* methods, dialogs as layers. Nothing immediate-mode survives the port.
+
+# 2. Project Layout
+
+All projects target net10.0, nullable enabled, implicit usings, namespace root `Lightspeed`.
+
+- Lightspeed.Core — the service layer: settings store, recency/frecency/learned-search state, file-open routing, the program registry and contract, the search engine and SearchSession. References Srui.Net (headless-friendly; no windowing assumptions).
+- Lightspeed.Files — file index, the directory-pane component, shared file dialogs (Open, Save, Rename, New Folder, Delete Confirm), the in-folder search overlay, and shell interop (launching files, Open With enumeration and dialog, recycle-bin deletes). References Core.
+- Lightspeed.Home, Lightspeed.Explorer, Lightspeed.Editor, Lightspeed.MediaPlayer — one project per program; programs never reference each other, only Core and Files (MediaPlayer additionally Srui.Audio).
+- Lightspeed — the executable: MultiAppHost, program registration, host-level key bindings, native DLL staging from c:\srui\native\out.
+- Lightspeed.Tests — xUnit, fully headless in the SRUI style: drive logical input into headless apps, assert what a recording reader hears.
+
+# 3. Settings
+
+One JSON file per program (plus a few shared stores such as recency) under %APPDATA%\Lightspeed, via source-generated System.Text.Json so Native AOT needs no reflection. Each program defines a plain settings class and a JsonSerializerContext; the store exposes Load and Save keyed by name.
+
+The store is deliberately paranoid, because settings are the one place data loss is unrecoverable:
+
+- Saves serialize fully in memory first; only a successful serialization touches disk.
+- Writes go to a temp file in the same directory, then move atomically over the target.
+- A file that exists but fails to parse is preserved as a `.corrupt` sidecar before defaults are returned, so nothing is silently destroyed by a save that follows a bad load.
+
+# 4. Core Services
+
+- Recency and learned search: a recent-paths list, a frecency map (integer day-granular decay), and a learned query-to-item store that lets an exact repeated query surface what the user picked last time. Capacities and decay are constants tuned later; the structure is what matters.
+- File routing: one entry point that resolves how to open a path — per-extension user override, then program registry by extension, then the executable-extension rule (run it), then the Open With chooser. The chooser lists internal programs, recommended external handlers from the Windows shell, and the system Open With dialog as fallback, with an "always use for this extension" checkbox that writes the override.
+- Search engine: providers (learned, programs, recent, frequent, filesystem, plus program-contributed ones such as saved playlists) gather items for a query, each pre-scored and carrying its actions as data. Synchronous providers run on the app thread; the filesystem provider streams generation-tagged batches from a worker (Channel&lt;T&gt;), stale generations dropped at the pool boundary, cancellation on every query change. The pool dedupes by item identity with provider precedence and only ever sorts on the app thread. SearchSession wraps query state, the pool, live streams, and the cursor-diff announcements that keep speech tracking incoming batches without yanking the cursor.
+
+# 5. File Index
+
+A background service owning an in-RAM name index per volume: initial parallel enumeration, then FileSystemWatcher incremental maintenance, with periodic re-walk as fallback when watching fails. It answers substring/fuzzy search, path existence, and directory listing for the browser, and takes synchronous write-through from file operations so the UI never waits on the watcher. Deletions tombstone rather than restructure, compacted by occasional rebuild. Nothing is persisted; the index rebuilds each launch and announces readiness through speech.
+
+# 6. Programs
+
+- Home: the shell root (never closable). A search field over the merged provider pool, a programs list, and a tasks list for switching. Activating a result dispatches its action, teaches the query-to-item association, and clears the search.
+- Explorer: the directory pane plus the shared browser command set (marks, clipboard file ops, rename, new folder, delete, sort, in-folder search), persisted last folder.
+- Editor: an EditBox-backed text editor with find (persistent query, wrap-around, spoken match context), the shared Open/Save dialogs, and an unsaved-changes close blocker.
+- Media Player: playlists from files, folders, M3U, and chaptered M4B; one merged timeline across entries with seek steps from seconds to files; resume positions per playlist and per file with a duration threshold; saved playlists surfaced to Home's search; per-playlist FX chains with named presets; and — new relative to the Rust version — playback rate for audiobooks, since Srui.Audio already has the mechanism.
+
+# 7. Audio Work in SRUI
+
+Media playback needs land in Srui.Audio (in the srui repository), not here, so any SRUI consumer gets them: streaming playback for long files, decoding beyond cosmos's wav/flac/mp3/vorbis/opus (AAC, M4A/M4B, ALAC) via Windows Media Foundation bridged in as a data source, a device-free duration probe for playlist metadata, and M4B chapter extraction (Nero and QuickTime text-track forms) as pure managed parsing. Media Foundation under Native AOT (ComWrappers) is verified early; if it proves intractable, the fallback is native decoders in cosmos.
+
+# 8. Conventions
+
+- Deletes go through the recycle bin (IFileOperation); permanent delete is an explicit, separately-confirmed variant.
+- The 10 KiB utterance cap (long text becomes "N characters") and silence-on-keydown responsiveness behavior are kept if Prism/SRUI does not already provide them — verify before reimplementing.
+- Native AOT is a supported target from the start; every dependency choice is checked against it.
+- Docs are prose with numbered headings and no history; commits are small and frequent.
+
+# 9. Roadmap
+
+1. Scaffolding, settings store, recency and routing services — headless, test-first.
+2. The shell: host executable on MultiAppHost, Home skeleton, program registry, task switching.
+3. File index, search engine, and Home's full search hub with learning.
+4. Directory pane, file dialogs, shell interop, Explorer.
+5. Editor.
+6. Srui.Audio: streaming, Media Foundation decode, duration probe, chapters (parallel-capable with 2–5).
+7. Media Player.
