@@ -6,8 +6,10 @@ namespace Lightspeed.Home;
 /// <summary>
 /// Home — the shell root: the launcher and task switcher. It is never
 /// listed (it is where listing happens) and never closes. The search
-/// hub joins it when the search engine exists; until then it is the
-/// programs list and the live task list.
+/// hub fronts everything (programs, recent and frequent paths, taught
+/// picks — the filesystem when the index arrives); picking a result
+/// teaches the query so the same ask surfaces it first next time. The
+/// programs and tasks lists behind it are the browsable fallbacks.
 /// </summary>
 public static class HomeProgram
 {
@@ -24,6 +26,29 @@ public static class HomeProgram
     {
         var shell = context.Shell;
         var app = context.App;
+
+        var session = new SearchSession(new ISearchProvider[]
+        {
+            new LearnedProvider(shell.Learned, shell.Definitions),
+            new ProgramProvider(shell.Definitions),
+            new RecentProvider(shell.Recency),
+            new FrequentProvider(shell.Recency),
+        });
+        session.Warning += app.Announce;
+        var hub = new SearchHub(app, session);
+        hub.Activated += () =>
+        {
+            if (hub.SelectedResult is not { } result)
+                return;
+            if (result.Action is null)
+            {
+                app.Announce($"{result.Title} is unavailable");
+                return;
+            }
+            shell.Learned.Learn(hub.Filter, result);
+            hub.Reset();
+            Dispatch(shell, result.Action);
+        };
 
         var programs = new ListBox<ProgramItem>(
             app, "Programs",
@@ -54,6 +79,19 @@ public static class HomeProgram
             .ToList();
         shell.Host.AppsChanged += RefreshTasks;
         RefreshTasks();
+    }
+
+    private static void Dispatch(Shell shell, SearchAction action)
+    {
+        switch (action)
+        {
+            case SearchAction.Spawn(var program, var argument):
+                shell.Spawn(program, argument, SwitchAnnouncement.FocusOnly);
+                break;
+            case SearchAction.OpenPath(var path):
+                shell.OpenPath(path);
+                break;
+        }
     }
 
     private sealed class ProgramItem : IListItem
