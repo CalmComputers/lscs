@@ -1,0 +1,63 @@
+using System.Text.Json.Serialization;
+using Lightspeed.Core;
+using Lightspeed.Files;
+using Srui;
+
+namespace Lightspeed.Explorer;
+
+public sealed class ExplorerSettings
+{
+    public string LastFolder { get; set; } = "";
+}
+
+[JsonSourceGenerationOptions(WriteIndented = true)]
+[JsonSerializable(typeof(ExplorerSettings))]
+public sealed partial class ExplorerJsonContext : JsonSerializerContext
+{
+}
+
+/// <summary>
+/// Explorer — the file browser: one directory pane plus the shared
+/// file vocabulary it carries. Activating a file routes through the
+/// shell (recency, overrides, registry, chooser); Shift+Enter forces
+/// the chooser. The last folder persists, and a launch argument naming
+/// a directory wins over it.
+/// </summary>
+public static class ExplorerProgram
+{
+    public static ProgramDefinition Create(FileIndexService index) => new()
+    {
+        Name = "Explorer",
+        Capabilities = new Capability[] { new Capability.OpensFolders() },
+        Build = context => Build(context, index),
+    };
+
+    private static void Build(ProgramContext context, FileIndexService index)
+    {
+        var shell = context.Shell;
+        var app = context.App;
+        var settings = shell.Settings.Load("explorer", ExplorerJsonContext.Default.ExplorerSettings);
+
+        var pane = new DirectoryPane(app, index, StartDirectory(context.Argument, settings));
+
+        pane.FileActivated += path => shell.OpenPath(path, isDirectory: false);
+        pane.OpenWithRequested += path =>
+            OpenWithDialog.Push(app, shell, path, Directory.Exists(path));
+        pane.DirectoryChanged += directory =>
+        {
+            shell.Recency.Touch(directory, isDirectory: true);
+            settings.LastFolder = directory;
+            shell.Settings.Save("explorer", settings, ExplorerJsonContext.Default.ExplorerSettings);
+        };
+    }
+
+    private static string StartDirectory(object? argument, ExplorerSettings settings)
+    {
+        if (argument is string requested && Directory.Exists(requested))
+            return requested;
+        if (settings.LastFolder.Length > 0 && Directory.Exists(settings.LastFolder))
+            return settings.LastFolder;
+        var documents = Environment.GetFolderPath(Environment.SpecialFolder.MyDocuments);
+        return documents.Length > 0 && Directory.Exists(documents) ? documents : @"C:\";
+    }
+}
