@@ -42,7 +42,8 @@ public sealed class Shell
     /// a clean Alt tap opens it too.</summary>
     public KeyCombo? PaletteCombo { get; set; } = KeyCombo.CtrlShift(Key.Char('p'));
 
-    private sealed record Instance(ProgramDefinition Definition, CommandSet AppCommands);
+    private sealed record Instance(
+        ProgramDefinition Definition, CommandSet AppCommands, ProgramContext Context);
 
     private readonly Dictionary<HostedApp, Instance> _instances = new();
 
@@ -88,6 +89,12 @@ public sealed class Shell
         {
             if (DefinitionOf(active) is { Closable: false })
                 active.App.Announce($"{active.Name} cannot be closed");
+            else if (_instances.TryGetValue(active, out var instance)
+                && instance.Context.CloseGuard is { } guard && !guard())
+            {
+                // The guard took over (an unsaved-changes dialog owns
+                // the outcome now).
+            }
             else
                 active.App.Quit();
             return true;
@@ -143,15 +150,16 @@ public sealed class Shell
 
         var hosted = Host.Add(definition.Name);
         var appCommands = new CommandSet();
-        _instances[hosted] = new Instance(definition, appCommands);
-        hosted.Closed += () => _instances.Remove(hosted);
-        definition.Build(new ProgramContext
+        var context = new ProgramContext
         {
             Shell = this,
             Hosted = hosted,
             Argument = argument,
             AppCommands = appCommands,
-        });
+        };
+        _instances[hosted] = new Instance(definition, appCommands, context);
+        hosted.Closed += () => _instances.Remove(hosted);
+        definition.Build(context);
         Host.Activate(hosted, announcement);
         return hosted;
     }

@@ -80,5 +80,11 @@ public sealed class ProgramContext
     /// bindings dispatch after the app's widgets decline the input.</summary>
     public required CommandSet AppCommands { get; init; }
 
+    /// <summary>Consulted before the shell closes the instance. Return
+    /// true to allow the close; return false after taking over — an
+    /// editor with unsaved changes pushes its save/discard/cancel
+    /// dialog here and closes itself from the dialog's choices.</summary>
+    public Func<bool>? CloseGuard { get; set; }
+
     public SruiApp App => Hosted.App;
 }

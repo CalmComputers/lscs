@@ -2,6 +2,7 @@
 // MultiAppHost with Home as the shell root.
 
 using Lightspeed.Core;
+using Lightspeed.Editor;
 using Lightspeed.Explorer;
 using Lightspeed.Files;
 using Lightspeed.Home;
@@ -17,6 +18,7 @@ var shell = new Shell(
     {
         HomeProgram.Create(index),
         ExplorerProgram.Create(index),
+        EditorProgram.Create(index),
     },
     SettingsStore.ForUser(),
     new WindowsFileOpener());

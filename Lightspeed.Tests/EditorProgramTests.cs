@@ -1,0 +1,207 @@
+using Lightspeed.Core;
+using Lightspeed.Editor;
+using Lightspeed.Files;
+using Srui;
+using Xunit;
+
+namespace Lightspeed.Tests;
+
+public sealed class EditorProgramTests : IDisposable
+{
+    private readonly string _root;
+    private readonly FileIndexService _index;
+
+    public EditorProgramTests()
+    {
+        _root = Path.Combine(Path.GetTempPath(), "lightspeed-ed-" + Guid.NewGuid().ToString("N"));
+        Directory.CreateDirectory(_root);
+        File.WriteAllText(Path.Combine(_root, "notes.txt"), "alpha line\nbeta line\nAlpha again\n");
+        _index = new FileIndexService(new[] { _root });
+        _index.Start();
+        for (var i = 0; i < 500 && !_index.IsReady; i++)
+            Thread.Sleep(10);
+    }
+
+    public void Dispose()
+    {
+        _index.Dispose();
+        Directory.Delete(_root, recursive: true);
+    }
+
+    private ShellTestUi Ui() => new(EditorProgram.Create(_index));
+
+    private HostedApp SpawnWith(ShellTestUi ui, string? file = null)
+    {
+        var hosted = ui.Shell.Spawn("Editor",
+            argument: file is null ? null : Path.Combine(_root, file));
+        ui.Drain();
+        return hosted;
+    }
+
+    [Fact]
+    public void OpensItsArgumentAndNamesTheTask()
+    {
+        using var ui = Ui();
+        var hosted = SpawnWith(ui, "notes.txt");
+
+        Assert.Equal("notes.txt, Editor", hosted.Name);
+        ui.Input(InputKind.SpeakFocus);
+        Assert.Contains(ui.Spoken(), s => s.Contains("alpha line"));
+    }
+
+    [Fact]
+    public void TypingDirtiesAndSaveCleans()
+    {
+        using var ui = Ui();
+        var hosted = SpawnWith(ui, "notes.txt");
+
+        ui.Host.HandleInput(InputEvent.TypeChar('x'));
+        ui.Drain(); // Changed delivers at drain; the star follows it
+        Assert.Equal("*notes.txt, Editor", hosted.Name);
+
+        Assert.True(ui.Combo(KeyCombo.WithCtrl(Key.Char('s'))));
+        Assert.Contains(ui.Spoken(), s => s.Contains("Saved notes.txt"));
+        Assert.Equal("notes.txt, Editor", hosted.Name);
+        Assert.StartsWith("x", File.ReadAllText(Path.Combine(_root, "notes.txt")));
+    }
+
+    [Fact]
+    public void SaveOnAnUntitledDocumentGoesThroughSaveAs()
+    {
+        using var ui = Ui();
+        // Persist a last folder so the Save dialog starts in the
+        // sandbox, never the real Documents.
+        ui.Shell.Settings.Save("editor",
+            new EditorSettings { LastFolder = _root }, EditorJsonContext.Default.EditorSettings);
+        SpawnWith(ui);
+        ui.Host.HandleInput(InputEvent.TypeChar('h'));
+        ui.Drain();
+
+        Assert.True(ui.Combo(KeyCombo.WithCtrl(Key.Char('s'))));
+        Assert.Contains(ui.Spoken(), s => s.Contains("Save file"));
+
+        // Type a name into the name field and hit Save; the dotless
+        // name earns ".txt".
+        ui.Input(InputKind.NavigateNext); // pane -> name field
+        foreach (var c in "fresh")
+            ui.Host.HandleInput(InputEvent.TypeChar(c));
+        ui.Input(InputKind.Activate);
+
+        Assert.Contains(ui.Spoken(), s => s.Contains("Saved fresh.txt"));
+        Assert.Equal("h", File.ReadAllText(Path.Combine(_root, "fresh.txt")));
+    }
+
+    [Fact]
+    public void DefaultTxtExtensionOnlyWhenNoDotAtAll()
+    {
+        Assert.Equal(@"C:\x\notes.txt", EditorProgram.DefaultTxtExtension(@"C:\x\notes"));
+        Assert.Equal(@"C:\x\notes.md", EditorProgram.DefaultTxtExtension(@"C:\x\notes.md"));
+        Assert.Equal(@"C:\x\.gitignore", EditorProgram.DefaultTxtExtension(@"C:\x\.gitignore"));
+    }
+
+    [Fact]
+    public void FindJumpsSelectsAndSpeaksPosition()
+    {
+        using var ui = Ui();
+        SpawnWith(ui, "notes.txt");
+
+        Assert.True(ui.Combo(KeyCombo.WithCtrl(Key.Char('f'))));
+        Assert.Contains(ui.Spoken(), s => s.Contains("Find"));
+        foreach (var c in "alpha")
+            ui.Host.HandleInput(InputEvent.TypeChar(c));
+        ui.Input(InputKind.Activate);
+
+        // Case-insensitive: two matches; the first is at the cursor (0).
+        Assert.Contains(ui.Spoken(), s => s.Contains("1 of 2, alpha line"));
+
+        ui.Combo(KeyCombo.Plain(Key.F(3)));
+        Assert.Contains(ui.Spoken(), s => s.Contains("2 of 2, Alpha again"));
+
+        ui.Combo(KeyCombo.Plain(Key.F(3)));
+        Assert.Contains(ui.Spoken(), s => s.Contains("wrapped, 1 of 2, alpha line"));
+
+        ui.Combo(KeyCombo.WithShift(Key.F(3)));
+        Assert.Contains(ui.Spoken(), s => s.Contains("wrapped, 2 of 2, Alpha again"));
+    }
+
+    [Fact]
+    public void FindWithNoMatchesSpeaksAndStaysPut()
+    {
+        using var ui = Ui();
+        SpawnWith(ui, "notes.txt");
+
+        ui.Combo(KeyCombo.WithCtrl(Key.Char('f')));
+        ui.Drain();
+        foreach (var c in "zzz")
+            ui.Host.HandleInput(InputEvent.TypeChar(c));
+        ui.Input(InputKind.Activate);
+
+        Assert.Contains(ui.Spoken(), s => s.Contains("No matches for zzz"));
+    }
+
+    [Fact]
+    public void CloseWithUnsavedChangesBlocksAndCancelKeepsItOpen()
+    {
+        using var ui = Ui();
+        var hosted = SpawnWith(ui, "notes.txt");
+        ui.Host.HandleInput(InputEvent.TypeChar('x'));
+        ui.Drain();
+
+        Assert.True(ui.Combo(KeyCombo.WithCtrl(Key.Char('w'))));
+        ui.Tick();
+        Assert.False(hosted.IsClosed);
+        Assert.Contains(ui.Spoken(), s => s.Contains("unsaved changes"));
+
+        // Cancel (the dialog's cancel; Escape reaches it too).
+        ui.Input(InputKind.Dismiss);
+        ui.Tick();
+        Assert.False(hosted.IsClosed);
+    }
+
+    [Fact]
+    public void CloseBlockerDontSaveCloses()
+    {
+        using var ui = Ui();
+        var hosted = SpawnWith(ui, "notes.txt");
+        ui.Host.HandleInput(InputEvent.TypeChar('x'));
+        ui.Drain();
+
+        ui.Combo(KeyCombo.WithCtrl(Key.Char('w')));
+        ui.Drain();
+        ui.Input(InputKind.NavigateNext); // Save -> Don't Save
+        ui.Input(InputKind.Activate);
+        ui.Drain();
+
+        Assert.True(hosted.IsClosed);
+        // The disk copy is untouched.
+        Assert.StartsWith("alpha", File.ReadAllText(Path.Combine(_root, "notes.txt")));
+    }
+
+    [Fact]
+    public void CloseBlockerSaveSavesThenCloses()
+    {
+        using var ui = Ui();
+        var hosted = SpawnWith(ui, "notes.txt");
+        ui.Host.HandleInput(InputEvent.TypeChar('x'));
+        ui.Drain();
+
+        ui.Combo(KeyCombo.WithCtrl(Key.Char('w')));
+        ui.Drain();
+        ui.Input(InputKind.Activate); // Save (primary and first focus)
+        ui.Drain();
+
+        Assert.True(hosted.IsClosed);
+        Assert.StartsWith("x", File.ReadAllText(Path.Combine(_root, "notes.txt")));
+    }
+
+    [Fact]
+    public void CleanEditorsCloseWithoutCeremony()
+    {
+        using var ui = Ui();
+        var hosted = SpawnWith(ui, "notes.txt");
+
+        ui.Combo(KeyCombo.WithCtrl(Key.Char('w')));
+        ui.Tick();
+        Assert.True(hosted.IsClosed);
+    }
+}
