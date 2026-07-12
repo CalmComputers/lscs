@@ -69,8 +69,15 @@ internal sealed class PlayerInstance
     private readonly List<string> _pendingSpeech = new();
     private ulong _lastSaveMs;
 
-    private Sound? _sound;
+    private IPlayerAudio? _audio;
     private string? _loadedPath;
+
+    /// <summary>Test seams: substitute the audio surface and the
+    /// duration probe so the headless suite pins the spec without a
+    /// device or native decoders. Null in production.</summary>
+    internal static Func<SruiApp, IPlayerAudio>? AudioFactoryForTest;
+    internal static Func<string, ulong>? ProbeForTest;
+    internal static PlayerInstance? LastCreatedForTest;
 
     private readonly TransportButton _playButton;
     private readonly Slider _volumeSlider;
@@ -100,8 +107,8 @@ internal sealed class PlayerInstance
         _volumeSlider.Changed += () =>
         {
             _volume = _volumeSlider.Value;
-            if (_sound is { IsLoaded: true } sound)
-                sound.BaseVolume = _volume / 100f;
+            if (_audio is { IsLoaded: true } audio)
+                audio.SetVolume(_volume);
         };
         _stepList = new StepList(App);
         _tracks = new ListBox<TrackItem>(App, "Playlist", Array.Empty<TrackItem>(),
@@ -130,10 +137,12 @@ internal sealed class PlayerInstance
         {
             SavePosition();
             SaveAll();
-            _sound?.Dispose();
-            _sound = null;
+            _audio?.Dispose();
+            _audio = null;
         };
 
+        if (AudioFactoryForTest is not null)
+            LastCreatedForTest = this;
         LoadArgument(context.Argument);
         RefreshTracks();
         RefreshFxList();
@@ -255,6 +264,8 @@ internal sealed class PlayerInstance
 
     private static ulong ProbeDurationMs(string path)
     {
+        if (ProbeForTest is { } probe)
+            return probe(path);
         var native = Sound.ProbeDurationMs(path);
         return native > 0 ? native : MediaFoundationAudioSource.ProbeDurationMs(path);
     }
@@ -332,7 +343,8 @@ internal sealed class PlayerInstance
 
     // ── Audio plumbing ──
 
-    private Sound EnsureSound() => _sound ??= App.Audio.CreateSound();
+    private IPlayerAudio EnsureAudio() =>
+        _audio ??= AudioFactoryForTest?.Invoke(App) ?? new SoundPlayerAudio(App);
 
     /// <summary>Position the engine at an offset into an entry; the
     /// same-file seek fast path covers chapter transitions, but a
@@ -345,22 +357,19 @@ internal sealed class PlayerInstance
         var entry = _entries[index];
         var absolute = entry.StartMs + offsetIntoEntry;
 
-        var canSeekInPlace = _sound is { IsLoaded: true } current
+        var canSeekInPlace = _audio is { IsLoaded: true } current
             && string.Equals(_loadedPath, entry.Path, StringComparison.OrdinalIgnoreCase)
             && !current.AtEnd;
         if (canSeekInPlace)
         {
-            _sound!.PlaybackPosition = absolute;
+            _audio!.PositionMs = absolute;
             return;
         }
 
-        var sound = EnsureSound();
+        var audio = EnsureAudio();
         try
         {
-            if (AudioFiles.IsNativeFormat(entry.Path))
-                sound.LoadStreamed(entry.Path);
-            else
-                sound.LoadPull(MediaFoundationAudioSource.Open(entry.Path));
+            audio.Load(entry.Path);
         }
         catch (AudioException e)
         {
@@ -370,8 +379,8 @@ internal sealed class PlayerInstance
             return;
         }
         _loadedPath = entry.Path;
-        sound.BaseVolume = _volume / 100f;
-        sound.PlaybackPosition = absolute;
+        audio.SetVolume(_volume);
+        audio.PositionMs = absolute;
         ApplyFxChain();
     }
 
@@ -381,9 +390,9 @@ internal sealed class PlayerInstance
             return;
         _holdAtEnd = false;
         LoadOrSeek(index, 0);
-        if (_sound is { IsLoaded: true } sound && _loadedPath is not null)
+        if (_audio is { IsLoaded: true } audio && _loadedPath is not null)
         {
-            sound.Play();
+            audio.Play();
             _playing = true;
         }
         UpdateTaskName();
@@ -402,7 +411,7 @@ internal sealed class PlayerInstance
             Speak("Playlist is empty");
             return;
         }
-        if (_sound is not { IsLoaded: true } sound || _loadedPath is null)
+        if (_audio is not { IsLoaded: true } audio || _loadedPath is null)
         {
             StartTrack(_currentTrack);
             Speak($"Playing {CurrentTrackName}");
@@ -410,13 +419,13 @@ internal sealed class PlayerInstance
         }
         if (_playing)
         {
-            sound.Pause();
+            audio.Pause();
             _playing = false;
             Speak("Paused");
         }
         else
         {
-            sound.Play();
+            audio.Play();
             _playing = true;
             Speak($"Playing {CurrentTrackName}");
         }
@@ -427,8 +436,8 @@ internal sealed class PlayerInstance
     {
         SavePosition();
         SaveAll();
-        if (_sound is { IsLoaded: true } sound)
-            sound.Stop();
+        if (_audio is { IsLoaded: true } audio)
+            audio.Stop();
         _loadedPath = null;
         _playing = false;
         Speak("Stopped");
@@ -454,12 +463,12 @@ internal sealed class PlayerInstance
 
     private void CheckAutoAdvance()
     {
-        if (!_playing || _entries.Count == 0 || _sound is not { IsLoaded: true } sound)
+        if (!_playing || _entries.Count == 0 || _audio is not { IsLoaded: true } audio)
             return;
         var entry = _entries[_currentTrack];
         var atEnd = entry.StartMs > 0 || IsChaptered
-            ? sound.PlaybackPosition >= entry.StartMs + entry.DurationMs
-            : sound.AtEnd;
+            ? audio.PositionMs >= entry.StartMs + entry.DurationMs
+            : audio.AtEnd;
         if (!atEnd || _holdAtEnd)
             return;
         if (_currentTrack + 1 < _entries.Count)
@@ -471,7 +480,7 @@ internal sealed class PlayerInstance
         else
         {
             _playing = false;
-            sound.Pause();
+            audio.Pause();
             if (_settings.AnnouncePlayback)
                 Speak("End of playlist");
             RefreshPlayButton();
@@ -481,8 +490,8 @@ internal sealed class PlayerInstance
     internal void AdjustVolume(int delta)
     {
         _volume = Math.Clamp(_volume + delta, 0, 100);
-        if (_sound is { IsLoaded: true } sound)
-            sound.BaseVolume = _volume / 100f;
+        if (_audio is { IsLoaded: true } audio)
+            audio.SetVolume(_volume);
         _volumeSlider.Value = _volume;
         Speak($"{_volume}%");
     }
@@ -496,7 +505,7 @@ internal sealed class PlayerInstance
 
     internal ulong GlobalPositionMs()
     {
-        if (_sound is not { IsLoaded: true } sound || _loadedPath is null)
+        if (_audio is not { IsLoaded: true } audio || _loadedPath is null)
             return TrackOffsetMs(_currentTrack);
         var entry = _entries.Count > _currentTrack ? _entries[_currentTrack] : null;
         var entryStart = entry?.StartMs ?? 0;
@@ -504,9 +513,9 @@ internal sealed class PlayerInstance
         // At end, the backend's report is unreliable; the entry's known
         // duration stands in — this is what lets "seek back from the
         // end" compute a sensible target.
-        var withinEntry = sound.AtEnd
+        var withinEntry = audio.AtEnd
             ? entryDuration
-            : Saturating(sound.PlaybackPosition, entryStart);
+            : Saturating(audio.PositionMs, entryStart);
         return TrackOffsetMs(_currentTrack) + withinEntry;
     }
 
@@ -530,13 +539,13 @@ internal sealed class PlayerInstance
         }
         // Seeking out of auto-paused-at-end resumes playback; detect
         // before LoadOrSeek invalidates the channel.
-        var wasAtEnd = _sound is { IsLoaded: true } current && _loadedPath is not null
+        var wasAtEnd = _audio is { IsLoaded: true } current && _loadedPath is not null
             && current.AtEnd;
         var wasPlaying = _playing;
         LoadOrSeek(target, remaining);
-        if ((wasPlaying || wasAtEnd) && _sound is { IsLoaded: true } sound && _loadedPath is not null)
+        if ((wasPlaying || wasAtEnd) && _audio is { IsLoaded: true } audio && _loadedPath is not null)
         {
-            sound.Play();
+            audio.Play();
             _playing = true;
             RefreshPlayButton();
         }
@@ -667,13 +676,13 @@ internal sealed class PlayerInstance
 
     private void ApplyRestoredPosition()
     {
-        if (_playlistId is not { } id || _sound is not { IsLoaded: true } sound
+        if (_playlistId is not { } id || _audio is not { IsLoaded: true } audio
             || _loadedPath is null)
             return;
         var store = IsFilePathId(id) ? _settings.FilePositions : _settings.PlaylistPositions;
         if (!store.TryGetValue(id, out var saved) || _currentTrack >= _entries.Count)
             return;
-        sound.PlaybackPosition = _entries[_currentTrack].StartMs + saved.PositionMs;
+        audio.PositionMs = _entries[_currentTrack].StartMs + saved.PositionMs;
     }
 
     internal void SaveAll()
@@ -697,10 +706,8 @@ internal sealed class PlayerInstance
 
     internal void ApplyFxChain()
     {
-        if (_sound is { IsLoaded: true } sound && _loadedPath is not null)
-            sound.SetFxChain(_fxChain.Count == 0
-                ? null
-                : _fxChain.Select(fx => fx.ToSoundEffect()).ToList());
+        if (_audio is { IsLoaded: true } audio && _loadedPath is not null)
+            audio.ApplyFxChain(_fxChain);
     }
 
     internal void SetFxAt(int index, FxDef def)
@@ -814,7 +821,7 @@ internal sealed class PlayerInstance
 
     // ── UI upkeep ──
 
-    private void OnTick()
+    internal void OnTick()
     {
         if (App.IsForeground && _pendingSpeech.Count > 0)
         {
@@ -855,7 +862,9 @@ internal sealed class PlayerInstance
 
     internal void RefreshFxList()
     {
-        var phonon = App.Audio.IsHrtfAvailable;
+        // Only ask the audio stack when a phonon effect is actually in
+        // the chain — creating the device just to label a list is rude.
+        var phonon = !_fxChain.Any(fx => fx.NeedsPhonon) || EnsureAudio().PhononAvailable;
         _fxList.Items = _fxChain
             .Select((_, i) => new FxItem(this, i, phonon))
             .ToList();
