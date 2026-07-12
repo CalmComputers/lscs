@@ -41,7 +41,7 @@ public enum SortKey
 /// Its widget-owned commands (<see cref="Commands"/>) are the pane's
 /// contribution to the future palette.
 /// </summary>
-public class DirectoryPane : ListBox<FileEntry>
+public class DirectoryPane : ListBox<FileEntry>, ICommandOwner
 {
     private readonly FileIndexService _index;
     private SortKey _sortKey = SortKey.Name;

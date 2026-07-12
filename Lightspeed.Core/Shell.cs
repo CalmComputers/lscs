@@ -38,7 +38,13 @@ public sealed class Shell
     /// <summary>The app the user is in, if any.</summary>
     public HostedApp? Active => Host.Apps.FirstOrDefault(hosted => hosted.IsActive);
 
-    private readonly Dictionary<HostedApp, ProgramDefinition> _instances = new();
+    /// <summary>Opens the command palette. Null disables the combo;
+    /// a clean Alt tap opens it too.</summary>
+    public KeyCombo? PaletteCombo { get; set; } = KeyCombo.CtrlShift(Key.Char('p'));
+
+    private sealed record Instance(ProgramDefinition Definition, CommandSet AppCommands);
+
+    private readonly Dictionary<HostedApp, Instance> _instances = new();
 
     public Shell(
         MultiAppHost host,
@@ -57,13 +63,27 @@ public sealed class Shell
         Router = new FileRouter(definitions);
         Router.LoadSettings(settings.Load("routing", RoutingJsonContext.Default.RoutingSettings));
         Host.UnhandledInput = HandleHostInput;
+        Host.AltTap = OpenPalette;
     }
+
+    public void OpenPalette() => CommandPalette.Push(this);
 
     /// <summary>The shell's host-level bindings, running only after the
     /// active app declined the input, so no widget behavior is
     /// overridden.</summary>
     private bool HandleHostInput(InputEvent input)
     {
+        // The active app's app-owned command bindings run first: its
+        // widgets already declined the input, and app commands are
+        // alive from anywhere in the app, dialogs included.
+        if (Active is { } current && AppCommandsOf(current) is { } commands
+            && commands.TryHandle(input))
+            return true;
+        if (PaletteCombo is { } palette && input.Is(palette))
+        {
+            OpenPalette();
+            return true;
+        }
         if (CloseAppCombo is { } close && input.Is(close) && Active is { } active)
         {
             if (DefinitionOf(active) is { Closable: false })
@@ -83,7 +103,12 @@ public sealed class Shell
     /// <summary>The definition behind a running app, or null for apps
     /// the shell did not spawn.</summary>
     public ProgramDefinition? DefinitionOf(HostedApp hosted) =>
-        _instances.TryGetValue(hosted, out var definition) ? definition : null;
+        _instances.TryGetValue(hosted, out var instance) ? instance.Definition : null;
+
+    /// <summary>The instance's app-owned commands, or null for apps
+    /// the shell did not spawn.</summary>
+    public CommandSet? AppCommandsOf(HostedApp hosted) =>
+        _instances.TryGetValue(hosted, out var instance) ? instance.AppCommands : null;
 
     public IEnumerable<HostedApp> InstancesOf(string name) =>
         Host.Apps.Where(hosted =>
@@ -117,13 +142,15 @@ public sealed class Shell
         }
 
         var hosted = Host.Add(definition.Name);
-        _instances[hosted] = definition;
+        var appCommands = new CommandSet();
+        _instances[hosted] = new Instance(definition, appCommands);
         hosted.Closed += () => _instances.Remove(hosted);
         definition.Build(new ProgramContext
         {
             Shell = this,
             Hosted = hosted,
             Argument = argument,
+            AppCommands = appCommands,
         });
         Host.Activate(hosted, announcement);
         return hosted;

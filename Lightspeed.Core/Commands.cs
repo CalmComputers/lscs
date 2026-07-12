@@ -21,6 +21,14 @@ public sealed class Command
     public bool IsEnabled => Enabled?.Invoke() ?? true;
 }
 
+/// <summary>Implemented by widgets that carry commands. The palette
+/// gathers from the focused widget through this — a widget's commands
+/// are visible exactly while the widget is reachable.</summary>
+public interface ICommandOwner
+{
+    CommandSet Commands { get; }
+}
+
 /// <summary>An ordered command collection with key dispatch. Owners
 /// call <see cref="TryHandle"/> from their input path and fold
 /// <see cref="Reserves"/> into ReservesKey so bind dialogs see the

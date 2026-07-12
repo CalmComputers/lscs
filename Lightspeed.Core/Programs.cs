@@ -74,5 +74,11 @@ public sealed class ProgramContext
     public required HostedApp Hosted { get; init; }
     public object? Argument { get; init; }
 
+    /// <summary>The instance's app-owned commands: alive while the app
+    /// runs, visible through any dialog layer (unlike widget-owned
+    /// commands, which die with their widget's reachability). Their
+    /// bindings dispatch after the app's widgets decline the input.</summary>
+    public required CommandSet AppCommands { get; init; }
+
     public SruiApp App => Hosted.App;
 }
