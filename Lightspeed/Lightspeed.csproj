@@ -18,15 +18,16 @@
     <ProjectReference Include="..\..\srui\Srui.Net\Srui.Net.csproj" />
   </ItemGroup>
 
-  <!-- Native dependencies staged by srui's native/build-native.ps1.
-       Window and speech only until the media player arrives; cosmos.dll
-       and phonon.dll join when Srui.Audio does. -->
+  <!-- Native dependencies staged by srui's native/build-native.ps1:
+       window, speech, and the media player's audio stack. -->
   <PropertyGroup>
     <SruiNativeDir>..\..\srui\native\out\</SruiNativeDir>
   </PropertyGroup>
   <ItemGroup>
     <None Include="$(SruiNativeDir)prism.dll" CopyToOutputDirectory="PreserveNewest" />
     <None Include="$(SruiNativeDir)SDL3.dll" CopyToOutputDirectory="PreserveNewest" />
+    <None Include="$(SruiNativeDir)cosmos.dll" CopyToOutputDirectory="PreserveNewest" />
+    <None Include="$(SruiNativeDir)phonon.dll" CopyToOutputDirectory="PreserveNewest" />
   </ItemGroup>
 
 </Project>
