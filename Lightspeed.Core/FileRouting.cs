@@ -2,16 +2,6 @@ using System.Text.Json.Serialization;
 
 namespace Lightspeed.Core;
 
-/// <summary>Routing-level program metadata: what the launcher lists and
-/// what the router matches extensions against. How a program actually
-/// starts lives with the host, not here.</summary>
-public sealed record ProgramInfo(
-    string Name,
-    bool UserVisible,
-    bool Closable,
-    bool OpensFolders,
-    IReadOnlyList<string> FileExtensions);
-
 /// <summary>Where a path should open. <c>Internal</c> spawns a
 /// Lightspeed program, <c>External</c> launches an executable with the
 /// path as its argument, <c>RunExecutable</c> runs the path itself, and
@@ -41,6 +31,27 @@ public interface IFileOpener
 /// the executable path that both launches it and identifies it when the
 /// choice is remembered.</summary>
 public sealed record ShellHandler(string Name, string Exe);
+
+/// <summary>A do-nothing opener: the bootstrap placeholder until the
+/// Windows implementation lands in Lightspeed.Files, and a base for
+/// test fakes.</summary>
+public sealed class NullFileOpener : IFileOpener
+{
+    public void OpenWithExe(string path, string exe)
+    {
+    }
+
+    public void OpenWithSystemDefault(string path)
+    {
+    }
+
+    public void OpenWithSystemDialog(string path)
+    {
+    }
+
+    public IReadOnlyList<ShellHandler> EnumerateHandlers(string extension) =>
+        Array.Empty<ShellHandler>();
+}
 
 /// <summary>Extensions whose content is the program: activating one
 /// runs it rather than opening it in something. PowerShell scripts are
@@ -75,13 +86,13 @@ public static class Executables
 /// </summary>
 public sealed class FileRouter
 {
-    private readonly IReadOnlyList<ProgramInfo> _programs;
+    private readonly IReadOnlyList<ProgramDefinition> _programs;
     private readonly Dictionary<string, SavedOpener> _overrides =
         new(StringComparer.OrdinalIgnoreCase);
 
-    public FileRouter(IReadOnlyList<ProgramInfo> programs) => _programs = programs;
+    public FileRouter(IReadOnlyList<ProgramDefinition> programs) => _programs = programs;
 
-    public IReadOnlyList<ProgramInfo> Programs => _programs;
+    public IReadOnlyList<ProgramDefinition> Programs => _programs;
 
     public OpenRoute? Resolve(string path, bool isDirectory)
     {
@@ -100,8 +111,7 @@ public sealed class FileRouter
                 return route;
         }
 
-        var program = _programs.FirstOrDefault(p =>
-            p.FileExtensions.Contains(extension, StringComparer.OrdinalIgnoreCase));
+        var program = _programs.FirstOrDefault(p => p.CanOpen(extension));
         if (program is not null)
             return new OpenRoute.Internal(program.Name);
 

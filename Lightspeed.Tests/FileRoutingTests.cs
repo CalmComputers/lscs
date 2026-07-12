@@ -5,13 +5,19 @@ namespace Lightspeed.Tests;
 
 public sealed class FileRoutingTests
 {
-    private static readonly ProgramInfo Editor = new(
-        "Editor", UserVisible: true, Closable: true, OpensFolders: false,
-        FileExtensions: new[] { "txt", "md" });
+    private static readonly ProgramDefinition Editor = new()
+    {
+        Name = "Editor",
+        Capabilities = new Capability[] { new Capability.OpensFiles("txt", "md") },
+        Build = _ => { },
+    };
 
-    private static readonly ProgramInfo Explorer = new(
-        "Explorer", UserVisible: true, Closable: true, OpensFolders: true,
-        FileExtensions: Array.Empty<string>());
+    private static readonly ProgramDefinition Explorer = new()
+    {
+        Name = "Explorer",
+        Capabilities = new Capability[] { new Capability.OpensFolders() },
+        Build = _ => { },
+    };
 
     private static FileRouter NewRouter() => new(new[] { Editor, Explorer });
 
