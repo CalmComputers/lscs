@@ -19,6 +19,7 @@
     <ProjectReference Include="..\Lightspeed.Explorer\Lightspeed.Explorer.csproj" />
     <ProjectReference Include="..\Lightspeed.Files\Lightspeed.Files.csproj" />
     <ProjectReference Include="..\Lightspeed.Home\Lightspeed.Home.csproj" />
+    <ProjectReference Include="..\Lightspeed.MediaPlayer\Lightspeed.MediaPlayer.csproj" />
   </ItemGroup>
 
 </Project>

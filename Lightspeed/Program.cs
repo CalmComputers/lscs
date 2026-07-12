@@ -6,6 +6,7 @@ using Lightspeed.Editor;
 using Lightspeed.Explorer;
 using Lightspeed.Files;
 using Lightspeed.Home;
+using Lightspeed.MediaPlayer;
 using Srui;
 
 using var index = new FileIndexService();
@@ -19,6 +20,7 @@ var shell = new Shell(
         HomeProgram.Create(index),
         ExplorerProgram.Create(index),
         EditorProgram.Create(index),
+        MediaPlayerProgram.Create(index),
     },
     SettingsStore.ForUser(),
     new WindowsFileOpener());

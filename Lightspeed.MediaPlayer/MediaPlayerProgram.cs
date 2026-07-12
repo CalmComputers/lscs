@@ -1,0 +1,1112 @@
+using Lightspeed.Core;
+using Lightspeed.Files;
+using Srui;
+using Srui.Audio;
+
+namespace Lightspeed.MediaPlayer;
+
+/// <summary>
+/// Media Player — playlists over one merged timeline. Behavior is
+/// specified by docs/media-player-spec.md (transcribed from the Rust
+/// implementation); announcement strings there are exact.
+/// </summary>
+public static class MediaPlayerProgram
+{
+    public const string ProgramName = "Media Player";
+
+    public static ProgramDefinition Create(FileIndexService index) => new()
+    {
+        Name = ProgramName,
+        Capabilities = new Capability[]
+        {
+            new Capability.OpensFiles(AudioFiles.Claimed),
+            new Capability.OpensFolders(),
+            new Capability.ContributesSearch(shell => new PlaylistSearchProvider(shell.Settings)),
+        },
+        Build = context => _ = new PlayerInstance(context, index),
+    };
+}
+
+/// <summary>The step list: its label is the live position display,
+/// renamed silently from the ticker so speech only carries it on
+/// focus and announcements.</summary>
+internal sealed class StepList : ListBox
+{
+    public StepList(IWidgetContainer parent)
+        : base(parent, "Seek Step", SeekStep.All.Select(s => s.Label).ToArray())
+    {
+    }
+
+    public void SetLabel(string label) => SetNameSilently(label);
+
+    public void JumpTo(int index) => SelectSilently(index);
+}
+
+/// <summary>Play/Pause button whose name follows playback state
+/// silently — the transport announcements carry the news.</summary>
+internal sealed class TransportButton : Button
+{
+    public TransportButton(IWidgetContainer parent) : base(parent, "Play")
+    {
+    }
+
+    public void SetLabel(string label) => SetNameSilently(label);
+}
+
+internal sealed class PlayerInstance
+{
+    private readonly ProgramContext _context;
+    private readonly FileIndexService _index;
+    private readonly MediaPlayerSettings _settings;
+
+    private readonly List<PlaylistEntry> _entries = new();
+    private int _currentTrack;
+    private bool _playing;
+    private bool _holdAtEnd;
+    private int _volume;
+    private string? _playlistId;
+    private List<FxDef> _fxChain = new();
+    private readonly List<string> _pendingSpeech = new();
+    private ulong _lastSaveMs;
+
+    private Sound? _sound;
+    private string? _loadedPath;
+
+    private readonly TransportButton _playButton;
+    private readonly Slider _volumeSlider;
+    private readonly StepList _stepList;
+    private readonly ListBox<TrackItem> _tracks;
+    private readonly ListBox<FxItem> _fxList;
+
+    private Shell Shell => _context.Shell;
+    private SruiApp App => _context.App;
+
+    internal SruiApp AppForDialogs => App;
+
+    public PlayerInstance(ProgramContext context, FileIndexService index)
+    {
+        _context = context;
+        _index = index;
+        _settings = context.Shell.Settings.Get(
+            "media-player", MediaPlayerJsonContext.Default.MediaPlayerSettings);
+        _volume = Math.Clamp(_settings.Volume, 0, 100);
+        _settings.SavePositionFilesIndex = Math.Clamp(
+            _settings.SavePositionFilesIndex, 0, FilePositionOptions.Length - 1);
+
+        _playButton = new TransportButton(App);
+        _playButton.Activated += TogglePlayPause;
+        _volumeSlider = new Slider(App, "Volume", _volume, 0, 100, smallStep: 1,
+            largeStep: 10, unit: "%");
+        _volumeSlider.Changed += () =>
+        {
+            _volume = _volumeSlider.Value;
+            if (_sound is { IsLoaded: true } sound)
+                sound.BaseVolume = _volume / 100f;
+        };
+        _stepList = new StepList(App);
+        _tracks = new ListBox<TrackItem>(App, "Playlist", Array.Empty<TrackItem>(),
+            numbered: true, activateItems: true);
+        _tracks.Activated += () =>
+        {
+            if (_tracks.SelectedItem is { } item)
+            {
+                StartTrack(item.Index);
+                Speak($"Playing {CurrentTrackName}");
+            }
+        };
+        _fxList = new ListBox<FxItem>(App, "Effects", Array.Empty<FxItem>(),
+            numbered: true, activateItems: true);
+        _fxList.Activated += () =>
+        {
+            if (_fxList.SelectedItem is { } item)
+                PlayerDialogs.PushFxEdit(this, item.Index);
+        };
+
+        BuildCommands();
+
+        var ticker = App.StartTicker(100);
+        ticker.Tick += OnTick;
+        context.Hosted.Closed += () =>
+        {
+            SavePosition();
+            SaveAll();
+            _sound?.Dispose();
+            _sound = null;
+        };
+
+        LoadArgument(context.Argument);
+        RefreshTracks();
+        RefreshFxList();
+        UpdateTaskName();
+    }
+
+    // ── Argument loading ──
+
+    private void LoadArgument(object? argument)
+    {
+        if (argument is not string target || target.Length == 0)
+            return;
+        if (Directory.Exists(target))
+        {
+            LoadFolder(target);
+            StartRestored();
+        }
+        else if (File.Exists(target))
+        {
+            LoadPath(target);
+            StartRestored();
+        }
+        else if (_settings.SavedPlaylists.ContainsKey(target))
+        {
+            LoadSavedPlaylist(target);
+        }
+        else
+        {
+            _pendingSpeech.Add($"No saved playlist named {target}");
+        }
+    }
+
+    /// <summary>The initial-spawn start: begin at the restored track
+    /// and apply the restored offset once audio is up.</summary>
+    private void StartRestored()
+    {
+        if (_entries.Count == 0)
+            return;
+        StartTrack(_currentTrack);
+        ApplyRestoredPosition();
+    }
+
+    // ── Playlist loading ──
+
+    private void LoadPath(string path)
+    {
+        if (AudioFiles.IsZeroByte(path))
+        {
+            _pendingSpeech.Add($"{Path.GetFileName(path)} is 0 bytes");
+            return;
+        }
+        var extension = Executables.ExtensionOf(path);
+        if (extension == "m4b")
+        {
+            ClearPlaylist();
+            AddM4b(path);
+            _playlistId = path;
+            RestorePosition();
+        }
+        else if (extension is "m3u" or "m3u8")
+        {
+            LoadM3u(path);
+        }
+        else
+        {
+            AddAudioFile(path);
+            _playlistId = path;
+            RestorePosition();
+        }
+    }
+
+    private void LoadFolder(string directory)
+    {
+        ClearPlaylist();
+        foreach (var file in AudioFiles.CollectAudioFiles(directory))
+            AddEntryFor(file);
+        _playlistId = directory;
+        RestorePosition();
+    }
+
+    private void LoadM3u(string path)
+    {
+        string content;
+        try
+        {
+            content = File.ReadAllText(path);
+        }
+        catch (Exception e) when (e is IOException or UnauthorizedAccessException)
+        {
+            return;
+        }
+        ClearPlaylist();
+        _playlistId = Path.GetFileNameWithoutExtension(path);
+        foreach (var raw in content.Split('\n'))
+        {
+            var line = raw.Trim();
+            if (line.Length == 0 || line.StartsWith('#'))
+                continue;
+            if (File.Exists(line) && !AudioFiles.IsZeroByte(line))
+                AddEntryFor(line);
+        }
+        RestorePosition();
+    }
+
+    /// <summary>Adds a path (m4b expands to chapters).</summary>
+    internal void AddEntryFor(string path)
+    {
+        if (Executables.ExtensionOf(path) == "m4b")
+            AddM4b(path);
+        else
+            AddAudioFile(path);
+    }
+
+    private void AddAudioFile(string path)
+    {
+        var duration = ProbeDurationMs(path);
+        _entries.Add(new PlaylistEntry(path, Path.GetFileName(path), 0, duration));
+    }
+
+    private static ulong ProbeDurationMs(string path)
+    {
+        var native = Sound.ProbeDurationMs(path);
+        return native > 0 ? native : MediaFoundationAudioSource.ProbeDurationMs(path);
+    }
+
+    private void AddM4b(string path)
+    {
+        M4bMetadata meta;
+        try
+        {
+            meta = M4bChapters.ExtractMetadata(path);
+        }
+        catch (Exception e) when (e is IOException or UnauthorizedAccessException)
+        {
+            _pendingSpeech.Add(
+                $"Could not read chapters for {Path.GetFileName(path)}: {e.Message}");
+            AddAudioFile(path);
+            return;
+        }
+        if (meta.Chapters.Count == 0)
+        {
+            _entries.Add(new PlaylistEntry(
+                path, Path.GetFileName(path), 0, meta.TotalDurationMs));
+            return;
+        }
+        for (var i = 0; i < meta.Chapters.Count; i++)
+        {
+            var chapter = meta.Chapters[i];
+            var duration = chapter.DurationMs > 0
+                ? chapter.DurationMs
+                : i == meta.Chapters.Count - 1
+                    ? meta.TotalDurationMs - chapter.StartMs
+                    : 0;
+            _entries.Add(new PlaylistEntry(path, chapter.Title, chapter.StartMs, duration));
+        }
+    }
+
+    private void ClearPlaylist()
+    {
+        _playing = false;
+        _entries.Clear();
+        _currentTrack = 0;
+        _fxChain.Clear();
+    }
+
+    internal void LoadSavedPlaylist(string name)
+    {
+        if (!_settings.SavedPlaylists.TryGetValue(name, out var entries))
+        {
+            Speak($"Failed to load {name}");
+            return;
+        }
+        ClearPlaylist();
+        _playlistId = name;
+        _entries.AddRange(entries);
+        _fxChain = _settings.PlaylistFxChains.TryGetValue(name, out var chain)
+            ? new List<FxDef>(chain)
+            : new List<FxDef>();
+        RefreshTracks();
+        RefreshFxList();
+        if (_entries.Count == 0)
+        {
+            Speak($"Playlist {name} is empty");
+            return;
+        }
+        RestorePosition();
+        StartTrack(_currentTrack);
+        ApplyRestoredPosition();
+        Speak($"Playing {CurrentTrackName}");
+        UpdateTaskName();
+    }
+
+    private bool IsChaptered =>
+        _entries.Count > 1 && _entries.All(e =>
+            string.Equals(e.Path, _entries[0].Path, StringComparison.OrdinalIgnoreCase));
+
+    // ── Audio plumbing ──
+
+    private Sound EnsureSound() => _sound ??= App.Audio.CreateSound();
+
+    /// <summary>Position the engine at an offset into an entry; the
+    /// same-file seek fast path covers chapter transitions, but a
+    /// consumed (at-end) channel reloads. Never touches _playing.</summary>
+    private void LoadOrSeek(int index, ulong offsetIntoEntry)
+    {
+        if (index >= _entries.Count)
+            return;
+        _currentTrack = index;
+        var entry = _entries[index];
+        var absolute = entry.StartMs + offsetIntoEntry;
+
+        var canSeekInPlace = _sound is { IsLoaded: true } current
+            && string.Equals(_loadedPath, entry.Path, StringComparison.OrdinalIgnoreCase)
+            && !current.AtEnd;
+        if (canSeekInPlace)
+        {
+            _sound!.PlaybackPosition = absolute;
+            return;
+        }
+
+        var sound = EnsureSound();
+        try
+        {
+            if (AudioFiles.IsNativeFormat(entry.Path))
+                sound.LoadStreamed(entry.Path);
+            else
+                sound.LoadPull(MediaFoundationAudioSource.Open(entry.Path));
+        }
+        catch (AudioException e)
+        {
+            Speak(e.Message);
+            _playing = false;
+            _loadedPath = null;
+            return;
+        }
+        _loadedPath = entry.Path;
+        sound.BaseVolume = _volume / 100f;
+        sound.PlaybackPosition = absolute;
+        ApplyFxChain();
+    }
+
+    private void StartTrack(int index)
+    {
+        if (index >= _entries.Count)
+            return;
+        _holdAtEnd = false;
+        LoadOrSeek(index, 0);
+        if (_sound is { IsLoaded: true } sound && _loadedPath is not null)
+        {
+            sound.Play();
+            _playing = true;
+        }
+        UpdateTaskName();
+        RefreshPlayButton();
+    }
+
+    internal string CurrentTrackName =>
+        _currentTrack < _entries.Count ? _entries[_currentTrack].Title : "unknown";
+
+    // ── Transport ──
+
+    internal void TogglePlayPause()
+    {
+        if (_entries.Count == 0)
+        {
+            Speak("Playlist is empty");
+            return;
+        }
+        if (_sound is not { IsLoaded: true } sound || _loadedPath is null)
+        {
+            StartTrack(_currentTrack);
+            Speak($"Playing {CurrentTrackName}");
+            return;
+        }
+        if (_playing)
+        {
+            sound.Pause();
+            _playing = false;
+            Speak("Paused");
+        }
+        else
+        {
+            sound.Play();
+            _playing = true;
+            Speak($"Playing {CurrentTrackName}");
+        }
+        RefreshPlayButton();
+    }
+
+    internal void Stop()
+    {
+        SavePosition();
+        SaveAll();
+        if (_sound is { IsLoaded: true } sound)
+            sound.Stop();
+        _loadedPath = null;
+        _playing = false;
+        Speak("Stopped");
+        RefreshPlayButton();
+    }
+
+    internal void SkipTrack(int delta)
+    {
+        if (_entries.Count == 0)
+        {
+            Speak("Playlist is empty");
+            return;
+        }
+        var target = Math.Clamp(_currentTrack + delta, 0, _entries.Count - 1);
+        if (target == _currentTrack)
+        {
+            Speak(delta > 0 ? "last track" : "first track");
+            return;
+        }
+        StartTrack(target);
+        Speak($"Playing {CurrentTrackName}");
+    }
+
+    private void CheckAutoAdvance()
+    {
+        if (!_playing || _entries.Count == 0 || _sound is not { IsLoaded: true } sound)
+            return;
+        var entry = _entries[_currentTrack];
+        var atEnd = entry.StartMs > 0 || IsChaptered
+            ? sound.PlaybackPosition >= entry.StartMs + entry.DurationMs
+            : sound.AtEnd;
+        if (!atEnd || _holdAtEnd)
+            return;
+        if (_currentTrack + 1 < _entries.Count)
+        {
+            StartTrack(_currentTrack + 1);
+            if (_settings.AnnouncePlayback)
+                Speak($"Now playing {CurrentTrackName}");
+        }
+        else
+        {
+            _playing = false;
+            sound.Pause();
+            if (_settings.AnnouncePlayback)
+                Speak("End of playlist");
+            RefreshPlayButton();
+        }
+    }
+
+    internal void AdjustVolume(int delta)
+    {
+        _volume = Math.Clamp(_volume + delta, 0, 100);
+        if (_sound is { IsLoaded: true } sound)
+            sound.BaseVolume = _volume / 100f;
+        _volumeSlider.Value = _volume;
+        Speak($"{_volume}%");
+    }
+
+    // ── The merged timeline ──
+
+    private ulong TotalDurationMs => _entries.Aggregate(0UL, (sum, e) => sum + e.DurationMs);
+
+    private ulong TrackOffsetMs(int index) =>
+        _entries.Take(index).Aggregate(0UL, (sum, e) => sum + e.DurationMs);
+
+    internal ulong GlobalPositionMs()
+    {
+        if (_sound is not { IsLoaded: true } sound || _loadedPath is null)
+            return TrackOffsetMs(_currentTrack);
+        var entry = _entries.Count > _currentTrack ? _entries[_currentTrack] : null;
+        var entryStart = entry?.StartMs ?? 0;
+        var entryDuration = entry?.DurationMs ?? 0;
+        // At end, the backend's report is unreliable; the entry's known
+        // duration stands in — this is what lets "seek back from the
+        // end" compute a sensible target.
+        var withinEntry = sound.AtEnd
+            ? entryDuration
+            : Saturating(sound.PlaybackPosition, entryStart);
+        return TrackOffsetMs(_currentTrack) + withinEntry;
+    }
+
+    private static ulong Saturating(ulong value, ulong minus) =>
+        value > minus ? value - minus : 0;
+
+    internal void SeekToGlobal(ulong positionMs)
+    {
+        if (_entries.Count == 0)
+            return;
+        var remaining = positionMs;
+        var target = _entries.Count - 1;
+        for (var i = 0; i < _entries.Count; i++)
+        {
+            if (remaining < _entries[i].DurationMs || i == _entries.Count - 1)
+            {
+                target = i;
+                break;
+            }
+            remaining -= _entries[i].DurationMs;
+        }
+        // Seeking out of auto-paused-at-end resumes playback; detect
+        // before LoadOrSeek invalidates the channel.
+        var wasAtEnd = _sound is { IsLoaded: true } current && _loadedPath is not null
+            && current.AtEnd;
+        var wasPlaying = _playing;
+        LoadOrSeek(target, remaining);
+        if ((wasPlaying || wasAtEnd) && _sound is { IsLoaded: true } sound && _loadedPath is not null)
+        {
+            sound.Play();
+            _playing = true;
+            RefreshPlayButton();
+        }
+        UpdateTaskName();
+    }
+
+    internal void Seek(bool forward)
+    {
+        if (_entries.Count == 0)
+        {
+            Speak("Playlist is empty");
+            return;
+        }
+        var step = SeekStep.All[_stepList.SelectedIndex];
+        switch (step)
+        {
+            case SeekStep.Files(var count):
+                SkipTrack(forward ? count : -count);
+                return;
+            case SeekStep.BeginningOrEnd:
+            {
+                var trackOffset = TrackOffsetMs(_currentTrack);
+                ulong target;
+                if (forward)
+                {
+                    _holdAtEnd = true;
+                    var duration = _entries[_currentTrack].DurationMs;
+                    target = trackOffset + Saturating(duration, 1);
+                }
+                else
+                {
+                    _holdAtEnd = false;
+                    target = trackOffset;
+                }
+                SeekToGlobal(target);
+                break;
+            }
+            case SeekStep.Time(var ms, _):
+            {
+                _holdAtEnd = false;
+                var position = (long)GlobalPositionMs() + (forward ? (long)ms : -(long)ms);
+                var total = TotalDurationMs;
+                SeekToGlobal((ulong)Math.Clamp(position, 0, (long)total));
+                break;
+            }
+        }
+        Speak($"{PlayerFormat.Duration(GlobalPositionMs())} of {PlayerFormat.Duration(TotalDurationMs)}");
+    }
+
+    internal void ChangeSeekStep(int direction)
+    {
+        var target = Math.Clamp(
+            _stepList.SelectedIndex + direction, 0, SeekStep.All.Count - 1);
+        _stepList.JumpTo(target);
+        Speak(SeekStep.All[target].Label);
+    }
+
+    internal void AnnouncePosition()
+    {
+        if (_entries.Count == 0)
+        {
+            Speak("No audio loaded");
+            return;
+        }
+        Speak($"{PlayerFormat.Duration(GlobalPositionMs())} of {PlayerFormat.Duration(TotalDurationMs)}");
+    }
+
+    // ── Position persistence ──
+
+    internal static readonly string[] FilePositionOptions =
+    {
+        "Never", "Always", "Longer than 1 minute", "Longer than 5 minutes",
+        "Longer than 10 minutes", "Longer than 30 minutes", "Longer than 1 hour",
+    };
+
+    private static readonly ulong[] FilePositionThresholdsMs =
+    {
+        0, 0, 60_000, 300_000, 600_000, 1_800_000, 3_600_000,
+    };
+
+    private static bool IsFilePathId(string id) =>
+        id.Contains('/') || id.Contains('\\') || id.Contains('.');
+
+    internal void SavePosition()
+    {
+        if (_playlistId is not { } id || _entries.Count == 0)
+            return;
+        var isFile = IsFilePathId(id);
+        if (isFile)
+        {
+            if (_settings.SavePositionFilesIndex == 0)
+                return;
+            var threshold = FilePositionThresholdsMs[_settings.SavePositionFilesIndex];
+            if (TotalDurationMs < threshold)
+                return;
+        }
+        else if (!_settings.SavePositionPlaylists)
+        {
+            return;
+        }
+
+        var remaining = GlobalPositionMs();
+        var track = 0;
+        for (var i = 0; i < _entries.Count; i++)
+        {
+            if (remaining < _entries[i].DurationMs || i == _entries.Count - 1)
+            {
+                track = i;
+                break;
+            }
+            remaining -= _entries[i].DurationMs;
+        }
+        var saved = new SavedPosition(track, remaining);
+        if (isFile)
+            _settings.FilePositions[id] = saved;
+        else
+            _settings.PlaylistPositions[id] = saved;
+    }
+
+    private void RestorePosition()
+    {
+        if (_playlistId is not { } id)
+            return;
+        var store = IsFilePathId(id) ? _settings.FilePositions : _settings.PlaylistPositions;
+        if (store.TryGetValue(id, out var saved) && saved.Track < _entries.Count)
+            _currentTrack = saved.Track;
+    }
+
+    private void ApplyRestoredPosition()
+    {
+        if (_playlistId is not { } id || _sound is not { IsLoaded: true } sound
+            || _loadedPath is null)
+            return;
+        var store = IsFilePathId(id) ? _settings.FilePositions : _settings.PlaylistPositions;
+        if (!store.TryGetValue(id, out var saved) || _currentTrack >= _entries.Count)
+            return;
+        sound.PlaybackPosition = _entries[_currentTrack].StartMs + saved.PositionMs;
+    }
+
+    internal void SaveAll()
+    {
+        _settings.Volume = _volume;
+        if (_playlistId is { } id)
+        {
+            if (_fxChain.Count > 0)
+                _settings.PlaylistFxChains[id] = new List<FxDef>(_fxChain);
+            else
+                _settings.PlaylistFxChains.Remove(id);
+        }
+        Shell.Settings.Save("media-player",
+            MediaPlayerJsonContext.Default.MediaPlayerSettings);
+    }
+
+    // ── FX ──
+
+    internal IReadOnlyList<FxDef> FxChain => _fxChain;
+    internal MediaPlayerSettings Settings => _settings;
+
+    internal void ApplyFxChain()
+    {
+        if (_sound is { IsLoaded: true } sound && _loadedPath is not null)
+            sound.SetFxChain(_fxChain.Count == 0
+                ? null
+                : _fxChain.Select(fx => fx.ToSoundEffect()).ToList());
+    }
+
+    internal void SetFxAt(int index, FxDef def)
+    {
+        if (index >= _fxChain.Count)
+            return;
+        _fxChain[index] = def;
+        ApplyFxChain();
+        SaveAll();
+        RefreshFxList();
+    }
+
+    internal void AddEffect()
+    {
+        // The transparent default band: 20 Hz, 0 dB — inaudible
+        // whatever Q later does to it.
+        var fresh = new FxDef { Kind = FxKind.Band, Frequency = 20, GainDb = 0, Q = 1 };
+        _fxChain.Add(fresh);
+        ApplyFxChain();
+        SaveAll();
+        RefreshFxList();
+        _fxList.SelectedIndex = _fxChain.Count - 1;
+        PlayerDialogs.PushFxEdit(this, _fxChain.Count - 1);
+    }
+
+    internal void RemoveSelectedEffect()
+    {
+        var index = _fxList.SelectedIndex;
+        if (index < 0 || index >= _fxChain.Count)
+            return;
+        var label = _fxChain[index].Label;
+        _fxChain.RemoveAt(index);
+        ApplyFxChain();
+        SaveAll();
+        RefreshFxList();
+        Speak($"Removed {label}");
+    }
+
+    internal void LoadFxPreset(string name)
+    {
+        if (!_settings.SavedFxPresets.TryGetValue(name, out var chain))
+            return;
+        _fxChain = new List<FxDef>(chain);
+        ApplyFxChain();
+        SaveAll();
+        RefreshFxList();
+        var count = _fxChain.Count;
+        Speak($"Loaded {name}, {count} {(count == 1 ? "effect" : "effects")}");
+    }
+
+    internal void SaveFxPreset(string name)
+    {
+        _settings.SavedFxPresets[name] = new List<FxDef>(_fxChain);
+        SaveAll();
+        RefreshCommands();
+        Speak($"Saved {name}");
+    }
+
+    internal void DeleteFxPreset(string name)
+    {
+        _settings.SavedFxPresets.Remove(name);
+        SaveAll();
+        RefreshCommands();
+        Speak($"Deleted {name}");
+    }
+
+    internal void SavePlaylistAs(string name)
+    {
+        _settings.SavedPlaylists[name] = new List<PlaylistEntry>(_entries);
+        _playlistId = name;
+        SaveAll();
+        RefreshCommands();
+        Speak($"Saved {name}");
+    }
+
+    private bool OnFxList => ReferenceEquals(App.FocusedWidget, _fxList);
+
+    private const string FxListGateMessage =
+        "These commands can only be used from the effects list.";
+
+    // ── Files ──
+
+    internal void AddFiles()
+    {
+        var music = Environment.GetFolderPath(Environment.SpecialFolder.MyMusic);
+        var start = music.Length > 0 && Directory.Exists(music) ? music : @"C:\";
+        FileDialogs.PushOpenFile(App, _index, start, picked =>
+        {
+            if (picked is null)
+                return;
+            if (AudioFiles.IsZeroByte(picked))
+            {
+                Speak($"{Path.GetFileName(picked)} is 0 bytes");
+                return;
+            }
+            var wasEmpty = _entries.Count == 0;
+            AddEntryFor(picked);
+            RefreshTracks();
+            if (wasEmpty && _entries.Count > 0)
+            {
+                _playlistId ??= picked;
+                StartTrack(0);
+                Speak($"Playing {CurrentTrackName}");
+            }
+            else
+            {
+                Speak("Added to playlist");
+            }
+        });
+    }
+
+    // ── UI upkeep ──
+
+    private void OnTick()
+    {
+        if (App.IsForeground && _pendingSpeech.Count > 0)
+        {
+            foreach (var line in _pendingSpeech)
+                App.Announce(line);
+            _pendingSpeech.Clear();
+        }
+        CheckAutoAdvance();
+        if (_playing && App.Now - _lastSaveMs >= 30_000)
+        {
+            SavePosition();
+            SaveAll();
+            _lastSaveMs = App.Now;
+        }
+        _stepList.SetLabel(_entries.Count == 0
+            ? "Seek Step"
+            : $"{PlayerFormat.Duration(GlobalPositionMs())} of {PlayerFormat.Duration(TotalDurationMs)}");
+    }
+
+    private void Speak(string text)
+    {
+        if (App.IsForeground)
+            App.Announce(text);
+        else
+            _pendingSpeech.Add(text);
+    }
+
+    private void RefreshPlayButton() => _playButton.SetLabel(_playing ? "Pause" : "Play");
+
+    internal void RefreshTracks()
+    {
+        _tracks.Items = _entries
+            .Select((_, i) => new TrackItem(this, i))
+            .ToList();
+        UpdateTaskName();
+        RefreshCommands();
+    }
+
+    internal void RefreshFxList()
+    {
+        var phonon = App.Audio.IsHrtfAvailable;
+        _fxList.Items = _fxChain
+            .Select((_, i) => new FxItem(this, i, phonon))
+            .ToList();
+    }
+
+    private void UpdateTaskName() => _context.Hosted.Name = _entries.Count == 0
+        ? MediaPlayerProgram.ProgramName
+        : $"{CurrentTrackName}, {MediaPlayerProgram.ProgramName}";
+
+    private sealed class TrackItem : IListItem
+    {
+        private readonly PlayerInstance _player;
+        public int Index { get; }
+
+        public TrackItem(PlayerInstance player, int index)
+        {
+            _player = player;
+            Index = index;
+        }
+
+        public string Text
+        {
+            get
+            {
+                var entry = _player._entries[Index];
+                return Index == _player._currentTrack && _player._playing
+                    ? $"{entry.Title} (playing)"
+                    : entry.Title;
+            }
+        }
+    }
+
+    private sealed class FxItem : IListItem
+    {
+        private readonly PlayerInstance _player;
+        private readonly bool _phonon;
+        public int Index { get; }
+
+        public FxItem(PlayerInstance player, int index, bool phonon)
+        {
+            _player = player;
+            Index = index;
+            _phonon = phonon;
+        }
+
+        public string Text
+        {
+            get
+            {
+                var fx = _player._fxChain[Index];
+                return fx.NeedsPhonon && !_phonon
+                    ? $"(nonfunctional) {fx.Summary}"
+                    : fx.Summary;
+            }
+        }
+    }
+
+    // ── Commands ──
+
+    private void BuildCommands() => RefreshCommands();
+
+    private void RefreshCommands()
+    {
+        var commands = _context.AppCommands;
+        commands.Clear();
+        commands.Add(new Command
+        {
+            Name = "Play / Pause",
+            Description = "Toggle playback",
+            Binding = KeyCombo.WithCtrl(Key.Char('p')),
+            ExtraBindings = new[] { KeyCombo.Plain(Key.MediaPlayPause) },
+            Execute = TogglePlayPause,
+        });
+        commands.Add(new Command
+        {
+            Name = "Stop",
+            Description = "Stop playback",
+            Binding = KeyCombo.CtrlShift(Key.Char('x')),
+            ExtraBindings = new[] { KeyCombo.Plain(Key.MediaStop) },
+            Execute = Stop,
+        });
+        commands.Add(new Command
+        {
+            Name = "Announce Position",
+            Description = "Speak current position",
+            Binding = KeyCombo.CtrlShift(Key.Char('a')),
+            Execute = AnnouncePosition,
+        });
+        commands.Add(new Command
+        {
+            Name = "Seek Forward",
+            Description = "Seek forward by current step",
+            Binding = KeyCombo.WithCtrl(Key.Right),
+            Execute = () => Seek(forward: true),
+        });
+        commands.Add(new Command
+        {
+            Name = "Seek Backward",
+            Description = "Seek backward by current step",
+            Binding = KeyCombo.WithCtrl(Key.Left),
+            Execute = () => Seek(forward: false),
+        });
+        commands.Add(new Command
+        {
+            Name = "Increase Seek Step",
+            Description = "Use a larger seek step",
+            Binding = KeyCombo.WithCtrl(Key.Up),
+            Execute = () => ChangeSeekStep(1),
+        });
+        commands.Add(new Command
+        {
+            Name = "Decrease Seek Step",
+            Description = "Use a smaller seek step",
+            Binding = KeyCombo.WithCtrl(Key.Down),
+            Execute = () => ChangeSeekStep(-1),
+        });
+        commands.Add(new Command
+        {
+            Name = "Next Track",
+            Description = "Jump to next track",
+            Binding = KeyCombo.CtrlShift(Key.Right),
+            ExtraBindings = new[] { KeyCombo.Plain(Key.MediaNextTrack) },
+            Execute = () => SkipTrack(1),
+        });
+        commands.Add(new Command
+        {
+            Name = "Previous Track",
+            Description = "Jump to previous track",
+            Binding = KeyCombo.CtrlShift(Key.Left),
+            ExtraBindings = new[] { KeyCombo.Plain(Key.MediaPreviousTrack) },
+            Execute = () => SkipTrack(-1),
+        });
+        commands.Add(new Command
+        {
+            Name = "Volume Up",
+            Description = "Increase volume by 10%",
+            Binding = KeyCombo.CtrlShift(Key.Up),
+            Execute = () => AdjustVolume(10),
+        });
+        commands.Add(new Command
+        {
+            Name = "Volume Down",
+            Description = "Decrease volume by 10%",
+            Binding = KeyCombo.CtrlShift(Key.Down),
+            Execute = () => AdjustVolume(-10),
+        });
+        commands.Add(new Command
+        {
+            Name = "Add Files",
+            Description = "Open a file to add",
+            Binding = KeyCombo.WithCtrl(Key.Char('o')),
+            Execute = AddFiles,
+        });
+        commands.Add(new Command
+        {
+            Name = "Save Playlist",
+            Description = "Save current playlist",
+            Binding = KeyCombo.WithCtrl(Key.Char('s')),
+            Enabled = () => _entries.Count > 0,
+            Execute = () => PlayerDialogs.PushSavePlaylist(this),
+        });
+        commands.Add(new Command
+        {
+            Name = "Add Effect",
+            Description = "Append a new effect to the chain",
+            Binding = KeyCombo.WithCtrl(Key.Char('e')),
+            Execute = AddEffect,
+        });
+        commands.Add(new Command
+        {
+            Name = "Edit Effect",
+            Description = "Edit the selected effect",
+            Enabled = () => _fxChain.Count > 0,
+            Execute = () =>
+            {
+                if (!OnFxList)
+                    Speak(FxListGateMessage);
+                else if (_fxList.SelectedIndex >= 0 && _fxList.SelectedIndex < _fxChain.Count)
+                {
+                    var index = _fxList.SelectedIndex;
+                    PlayerDialogs.PushFxEdit(this, index);
+                }
+            },
+        });
+        commands.Add(new Command
+        {
+            Name = "Remove Effect",
+            Description = "Remove the selected effect",
+            Enabled = () => _fxChain.Count > 0,
+            Execute = () =>
+            {
+                if (!OnFxList)
+                    Speak(FxListGateMessage);
+                else
+                    RemoveSelectedEffect();
+            },
+        });
+        commands.Add(new Command
+        {
+            Name = "Save FX Preset",
+            Description = "Save the current FX chain as a preset",
+            Enabled = () => _fxChain.Count > 0,
+            Execute = () =>
+            {
+                if (!OnFxList)
+                    Speak(FxListGateMessage);
+                else
+                    PlayerDialogs.PushSaveFxPreset(this);
+            },
+        });
+        commands.Add(new Command
+        {
+            Name = "Settings",
+            Description = "Open media player settings",
+            Execute = () => PlayerDialogs.PushSettings(this),
+        });
+
+        foreach (var name in SortedNames(_settings.SavedPlaylists.Keys))
+        {
+            var captured = name;
+            commands.Add(new Command
+            {
+                Name = $"Playlist: {captured}",
+                Description = $"Resume {captured}",
+                Execute = () => LoadSavedPlaylist(captured),
+            });
+        }
+        foreach (var name in SortedNames(_settings.SavedFxPresets.Keys))
+        {
+            var captured = name;
+            commands.Add(new Command
+            {
+                Name = $"FX Preset: {captured}",
+                Description = $"Load {captured}",
+                Execute = () => LoadFxPreset(captured),
+            });
+            commands.Add(new Command
+            {
+                Name = $"Delete FX Preset: {captured}",
+                Description = $"Delete {captured}",
+                Execute = () =>
+                {
+                    if (!OnFxList)
+                        Speak(FxListGateMessage);
+                    else
+                        DeleteFxPreset(captured);
+                },
+            });
+        }
+    }
+
+    private static IEnumerable<string> SortedNames(IEnumerable<string> names) =>
+        names.OrderBy(n => n, StringComparer.OrdinalIgnoreCase);
+}
