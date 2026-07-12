@@ -34,29 +34,33 @@ The store is deliberately paranoid, because settings are the one place data loss
 - File routing: one entry point that resolves how to open a path — per-extension user override, then program registry by extension, then the executable-extension rule (run it), then the Open With chooser. The chooser lists internal programs, recommended external handlers from the Windows shell, and the system Open With dialog as fallback, with an "always use for this extension" checkbox that writes the override.
 - Search engine: providers (learned, programs, recent, frequent, filesystem, plus program-contributed ones such as saved playlists) gather items for a query, each pre-scored and carrying its actions as data. Synchronous providers run on the app thread; the filesystem provider streams generation-tagged batches from a worker (Channel&lt;T&gt;), stale generations dropped at the pool boundary, cancellation on every query change. The pool dedupes by item identity with provider precedence and only ever sorts on the app thread. SearchSession wraps query state, the pool, live streams, and the cursor-diff announcements that keep speech tracking incoming batches without yanking the cursor.
 
-# 5. File Index
+# 5. Program Contract
+
+A program registers a ProgramDefinition: its name, launcher visibility, lifecycle flags (closable, single-instance), a factory that builds its widget tree into a freshly hosted app, and a list of capabilities — declarative "I can do x" records the rest of the system queries. Opening files with given extensions and opening folders are the first capability kinds; contributing search providers, handling media, and answering global commands arrive as new derived records without touching the contract. The Shell owns the registry, the running instances, and the shared services (settings, recency, router, OS opener); programs reach all of it through the ProgramContext their factory receives. Spawning a single-instance program that is already running activates it and delivers the launch argument to its mailbox; a new instance gets the argument in its context.
+
+# 6. File Index
 
 A background service owning an in-RAM name index per volume: initial parallel enumeration, then FileSystemWatcher incremental maintenance, with periodic re-walk as fallback when watching fails. It answers substring/fuzzy search, path existence, and directory listing for the browser, and takes synchronous write-through from file operations so the UI never waits on the watcher. Deletions tombstone rather than restructure, compacted by occasional rebuild. Nothing is persisted; the index rebuilds each launch and announces readiness through speech.
 
-# 6. Programs
+# 7. Programs
 
 - Home: the shell root (never closable). A search field over the merged provider pool, a programs list, and a tasks list for switching. Activating a result dispatches its action, teaches the query-to-item association, and clears the search.
 - Explorer: the directory pane plus the shared browser command set (marks, clipboard file ops, rename, new folder, delete, sort, in-folder search), persisted last folder.
 - Editor: an EditBox-backed text editor with find (persistent query, wrap-around, spoken match context), the shared Open/Save dialogs, and an unsaved-changes close blocker.
 - Media Player: playlists from files, folders, M3U, and chaptered M4B; one merged timeline across entries with seek steps from seconds to files; resume positions per playlist and per file with a duration threshold; saved playlists surfaced to Home's search; per-playlist FX chains with named presets; and — new relative to the Rust version — playback rate for audiobooks, since Srui.Audio already has the mechanism.
 
-# 7. Audio Work in SRUI
+# 8. Audio Work in SRUI
 
 Media playback needs land in Srui.Audio (in the srui repository), not here, so any SRUI consumer gets them: streaming playback for long files, decoding beyond cosmos's wav/flac/mp3/vorbis/opus (AAC, M4A/M4B, ALAC) via Windows Media Foundation bridged in as a data source, a device-free duration probe for playlist metadata, and M4B chapter extraction (Nero and QuickTime text-track forms) as pure managed parsing. Media Foundation under Native AOT (ComWrappers) is verified early; if it proves intractable, the fallback is native decoders in cosmos.
 
-# 8. Conventions
+# 9. Conventions
 
 - Deletes go through the recycle bin (IFileOperation); permanent delete is an explicit, separately-confirmed variant.
 - The 10 KiB utterance cap (long text becomes "N characters") and silence-on-keydown responsiveness behavior are kept if Prism/SRUI does not already provide them — verify before reimplementing.
 - Native AOT is a supported target from the start; every dependency choice is checked against it.
 - Docs are prose with numbered headings and no history; commits are small and frequent.
 
-# 9. Roadmap
+# 10. Roadmap
 
 1. Scaffolding, settings store, recency and routing services — headless, test-first.
 2. The shell: host executable on MultiAppHost, Home skeleton, program registry, task switching.
