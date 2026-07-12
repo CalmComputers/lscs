@@ -13,7 +13,14 @@ public sealed class Shell
 {
     public MultiAppHost Host { get; }
     public IReadOnlyList<ProgramDefinition> Definitions { get; }
-    public SettingsStore Settings { get; }
+
+    /// <summary>The shared settings layer: one cached document per
+    /// name, mutated in place by everyone, saved whole.</summary>
+    public SettingsService Settings { get; }
+
+    /// <summary>The raw store, for the shell-owned documents below
+    /// (recency, learned, routing) that live as converted services.</summary>
+    private readonly SettingsStore _store;
     public RecencyService Recency { get; }
     public LearnedChoices Learned { get; }
     public FileRouter Router { get; }
@@ -55,7 +62,8 @@ public sealed class Shell
     {
         Host = host;
         Definitions = definitions;
-        Settings = settings;
+        _store = settings;
+        Settings = new SettingsService(settings);
         Opener = opener;
         Recency = RecencyService.FromSettings(
             settings.Load("recency", RecencyJsonContext.Default.RecencySettings));
@@ -211,8 +219,8 @@ public sealed class Shell
     /// them; this covers the stores mutated on the shell's behalf.</summary>
     public void SaveState()
     {
-        Settings.Save("recency", Recency.ToSettings(), RecencyJsonContext.Default.RecencySettings);
-        Settings.Save("learned", Learned.ToSettings(), LearnedJsonContext.Default.LearnedSettings);
-        Settings.Save("routing", Router.ToSettings(), RoutingJsonContext.Default.RoutingSettings);
+        _store.Save("recency", Recency.ToSettings(), RecencyJsonContext.Default.RecencySettings);
+        _store.Save("learned", Learned.ToSettings(), LearnedJsonContext.Default.LearnedSettings);
+        _store.Save("routing", Router.ToSettings(), RoutingJsonContext.Default.RoutingSettings);
     }
 }

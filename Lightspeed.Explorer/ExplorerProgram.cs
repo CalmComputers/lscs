@@ -36,7 +36,7 @@ public static class ExplorerProgram
     {
         var shell = context.Shell;
         var app = context.App;
-        var settings = shell.Settings.Load("explorer", ExplorerJsonContext.Default.ExplorerSettings);
+        var settings = shell.Settings.Get("explorer", ExplorerJsonContext.Default.ExplorerSettings);
 
         var pane = new DirectoryPane(app, index, StartDirectory(context.Argument, settings));
 
@@ -47,7 +47,7 @@ public static class ExplorerProgram
         {
             shell.Recency.Touch(directory, isDirectory: true);
             settings.LastFolder = directory;
-            shell.Settings.Save("explorer", settings, ExplorerJsonContext.Default.ExplorerSettings);
+            shell.Settings.Save("explorer", ExplorerJsonContext.Default.ExplorerSettings);
         };
     }
 

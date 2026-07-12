@@ -95,7 +95,7 @@ public static class EditorProgram
         {
             _context = context;
             _index = index;
-            _settings = context.Shell.Settings.Load(
+            _settings = context.Shell.Settings.Get(
                 "editor", EditorJsonContext.Default.EditorSettings);
             _box = new EditorBox(App);
             _box.Changed += () =>
@@ -173,7 +173,7 @@ public static class EditorProgram
         private void RememberFolder(string path)
         {
             _settings.LastFolder = Path.GetDirectoryName(path) ?? "";
-            Shell.Settings.Save("editor", _settings, EditorJsonContext.Default.EditorSettings);
+            Shell.Settings.Save("editor", EditorJsonContext.Default.EditorSettings);
         }
 
         private string StartFolder()

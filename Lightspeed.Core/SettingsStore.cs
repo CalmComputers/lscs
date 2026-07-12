@@ -113,3 +113,42 @@ public sealed class SettingsStore
         }
     }
 }
+
+/// <summary>
+/// The shared settings layer every app reads and writes: each named
+/// document is loaded once and cached, so all consumers — every
+/// instance of every program — hold the same object and see each
+/// other's changes; saving serializes that shared object. Everything
+/// here runs on the one app thread, like the rest of the shell.
+/// </summary>
+public sealed class SettingsService
+{
+    private readonly SettingsStore _store;
+    private readonly Dictionary<string, object> _documents = new(StringComparer.Ordinal);
+
+    public SettingsService(SettingsStore store) => _store = store;
+
+    /// <summary>The shared document, loaded on first ask.</summary>
+    public T Get<T>(string name, JsonTypeInfo<T> type) where T : class, new()
+    {
+        if (_documents.TryGetValue(name, out var cached))
+            return (T)cached;
+        var loaded = _store.Load(name, type);
+        _documents[name] = loaded;
+        return loaded;
+    }
+
+    /// <summary>Persist the shared document (loading it first if nobody
+    /// has yet).</summary>
+    public bool Save<T>(string name, JsonTypeInfo<T> type) where T : class, new() =>
+        _store.Save(name, Get(name, type), type);
+
+    /// <summary>Replace the shared document and persist — seeding, or
+    /// wholesale resets. Everyone holding the old object keeps it;
+    /// prefer mutating the shared document in place.</summary>
+    public bool Save<T>(string name, T value, JsonTypeInfo<T> type) where T : class, new()
+    {
+        _documents[name] = value;
+        return _store.Save(name, value, type);
+    }
+}

@@ -69,7 +69,7 @@ public sealed class ExplorerProgramTests : IDisposable
         ui.Drain();
 
         Assert.Equal(Path.Combine(_root, "docs"), ui.Shell.Recency.RecentPaths[0].Path);
-        var saved = ui.Shell.Settings.Load(
+        var saved = ui.Shell.Settings.Get(
             "explorer", ExplorerJsonContext.Default.ExplorerSettings);
         Assert.Equal(Path.Combine(_root, "docs"), saved.LastFolder);
     }
