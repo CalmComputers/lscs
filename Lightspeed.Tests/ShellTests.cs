@@ -1,0 +1,159 @@
+using Lightspeed.Core;
+using Srui;
+using Xunit;
+
+namespace Lightspeed.Tests;
+
+public sealed class ShellTests
+{
+    private static ProgramDefinition Simple(string name, Action<ProgramContext>? build = null,
+        bool singleInstance = false, Capability[]? capabilities = null) => new()
+    {
+        Name = name,
+        SingleInstance = singleInstance,
+        Capabilities = capabilities ?? Array.Empty<Capability>(),
+        Build = build ?? (context => _ = new ListBox(context.App, name + " list", Array.Empty<string>())),
+    };
+
+    [Fact]
+    public void SpawnBuildsActivatesAndAnnounces()
+    {
+        using var ui = new ShellTestUi(Simple("Editor"));
+        var hosted = ui.Shell.Spawn("Editor");
+
+        Assert.True(hosted.IsActive);
+        Assert.Same(ui.Shell.DefinitionOf(hosted), ui.Shell.Definitions[0]);
+        var spoken = ui.Spoken();
+        Assert.Contains("Editor", spoken);
+        Assert.Contains(spoken, s => s.Contains("Editor list"));
+    }
+
+    [Fact]
+    public void SpawnUnknownProgramThrows()
+    {
+        using var ui = new ShellTestUi(Simple("Editor"));
+        Assert.Throws<ArgumentException>(() => ui.Shell.Spawn("Nope"));
+    }
+
+    [Fact]
+    public void EachSpawnOfAMultiInstanceProgramIsANewApp()
+    {
+        using var ui = new ShellTestUi(Simple("Editor"));
+        var first = ui.Shell.Spawn("Editor");
+        var second = ui.Shell.Spawn("Editor");
+
+        Assert.NotSame(first, second);
+        Assert.Equal(2, ui.Shell.InstancesOf("Editor").Count());
+    }
+
+    [Fact]
+    public void SingleInstanceSpawnReactivatesAndDeliversTheArgument()
+    {
+        var received = new List<object>();
+        var definition = Simple("Player", singleInstance: true);
+        using var ui = new ShellTestUi(definition, Simple("Editor"));
+
+        var first = ui.Shell.Spawn("Player");
+        first.MessageReceived += received.Add;
+        ui.Shell.Spawn("Editor");
+        ui.Drain();
+
+        var again = ui.Shell.Spawn("Player", argument: "some playlist");
+        ui.Drain();
+
+        Assert.Same(first, again);
+        Assert.True(first.IsActive);
+        Assert.Single(ui.Shell.InstancesOf("Player"));
+        Assert.Equal(new object[] { "some playlist" }, received);
+    }
+
+    [Fact]
+    public void ClosedInstancesLeaveTheRegistry()
+    {
+        using var ui = new ShellTestUi(Simple("Editor"));
+        var hosted = ui.Shell.Spawn("Editor");
+        hosted.Close();
+
+        Assert.Empty(ui.Shell.InstancesOf("Editor"));
+        Assert.Null(ui.Shell.DefinitionOf(hosted));
+    }
+
+    [Fact]
+    public void OpenPathSpawnsTheClaimingProgramWithThePath()
+    {
+        object? argument = null;
+        var definition = Simple("Editor",
+            build: context => argument = context.Argument,
+            capabilities: new Capability[] { new Capability.OpensFiles("txt") });
+        using var ui = new ShellTestUi(definition);
+
+        ui.Shell.OpenPath(@"C:\notes.txt", isDirectory: false);
+
+        Assert.Equal(@"C:\notes.txt", argument);
+        Assert.Single(ui.Shell.InstancesOf("Editor"));
+        Assert.Equal(@"C:\notes.txt", ui.Shell.Recency.RecentPaths[0].Path);
+    }
+
+    [Fact]
+    public void OpenPathRoutesExternalOverridesThroughTheOpener()
+    {
+        using var ui = new ShellTestUi(Simple("Editor"));
+        ui.Shell.Router.SetOverride("pdf",
+            new SavedOpener { Kind = OpenerKind.External, Exe = @"C:\reader.exe" });
+
+        ui.Shell.OpenPath(@"C:\doc.pdf", isDirectory: false);
+
+        Assert.Equal(new[] { @"exe:C:\reader.exe:C:\doc.pdf" }, ui.Opener.Calls);
+    }
+
+    [Fact]
+    public void OpenPathRunsExecutables()
+    {
+        using var ui = new ShellTestUi(Simple("Editor"));
+        ui.Shell.OpenPath(@"C:\tools\thing.exe", isDirectory: false);
+
+        Assert.Equal(new[] { @"default:C:\tools\thing.exe" }, ui.Opener.Calls);
+    }
+
+    [Fact]
+    public void OpenPathAnnouncesWhenNothingClaimsThePath()
+    {
+        using var ui = new ShellTestUi(Simple("Editor"));
+        ui.Shell.Spawn("Editor");
+        ui.Drain();
+
+        ui.Shell.OpenPath(@"C:\data.xyz", isDirectory: false);
+
+        Assert.Contains("No program can open data.xyz", ui.Spoken());
+        Assert.Empty(ui.Opener.Calls);
+    }
+
+    [Fact]
+    public void SaveStatePersistsRecencyAndOverridesAcrossShells()
+    {
+        var dir = Path.Combine(Path.GetTempPath(), "lightspeed-tests-" + Guid.NewGuid().ToString("N"));
+        try
+        {
+            using (var host = MultiAppHost.Headless())
+            {
+                var shell = new Shell(host, new[] { Simple("Editor") },
+                    new SettingsStore(dir), new FakeOpener());
+                shell.Recency.Touch(@"C:\a.txt", false);
+                shell.Router.SetOverride("txt",
+                    new SavedOpener { Kind = OpenerKind.Executable });
+                shell.SaveState();
+            }
+
+            using var freshHost = MultiAppHost.Headless();
+            var fresh = new Shell(freshHost, new[] { Simple("Editor") },
+                new SettingsStore(dir), new FakeOpener());
+            Assert.Equal(@"C:\a.txt", fresh.Recency.RecentPaths[0].Path);
+            Assert.Equal(OpenerKind.Executable, fresh.Router.OverrideFor("txt")!.Kind);
+        }
+        finally
+        {
+            if (Directory.Exists(dir))
+                Directory.Delete(dir, recursive: true);
+        }
+    }
+}

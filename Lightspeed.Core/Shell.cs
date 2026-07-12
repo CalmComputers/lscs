@@ -1,0 +1,135 @@
+using Srui;
+
+namespace Lightspeed.Core;
+
+/// <summary>
+/// The application shell: the program registry, the running instances,
+/// and the shared services (settings, recency, routing, the OS opener)
+/// over one <see cref="MultiAppHost"/>. Programs reach everything
+/// through it via their <see cref="ProgramContext"/>. Single-threaded,
+/// like everything on the app thread.
+/// </summary>
+public sealed class Shell
+{
+    public MultiAppHost Host { get; }
+    public IReadOnlyList<ProgramDefinition> Definitions { get; }
+    public SettingsStore Settings { get; }
+    public RecencyService Recency { get; }
+    public FileRouter Router { get; }
+    public IFileOpener Opener { get; }
+
+    private readonly Dictionary<HostedApp, ProgramDefinition> _instances = new();
+
+    public Shell(
+        MultiAppHost host,
+        IReadOnlyList<ProgramDefinition> definitions,
+        SettingsStore settings,
+        IFileOpener opener)
+    {
+        Host = host;
+        Definitions = definitions;
+        Settings = settings;
+        Opener = opener;
+        Recency = RecencyService.FromSettings(
+            settings.Load("recency", RecencyJsonContext.Default.RecencySettings));
+        Router = new FileRouter(definitions);
+        Router.LoadSettings(settings.Load("routing", RoutingJsonContext.Default.RoutingSettings));
+    }
+
+    /// <summary>The definition behind a running app, or null for apps
+    /// the shell did not spawn.</summary>
+    public ProgramDefinition? DefinitionOf(HostedApp hosted) =>
+        _instances.TryGetValue(hosted, out var definition) ? definition : null;
+
+    public IEnumerable<HostedApp> InstancesOf(string name) =>
+        Host.Apps.Where(hosted =>
+            DefinitionOf(hosted) is { } definition &&
+            string.Equals(definition.Name, name, StringComparison.Ordinal));
+
+    /// <summary>
+    /// Starts (or, for a running single-instance program, activates)
+    /// the named program and makes it the active app. The argument
+    /// reaches a new instance through its <see cref="ProgramContext"/>
+    /// and a running one through its mailbox. The announcement grade
+    /// follows the same rule as app switching: the default speaks the
+    /// program's name, <see cref="SwitchAnnouncement.FocusOnly"/> is for
+    /// activations where the user just picked the name from a list.
+    /// </summary>
+    public HostedApp Spawn(
+        string name,
+        object? argument = null,
+        SwitchAnnouncement announcement = SwitchAnnouncement.NameAndFocus)
+    {
+        var definition = Definitions.FirstOrDefault(d =>
+            string.Equals(d.Name, name, StringComparison.Ordinal))
+            ?? throw new ArgumentException($"no program named \"{name}\" is registered", nameof(name));
+
+        if (definition.SingleInstance && InstancesOf(name).FirstOrDefault() is { } running)
+        {
+            if (argument is not null)
+                running.Send(argument);
+            Host.Activate(running, announcement);
+            return running;
+        }
+
+        var hosted = Host.Add(definition.Name);
+        _instances[hosted] = definition;
+        hosted.Closed += () => _instances.Remove(hosted);
+        definition.Build(new ProgramContext
+        {
+            Shell = this,
+            Hosted = hosted,
+            Argument = argument,
+        });
+        Host.Activate(hosted, announcement);
+        return hosted;
+    }
+
+    /// <summary>
+    /// Opens a path the way activating it anywhere in Lightspeed should:
+    /// recency is touched, the router resolves the ladder, and the route
+    /// dispatches — an internal program spawns with the path as its
+    /// argument, external routes go through the OS opener. An unresolved
+    /// path announces the failure on the active app (the Open With
+    /// chooser will take this over when it exists). Pass
+    /// <paramref name="isDirectory"/> when the caller already knows;
+    /// otherwise the filesystem is asked.
+    /// </summary>
+    public void OpenPath(string path, bool? isDirectory = null)
+    {
+        var isDir = isDirectory ?? Directory.Exists(path);
+        Recency.Touch(path, isDir);
+        switch (Router.Resolve(path, isDir))
+        {
+            case OpenRoute.Internal(var program):
+                Spawn(program, argument: path);
+                break;
+            case OpenRoute.External(var exe):
+                Opener.OpenWithExe(path, exe);
+                break;
+            case OpenRoute.RunExecutable:
+                Opener.OpenWithSystemDefault(path);
+                break;
+            case OpenRoute.SystemDialog:
+                Opener.OpenWithSystemDialog(path);
+                break;
+            case null:
+                var name = Path.GetFileName(path);
+                if (name.Length == 0)
+                    name = path;
+                ActiveApp?.App.Announce($"No program can open {name}");
+                break;
+        }
+    }
+
+    private HostedApp? ActiveApp => Host.Apps.FirstOrDefault(hosted => hosted.IsActive);
+
+    /// <summary>Persists the shell-owned state (recency, routing
+    /// overrides). Programs persist their own settings as they change
+    /// them; this covers the stores mutated on the shell's behalf.</summary>
+    public void SaveState()
+    {
+        Settings.Save("recency", Recency.ToSettings(), RecencyJsonContext.Default.RecencySettings);
+        Settings.Save("routing", Router.ToSettings(), RoutingJsonContext.Default.RoutingSettings);
+    }
+}
