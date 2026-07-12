@@ -30,6 +30,14 @@ public sealed class Shell
     /// activates; unset, the combo does nothing.</summary>
     public string? HomeProgram { get; set; }
 
+    /// <summary>Takes over when <see cref="OpenPath"/> resolves
+    /// nothing — the Open With chooser, wired by the host. Without
+    /// one, the failure is announced on the active app.</summary>
+    public Action<string, bool>? OpenWithChooser { get; set; }
+
+    /// <summary>The app the user is in, if any.</summary>
+    public HostedApp? Active => Host.Apps.FirstOrDefault(hosted => hosted.IsActive);
+
     private readonly Dictionary<HostedApp, ProgramDefinition> _instances = new();
 
     public Shell(
@@ -56,7 +64,7 @@ public sealed class Shell
     /// overridden.</summary>
     private bool HandleHostInput(InputEvent input)
     {
-        if (CloseAppCombo is { } close && input.Is(close) && ActiveApp is { } active)
+        if (CloseAppCombo is { } close && input.Is(close) && Active is { } active)
         {
             if (DefinitionOf(active) is { Closable: false })
                 active.App.Announce($"{active.Name} cannot be closed");
@@ -150,15 +158,18 @@ public sealed class Shell
                 Opener.OpenWithSystemDialog(path);
                 break;
             case null:
+                if (OpenWithChooser is { } chooser)
+                {
+                    chooser(path, isDir);
+                    break;
+                }
                 var name = Path.GetFileName(path);
                 if (name.Length == 0)
                     name = path;
-                ActiveApp?.App.Announce($"No program can open {name}");
+                Active?.App.Announce($"No program can open {name}");
                 break;
         }
     }
-
-    private HostedApp? ActiveApp => Host.Apps.FirstOrDefault(hosted => hosted.IsActive);
 
     /// <summary>Persists the shell-owned state (recency, routing
     /// overrides). Programs persist their own settings as they change
