@@ -67,7 +67,7 @@ public class DirectoryPane : ListBox<FileEntry>, ICommandOwner
     public CommandSet Commands { get; } = new();
 
     public DirectoryPane(IWidgetContainer parent, FileIndexService index, string directory)
-        : base(parent, "Files", Array.Empty<FileEntry>(), numbered: true)
+        : base(parent, DisplayName(directory), Array.Empty<FileEntry>(), numbered: true)
     {
         _index = index;
         CurrentDirectory = Path.TrimEndingDirectorySeparator(directory);
@@ -450,6 +450,9 @@ public class DirectoryPane : ListBox<FileEntry>, ICommandOwner
             Announce($"Cannot read {DisplayName(CurrentDirectory)}");
             return false;
         }
+        // The pane is named for the folder it shows. Silently: the
+        // navigation flow speaks transitions on its own terms.
+        SetNameSilently(DisplayName(CurrentDirectory));
         SortEntries(entries);
         SetItemsSilently(entries);
         var landing = rememberName is null

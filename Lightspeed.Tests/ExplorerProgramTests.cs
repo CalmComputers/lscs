@@ -83,7 +83,8 @@ public sealed class ExplorerProgramTests : IDisposable
             ExplorerJsonContext.Default.ExplorerSettings);
 
         ui.Shell.Spawn("Explorer");
-        Assert.Contains(ui.Spoken(), s => s.Contains("Files"));
+        // The pane is named for the folder it shows.
+        Assert.Contains(ui.Spoken(), s => s.Contains("docs"));
 
         ui.Input(InputKind.MoveLeft); // ascend: proves we started in docs
         Assert.Contains(ui.Spoken(), s => s.Contains(Path.GetFileName(_root)));
