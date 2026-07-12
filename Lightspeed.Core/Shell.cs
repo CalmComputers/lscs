@@ -18,6 +18,17 @@ public sealed class Shell
     public FileRouter Router { get; }
     public IFileOpener Opener { get; }
 
+    /// <summary>Closes the active app when it declines the input.
+    /// Null disables it. A non-closable program refuses aloud.</summary>
+    public KeyCombo? CloseAppCombo { get; set; } = KeyCombo.WithCtrl(Key.Char('w'));
+
+    /// <summary>Jumps to <see cref="HomeProgram"/>. Null disables it.</summary>
+    public KeyCombo? HomeCombo { get; set; } = KeyCombo.CtrlShift(Key.Char('h'));
+
+    /// <summary>The program <see cref="HomeCombo"/> spawns or
+    /// activates; unset, the combo does nothing.</summary>
+    public string? HomeProgram { get; set; }
+
     private readonly Dictionary<HostedApp, ProgramDefinition> _instances = new();
 
     public Shell(
@@ -34,6 +45,28 @@ public sealed class Shell
             settings.Load("recency", RecencyJsonContext.Default.RecencySettings));
         Router = new FileRouter(definitions);
         Router.LoadSettings(settings.Load("routing", RoutingJsonContext.Default.RoutingSettings));
+        Host.UnhandledInput = HandleHostInput;
+    }
+
+    /// <summary>The shell's host-level bindings, running only after the
+    /// active app declined the input, so no widget behavior is
+    /// overridden.</summary>
+    private bool HandleHostInput(InputEvent input)
+    {
+        if (CloseAppCombo is { } close && input.Is(close) && ActiveApp is { } active)
+        {
+            if (DefinitionOf(active) is { Closable: false })
+                active.App.Announce($"{active.Name} cannot be closed");
+            else
+                active.App.Quit();
+            return true;
+        }
+        if (HomeCombo is { } home && input.Is(home) && HomeProgram is { } program)
+        {
+            Spawn(program);
+            return true;
+        }
+        return false;
     }
 
     /// <summary>The definition behind a running app, or null for apps

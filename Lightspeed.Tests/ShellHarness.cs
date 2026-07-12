@@ -58,6 +58,16 @@ internal sealed class ShellTestUi : IDisposable
     }
 
     public bool Input(InputKind kind) => Host.HandleInput(InputEvent.Simple(kind));
+
+    public bool Combo(KeyCombo combo)
+    {
+        var (key, mods) = combo.ToFlat();
+        return Host.HandleInput(InputEvent.RawKey(key, mods));
+    }
+
+    /// <summary>One host iteration — what folds a hosted app's Quit
+    /// into Close.</summary>
+    public void Tick() => Host.Tick();
 }
 
 /// <summary>An IFileOpener that records every call.</summary>

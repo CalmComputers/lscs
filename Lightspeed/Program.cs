@@ -12,6 +12,7 @@ var shell = new Shell(
     new[] { HomeProgram.Definition },
     SettingsStore.ForUser(),
     new NullFileOpener());
+shell.HomeProgram = "Home";
 
 shell.Spawn("Home");
 host.Run();

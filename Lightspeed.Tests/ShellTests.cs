@@ -129,6 +129,56 @@ public sealed class ShellTests
     }
 
     [Fact]
+    public void CloseComboClosesTheActiveApp()
+    {
+        using var ui = new ShellTestUi(Simple("Home"), Simple("Editor"));
+        var home = ui.Shell.Spawn("Home");
+        var editor = ui.Shell.Spawn("Editor");
+        ui.Drain();
+
+        Assert.True(ui.Combo(KeyCombo.WithCtrl(Key.Char('w'))));
+        ui.Tick();
+
+        Assert.True(editor.IsClosed);
+        Assert.True(home.IsActive);
+    }
+
+    [Fact]
+    public void CloseComboRefusesANonClosableProgramAloud()
+    {
+        var home = new ProgramDefinition
+        {
+            Name = "Home",
+            Closable = false,
+            Build = context => _ = new ListBox(context.App, "Programs", Array.Empty<string>()),
+        };
+        using var ui = new ShellTestUi(home);
+        var hosted = ui.Shell.Spawn("Home");
+        ui.Drain();
+
+        Assert.True(ui.Combo(KeyCombo.WithCtrl(Key.Char('w'))));
+        ui.Tick();
+
+        Assert.False(hosted.IsClosed);
+        Assert.Contains("Home cannot be closed", ui.Spoken());
+    }
+
+    [Fact]
+    public void HomeComboJumpsHome()
+    {
+        using var ui = new ShellTestUi(Simple("Home", singleInstance: true), Simple("Editor"));
+        ui.Shell.HomeProgram = "Home";
+        var home = ui.Shell.Spawn("Home");
+        ui.Shell.Spawn("Editor");
+        ui.Drain();
+
+        Assert.True(ui.Combo(KeyCombo.CtrlShift(Key.Char('h'))));
+
+        Assert.True(home.IsActive);
+        Assert.Single(ui.Shell.InstancesOf("Home"));
+    }
+
+    [Fact]
     public void SaveStatePersistsRecencyAndOverridesAcrossShells()
     {
         var dir = Path.Combine(Path.GetTempPath(), "lightspeed-tests-" + Guid.NewGuid().ToString("N"));
