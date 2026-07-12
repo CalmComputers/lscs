@@ -26,6 +26,10 @@ public sealed class Shell
     public FileRouter Router { get; }
     public IFileOpener Opener { get; }
 
+    /// <summary>User key bindings over the commands' code defaults —
+    /// the palette's bind dialog writes here.</summary>
+    public CommandBindings Bindings { get; }
+
     /// <summary>Closes the active app when it declines the input.
     /// Null disables it. A non-closable program refuses aloud.</summary>
     public KeyCombo? CloseAppCombo { get; set; } = KeyCombo.WithCtrl(Key.Char('w'));
@@ -64,6 +68,7 @@ public sealed class Shell
         Definitions = definitions;
         _store = settings;
         Settings = new SettingsService(settings);
+        Bindings = new CommandBindings(Settings);
         Opener = opener;
         Recency = RecencyService.FromSettings(
             settings.Load("recency", RecencyJsonContext.Default.RecencySettings));
@@ -76,6 +81,22 @@ public sealed class Shell
     }
 
     public void OpenPalette() => CommandPalette.Push(this);
+
+    /// <summary>Why a combo cannot be user-bound in the app, if it
+    /// cannot: the framework's and host's reservations, plus the
+    /// shell's own combos (not yet host-registered reservations).</summary>
+    public string? ReservedReasonFor(SruiApp app, KeyCombo combo)
+    {
+        if (app.ReservedReasonFor(combo) is { } reason)
+            return reason;
+        if (combo == PaletteCombo)
+            return "reserved for the command palette";
+        if (combo == CloseAppCombo)
+            return "reserved for closing the app";
+        if (combo == HomeCombo)
+            return "reserved for going home";
+        return null;
+    }
 
     /// <summary>The shell's host-level bindings, running only after the
     /// active app declined the input, so no widget behavior is
@@ -157,7 +178,7 @@ public sealed class Shell
         }
 
         var hosted = Host.Add(definition.Name);
-        var appCommands = new CommandSet();
+        var appCommands = new CommandSet(Bindings);
         var context = new ProgramContext
         {
             Shell = this,

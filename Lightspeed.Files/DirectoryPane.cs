@@ -64,11 +64,13 @@ public class DirectoryPane : ListBox<FileEntry>, ICommandOwner
     /// <summary>The pane moved to another directory (drain time).</summary>
     public event Action<string>? DirectoryChanged;
 
-    public CommandSet Commands { get; } = new();
+    public CommandSet Commands { get; }
 
-    public DirectoryPane(IWidgetContainer parent, FileIndexService index, string directory)
+    public DirectoryPane(IWidgetContainer parent, FileIndexService index, string directory,
+        CommandBindings? bindings = null)
         : base(parent, DisplayName(directory), Array.Empty<FileEntry>(), numbered: true)
     {
+        Commands = new CommandSet(bindings);
         _index = index;
         CurrentDirectory = Path.TrimEndingDirectorySeparator(directory);
         BuildCommands();

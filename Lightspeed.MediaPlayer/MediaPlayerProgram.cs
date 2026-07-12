@@ -794,7 +794,7 @@ internal sealed class PlayerInstance
     {
         var music = Environment.GetFolderPath(Environment.SpecialFolder.MyMusic);
         var start = music.Length > 0 && Directory.Exists(music) ? music : @"C:\";
-        FileDialogs.PushOpenFile(App, _index, start, picked =>
+        FileDialogs.PushOpenFile(App, _index, start, bindings: Shell.Bindings, onResult: picked =>
         {
             if (picked is null)
                 return;

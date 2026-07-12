@@ -16,6 +16,10 @@ public sealed class Command
     public string? Description { get; init; }
     public KeyCombo? Binding { get; set; }
 
+    /// <summary>The code default, captured when the command joins a
+    /// bindings-attached set — what removing a user override restores.</summary>
+    public KeyCombo? DefaultBinding { get; internal set; }
+
     /// <summary>Additional combos that invoke the command (media keys
     /// beside a keyboard binding). The palette shows only
     /// <see cref="Binding"/>.</summary>
@@ -55,11 +59,25 @@ public interface ICommandOwner
 public sealed class CommandSet
 {
     private readonly List<Command> _commands = new();
+    private readonly CommandBindings? _bindings;
+
+    public CommandSet()
+    {
+    }
+
+    /// <summary>A set whose commands take the user's binding overrides
+    /// as they are added, and follow later rebinds live.</summary>
+    public CommandSet(CommandBindings? bindings)
+    {
+        _bindings = bindings;
+        bindings?.Attach(this);
+    }
 
     public IReadOnlyList<Command> Commands => _commands;
 
     public Command Add(Command command)
     {
+        _bindings?.ApplyTo(command);
         _commands.Add(command);
         return command;
     }

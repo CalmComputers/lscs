@@ -21,12 +21,13 @@ public sealed partial class EditorJsonContext : JsonSerializerContext
 /// file dialog layered over it hides them along with the text.</summary>
 internal sealed class EditorBox : EditBox, ICommandOwner
 {
-    public CommandSet Commands { get; } = new();
+    public CommandSet Commands { get; }
 
     // Nameless: the task's name (the document) carries the identity.
-    public EditorBox(IWidgetContainer parent)
+    public EditorBox(IWidgetContainer parent, CommandBindings? bindings = null)
         : base(parent, "", multiline: true)
     {
+        Commands = new CommandSet(bindings);
     }
 
     /// <summary>Replace the document programmatically — silent, cursor
@@ -97,7 +98,7 @@ public static class EditorProgram
             _index = index;
             _settings = context.Shell.Settings.Get(
                 "editor", EditorJsonContext.Default.EditorSettings);
-            _box = new EditorBox(App);
+            _box = new EditorBox(App, context.Shell.Bindings);
             _box.Changed += () =>
             {
                 if (!_loading)
@@ -201,7 +202,7 @@ public static class EditorProgram
 
         private void SaveAs(Action? afterSave = null) => FileDialogs.PushSaveFile(
             App, _index, StartFolder(), DocumentName == "Untitled" ? "" : DocumentName,
-            picked =>
+            bindings: Shell.Bindings, onResult: picked =>
             {
                 if (picked is null)
                     return;
@@ -215,7 +216,7 @@ public static class EditorProgram
             {
                 if (picked is not null)
                     Load(picked);
-            });
+            }, Shell.Bindings);
             if (_dirty)
                 App.Confirm($"Discard unsaved changes to {DocumentName}?", PushDialog);
             else

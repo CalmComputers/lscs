@@ -38,7 +38,8 @@ public static class ExplorerProgram
         var app = context.App;
         var settings = shell.Settings.Get("explorer", ExplorerJsonContext.Default.ExplorerSettings);
 
-        var pane = new DirectoryPane(app, index, StartDirectory(context.Argument, settings));
+        var pane = new DirectoryPane(app, index, StartDirectory(context.Argument, settings),
+            shell.Bindings);
 
         pane.FileActivated += path => shell.OpenPath(path, isDirectory: false);
         pane.OpenWithRequested += path =>

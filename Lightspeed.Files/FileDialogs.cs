@@ -89,7 +89,7 @@ public static class FileDialogs
     /// the pane's current subtree. Picking a result reveals it in the
     /// pane — the closing focus restore then reads the revealed
     /// selection, so the reveal itself needs no words.</summary>
-    public static void PushFindInFolder(DirectoryPane pane)
+    public static void PushFindInFolder(DirectoryPane pane, CommandBindings? bindings = null)
     {
         var app = pane.App;
         var session = new SearchSession(
@@ -134,11 +134,12 @@ public static class FileDialogs
     /// <summary>A file-open dialog: a directory pane; Enter on a file
     /// delivers its path. Escape delivers null.</summary>
     public static Dialog PushOpenFile(
-        SruiApp app, FileIndexService index, string startDirectory, Action<string?> onResult)
+        SruiApp app, FileIndexService index, string startDirectory, Action<string?> onResult,
+        CommandBindings? bindings = null)
     {
         var dialog = app.OpenDialog();
         _ = new Label(dialog, "Open file");
-        var pane = new DirectoryPane(dialog, index, startDirectory);
+        var pane = new DirectoryPane(dialog, index, startDirectory, bindings);
         var done = false;
         pane.FileActivated += path =>
         {
@@ -160,11 +161,12 @@ public static class FileDialogs
     /// an existing file asks first. Escape delivers null.</summary>
     public static Dialog PushSaveFile(
         SruiApp app, FileIndexService index, string startDirectory,
-        string suggestedName, Action<string?> onResult)
+        string suggestedName, Action<string?> onResult,
+        CommandBindings? bindings = null)
     {
         var dialog = app.OpenDialog();
         _ = new Label(dialog, "Save file");
-        var pane = new DirectoryPane(dialog, index, startDirectory);
+        var pane = new DirectoryPane(dialog, index, startDirectory, bindings);
         var name = new EditBox(dialog, "File name") { Text = suggestedName };
         var save = new Button(dialog, "Save");
         var done = false;
