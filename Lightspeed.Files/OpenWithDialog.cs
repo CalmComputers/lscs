@@ -35,8 +35,9 @@ public static class OpenWithDialog
         }
 
         var dialog = app.OpenDialog();
-        _ = new Label(dialog, $"Open {name} with");
-        var list = new ListBox<OpenerItem>(dialog, "Programs", items,
+        _ = new Label(dialog, "Open with");
+        // Nameless: the "Open with" label carries the identity.
+        var list = new ListBox<OpenerItem>(dialog, "", items,
             numbered: true, activateItems: true);
         CheckBox? remember = null;
         if (!isDirectory && extension.Length > 0)

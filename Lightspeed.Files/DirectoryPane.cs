@@ -17,8 +17,9 @@ public sealed class FileEntry : IListItem
     public bool IsDirectory { get; }
     public bool Marked { get; internal set; }
 
-    public string Text =>
-        Name + (IsDirectory ? ", folder" : "") + (Marked ? ", marked" : "");
+    // Folders read as their bare name — no role suffix; the browsing
+    // context carries it.
+    public string Text => Name + (Marked ? ", marked" : "");
 }
 
 public enum SortKey

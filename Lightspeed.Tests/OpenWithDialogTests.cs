@@ -44,7 +44,7 @@ public sealed class OpenWithDialogTests
         ui.Drain();
 
         OpenWithDialog.Push(hosted.App, ui.Shell, @"C:\notes.txt", isDirectory: false);
-        Assert.Contains(ui.Spoken(), s => s.Contains("Open notes.txt with"));
+        Assert.Contains(ui.Spoken(), s => s.Contains("Open with"));
 
         var labels = new List<string>();
         for (var i = 0; i < 3; i++)
