@@ -244,7 +244,10 @@ public sealed class FileIndexService : IDisposable
         foreach (var watcher in _watchers)
             watcher.Dispose();
         _watchers.Clear();
-        _lock.Dispose();
+        // The lock is deliberately not disposed: watcher events already
+        // in flight on pool threads may still be inside it, and an
+        // ObjectDisposedException there would kill the process. It
+        // holds nothing the finalizer cannot reclaim.
     }
 
     // ── Build ──
@@ -338,9 +341,10 @@ public sealed class FileIndexService : IDisposable
                 NotifyFilter = NotifyFilters.FileName | NotifyFilters.DirectoryName,
                 InternalBufferSize = 64 * 1024,
             };
-            watcher.Created += (_, e) => ApplyCreate(e.FullPath, Directory.Exists(e.FullPath));
-            watcher.Deleted += (_, e) => ApplyRemove(e.FullPath);
-            watcher.Renamed += (_, e) => ApplyRename(e.OldFullPath, e.FullPath);
+            watcher.Created += (_, e) => Guarded(() =>
+                ApplyCreate(e.FullPath, Directory.Exists(e.FullPath)));
+            watcher.Deleted += (_, e) => Guarded(() => ApplyRemove(e.FullPath));
+            watcher.Renamed += (_, e) => Guarded(() => ApplyRename(e.OldFullPath, e.FullPath));
             watcher.Error += (_, _) => _announcements.Enqueue(
                 $"File watching failed for {root}; the index may drift until restart");
             watcher.EnableRaisingEvents = true;
@@ -349,6 +353,22 @@ public sealed class FileIndexService : IDisposable
         catch (Exception e) when (e is IOException or ArgumentException or UnauthorizedAccessException)
         {
             _announcements.Enqueue($"File watching unavailable for {root}: {e.Message}");
+        }
+    }
+
+    /// <summary>Watcher events run on pool threads, where any escaped
+    /// exception kills the process; the index must degrade (drift until
+    /// restart), never crash the host.</summary>
+    private void Guarded(Action apply)
+    {
+        if (_disposed)
+            return;
+        try
+        {
+            apply();
+        }
+        catch (Exception)
+        {
         }
     }
 

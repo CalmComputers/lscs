@@ -25,9 +25,14 @@ internal sealed class ShellTestUi : IDisposable
         Path.GetTempPath(), "lightspeed-tests-" + Guid.NewGuid().ToString("N"));
 
     public ShellTestUi(params ProgramDefinition[] definitions)
+        : this(null, definitions)
+    {
+    }
+
+    public ShellTestUi(IFileOpener? opener, params ProgramDefinition[] definitions)
     {
         Host.AddReader(Reader);
-        Shell = new Shell(Host, definitions, new SettingsStore(_settingsDir), Opener);
+        Shell = new Shell(Host, definitions, new SettingsStore(_settingsDir), opener ?? Opener);
     }
 
     public void Dispose()
@@ -68,6 +73,46 @@ internal sealed class ShellTestUi : IDisposable
     /// <summary>One host iteration — what folds a hosted app's Quit
     /// into Close.</summary>
     public void Tick() => Host.Tick();
+}
+
+/// <summary>A single headless app with a recording reader — for
+/// widget-level tests that need no shell.</summary>
+internal sealed class AppTestUi : IDisposable
+{
+    public SruiApp App { get; } = SruiApp.Headless();
+    public RecordingReader Reader { get; } = new();
+
+    public AppTestUi() => App.AddReader(Reader);
+
+    public void Dispose() => App.Dispose();
+
+    public List<string> Spoken()
+    {
+        App.DispatchEvents();
+        var result = Reader.Events
+            .Select(SpeechRenderer.RenderEvent)
+            .Where(s => s is not null)
+            .Select(s => s!)
+            .ToList();
+        Reader.Events.Clear();
+        return result;
+    }
+
+    public void Drain()
+    {
+        App.DispatchEvents();
+        Reader.Events.Clear();
+    }
+
+    public bool Input(InputKind kind) => App.HandleInput(InputEvent.Simple(kind));
+
+    public bool Type(char c) => App.HandleInput(InputEvent.TypeChar(c));
+
+    public bool Combo(KeyCombo combo)
+    {
+        var (key, mods) = combo.ToFlat();
+        return App.HandleInput(InputEvent.RawKey(key, mods));
+    }
 }
 
 /// <summary>An IFileOpener that records every call.</summary>

@@ -1,0 +1,647 @@
+using Lightspeed.Core;
+using Srui;
+
+namespace Lightspeed.Files;
+
+/// <summary>One line of a directory listing. Marked state rides the
+/// entry and is read live through Text.</summary>
+public sealed class FileEntry : IListItem
+{
+    public FileEntry(string name, bool isDirectory)
+    {
+        Name = name;
+        IsDirectory = isDirectory;
+    }
+
+    public string Name { get; }
+    public bool IsDirectory { get; }
+    public bool Marked { get; internal set; }
+
+    public string Text =>
+        Name + (IsDirectory ? ", folder" : "") + (Marked ? ", marked" : "");
+}
+
+public enum SortKey
+{
+    Name,
+    Type,
+    Size,
+    Date,
+}
+
+/// <summary>
+/// The directory pane: a list over one directory with the shared file
+/// vocabulary — descend/ascend navigation, marks, the file clipboard,
+/// delete/rename/new-folder, sorting, refresh. Listings come from the
+/// index when it is ready and straight from the filesystem until then;
+/// every mutation writes through to the index so search never lags an
+/// operation the user just made. Activating a file (or requesting Open
+/// With) is the host's business, delivered through drain-time events.
+/// Its widget-owned commands (<see cref="Commands"/>) are the pane's
+/// contribution to the future palette.
+/// </summary>
+public class DirectoryPane : ListBox<FileEntry>
+{
+    private readonly FileIndexService _index;
+    private SortKey _sortKey = SortKey.Name;
+    private bool _sortDescending;
+
+    public string CurrentDirectory { get; private set; }
+    public FileClipboard Clipboard { get; set; } = FileClipboard.Shared;
+
+    /// <summary>Recycle-bin strategy; tests substitute so suites never
+    /// touch the real bin.</summary>
+    public Func<IReadOnlyList<string>, bool> RecycleDelete { get; set; } =
+        ShellFileOps.MoveToRecycleBin;
+
+    /// <summary>Enter on a file (drain time). The path is absolute.</summary>
+    public event Action<string>? FileActivated;
+
+    /// <summary>Shift+Enter anywhere (drain time).</summary>
+    public event Action<string>? OpenWithRequested;
+
+    /// <summary>The pane moved to another directory (drain time).</summary>
+    public event Action<string>? DirectoryChanged;
+
+    public CommandSet Commands { get; } = new();
+
+    public DirectoryPane(IWidgetContainer parent, FileIndexService index, string directory)
+        : base(parent, "Files", Array.Empty<FileEntry>(), numbered: true)
+    {
+        _index = index;
+        CurrentDirectory = Path.TrimEndingDirectorySeparator(directory);
+        BuildCommands();
+        Reload(rememberName: null);
+    }
+
+    public string FullPathOf(FileEntry entry) => Path.Combine(CurrentDirectory, entry.Name);
+
+    /// <summary>The marked paths, or the selected entry when nothing
+    /// is marked — the operand of every multi-file verb.</summary>
+    public IReadOnlyList<string> MarkedPaths()
+    {
+        var marked = Items.Where(e => e.Marked).Select(FullPathOf).ToList();
+        if (marked.Count == 0 && SelectedItem is { } selected)
+            marked.Add(FullPathOf(selected));
+        return marked;
+    }
+
+    // ── Input ──
+
+    protected override bool OnInput(in InputEvent input)
+    {
+        switch (input.Kind)
+        {
+            case InputKind.Activate when SelectedItem is { } entry:
+                if (entry.IsDirectory)
+                    Descend(entry);
+                else
+                {
+                    var path = FullPathOf(entry);
+                    Post(() => FileActivated?.Invoke(path));
+                }
+                return true;
+            case InputKind.SecondaryActivate when SelectedItem is { } entry:
+                var target = FullPathOf(entry);
+                Post(() => OpenWithRequested?.Invoke(target));
+                return true;
+            case InputKind.MoveRight when SelectedItem is { IsDirectory: true } entry:
+                Descend(entry);
+                return true;
+            case InputKind.MoveLeft:
+            case InputKind.DeleteBackward:
+                Ascend();
+                return true;
+        }
+        if (Commands.TryHandle(input))
+            return true;
+        return base.OnInput(input);
+    }
+
+    public override bool ReservesKey(KeyCombo combo)
+    {
+        if (!combo.Ctrl && !combo.Alt && !combo.Shift
+            && (combo.Key == Key.Enter || combo.Key == Key.Left
+                || combo.Key == Key.Right || combo.Key == Key.Backspace))
+            return true;
+        if (combo == KeyCombo.WithShift(Key.Enter))
+            return true;
+        return Commands.Reserves(combo) || base.ReservesKey(combo);
+    }
+
+    // ── Navigation ──
+
+    private void Descend(FileEntry entry)
+    {
+        var destination = FullPathOf(entry);
+        CurrentDirectory = destination;
+        Reload(rememberName: null);
+        Post(() => DirectoryChanged?.Invoke(destination));
+        // The user just chose the folder — say what's in it, not its name.
+        AnnounceSelection();
+    }
+
+    private void Ascend()
+    {
+        var parent = Path.GetDirectoryName(CurrentDirectory);
+        if (string.IsNullOrEmpty(parent))
+        {
+            Announce("Top of drive");
+            return;
+        }
+        var cameFrom = Path.GetFileName(CurrentDirectory);
+        CurrentDirectory = parent;
+        Reload(rememberName: cameFrom);
+        Post(() => DirectoryChanged?.Invoke(parent));
+        // Ascending needs orientation: name the folder we landed in,
+        // then the selection (the folder we came out of).
+        Announce(DisplayName(parent));
+        AnnounceSelection();
+    }
+
+    /// <summary>Jump to a path's directory and select its entry — the
+    /// reveal used by search picks and save-dialog prefills. The caller
+    /// speaks.</summary>
+    public bool RevealPath(string path)
+    {
+        var parent = Path.GetDirectoryName(Path.TrimEndingDirectorySeparator(path));
+        if (string.IsNullOrEmpty(parent))
+            return false;
+        var previous = CurrentDirectory;
+        CurrentDirectory = parent;
+        if (!Reload(rememberName: Path.GetFileName(path)))
+        {
+            CurrentDirectory = previous;
+            Reload(rememberName: null);
+            return false;
+        }
+        if (!string.Equals(previous, parent, StringComparison.OrdinalIgnoreCase))
+            Post(() => DirectoryChanged?.Invoke(parent));
+        return true;
+    }
+
+    // ── Marks ──
+
+    public void ToggleMark()
+    {
+        if (SelectedItem is not { } entry)
+            return;
+        entry.Marked = !entry.Marked;
+        Announce(entry.Marked ? "Marked" : "Unmarked");
+        PostChanged();
+    }
+
+    public void MarkAll()
+    {
+        foreach (var entry in Items)
+            entry.Marked = true;
+        Announce($"Marked {Items.Count}");
+        PostChanged();
+    }
+
+    public void ClearMarks()
+    {
+        var had = Items.Count(e => e.Marked);
+        foreach (var entry in Items)
+            entry.Marked = false;
+        Announce(had == 0 ? "No marks" : "Marks cleared");
+        PostChanged();
+    }
+
+    // ── File operations ──
+
+    public void CopySelection()
+    {
+        var paths = MarkedPaths();
+        if (paths.Count == 0)
+        {
+            Announce("Nothing to copy");
+            return;
+        }
+        Clipboard.SetCopy(paths);
+        Announce(paths.Count == 1
+            ? $"Copied {Path.GetFileName(paths[0])}"
+            : $"Copied {paths.Count} items");
+    }
+
+    public void CutSelection()
+    {
+        var paths = MarkedPaths();
+        if (paths.Count == 0)
+        {
+            Announce("Nothing to cut");
+            return;
+        }
+        Clipboard.SetCut(paths);
+        Announce(paths.Count == 1
+            ? $"Cut {Path.GetFileName(paths[0])}"
+            : $"Cut {paths.Count} items");
+    }
+
+    public void Paste()
+    {
+        if (Clipboard.IsEmpty)
+        {
+            Announce("Clipboard is empty");
+            return;
+        }
+        var moved = Clipboard.Cut;
+        int done = 0, skipped = 0, failed = 0;
+        string? lastName = null;
+        foreach (var source in Clipboard.Paths)
+        {
+            var name = Path.GetFileName(Path.TrimEndingDirectorySeparator(source));
+            var destination = Path.Combine(CurrentDirectory, name);
+            if (File.Exists(destination) || Directory.Exists(destination))
+            {
+                skipped++;
+                continue;
+            }
+            try
+            {
+                var isDirectory = Directory.Exists(source);
+                if (moved)
+                {
+                    FileTransfer.Move(source, destination);
+                    _index.ApplyRename(source, destination);
+                }
+                else
+                {
+                    FileTransfer.Copy(source, destination);
+                    _index.ApplyCreate(destination, isDirectory);
+                }
+                done++;
+                lastName = name;
+            }
+            catch (Exception e) when (e is IOException or UnauthorizedAccessException)
+            {
+                failed++;
+            }
+        }
+        if (moved)
+            Clipboard.Clear();
+        Reload(rememberName: lastName ?? SelectedItem?.Name);
+        var verb = moved ? "Moved" : "Pasted";
+        var summary = $"{verb} {done}";
+        if (skipped > 0)
+            summary += $", {skipped} already here";
+        if (failed > 0)
+            summary += $", {failed} failed";
+        Announce(summary);
+        PostChanged();
+    }
+
+    /// <summary>Deletes the marked paths — recycle bin by default,
+    /// permanent on request. The confirm dialog is the caller
+    /// (<see cref="FileDialogs"/>); this is the committed act.</summary>
+    public void DeleteMarked(bool permanent)
+    {
+        var paths = MarkedPaths();
+        if (paths.Count == 0)
+        {
+            Announce("Nothing to delete");
+            return;
+        }
+        if (permanent)
+        {
+            int done = 0, failed = 0;
+            foreach (var path in paths)
+            {
+                try
+                {
+                    if (Directory.Exists(path))
+                        Directory.Delete(path, recursive: true);
+                    else
+                        File.Delete(path);
+                    _index.ApplyRemove(path);
+                    done++;
+                }
+                catch (Exception e) when (e is IOException or UnauthorizedAccessException)
+                {
+                    failed++;
+                }
+            }
+            Reload(rememberName: null);
+            Announce(failed == 0 ? $"Deleted {done}" : $"Deleted {done}, {failed} failed");
+        }
+        else
+        {
+            if (RecycleDelete(paths))
+            {
+                foreach (var path in paths)
+                    _index.ApplyRemove(path);
+                Reload(rememberName: null);
+                Announce(paths.Count == 1
+                    ? $"{Path.GetFileName(paths[0])} moved to the recycle bin"
+                    : $"{paths.Count} items moved to the recycle bin");
+            }
+            else
+            {
+                Announce("The recycle bin refused; nothing was deleted");
+            }
+        }
+        PostChanged();
+    }
+
+    public bool TryRename(string newName, out string error)
+    {
+        error = "";
+        if (SelectedItem is not { } entry)
+        {
+            error = "Nothing selected";
+            return false;
+        }
+        newName = newName.Trim();
+        if (newName.Length == 0)
+        {
+            error = "The name is empty";
+            return false;
+        }
+        if (string.Equals(newName, entry.Name, StringComparison.Ordinal))
+        {
+            error = "The name is unchanged";
+            return false;
+        }
+        var source = FullPathOf(entry);
+        var destination = Path.Combine(CurrentDirectory, newName);
+        if (File.Exists(destination) || Directory.Exists(destination))
+        {
+            error = $"{newName} already exists";
+            return false;
+        }
+        try
+        {
+            FileTransfer.Move(source, destination);
+        }
+        catch (Exception e) when (e is IOException or UnauthorizedAccessException)
+        {
+            error = e.Message;
+            return false;
+        }
+        _index.ApplyRename(source, destination);
+        Reload(rememberName: newName);
+        Announce($"Renamed to {newName}");
+        PostChanged();
+        return true;
+    }
+
+    public bool TryCreateFolder(string name, out string error)
+    {
+        error = "";
+        name = name.Trim();
+        if (name.Length == 0)
+        {
+            error = "The name is empty";
+            return false;
+        }
+        var destination = Path.Combine(CurrentDirectory, name);
+        if (File.Exists(destination) || Directory.Exists(destination))
+        {
+            error = $"{name} already exists";
+            return false;
+        }
+        try
+        {
+            Directory.CreateDirectory(destination);
+        }
+        catch (Exception e) when (e is IOException or UnauthorizedAccessException)
+        {
+            error = e.Message;
+            return false;
+        }
+        _index.ApplyCreate(destination, isDirectory: true);
+        Reload(rememberName: name);
+        Announce($"Created {name}");
+        PostChanged();
+        return true;
+    }
+
+    public void RefreshListing()
+    {
+        Reload(rememberName: SelectedItem?.Name);
+        Announce("Refreshed");
+        PostChanged();
+    }
+
+    /// <summary>Sort by a key; the same key again flips direction.</summary>
+    public void SortBy(SortKey key)
+    {
+        if (_sortKey == key)
+            _sortDescending = !_sortDescending;
+        else
+        {
+            _sortKey = key;
+            _sortDescending = false;
+        }
+        Reload(rememberName: SelectedItem?.Name);
+        Announce($"Sorted by {_sortKey.ToString().ToLowerInvariant()}"
+            + (_sortDescending ? ", descending" : ""));
+        PostChanged();
+    }
+
+    // ── Loading and sorting ──
+
+    private bool Reload(string? rememberName)
+    {
+        var entries = ListEntries();
+        if (entries is null)
+        {
+            Announce($"Cannot read {DisplayName(CurrentDirectory)}");
+            return false;
+        }
+        SortEntries(entries);
+        SetItemsSilently(entries);
+        var landing = rememberName is null
+            ? 0
+            : Math.Max(0, entries.FindIndex(e =>
+                string.Equals(e.Name, rememberName, StringComparison.OrdinalIgnoreCase)));
+        SelectSilently(landing);
+        return true;
+    }
+
+    private List<FileEntry>? ListEntries()
+    {
+        if (_index.ListChildren(CurrentDirectory) is { } indexed)
+            return indexed.Select(hit => new FileEntry(hit.Name, hit.IsDirectory)).ToList();
+        // Index not ready (or the directory is outside its roots):
+        // list the filesystem directly — browsing never waits.
+        try
+        {
+            return new DirectoryInfo(CurrentDirectory)
+                .EnumerateFileSystemInfos()
+                .Select(info => new FileEntry(
+                    info.Name, (info.Attributes & FileAttributes.Directory) != 0))
+                .ToList();
+        }
+        catch (Exception e) when (e is IOException or UnauthorizedAccessException
+            or ArgumentException)
+        {
+            return null;
+        }
+    }
+
+    private void SortEntries(List<FileEntry> entries)
+    {
+        Comparison<FileEntry> byKey = _sortKey switch
+        {
+            SortKey.Type => (a, b) => string.CompareOrdinal(
+                Path.GetExtension(a.Name).ToLowerInvariant(),
+                Path.GetExtension(b.Name).ToLowerInvariant()),
+            SortKey.Size => (a, b) =>
+                (a.IsDirectory ? 0L : StatSize(FullPathOf(a)))
+                    .CompareTo(b.IsDirectory ? 0L : StatSize(FullPathOf(b))),
+            SortKey.Date => (a, b) =>
+                StatDate(FullPathOf(a)).CompareTo(StatDate(FullPathOf(b))),
+            _ => (a, b) => string.Compare(a.Name, b.Name, StringComparison.OrdinalIgnoreCase),
+        };
+        entries.Sort((a, b) =>
+        {
+            // Folders always first, whatever the key or direction.
+            if (a.IsDirectory != b.IsDirectory)
+                return a.IsDirectory ? -1 : 1;
+            var result = byKey(a, b);
+            if (result != 0)
+                return _sortDescending ? -result : result;
+            // Equal keys keep stable name order in either direction.
+            return string.Compare(a.Name, b.Name, StringComparison.OrdinalIgnoreCase);
+        });
+    }
+
+    private static long StatSize(string path)
+    {
+        try
+        {
+            return new FileInfo(path).Length;
+        }
+        catch (Exception e) when (e is IOException or UnauthorizedAccessException)
+        {
+            return 0;
+        }
+    }
+
+    private static long StatDate(string path)
+    {
+        try
+        {
+            return File.GetLastWriteTimeUtc(path).Ticks;
+        }
+        catch (Exception e) when (e is IOException or UnauthorizedAccessException)
+        {
+            return 0;
+        }
+    }
+
+    private void AnnounceSelection()
+    {
+        if (SelectedItem is { } entry)
+            AnnounceItem(entry.Text, (SelectedIndex, Items.Count), null);
+        else
+            AnnounceItem("empty", null, null);
+    }
+
+    internal static string DisplayName(string path)
+    {
+        var name = Path.GetFileName(Path.TrimEndingDirectorySeparator(path));
+        return name.Length == 0 ? path : name;
+    }
+
+    // ── Commands ──
+
+    private void BuildCommands()
+    {
+        Commands.Add(new Command
+        {
+            Name = "Mark",
+            Description = "Mark or unmark the selected entry",
+            Binding = KeyCombo.WithCtrl(Key.Space),
+            Execute = ToggleMark,
+        });
+        Commands.Add(new Command
+        {
+            Name = "Mark All",
+            Binding = KeyCombo.WithCtrl(Key.Char('a')),
+            Execute = MarkAll,
+        });
+        Commands.Add(new Command
+        {
+            Name = "Clear Marks",
+            Binding = KeyCombo.CtrlShift(Key.Char('a')),
+            Execute = ClearMarks,
+        });
+        Commands.Add(new Command
+        {
+            Name = "Copy",
+            Binding = KeyCombo.WithCtrl(Key.Char('c')),
+            Execute = CopySelection,
+        });
+        Commands.Add(new Command
+        {
+            Name = "Cut",
+            Binding = KeyCombo.WithCtrl(Key.Char('x')),
+            Execute = CutSelection,
+        });
+        Commands.Add(new Command
+        {
+            Name = "Paste",
+            Binding = KeyCombo.WithCtrl(Key.Char('v')),
+            Execute = Paste,
+            Enabled = () => !Clipboard.IsEmpty,
+        });
+        Commands.Add(new Command
+        {
+            Name = "Delete",
+            Description = "Move to the recycle bin",
+            Binding = KeyCombo.Plain(Key.Delete),
+            Execute = () => Post(() => FileDialogs.PushDeleteConfirm(this, permanent: false)),
+        });
+        Commands.Add(new Command
+        {
+            Name = "Delete Permanently",
+            Binding = KeyCombo.WithShift(Key.Delete),
+            Execute = () => Post(() => FileDialogs.PushDeleteConfirm(this, permanent: true)),
+        });
+        Commands.Add(new Command
+        {
+            Name = "Rename",
+            Binding = KeyCombo.Plain(Key.F(2)),
+            Execute = () => Post(() => FileDialogs.PushRename(this)),
+            Enabled = () => SelectedItem is not null,
+        });
+        Commands.Add(new Command
+        {
+            Name = "New Folder",
+            Binding = KeyCombo.CtrlShift(Key.Char('n')),
+            Execute = () => Post(() => FileDialogs.PushNewFolder(this)),
+        });
+        Commands.Add(new Command
+        {
+            Name = "Refresh",
+            Binding = KeyCombo.Plain(Key.F(5)),
+            Execute = RefreshListing,
+        });
+        Commands.Add(new Command
+        {
+            Name = "Sort by Name",
+            Binding = KeyCombo.CtrlShift(Key.Char('1')),
+            Execute = () => SortBy(SortKey.Name),
+        });
+        Commands.Add(new Command
+        {
+            Name = "Sort by Type",
+            Binding = KeyCombo.CtrlShift(Key.Char('2')),
+            Execute = () => SortBy(SortKey.Type),
+        });
+        Commands.Add(new Command
+        {
+            Name = "Sort by Size",
+            Binding = KeyCombo.CtrlShift(Key.Char('3')),
+            Execute = () => SortBy(SortKey.Size),
+        });
+        Commands.Add(new Command
+        {
+            Name = "Sort by Date",
+            Binding = KeyCombo.CtrlShift(Key.Char('4')),
+            Execute = () => SortBy(SortKey.Date),
+        });
+    }
+}
