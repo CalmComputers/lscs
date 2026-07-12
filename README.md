@@ -1,0 +1,2 @@
+# lscs
+Lightspeed C# codebase
