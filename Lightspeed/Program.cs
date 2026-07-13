@@ -7,10 +7,19 @@ using Lightspeed.Explorer;
 using Lightspeed.Files;
 using Lightspeed.Home;
 using Lightspeed.MediaPlayer;
+using Lightspeed.Settings;
 using Srui;
 
-using var index = new FileIndexService();
+var store = SettingsStore.ForUser();
+var log = new IndexLog(store.DirectoryPath);
+
+// The index covers what the user subscribed (Settings → Indexed
+// folders; empty by default) plus whatever find pulls in for the
+// session. Browsing needs no coverage at all.
+using var index = new FileIndexService(log: log.Append);
+var subscriptions = new IndexSubscriptions(index, new SettingsService(store));
 index.Start();
+subscriptions.Startup();
 
 using var host = new MultiAppHost("Lightspeed");
 var shell = new Shell(
@@ -21,8 +30,9 @@ var shell = new Shell(
         ExplorerProgram.Create(index),
         EditorProgram.Create(index),
         MediaPlayerProgram.Create(index),
+        SettingsProgram.Create(subscriptions, log),
     },
-    SettingsStore.ForUser(),
+    store,
     new WindowsFileOpener());
 shell.HomeProgram = "Home";
 shell.OpenWithChooser = (path, isDirectory) =>
@@ -31,7 +41,7 @@ shell.OpenWithChooser = (path, isDirectory) =>
         OpenWithDialog.Push(active.App, shell, path, isDirectory);
 };
 
-// Index readiness should be heard wherever the user is.
+// Index announcements should be heard wherever the user is.
 shell.Spawn("Home").AnnouncesInBackground = true;
 host.Run();
 shell.SaveState();

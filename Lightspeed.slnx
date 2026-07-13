@@ -6,5 +6,6 @@
   <Project Path="Lightspeed.Files/Lightspeed.Files.csproj" />
   <Project Path="Lightspeed.Home/Lightspeed.Home.csproj" />
   <Project Path="Lightspeed.MediaPlayer/Lightspeed.MediaPlayer.csproj" />
+  <Project Path="Lightspeed.Settings/Lightspeed.Settings.csproj" />
   <Project Path="Lightspeed.Tests/Lightspeed.Tests.csproj" />
 </Solution>
