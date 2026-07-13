@@ -86,32 +86,66 @@ public static class FileDialogs
     }
 
     /// <summary>The in-folder search overlay: a live results list over
-    /// the pane's current subtree. Picking a result reveals it in the
-    /// pane — the closing focus restore then reads the revealed
-    /// selection, so the reveal itself needs no words.</summary>
+    /// the pane's current subtree. A subtree outside full coverage is
+    /// indexed first — a transient root for the session, announced and
+    /// cancelled with the overlay — and the pending query re-runs when
+    /// it lands. Picking a result reveals it in the pane — the closing
+    /// focus restore then reads the revealed selection, so the reveal
+    /// itself needs no words.</summary>
     public static void PushFindInFolder(DirectoryPane pane, CommandBindings? bindings = null)
     {
         var app = pane.App;
+        var index = pane.Index;
+        var directory = pane.CurrentDirectory;
         var session = new SearchSession(
             Array.Empty<ISearchProvider>(),
             new IStreamingSearchProvider[]
             {
-                new FilesystemSearchProvider(pane.Index, underDirectory: pane.CurrentDirectory),
+                new FilesystemSearchProvider(index, underDirectory: directory),
             });
         session.Warning += app.Announce;
 
         var dialog = app.OpenDialog();
-        _ = new Label(dialog, $"Search in {DirectoryPane.DisplayName(pane.CurrentDirectory)}");
+        _ = new Label(dialog, $"Search in {DirectoryPane.DisplayName(directory)}");
         var list = new SearchList(dialog, "", session);
+
+        CancellationTokenSource? cancelIndexing = null;
+        Task<IndexOutcome>? indexing = null;
+        if (!index.IsCovered(directory))
+        {
+            cancelIndexing = new CancellationTokenSource();
+            indexing = index.EnsureIndexed(directory, announce: false, cancelIndexing.Token);
+            app.Announce($"Indexing {DirectoryPane.DisplayName(directory)}");
+        }
 
         var ticker = app.StartTicker(100);
         ticker.Tick += () =>
         {
+            // The walk completes on the builder thread; the ticker
+            // moves its outcome — and the re-run of whatever the user
+            // has typed meanwhile — onto the app thread.
+            if (indexing is { IsCompleted: true } done)
+            {
+                indexing = null;
+                switch (done.Result)
+                {
+                    case IndexOutcome.Indexed or IndexOutcome.AlreadyCovered:
+                        app.Announce("Indexed");
+                        session.SetQuery(list.Filter);
+                        break;
+                    case IndexOutcome.Refused:
+                        app.Announce(
+                            "This folder could not be indexed. See the indexing log.");
+                        break;
+                }
+            }
             if (list.Searching)
                 list.PollAndRefresh();
         };
         dialog.Closed += () =>
         {
+            cancelIndexing?.Cancel();
+            cancelIndexing?.Dispose();
             ticker.Stop();
             session.Dispose();
         };
@@ -129,6 +163,36 @@ public static class FileDialogs
                 app.Announce($"Could not reveal {Path.GetFileName(path)}");
         };
         dialog.AnnounceOpened();
+    }
+
+    /// <summary>A folder-pick dialog: a directory pane and a Choose
+    /// button delivering the pane's current folder. Escape delivers
+    /// null.</summary>
+    public static Dialog PushPickFolder(
+        SruiApp app, FileIndexService index, string startDirectory, Action<string?> onResult,
+        CommandBindings? bindings = null)
+    {
+        var dialog = app.OpenDialog();
+        _ = new Label(dialog, "Choose folder");
+        var pane = new DirectoryPane(dialog, index, startDirectory, bindings);
+        var choose = new Button(dialog, "Choose this folder");
+        var done = false;
+        choose.Activated += () =>
+        {
+            done = true;
+            var chosen = pane.CurrentDirectory;
+            dialog.Close();
+            onResult(chosen);
+        };
+        app.SetPrimary(choose);
+        pane.Focus();
+        dialog.Dismissed += () =>
+        {
+            if (!done)
+                onResult(null);
+        };
+        dialog.AnnounceOpened();
+        return dialog;
     }
 
     /// <summary>A file-open dialog: a directory pane; Enter on a file

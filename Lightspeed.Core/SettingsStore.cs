@@ -31,6 +31,10 @@ public sealed class SettingsStore
         Environment.GetFolderPath(Environment.SpecialFolder.ApplicationData),
         "Lightspeed"));
 
+    /// <summary>Where the store keeps its files — for siblings like
+    /// the indexing log that live beside the settings.</summary>
+    public string DirectoryPath => _directory;
+
     public string PathFor(string name) => Path.Combine(_directory, name + ".json");
 
     /// <summary>Loads the named settings, returning defaults when the

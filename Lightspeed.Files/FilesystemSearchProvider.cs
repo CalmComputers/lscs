@@ -11,7 +11,7 @@ public sealed class FilesystemSearchProvider : IStreamingSearchProvider
 {
     public const int MinQueryLength = 2;
     public const int ScanCap = 5_000;
-    public const int ResultCap = 200;
+    public const int ResultCap = 500;
 
     private readonly FileIndexService _index;
     private readonly string? _underDirectory;
@@ -28,7 +28,7 @@ public sealed class FilesystemSearchProvider : IStreamingSearchProvider
     public IEnumerable<IReadOnlyList<SearchResult>> Search(
         string query, CancellationToken cancellation)
     {
-        if (query.Length < MinQueryLength || !_index.IsReady)
+        if (query.Length < MinQueryLength)
             yield break;
 
         var hits = _index.Search(query, ScanCap, cancellation, _underDirectory);

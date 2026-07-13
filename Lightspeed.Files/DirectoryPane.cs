@@ -34,9 +34,9 @@ public enum SortKey
 /// The directory pane: a list over one directory with the shared file
 /// vocabulary — descend/ascend navigation, marks, the file clipboard,
 /// delete/rename/new-folder, sorting, refresh. Listings come from the
-/// index when it is ready and straight from the filesystem until then;
-/// every mutation writes through to the index so search never lags an
-/// operation the user just made. Activating a file (or requesting Open
+/// index, which pulls in any directory it does not know the moment
+/// browsing asks; every mutation writes through to the index so
+/// search never lags an operation the user just made. Activating a file (or requesting Open
 /// With) is the host's business, delivered through drain-time events.
 /// Its widget-owned commands (<see cref="Commands"/>) are the pane's
 /// contribution to the future palette.
@@ -423,6 +423,9 @@ public class DirectoryPane : ListBox<FileEntry>, ICommandOwner
 
     public void RefreshListing()
     {
+        // Cached shallow entries have no watcher; refresh is their
+        // way back in line with the disk.
+        _index.Refresh(CurrentDirectory);
         Reload(rememberName: SelectedItem?.Name);
         Announce("Refreshed");
         PostChanged();
@@ -469,23 +472,12 @@ public class DirectoryPane : ListBox<FileEntry>, ICommandOwner
 
     private List<FileEntry>? ListEntries()
     {
-        if (_index.ListChildren(CurrentDirectory) is { } indexed)
-            return indexed.Select(hit => new FileEntry(hit.Name, hit.IsDirectory)).ToList();
-        // Index not ready (or the directory is outside its roots):
-        // list the filesystem directly — browsing never waits.
-        try
-        {
-            return new DirectoryInfo(CurrentDirectory)
-                .EnumerateFileSystemInfos()
-                .Select(info => new FileEntry(
-                    info.Name, (info.Attributes & FileAttributes.Directory) != 0))
-                .ToList();
-        }
-        catch (Exception e) when (e is IOException or UnauthorizedAccessException
-            or ArgumentException)
-        {
-            return null;
-        }
+        // The index answers everything: known directories from its
+        // forest, anything else through its own synchronous shallow
+        // fill. Null means genuinely unreadable.
+        return _index.ListChildren(CurrentDirectory)?
+            .Select(hit => new FileEntry(hit.Name, hit.IsDirectory))
+            .ToList();
     }
 
     private void SortEntries(List<FileEntry> entries)

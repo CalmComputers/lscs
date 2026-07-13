@@ -3,8 +3,8 @@ using System.Collections.Concurrent;
 namespace Lightspeed.Files;
 
 /// <summary>What the index knows about a path. Unknown means the index
-/// cannot answer right now (still building, or outside its roots) —
-/// deliberately distinct from Missing.</summary>
+/// cannot answer (the path is outside enumerated coverage) —
+/// deliberately distinct from Missing, which is a verdict.</summary>
 public enum PathState
 {
     Unknown,
@@ -16,19 +16,50 @@ public enum PathState
 /// <summary>A name-index match.</summary>
 public sealed record IndexHit(string Path, string Name, bool IsDirectory);
 
+/// <summary>How an <see cref="FileIndexService.EnsureIndexed"/> request
+/// ended.</summary>
+public enum IndexOutcome
+{
+    /// <summary>Walked and spliced; the root is now full coverage.</summary>
+    Indexed,
+
+    /// <summary>Already inside an existing full root; nothing to do.</summary>
+    AlreadyCovered,
+
+    /// <summary>Triage failed the walk (see the log); nothing kept.</summary>
+    Refused,
+
+    /// <summary>Cancelled or the service was disposed mid-walk.</summary>
+    Cancelled,
+}
+
 /// <summary>
 /// The in-RAM name index behind filesystem search and the directory
-/// pane. One background build enumerates the roots into a parent-linked
-/// node forest, swapped in whole; FileSystemWatchers then keep it live,
-/// and file operations write through synchronously so the UI never
-/// waits on a watcher event. Paths are derived by walking parents, so
-/// a directory rename is a single name change; deletions tombstone and
-/// unlink (no compaction — the waste is bounded by deletions per
-/// session, and the index rebuilds every launch). Nothing persists.
+/// pane. Coverage comes in two grades: full subtrees — configured or
+/// find-triggered roots, walked recursively on one serial builder
+/// thread, announced ("C:\music indexed, 41 thousand files.") and
+/// watched as each lands — and shallow entries, single directories
+/// pulled in because browsing listed them. Only content under a full
+/// root is search-eligible; shallow entries serve listings and path
+/// lookups. Every directory node knows whether its children are fully
+/// enumerated, which is what keeps Missing distinct from Unknown.
+///
+/// Walk errors are triaged, not spoken: a walk whose errors reach ten
+/// times its files is presumed broken and discarded (refused, or
+/// dropped when it was already indexed); anything less is kept and
+/// logged. Watchers keep full roots live, file operations write
+/// through synchronously, and a watcher error silently rebuilds its
+/// root — a root that stopped existing announces itself dropped but
+/// stays configured, since a drive or share may be back next launch.
+///
+/// Paths are derived by walking parents, so a directory rename is a
+/// single name change; deletions tombstone and unlink (compaction only
+/// when a whole root goes). Nothing persists.
 ///
 /// Thread model: queries take a read lock and are safe from any
-/// thread (search workers); mutations take the write lock. Readiness
-/// announcements queue up for the app thread to drain and speak.
+/// thread; mutations take the write lock. Root-level work (ensure,
+/// recover) runs serially on the builder thread — one busy volume at
+/// a time. Announcements queue up for the app thread to drain.
 /// </summary>
 public sealed class FileIndexService : IDisposable
 {
@@ -39,39 +70,146 @@ public sealed class FileIndexService : IDisposable
         public required bool IsDirectory;
         public List<int>? Children;
         public bool Deleted;
+        /// <summary>Directory only: children fully listed. Unset for
+        /// shallow-filled children, unreadable directories, and
+        /// reparse points — anything below reads Unknown.</summary>
+        public bool Enumerated;
     }
 
+    private sealed record WorkItem(
+        string Root,
+        bool Announce,
+        bool Recovery,
+        CancellationToken Cancellation,
+        TaskCompletionSource<IndexOutcome>? Done);
+
     private readonly IReadOnlyList<string> _roots;
+    private readonly Action<string>? _log;
     private readonly ReaderWriterLockSlim _lock = new();
     private readonly ConcurrentQueue<string> _announcements = new();
     private readonly List<FileSystemWatcher> _watchers = new();
+    private readonly HashSet<string> _recovering = new(StringComparer.OrdinalIgnoreCase);
+    private readonly BlockingCollection<WorkItem> _work = new();
 
     private List<Node> _nodes = new();
     private Dictionary<string, int> _directories = new(StringComparer.OrdinalIgnoreCase);
+    private readonly HashSet<string> _fullRoots = new(StringComparer.OrdinalIgnoreCase);
     private volatile bool _ready;
     private bool _disposed;
 
-    public FileIndexService(IReadOnlyList<string>? roots = null) =>
-        _roots = roots ?? DefaultRoots();
+    /// <summary>An index over the given startup roots (none by
+    /// default), reporting noteworthy events — walks, refusals, drops
+    /// — to <paramref name="log"/> one line at a time.</summary>
+    public FileIndexService(IReadOnlyList<string>? roots = null, Action<string>? log = null)
+    {
+        _roots = roots ?? Array.Empty<string>();
+        _log = log;
+    }
 
-    private static IReadOnlyList<string> DefaultRoots() => DriveInfo.GetDrives()
-        .Where(d => d.DriveType == DriveType.Fixed && d.IsReady)
-        .Select(d => d.RootDirectory.FullName)
-        .ToList();
-
+    /// <summary>True once every startup root has been processed.
+    /// On-demand roots keep arriving regardless.</summary>
     public bool IsReady => _ready;
 
-    /// <summary>Kicks off the background build; returns immediately.
-    /// When the build finishes, a readiness announcement queues and
-    /// the watchers start.</summary>
+    /// <summary>The current full-coverage roots, normalized.</summary>
+    public IReadOnlyList<string> FullRoots
+    {
+        get
+        {
+            _lock.EnterReadLock();
+            try
+            {
+                return _fullRoots.ToList();
+            }
+            finally
+            {
+                _lock.ExitReadLock();
+            }
+        }
+    }
+
+    /// <summary>Whether the path sits inside (or is) a full root —
+    /// search-eligible, recursively enumerated coverage.</summary>
+    public bool IsCovered(string path)
+    {
+        var key = NormalizeDir(path);
+        _lock.EnterReadLock();
+        try
+        {
+            return _fullRoots.Contains(key) || _fullRoots.Any(root => IsInside(key, root));
+        }
+        finally
+        {
+            _lock.ExitReadLock();
+        }
+    }
+
+    /// <summary>Starts the builder thread and queues the startup
+    /// roots; returns immediately. Each root announces and starts its
+    /// watcher as it lands.</summary>
     public void Start()
     {
-        var thread = new Thread(BuildAndWatch) { IsBackground = true, Name = "file-index" };
+        foreach (var root in _roots)
+            _work.Add(new WorkItem(root, Announce: true, Recovery: false,
+                CancellationToken.None, Done: null));
+        // The readiness marker: all startup roots precede it.
+        _work.Add(new WorkItem("", false, false, CancellationToken.None, null));
+        var thread = new Thread(BuilderLoop) { IsBackground = true, Name = "file-index" };
         thread.Start();
     }
 
-    /// <summary>Queued speech for the app thread — readiness, watcher
-    /// trouble. Drain from a ticker and announce.</summary>
+    /// <summary>Queue a full recursive walk of the root unless it is
+    /// already covered. The returned task completes when the walk
+    /// lands (or is refused/cancelled); root-level work is serial, so
+    /// it may wait behind other walks. With <paramref name="announce"/>
+    /// the completion speaks ("indexed, N files" / "was not indexed");
+    /// find-triggered walks pass false and speak for themselves.</summary>
+    public Task<IndexOutcome> EnsureIndexed(
+        string root, bool announce = true, CancellationToken cancellation = default)
+    {
+        var done = new TaskCompletionSource<IndexOutcome>(
+            TaskCreationOptions.RunContinuationsAsynchronously);
+        try
+        {
+            if (_disposed)
+                throw new InvalidOperationException();
+            _work.Add(new WorkItem(root, announce, Recovery: false, cancellation, done));
+        }
+        catch (InvalidOperationException)
+        {
+            // Disposed, possibly between the check and the add.
+            done.SetResult(IndexOutcome.Cancelled);
+        }
+        return done.Task;
+    }
+
+    /// <summary>Remove a full root's forest and watcher. True when it
+    /// was one. The caller owns the policy of when removal is right
+    /// (coverage by a broader root, a settings removal).</summary>
+    public bool RemoveRoot(string root)
+    {
+        var key = NormalizeDir(root);
+        _lock.EnterWriteLock();
+        try
+        {
+            if (!_fullRoots.Remove(key))
+                return false;
+            if (_directories.TryGetValue(key, out var index))
+            {
+                RemoveSubtree(index, key);
+                Compact();
+            }
+        }
+        finally
+        {
+            _lock.ExitWriteLock();
+        }
+        DisposeWatcher(root);
+        return true;
+    }
+
+    /// <summary>Queued speech for the app thread — per-root
+    /// completions, refusals, dropped roots, watcher trouble. Drain
+    /// from a ticker and announce.</summary>
     public IReadOnlyList<string> DrainAnnouncements()
     {
         if (_announcements.IsEmpty)
@@ -84,16 +222,17 @@ public sealed class FileIndexService : IDisposable
 
     // ── Queries ──
 
-    /// <summary>Name search: a substring pass first, a fuzzy pass only
-    /// when substring finds nothing. Returns up to <paramref name="cap"/>
-    /// raw hits in index order — ranking is the caller's. With
-    /// <paramref name="underDirectory"/>, only hits inside that
-    /// directory (recursively) count, so the cap is spent inside the
-    /// scope. Empty until the index is ready. Safe from any thread.</summary>
+    /// <summary>Name search over full-coverage content: a substring
+    /// pass first, a fuzzy pass only when substring finds nothing.
+    /// Returns up to <paramref name="cap"/> raw hits in index order —
+    /// ranking is the caller's. With <paramref name="underDirectory"/>,
+    /// only hits inside that directory (recursively) count, so the cap
+    /// is spent inside the scope. Shallow entries never match. Safe
+    /// from any thread.</summary>
     public IReadOnlyList<IndexHit> Search(
         string query, int cap, CancellationToken cancellation, string? underDirectory = null)
     {
-        if (!_ready || query.Length == 0 || cap <= 0)
+        if (query.Length == 0 || cap <= 0)
             return Array.Empty<IndexHit>();
 
         _lock.EnterReadLock();
@@ -106,11 +245,18 @@ public sealed class FileIndexService : IDisposable
                     return Array.Empty<IndexHit>();
                 scope = scopeIndex;
             }
+            var eligibleRoots = new HashSet<int>();
+            foreach (var root in _fullRoots)
+                if (_directories.TryGetValue(root, out var rootIndex))
+                    eligibleRoots.Add(rootIndex);
+            if (eligibleRoots.Count == 0)
+                return Array.Empty<IndexHit>();
+
             var hits = new List<IndexHit>();
-            Scan(hits, cap, cancellation, scope,
+            Scan(hits, cap, cancellation, scope, eligibleRoots,
                 name => name.Contains(query, StringComparison.OrdinalIgnoreCase));
             if (hits.Count == 0 && !cancellation.IsCancellationRequested)
-                Scan(hits, cap, cancellation, scope,
+                Scan(hits, cap, cancellation, scope, eligibleRoots,
                     name => Core.SearchScoring.MatchScore(query, name) is not null);
             return hits;
         }
@@ -121,7 +267,7 @@ public sealed class FileIndexService : IDisposable
     }
 
     private void Scan(List<IndexHit> hits, int cap, CancellationToken cancellation,
-        int? scope, Func<string, bool> matches)
+        int? scope, HashSet<int> eligibleRoots, Func<string, bool> matches)
     {
         for (var i = 0; i < _nodes.Count && hits.Count < cap; i++)
         {
@@ -130,65 +276,101 @@ public sealed class FileIndexService : IDisposable
             var node = _nodes[i];
             if (node.Deleted || node.Parent < 0 || !matches(node.Name))
                 continue;
-            if (scope is { } root && !IsUnder(i, root))
+            if (!Eligible(i, scope, eligibleRoots))
                 continue;
             if (PathOf(i) is { } path)
                 hits.Add(new IndexHit(path, node.Name, node.IsDirectory));
         }
     }
 
-    /// <summary>Whether the node sits (strictly) inside the scope node.</summary>
-    private bool IsUnder(int index, int scope)
+    /// <summary>Whether the node sits strictly inside the scope (when
+    /// given) and inside some full root — one parent walk answers
+    /// both.</summary>
+    private bool Eligible(int index, int? scope, HashSet<int> eligibleRoots)
     {
+        var scopeSeen = scope is null;
+        var rootSeen = false;
         for (var current = _nodes[index].Parent; current >= 0; current = _nodes[current].Parent)
-            if (current == scope)
-                return true;
-        return false;
+        {
+            if (scope == current)
+                scopeSeen = true;
+            if (eligibleRoots.Contains(current))
+                rootSeen = true;
+        }
+        return scopeSeen && rootSeen;
     }
 
-    /// <summary>The directory's entries in index order, or null when
-    /// the index is not ready or does not know the directory — the
-    /// caller's cue to say "still indexing" or fall back.</summary>
+    /// <summary>The directory's entries in index order. A directory
+    /// the index does not know (or knows only shallowly-unlisted) is
+    /// walked one level right here, synchronously, and cached — the
+    /// caller cannot tell a fill from a hit. Null only when the
+    /// directory cannot be read.</summary>
     public IReadOnlyList<IndexHit>? ListChildren(string directory)
     {
-        if (!_ready)
-            return null;
         _lock.EnterReadLock();
         try
         {
-            if (!_directories.TryGetValue(NormalizeDir(directory), out var index))
-                return null;
-            var node = _nodes[index];
-            if (node.Deleted || node.Children is null)
-                return node.Deleted ? null : Array.Empty<IndexHit>();
-            return node.Children
-                .Select(child => _nodes[child])
-                .Where(child => !child.Deleted)
-                .Select(child => new IndexHit(
-                    Path.Combine(directory, child.Name), child.Name, child.IsDirectory))
-                .ToList();
+            if (_directories.TryGetValue(NormalizeDir(directory), out var index)
+                && !_nodes[index].Deleted && _nodes[index].Enumerated)
+                return ChildrenOf(index, directory);
         }
         finally
         {
             _lock.ExitReadLock();
         }
+        return ShallowFill(directory);
+    }
+
+    /// <summary>Force one directory's shallow entry back in line with
+    /// the disk — the refresh command's path for anything a watcher
+    /// does not cover. Directories inside a full root are already
+    /// live and are left alone. Clears any sub-crumbs below it: a
+    /// refresh means "trust nothing cached here". False when the
+    /// directory cannot be read.</summary>
+    public bool Refresh(string directory)
+    {
+        if (IsCovered(directory))
+            return true;
+        var key = NormalizeDir(directory);
+        _lock.EnterWriteLock();
+        try
+        {
+            if (_directories.TryGetValue(key, out var index) && !_nodes[index].Deleted)
+            {
+                var node = _nodes[index];
+                if (node.Children is { } children)
+                    foreach (var child in children)
+                        RemoveDescendants(child, Path.Combine(key, _nodes[child].Name));
+                node.Children = new List<int>();
+                node.Enumerated = false;
+            }
+        }
+        finally
+        {
+            _lock.ExitWriteLock();
+        }
+        return ListChildren(directory) is not null;
     }
 
     public PathState Lookup(string path)
     {
-        if (!_ready)
-            return PathState.Unknown;
         _lock.EnterReadLock();
         try
         {
-            if (_directories.ContainsKey(NormalizeDir(path)))
+            if (_directories.TryGetValue(NormalizeDir(path), out var self)
+                && !_nodes[self].Deleted)
                 return PathState.Directory;
             var (parent, name) = SplitPath(path);
             if (parent is null)
-                return PathState.Missing;
-            if (!_directories.TryGetValue(NormalizeDir(parent), out var parentIndex))
+                return PathState.Unknown; // an unindexed volume root
+            if (!_directories.TryGetValue(NormalizeDir(parent), out var parentIndex)
+                || _nodes[parentIndex].Deleted)
                 return PathState.Unknown;
-            return FindChild(parentIndex, name) is not null ? PathState.File : PathState.Missing;
+            if (FindChild(parentIndex, name) is { } child)
+                return _nodes[child].IsDirectory ? PathState.Directory : PathState.File;
+            // Absence is a verdict only where the children are fully
+            // known.
+            return _nodes[parentIndex].Enumerated ? PathState.Missing : PathState.Unknown;
         }
         finally
         {
@@ -200,8 +382,6 @@ public sealed class FileIndexService : IDisposable
 
     public void ApplyCreate(string path, bool isDirectory)
     {
-        if (!_ready)
-            return;
         _lock.EnterWriteLock();
         try
         {
@@ -215,8 +395,6 @@ public sealed class FileIndexService : IDisposable
 
     public void ApplyRemove(string path)
     {
-        if (!_ready)
-            return;
         _lock.EnterWriteLock();
         try
         {
@@ -231,8 +409,6 @@ public sealed class FileIndexService : IDisposable
 
     public void ApplyRename(string oldPath, string newPath)
     {
-        if (!_ready)
-            return;
         _lock.EnterWriteLock();
         try
         {
@@ -262,93 +438,485 @@ public sealed class FileIndexService : IDisposable
     public void Dispose()
     {
         _disposed = true;
-        foreach (var watcher in _watchers)
-            watcher.Dispose();
-        _watchers.Clear();
-        // The lock is deliberately not disposed: watcher events already
-        // in flight on pool threads may still be inside it, and an
-        // ObjectDisposedException there would kill the process. It
-        // holds nothing the finalizer cannot reclaim.
+        _work.CompleteAdding();
+        // The builder thread starts watchers as roots land, so the
+        // list needs the same lock here.
+        lock (_watchers)
+        {
+            foreach (var watcher in _watchers)
+                watcher.Dispose();
+            _watchers.Clear();
+        }
+        // The rw-lock is deliberately not disposed: watcher events
+        // already in flight on pool threads may still be inside it,
+        // and an ObjectDisposedException there would kill the process.
     }
 
-    // ── Build ──
+    // ── The builder thread ──
 
-    private void BuildAndWatch()
+    private void BuilderLoop()
     {
-        var nodes = new List<Node>();
-        var directories = new Dictionary<string, int>(StringComparer.OrdinalIgnoreCase);
-        foreach (var root in _roots)
-            BuildRoot(root, nodes, directories);
+        foreach (var item in _work.GetConsumingEnumerable())
+        {
+            if (_disposed)
+            {
+                item.Done?.TrySetResult(IndexOutcome.Cancelled);
+                continue;
+            }
+            if (item.Root.Length == 0)
+            {
+                _ready = true;
+                continue;
+            }
+            try
+            {
+                var outcome = item.Recovery
+                    ? RunRecovery(item.Root)
+                    : RunEnsure(item);
+                item.Done?.TrySetResult(outcome);
+            }
+            catch (Exception e)
+            {
+                // The builder must survive anything; a poisoned walk
+                // is a logged failure, not a dead index.
+                _log?.Invoke($"walk of {DisplayRoot(item.Root)} failed: {e.Message}");
+                item.Done?.TrySetResult(IndexOutcome.Refused);
+            }
+        }
+    }
 
+    private IndexOutcome RunEnsure(WorkItem item)
+    {
+        if (item.Cancellation.IsCancellationRequested)
+            return IndexOutcome.Cancelled;
+        if (IsCovered(item.Root))
+            return IndexOutcome.AlreadyCovered;
+
+        var walk = Walk(item.Root, item.Cancellation);
+        if (_disposed || item.Cancellation.IsCancellationRequested)
+            return IndexOutcome.Cancelled;
+
+        if (Refusable(walk))
+        {
+            _log?.Invoke(
+                $"refused {DisplayRoot(item.Root)} — {Counted(walk.Errors, "error")} against " +
+                $"{Counted(walk.Files, "file")}: {string.Join(" | ", walk.ErrorSamples)}");
+            if (item.Announce)
+                _announcements.Enqueue(
+                    $"{DisplayRoot(item.Root)} was not indexed. See the indexing log.");
+            return IndexOutcome.Refused;
+        }
+
+        List<string> absorbed;
         _lock.EnterWriteLock();
         try
         {
-            _nodes = nodes;
-            _directories = directories;
+            absorbed = RemoveCoveredBy(item.Root);
+            Splice(walk.Nodes, walk.Directories);
+            _fullRoots.Add(NormalizeDir(item.Root));
         }
         finally
         {
             _lock.ExitWriteLock();
         }
-        _ready = true;
-        _announcements.Enqueue($"Indexed {nodes.Count:N0} entries");
+        foreach (var narrower in absorbed)
+            DisposeWatcher(narrower);
 
-        if (_disposed)
-            return;
-        foreach (var root in _roots)
-            Watch(root);
+        _log?.Invoke(LogLine("indexed", item.Root, walk));
+        if (item.Announce)
+            _announcements.Enqueue(Announcement(item.Root, walk.Files));
+        Watch(item.Root);
+        return IndexOutcome.Indexed;
     }
 
-    private static void BuildRoot(
-        string root, List<Node> nodes, Dictionary<string, int> directories)
+    private IndexOutcome RunRecovery(string root)
     {
+        try
+        {
+            // The old watcher is failed or stale either way; a fresh
+            // one starts after the swap.
+            DisposeWatcher(root);
+            var walk = Walk(root, CancellationToken.None);
+            if (_disposed)
+                return IndexOutcome.Cancelled;
+            var dropped = Refusable(walk);
+            var hadOld = false;
+            _lock.EnterWriteLock();
+            try
+            {
+                if (_directories.TryGetValue(NormalizeDir(root), out var oldIndex))
+                {
+                    hadOld = true;
+                    RemoveSubtree(oldIndex, NormalizeDir(root));
+                    Compact();
+                }
+                if (dropped)
+                    _fullRoots.Remove(NormalizeDir(root));
+                else
+                    Splice(walk.Nodes, walk.Directories);
+            }
+            finally
+            {
+                _lock.ExitWriteLock();
+            }
+            if (dropped)
+            {
+                _log?.Invoke(
+                    $"dropped {DisplayRoot(root)} — unreadable after a watcher error: " +
+                    string.Join(" | ", walk.ErrorSamples));
+                if (hadOld)
+                    _announcements.Enqueue($"{DisplayRoot(root)} was dropped.");
+                return IndexOutcome.Refused;
+            }
+            _log?.Invoke(LogLine("recovered after a watcher error", root, walk));
+            Watch(root);
+            return IndexOutcome.Indexed;
+        }
+        finally
+        {
+            lock (_recovering)
+            {
+                _recovering.Remove(root);
+            }
+        }
+    }
+
+    /// <summary>The triage rule: a walk drowning in errors — at least
+    /// ten for every file it managed to index — is presumed broken and
+    /// is not worth keeping. A clean empty folder passes.</summary>
+    private static bool Refusable(WalkResult walk) =>
+        walk.Errors > 0 && walk.Errors >= 10L * walk.Files;
+
+    /// <summary>A watcher error means events were lost (an overflowed
+    /// buffer, or the volume went away) and the root's forest can no
+    /// longer be trusted: queue a silent rebuild. Only a root that
+    /// stopped existing altogether says anything. Duplicate triggers
+    /// for a root already queued are dropped.</summary>
+    private void BeginRecovery(string root)
+    {
+        if (_disposed)
+            return;
+        lock (_recovering)
+        {
+            if (!_recovering.Add(root))
+                return;
+        }
+        try
+        {
+            _work.Add(new WorkItem(root, Announce: false, Recovery: true,
+                CancellationToken.None, Done: null));
+        }
+        catch (InvalidOperationException)
+        {
+            // Disposed between the check and the add.
+        }
+    }
+
+    /// <summary>The test seam for recovery: run it synchronously on
+    /// the caller's thread.</summary>
+    internal void Recover(string root)
+    {
+        lock (_recovering)
+        {
+            if (!_recovering.Add(root))
+                return;
+        }
+        RunRecovery(root);
+    }
+
+    // ── Walking ──
+
+    private sealed record WalkResult(
+        List<Node> Nodes, Dictionary<string, int> Directories,
+        int Files, int Errors, IReadOnlyList<string> ErrorSamples);
+
+    /// <summary>Enumerate one root recursively into a fresh forest.
+    /// Directories fan out across a small worker pool — metadata reads
+    /// on one volume parallelize well — but each directory's children
+    /// land in one locked stretch, so sibling order stays enumeration
+    /// order. Roots themselves stay serial: one busy volume at a
+    /// time.</summary>
+    private WalkResult Walk(string root, CancellationToken cancellation)
+    {
+        var nodes = new List<Node>();
+        var directories = new Dictionary<string, int>(StringComparer.OrdinalIgnoreCase);
+        var errors = 0;
+        var samples = new HashSet<string>(StringComparer.Ordinal);
+
         var rootIndex = nodes.Count;
         nodes.Add(new Node
         {
-            Name = root,
+            Name = NormalizeDir(root),
             Parent = -1,
             IsDirectory = true,
             Children = new List<int>(),
         });
         directories[NormalizeDir(root)] = rootIndex;
 
-        var pending = new Stack<(string Path, int Index)>();
-        pending.Push((root, rootIndex));
-        while (pending.Count > 0)
+        var pending = new ConcurrentQueue<(string Path, int Index)>();
+        pending.Enqueue((root, rootIndex));
+        // Directories queued or mid-enumeration; the walk is done when
+        // it reaches zero, so a worker's own decrement comes after its
+        // children are queued.
+        var outstanding = 1;
+
+        void Work()
         {
-            var (directory, parentIndex) = pending.Pop();
-            IEnumerable<FileSystemInfo> entries;
-            try
+            while (Volatile.Read(ref outstanding) > 0
+                && !_disposed && !cancellation.IsCancellationRequested)
             {
-                entries = new DirectoryInfo(directory).EnumerateFileSystemInfos();
-            }
-            catch (Exception e) when (e is IOException or UnauthorizedAccessException)
-            {
-                continue;
-            }
-            foreach (var entry in entries)
-            {
-                var isDirectory = (entry.Attributes & FileAttributes.Directory) != 0;
-                var index = nodes.Count;
-                nodes.Add(new Node
+                if (!pending.TryDequeue(out var item))
                 {
-                    Name = entry.Name,
-                    Parent = parentIndex,
-                    IsDirectory = isDirectory,
-                    Children = isDirectory ? new List<int>() : null,
-                });
-                nodes[parentIndex].Children!.Add(index);
-                if (!isDirectory)
+                    Thread.Yield();
                     continue;
-                directories[NormalizeDir(entry.FullName)] = index;
-                // Junctions and symlinks are listed, never descended:
-                // they alias content indexed at its real home, and
-                // following them can cycle.
-                if ((entry.Attributes & FileAttributes.ReparsePoint) == 0)
-                    pending.Push((entry.FullName, index));
+                }
+                List<FileSystemInfo> entries;
+                try
+                {
+                    entries = new DirectoryInfo(item.Path).EnumerateFileSystemInfos().ToList();
+                }
+                catch (Exception e) when (e is IOException or UnauthorizedAccessException)
+                {
+                    lock (nodes)
+                    {
+                        errors++;
+                        if (samples.Count < 5)
+                            samples.Add(e.Message);
+                    }
+                    Interlocked.Decrement(ref outstanding);
+                    continue;
+                }
+                var descend = new List<(string Path, int Index)>();
+                lock (nodes)
+                {
+                    foreach (var entry in entries)
+                    {
+                        var isDirectory = (entry.Attributes & FileAttributes.Directory) != 0;
+                        var index = nodes.Count;
+                        nodes.Add(new Node
+                        {
+                            Name = entry.Name,
+                            Parent = item.Index,
+                            IsDirectory = isDirectory,
+                            Children = isDirectory ? new List<int>() : null,
+                        });
+                        nodes[item.Index].Children!.Add(index);
+                        if (!isDirectory)
+                            continue;
+                        directories[NormalizeDir(entry.FullName)] = index;
+                        // Junctions and symlinks are listed, never
+                        // descended: they alias content indexed at its
+                        // real home, and following them can cycle.
+                        if ((entry.Attributes & FileAttributes.ReparsePoint) == 0)
+                            descend.Add((entry.FullName, index));
+                    }
+                    // Children fully listed; anything below a failed
+                    // or skipped directory stays Unknown instead.
+                    nodes[item.Index].Enumerated = true;
+                }
+                foreach (var next in descend)
+                {
+                    Interlocked.Increment(ref outstanding);
+                    pending.Enqueue(next);
+                }
+                Interlocked.Decrement(ref outstanding);
             }
         }
+
+        var workers = new Thread[Math.Clamp(Environment.ProcessorCount, 2, 8)];
+        for (var i = 0; i < workers.Length; i++)
+        {
+            workers[i] = new Thread(Work) { IsBackground = true, Name = $"file-index-walk-{i}" };
+            workers[i].Start();
+        }
+        foreach (var worker in workers)
+            worker.Join();
+
+        var files = nodes.Count(n => !n.IsDirectory);
+        return new WalkResult(nodes, directories, files, errors, samples.ToList());
     }
+
+    // ── Shallow fill (browsing's cache) ──
+
+    /// <summary>Walk one directory — not recursively — into the index
+    /// and return its listing. Null when it cannot be read. The
+    /// enumeration happens outside the lock; the splice re-checks, so
+    /// concurrent fills of the same directory stay consistent.</summary>
+    private IReadOnlyList<IndexHit>? ShallowFill(string directory)
+    {
+        List<FileSystemInfo> entries;
+        try
+        {
+            entries = new DirectoryInfo(directory).EnumerateFileSystemInfos().ToList();
+        }
+        catch (Exception e) when (e is IOException or UnauthorizedAccessException
+            or ArgumentException or NotSupportedException)
+        {
+            return null;
+        }
+
+        var key = NormalizeDir(directory);
+        _lock.EnterWriteLock();
+        try
+        {
+            if (!_directories.TryGetValue(key, out var index) || _nodes[index].Deleted)
+            {
+                // Unknown to the forest: a free-standing shallow root.
+                // If browsing later fills its parent, the fill links
+                // this fragment back in.
+                index = _nodes.Count;
+                _nodes.Add(new Node
+                {
+                    Name = key,
+                    Parent = -1,
+                    IsDirectory = true,
+                    Children = new List<int>(),
+                });
+                _directories[key] = index;
+            }
+            var node = _nodes[index];
+            if (!node.Enumerated)
+            {
+                node.Children ??= new List<int>();
+                foreach (var entry in entries)
+                {
+                    var isDirectory = (entry.Attributes & FileAttributes.Directory) != 0;
+                    if (FindChild(index, entry.Name) is not null)
+                        continue;
+                    var childKey = NormalizeDir(entry.FullName);
+                    if (isDirectory && _directories.TryGetValue(childKey, out var fragment)
+                        && _nodes[fragment].Parent < 0 && !_nodes[fragment].Deleted)
+                    {
+                        // An earlier free-standing fill of this child:
+                        // link it in rather than duplicate it.
+                        _nodes[fragment].Parent = index;
+                        _nodes[fragment].Name = entry.Name;
+                        node.Children.Add(fragment);
+                        continue;
+                    }
+                    var childIndex = _nodes.Count;
+                    _nodes.Add(new Node
+                    {
+                        Name = entry.Name,
+                        Parent = index,
+                        IsDirectory = isDirectory,
+                        Children = isDirectory ? new List<int>() : null,
+                    });
+                    node.Children.Add(childIndex);
+                    if (isDirectory)
+                        _directories[childKey] = childIndex;
+                }
+                node.Enumerated = true;
+            }
+            return ChildrenOf(index, directory);
+        }
+        finally
+        {
+            _lock.ExitWriteLock();
+        }
+    }
+
+    // ── Splicing and coverage bookkeeping ──
+
+    /// <summary>Append a freshly built forest: its nodes rebase past
+    /// the existing ones, and its directory map re-keys to match.
+    /// Under the write lock.</summary>
+    private void Splice(List<Node> nodes, Dictionary<string, int> directories)
+    {
+        var offset = _nodes.Count;
+        foreach (var node in nodes)
+        {
+            if (node.Parent >= 0)
+                node.Parent += offset;
+            if (node.Children is { } children)
+                for (var i = 0; i < children.Count; i++)
+                    children[i] += offset;
+            _nodes.Add(node);
+        }
+        foreach (var (path, index) in directories)
+            _directories[path] = index + offset;
+    }
+
+    /// <summary>Remove forests the incoming root covers — narrower
+    /// full roots and free-standing shallow fragments — so its splice
+    /// cannot duplicate them, and compact the debris away. Returns the
+    /// absorbed full roots so their watchers can be dropped outside
+    /// the lock. (A shallow child node of a surviving fragment at the
+    /// root's own path is left as a harmless name-only husk: the
+    /// directory map points at the new forest.)</summary>
+    private List<string> RemoveCoveredBy(string root)
+    {
+        var key = NormalizeDir(root);
+        var doomedFragments = new List<(int Index, string Path)>();
+        foreach (var (path, index) in _directories)
+            if (_nodes[index].Parent < 0 && !_nodes[index].Deleted
+                && (string.Equals(path, key, StringComparison.OrdinalIgnoreCase)
+                    || IsInside(path, key)))
+                doomedFragments.Add((index, path));
+        foreach (var (index, path) in doomedFragments)
+            RemoveSubtree(index, path);
+
+        var absorbed = _fullRoots
+            .Where(existing => IsInside(existing, key))
+            .ToList();
+        foreach (var narrower in absorbed)
+            _fullRoots.Remove(narrower);
+
+        if (doomedFragments.Count > 0)
+            Compact();
+        return absorbed;
+    }
+
+    internal void DisposeWatcher(string root)
+    {
+        lock (_watchers)
+        {
+            for (var i = _watchers.Count - 1; i >= 0; i--)
+                if (string.Equals(NormalizeDir(_watchers[i].Path), NormalizeDir(root),
+                        StringComparison.OrdinalIgnoreCase))
+                {
+                    _watchers[i].Dispose();
+                    _watchers.RemoveAt(i);
+                }
+        }
+    }
+
+    // ── Messages ──
+
+    /// <summary>The per-root completion message: "C: indexed,
+    /// 1.5 million files." Error detail lives in the log, not in
+    /// speech.</summary>
+    private static string Announcement(string root, int files)
+    {
+        var noun = files == 1 ? "file" : "files";
+        return $"{DisplayRoot(root)} indexed, {FormatCount(files)} {noun}.";
+    }
+
+    private string LogLine(string verb, string root, WalkResult walk)
+    {
+        var line = $"{verb} {DisplayRoot(root)} — {Counted(walk.Files, "file")}, "
+            + Counted(walk.Errors, "error");
+        if (walk.Errors > 0)
+            line += ": " + string.Join(" | ", walk.ErrorSamples);
+        return line;
+    }
+
+    private static string Counted(int count, string noun) =>
+        count == 1 ? $"1 {noun}" : $"{count:N0} {noun}s";
+
+    /// <summary>How a root reads aloud: "C:" for a drive, the path
+    /// otherwise.</summary>
+    private static string DisplayRoot(string root) =>
+        root.TrimEnd(Path.DirectorySeparatorChar, Path.AltDirectorySeparatorChar);
+
+    /// <summary>Counts the way they read aloud: "1.5 million",
+    /// "230 thousand", "512".</summary>
+    private static string FormatCount(int count) => count switch
+    {
+        >= 1_000_000 => $"{count / 1_000_000.0:0.0} million",
+        >= 1_000 => $"{count / 1_000} thousand",
+        _ => count.ToString(),
+    };
 
     // ── Watchers ──
 
@@ -366,20 +934,28 @@ public sealed class FileIndexService : IDisposable
                 ApplyCreate(e.FullPath, Directory.Exists(e.FullPath)));
             watcher.Deleted += (_, e) => Guarded(() => ApplyRemove(e.FullPath));
             watcher.Renamed += (_, e) => Guarded(() => ApplyRename(e.OldFullPath, e.FullPath));
-            watcher.Error += (_, _) => _announcements.Enqueue(
-                $"File watching failed for {root}; the index may drift until restart");
+            watcher.Error += (_, _) => BeginRecovery(root);
             watcher.EnableRaisingEvents = true;
-            _watchers.Add(watcher);
+            lock (_watchers)
+            {
+                if (_disposed)
+                {
+                    watcher.Dispose();
+                    return;
+                }
+                _watchers.Add(watcher);
+            }
         }
         catch (Exception e) when (e is IOException or ArgumentException or UnauthorizedAccessException)
         {
             _announcements.Enqueue($"File watching unavailable for {root}: {e.Message}");
+            _log?.Invoke($"watching unavailable for {DisplayRoot(root)}: {e.Message}");
         }
     }
 
     /// <summary>Watcher events run on pool threads, where any escaped
     /// exception kills the process; the index must degrade (drift until
-    /// restart), never crash the host.</summary>
+    /// recovery), never crash the host.</summary>
     private void Guarded(Action apply)
     {
         if (_disposed)
@@ -398,11 +974,34 @@ public sealed class FileIndexService : IDisposable
     private static string NormalizeDir(string path) =>
         Path.TrimEndingDirectorySeparator(path);
 
+    /// <summary>Whether the path is strictly inside the root
+    /// (path-prefix, separator-safe).</summary>
+    private static bool IsInside(string path, string root)
+    {
+        var prefix = root.EndsWith(Path.DirectorySeparatorChar)
+            ? root
+            : root + Path.DirectorySeparatorChar;
+        return path.StartsWith(prefix, StringComparison.OrdinalIgnoreCase);
+    }
+
     private static (string? Parent, string Name) SplitPath(string path)
     {
         var trimmed = Path.TrimEndingDirectorySeparator(path);
         var parent = Path.GetDirectoryName(trimmed);
         return (parent, Path.GetFileName(trimmed));
+    }
+
+    private IReadOnlyList<IndexHit> ChildrenOf(int index, string directory)
+    {
+        var children = _nodes[index].Children;
+        if (children is null)
+            return Array.Empty<IndexHit>();
+        return children
+            .Select(child => _nodes[child])
+            .Where(child => !child.Deleted)
+            .Select(child => new IndexHit(
+                Path.Combine(directory, child.Name), child.Name, child.IsDirectory))
+            .ToList();
     }
 
     private string? PathOf(int index)
@@ -500,6 +1099,7 @@ public sealed class FileIndexService : IDisposable
                     IndexNewSubtree(entry.FullName, childIndex);
             }
         }
+        _nodes[index].Enumerated = true;
     }
 
     private void RemoveSubtree(int index, string path)
@@ -528,6 +1128,38 @@ public sealed class FileIndexService : IDisposable
         foreach (var child in node.Children)
             RemoveDescendants(child, Path.Combine(path, _nodes[child].Name));
         node.Children = null;
+    }
+
+    /// <summary>Rebuild the node list without tombstones, remapping
+    /// every index. Worth its O(n) only when a whole root was removed
+    /// — a drive's worth of dead weight, not a session's trickle.
+    /// Survivor invariants: a survivor's parent survives (subtrees die
+    /// whole), and survivors' child lists only reference survivors
+    /// (removal unlinks from the parent).</summary>
+    private void Compact()
+    {
+        var map = new int[_nodes.Count];
+        var survivors = new List<Node>();
+        for (var i = 0; i < _nodes.Count; i++)
+        {
+            map[i] = _nodes[i].Deleted ? -1 : survivors.Count;
+            if (!_nodes[i].Deleted)
+                survivors.Add(_nodes[i]);
+        }
+        foreach (var node in survivors)
+        {
+            if (node.Parent >= 0)
+                node.Parent = map[node.Parent];
+            if (node.Children is { } children)
+                for (var i = 0; i < children.Count; i++)
+                    children[i] = map[children[i]];
+        }
+        var rekeyed = new Dictionary<string, int>(StringComparer.OrdinalIgnoreCase);
+        foreach (var (path, index) in _directories)
+            if (map[index] >= 0)
+                rekeyed[path] = map[index];
+        _nodes = survivors;
+        _directories = rekeyed;
     }
 
     /// <summary>Renaming a directory: the node's name changes, and the

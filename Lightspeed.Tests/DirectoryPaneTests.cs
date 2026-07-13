@@ -41,6 +41,31 @@ public sealed class DirectoryPaneTests : IDisposable
     }
 
     [Fact]
+    public void BrowsingNeedsNoIndexedRoots()
+    {
+        using var bare = new FileIndexService(Array.Empty<string>());
+        bare.Start();
+        using var ui = new AppTestUi();
+        var pane = new DirectoryPane(ui.App, bare, _root);
+        pane.Focus();
+        ui.Drain();
+
+        // The listing came from a shallow fill, not a configured root.
+        Assert.Equal(new[] { "docs", "music", "apple.txt", "zebra.txt" },
+            pane.Items.Select(e => e.Name));
+
+        // Descending fills the child the same way.
+        Assert.True(ui.Input(InputKind.Activate));
+        Assert.Contains(pane.Items, e => e.Name == "inner.md");
+
+        // Crumbs are cached; refresh is their way back to the disk.
+        File.WriteAllText(Path.Combine(_root, "docs", "fresh.md"), "x");
+        Assert.DoesNotContain(pane.Items, e => e.Name == "fresh.md");
+        pane.RefreshListing();
+        Assert.Contains(pane.Items, e => e.Name == "fresh.md");
+    }
+
+    [Fact]
     public void ListsFoldersFirstThenFilesByName()
     {
         using var fixture = new DisposableTuple(Open());

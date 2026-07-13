@@ -82,6 +82,38 @@ public sealed class SearchOverlayTests : IDisposable
     }
 
     [Fact]
+    public void FindOutsideCoverageIndexesTheFolderFirst()
+    {
+        // A separate index with no roots at all: the pane browses via
+        // shallow fill, and find must build its own coverage.
+        using var bare = new FileIndexService(Array.Empty<string>());
+        bare.Start();
+        using var ui = new AppTestUi();
+        var pane = new DirectoryPane(ui.App, bare, Path.Combine(_root, "inside"));
+        pane.Focus();
+        ui.Drain();
+
+        ui.Combo(KeyCombo.WithCtrl(Key.Char('f')));
+        var opening = ui.Spoken();
+        Assert.Contains(opening, s => s.Contains("Search in inside"));
+        Assert.Contains(opening, s => s.Contains("Indexing inside"));
+
+        foreach (var c in "target")
+            ui.Type(c);
+
+        var heard = new List<string>();
+        for (var i = 0; i < 500 && !heard.Any(s => s.Contains("1 result")); i++)
+        {
+            Thread.Sleep(10);
+            ui.App.Tick();
+            heard.AddRange(ui.Spoken());
+        }
+        Assert.Contains(heard, s => s.Contains("Indexed"));
+        Assert.Contains(heard, s => s.Contains("1 result"));
+        Assert.True(bare.IsCovered(Path.Combine(_root, "inside")));
+    }
+
+    [Fact]
     public void EscapeLeavesThePaneWhereItWas()
     {
         _ui.Combo(KeyCombo.WithCtrl(Key.Char('f')));
