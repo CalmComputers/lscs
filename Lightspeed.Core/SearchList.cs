@@ -42,6 +42,16 @@ public class SearchList : FilterListBox<SearchResultItem>
 
     public bool Searching => _session.Searching;
 
+    /// <summary>While async sources still stream, an empty pool is not
+    /// a verdict — stay silent; completion speaks the count.</summary>
+    protected override bool ReportEmptyResults => !_session.Searching;
+
+    /// <summary>A search box with nothing typed is "blank" — "no
+    /// filter" is for lists that happen to be filterable, not for a
+    /// widget whose whole point is the query.</summary>
+    protected override string StateText =>
+        Filter.Length == 0 ? "blank" : $"filter {Filter}";
+
     protected override void OnFilterChanged(string filter)
     {
         _session.SetQuery(filter);
@@ -91,7 +101,12 @@ public class SearchList : FilterListBox<SearchResultItem>
         if (wasSearching && !_session.Searching && Filter.Length > 0)
         {
             var count = Results.Count;
-            Announce(count == 1 ? "1 result" : $"{count} results");
+            Announce(count switch
+            {
+                0 => "no results",
+                1 => "1 result",
+                _ => $"{count} results",
+            });
         }
     }
 

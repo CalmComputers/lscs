@@ -75,7 +75,7 @@ public sealed class HomeProgramTests
         ui.Host.Activate(home);
         ui.Drain();
         ui.Input(InputKind.SpeakFocus);
-        Assert.Contains(ui.Spoken(), s => s.Contains("no filter"));
+        Assert.Contains(ui.Spoken(), s => s.Contains("blank"));
     }
 
     [Fact]
@@ -193,6 +193,39 @@ public sealed class HomeProgramTests
         // The streamed result is live under the cursor.
         ui.Input(InputKind.SpeakFocus);
         Assert.Contains(ui.Spoken(), s => s.Contains("zz-streamed.txt"));
+    }
+
+    [Fact]
+    public void AnEmptyPoolStaysSilentWhileStreamsStillRun()
+    {
+        var streamer = new GatedStreamer { Batch = _ => Array.Empty<SearchResult>() };
+        using var ui = HomeWithRoot(HomeProgram.CreateWithStreaming(new[] { streamer }));
+        ui.Shell.Spawn("Home");
+        ui.Drain();
+
+        ui.Host.HandleInput(InputEvent.TypeChar('z'));
+        ui.Host.HandleInput(InputEvent.TypeChar('z'));
+        // Nothing matches "zz" synchronously, but the stream is still
+        // out — no verdict may be spoken yet.
+        var premature = ui.Spoken();
+        for (var i = 0; i < 30; i++)
+        {
+            Thread.Sleep(10);
+            ui.Tick();
+        }
+        premature.AddRange(ui.Spoken());
+        Assert.DoesNotContain(premature, s => s.Contains("result"));
+
+        // Completion delivers the verdict.
+        streamer.Release();
+        var heard = new List<string>();
+        for (var i = 0; i < 500 && !heard.Any(s => s.Contains("no results")); i++)
+        {
+            Thread.Sleep(10);
+            ui.Tick();
+            heard.AddRange(ui.Spoken());
+        }
+        Assert.Contains(heard, s => s.Contains("no results"));
     }
 
     [Fact]
