@@ -62,6 +62,17 @@ public sealed class Shell
     /// order cross-app dispatch and the palette walk other apps in.</summary>
     private readonly List<HostedApp> _recentApps = new();
 
+    /// <summary>The reserved task-jump command name. One shell-owned
+    /// "Go Here" per registered program — identity (Global, program,
+    /// "Go Here") — so a bound combo jumps to that program's most
+    /// recent instance, spawning one when none runs, from anywhere.
+    /// The palette lists one entry per running task instead and
+    /// switches to that exact instance.</summary>
+    public const string GoHereName = "Go Here";
+
+    private readonly Dictionary<string, (CommandSet Set, Command Command)> _goHere =
+        new(StringComparer.Ordinal);
+
     public Shell(
         MultiAppHost host,
         IReadOnlyList<ProgramDefinition> definitions,
@@ -83,6 +94,38 @@ public sealed class Shell
         Host.UnhandledInput = HandleHostInput;
         Host.AltTap = OpenPalette;
         Host.QuitRequested = OnQuitRequested;
+        foreach (var definition in definitions)
+        {
+            var set = new CommandSet(Bindings, definition.Name);
+            var command = set.Add(new Command
+            {
+                Name = GoHereName,
+                Category = "Navigation",
+                Description = $"Switch to {definition.Name}",
+                Scope = CommandScope.Global,
+                Execute = () => GoTo(definition.Name),
+            });
+            _goHere[definition.Name] = (set, command);
+        }
+    }
+
+    /// <summary>The live Go Here command for a program, or null for
+    /// names the shell does not register.</summary>
+    internal Command? GoHereFor(string program) =>
+        _goHere.TryGetValue(program, out var entry) ? entry.Command : null;
+
+    /// <summary>Jump to the program's most recent instance, spawning
+    /// one when none runs.</summary>
+    public HostedApp GoTo(string name)
+    {
+        foreach (var hosted in _recentApps)
+            if (!hosted.IsClosed && DefinitionOf(hosted)?.Name is { } running
+                && string.Equals(running, name, StringComparison.Ordinal))
+            {
+                Host.Activate(hosted);
+                return hosted;
+            }
+        return Spawn(name);
     }
 
     /// <summary>The guarded quit walk: closing the window asks every
@@ -148,6 +191,10 @@ public sealed class Shell
             if (handled)
                 return true;
         }
+        // Task jumps: a bound Go Here fires from anywhere, last.
+        foreach (var (set, _) in _goHere.Values)
+            if (set.TryHandle(input))
+                return true;
         if (PaletteCombo is { } palette && input.Is(palette))
         {
             OpenPalette();
@@ -184,6 +231,15 @@ public sealed class Shell
     /// the shell did not spawn.</summary>
     public CommandSet? AppCommandsOf(HostedApp hosted) =>
         _instances.TryGetValue(hosted, out var instance) ? instance.AppCommands : null;
+
+    /// <summary>The non-active shell-spawned apps, most recently
+    /// active first — the palette's Go Here entries.</summary>
+    internal IEnumerable<HostedApp> RecentInstances()
+    {
+        foreach (var hosted in _recentApps)
+            if (!hosted.IsActive && !hosted.IsClosed && _instances.ContainsKey(hosted))
+                yield return hosted;
+    }
 
     /// <summary>The non-active apps that could answer a global command
     /// or contribute palette entries, most recently active first.</summary>

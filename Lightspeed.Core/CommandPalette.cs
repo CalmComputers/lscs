@@ -99,6 +99,14 @@ public static class CommandPalette
             items.AddRange(commands.Commands
                 .Where(command => command.Scope == CommandScope.Global)
                 .Select(command => new CommandItem { Command = command, OtherApp = hosted }));
+        // One Go Here per other running task — the palette as a fuzzy
+        // task switcher. The command is the program's shell-owned one
+        // (that is what a rebind binds); activation targets the entry's
+        // exact instance rather than the command's MRU jump.
+        foreach (var hosted in shell.RecentInstances())
+            if (shell.DefinitionOf(hosted) is { } definition
+                && shell.GoHereFor(definition.Name) is { } goHere)
+                items.Add(new CommandItem { Command = goHere, OtherApp = hosted });
         if (items.Count == 0)
         {
             app.Announce("No commands here");
@@ -118,10 +126,12 @@ public static class CommandPalette
             // Close first: the command may push its own dialog or
             // switch apps, and the palette must not be under it.
             dialog.Close();
-            if (item.OtherApp is { } other)
-                Shell.RunInBackground(other, item.Command.Execute);
-            else
+            if (item.OtherApp is not { } other)
                 item.Command.Execute();
+            else if (item.Command.Name == Shell.GoHereName)
+                shell.Host.Activate(other);
+            else
+                Shell.RunInBackground(other, item.Command.Execute);
         }
 
         void RequestBind(CommandItem item) =>
