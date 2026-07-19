@@ -82,6 +82,31 @@ public sealed class Shell
         Router.LoadSettings(settings.Load("routing", RoutingJsonContext.Default.RoutingSettings));
         Host.UnhandledInput = HandleHostInput;
         Host.AltTap = OpenPalette;
+        Host.QuitRequested = OnQuitRequested;
+    }
+
+    /// <summary>The guarded quit walk: closing the window asks every
+    /// instance's close guard first. A refusal aborts the quit and
+    /// activates the refusing app — its guard has put up whatever the
+    /// user must resolve (an unsaved-changes dialog) — and quitting is
+    /// a fresh request once they have. On consent every app is closed
+    /// before the loop stops, so close-time state flushes (playback
+    /// positions, last folders) run exactly as they do for Ctrl+W.</summary>
+    private bool OnQuitRequested()
+    {
+        foreach (var (hosted, instance) in _instances.ToList())
+        {
+            if (hosted.IsClosed || instance.Context.CloseGuard is not { } guard)
+                continue;
+            if (!guard())
+            {
+                Host.Activate(hosted);
+                return false;
+            }
+        }
+        foreach (var hosted in _instances.Keys.ToList())
+            hosted.Close();
+        return true;
     }
 
     public void OpenPalette() => CommandPalette.Push(this);
