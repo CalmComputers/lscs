@@ -200,6 +200,27 @@ public class DirectoryPane : ListBox<FileEntry>, ICommandOwner
         PostChanged();
     }
 
+    public void MarkRange()
+    {
+        // Ports the Rust mark_range: the two existing marks are the
+        // anchors, and every entry between them (inclusive) is marked.
+        var marked = new List<int>();
+        for (var i = 0; i < Items.Count; i++)
+            if (Items[i].Marked)
+                marked.Add(i);
+        if (marked.Count != 2)
+        {
+            Announce("Mark range needs 2 marks");
+            return;
+        }
+        var lo = marked[0];
+        var hi = marked[1];
+        for (var i = lo; i <= hi; i++)
+            Items[i].Marked = true;
+        Announce($"Marked {hi - lo + 1}");
+        PostChanged();
+    }
+
     public void MarkAll()
     {
         foreach (var entry in Items)
@@ -560,6 +581,14 @@ public class DirectoryPane : ListBox<FileEntry>, ICommandOwner
             Description = "Mark or unmark the selected entry",
             Binding = KeyCombo.WithCtrl(Key.Space),
             Execute = ToggleMark,
+        });
+        Commands.Add(new Command
+        {
+            Name = "Mark Range",
+            Category = "Selection",
+            Description = "Mark from one mark to the other",
+            Binding = KeyCombo.CtrlShift(Key.Space),
+            Execute = MarkRange,
         });
         Commands.Add(new Command
         {

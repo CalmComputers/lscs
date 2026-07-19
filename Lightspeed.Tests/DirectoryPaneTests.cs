@@ -164,6 +164,38 @@ public sealed class DirectoryPaneTests : IDisposable
     }
 
     [Fact]
+    public void MarkRangeFillsBetweenTheTwoMarks()
+    {
+        using var fixture = new DisposableTuple(Open());
+        var (ui, pane) = fixture.Value;
+
+        pane.SelectedIndex = 0; // docs
+        ui.Combo(KeyCombo.WithCtrl(Key.Space));
+        pane.SelectedIndex = 3; // zebra.txt
+        ui.Combo(KeyCombo.WithCtrl(Key.Space));
+        ui.Drain();
+
+        Assert.True(ui.Combo(KeyCombo.CtrlShift(Key.Space)));
+        Assert.Contains("Marked 4", ui.Spoken());
+        Assert.All(pane.Items, e => Assert.True(e.Marked));
+    }
+
+    [Fact]
+    public void MarkRangeNeedsExactlyTwoMarks()
+    {
+        using var fixture = new DisposableTuple(Open());
+        var (ui, pane) = fixture.Value;
+
+        pane.SelectedIndex = 0; // a single mark is not enough
+        ui.Combo(KeyCombo.WithCtrl(Key.Space));
+        ui.Drain();
+
+        Assert.True(ui.Combo(KeyCombo.CtrlShift(Key.Space)));
+        Assert.Contains("Mark range needs 2 marks", ui.Spoken());
+        Assert.Equal(1, pane.Items.Count(e => e.Marked));
+    }
+
+    [Fact]
     public void CopyDescendPasteCopiesAndIndexes()
     {
         using var fixture = new DisposableTuple(Open());
