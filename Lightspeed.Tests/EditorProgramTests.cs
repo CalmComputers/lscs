@@ -61,10 +61,10 @@ public sealed class EditorProgramTests : IDisposable
 
         ui.Combo(KeyCombo.CtrlShift(Key.Char('p')));
         ui.Drain();
-        // Walk to Find: Save, Save As, Open, Find in declared order.
-        ui.Input(InputKind.MoveDown);
-        ui.Input(InputKind.MoveDown);
-        ui.Input(InputKind.MoveDown);
+        // Typing the exact name selects "Find" itself — the shorter
+        // line outranks "Find Next" on the tied fuzzy score.
+        foreach (var c in "find")
+            ui.Host.HandleInput(InputEvent.TypeChar(c));
         ui.Drain();
         ui.Input(InputKind.Activate);
 
