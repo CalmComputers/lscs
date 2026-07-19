@@ -933,6 +933,8 @@ internal sealed class PlayerInstance
         commands.Add(new Command
         {
             Name = "Play / Pause",
+            Category = "Playback",
+            Scope = CommandScope.Global,
             Description = "Toggle playback",
             Binding = KeyCombo.WithCtrl(Key.Char('p')),
             ExtraBindings = new[] { KeyCombo.Plain(Key.MediaPlayPause) },
@@ -941,6 +943,7 @@ internal sealed class PlayerInstance
         commands.Add(new Command
         {
             Name = "Stop",
+            Category = "Playback",
             Description = "Stop playback",
             Binding = KeyCombo.CtrlShift(Key.Char('x')),
             ExtraBindings = new[] { KeyCombo.Plain(Key.MediaStop) },
@@ -949,6 +952,7 @@ internal sealed class PlayerInstance
         commands.Add(new Command
         {
             Name = "Announce Position",
+            Category = "Playback",
             Description = "Speak current position",
             Binding = KeyCombo.CtrlShift(Key.Char('a')),
             Execute = AnnouncePosition,
@@ -956,6 +960,8 @@ internal sealed class PlayerInstance
         commands.Add(new Command
         {
             Name = "Seek Forward",
+            Category = "Playback",
+            Scope = CommandScope.Global,
             Description = "Seek forward by current step",
             Binding = KeyCombo.WithCtrl(Key.Right),
             Execute = () => Seek(forward: true),
@@ -963,6 +969,8 @@ internal sealed class PlayerInstance
         commands.Add(new Command
         {
             Name = "Seek Backward",
+            Category = "Playback",
+            Scope = CommandScope.Global,
             Description = "Seek backward by current step",
             Binding = KeyCombo.WithCtrl(Key.Left),
             Execute = () => Seek(forward: false),
@@ -970,6 +978,8 @@ internal sealed class PlayerInstance
         commands.Add(new Command
         {
             Name = "Increase Seek Step",
+            Category = "Playback",
+            Scope = CommandScope.Global,
             Description = "Use a larger seek step",
             Binding = KeyCombo.WithCtrl(Key.Up),
             Execute = () => ChangeSeekStep(1),
@@ -977,6 +987,8 @@ internal sealed class PlayerInstance
         commands.Add(new Command
         {
             Name = "Decrease Seek Step",
+            Category = "Playback",
+            Scope = CommandScope.Global,
             Description = "Use a smaller seek step",
             Binding = KeyCombo.WithCtrl(Key.Down),
             Execute = () => ChangeSeekStep(-1),
@@ -984,6 +996,8 @@ internal sealed class PlayerInstance
         commands.Add(new Command
         {
             Name = "Next Track",
+            Category = "Playback",
+            Scope = CommandScope.Global,
             Description = "Jump to next track",
             Binding = KeyCombo.CtrlShift(Key.Right),
             ExtraBindings = new[] { KeyCombo.Plain(Key.MediaNextTrack) },
@@ -992,6 +1006,8 @@ internal sealed class PlayerInstance
         commands.Add(new Command
         {
             Name = "Previous Track",
+            Category = "Playback",
+            Scope = CommandScope.Global,
             Description = "Jump to previous track",
             Binding = KeyCombo.CtrlShift(Key.Left),
             ExtraBindings = new[] { KeyCombo.Plain(Key.MediaPreviousTrack) },
@@ -1000,6 +1016,7 @@ internal sealed class PlayerInstance
         commands.Add(new Command
         {
             Name = "Volume Up",
+            Category = "Playback",
             Description = "Increase volume by 10%",
             Binding = KeyCombo.CtrlShift(Key.Up),
             Execute = () => AdjustVolume(10),
@@ -1007,6 +1024,7 @@ internal sealed class PlayerInstance
         commands.Add(new Command
         {
             Name = "Volume Down",
+            Category = "Playback",
             Description = "Decrease volume by 10%",
             Binding = KeyCombo.CtrlShift(Key.Down),
             Execute = () => AdjustVolume(-10),
@@ -1014,6 +1032,7 @@ internal sealed class PlayerInstance
         commands.Add(new Command
         {
             Name = "Add Files",
+            Category = "Playlist",
             Description = "Open a file to add",
             Binding = KeyCombo.WithCtrl(Key.Char('o')),
             Execute = AddFiles,
@@ -1021,6 +1040,7 @@ internal sealed class PlayerInstance
         commands.Add(new Command
         {
             Name = "Save Playlist",
+            Category = "Playlist",
             Description = "Save current playlist",
             Binding = KeyCombo.WithCtrl(Key.Char('s')),
             Enabled = () => _entries.Count > 0,
@@ -1029,6 +1049,7 @@ internal sealed class PlayerInstance
         commands.Add(new Command
         {
             Name = "Add Effect",
+            Category = "FX",
             Description = "Append a new effect to the chain",
             Binding = KeyCombo.WithCtrl(Key.Char('e')),
             Execute = AddEffect,
@@ -1036,6 +1057,7 @@ internal sealed class PlayerInstance
         commands.Add(new Command
         {
             Name = "Edit Effect",
+            Category = "FX",
             Description = "Edit the selected effect",
             Enabled = () => _fxChain.Count > 0,
             Execute = () =>
@@ -1052,6 +1074,7 @@ internal sealed class PlayerInstance
         commands.Add(new Command
         {
             Name = "Remove Effect",
+            Category = "FX",
             Description = "Remove the selected effect",
             Enabled = () => _fxChain.Count > 0,
             Execute = () =>
@@ -1065,6 +1088,7 @@ internal sealed class PlayerInstance
         commands.Add(new Command
         {
             Name = "Save FX Preset",
+            Category = "FX",
             Description = "Save the current FX chain as a preset",
             Enabled = () => _fxChain.Count > 0,
             Execute = () =>
@@ -1078,6 +1102,7 @@ internal sealed class PlayerInstance
         commands.Add(new Command
         {
             Name = "Settings",
+            Category = "Playlist",
             Description = "Open media player settings",
             Execute = () => PlayerDialogs.PushSettings(this),
         });
@@ -1088,6 +1113,7 @@ internal sealed class PlayerInstance
             commands.Add(new Command
             {
                 Name = $"Playlist: {captured}",
+                Category = "Playlists",
                 Description = $"Resume {captured}",
                 Execute = () => LoadSavedPlaylist(captured),
             });
@@ -1098,12 +1124,14 @@ internal sealed class PlayerInstance
             commands.Add(new Command
             {
                 Name = $"FX Preset: {captured}",
+                Category = "FX Presets",
                 Description = $"Load {captured}",
                 Execute = () => LoadFxPreset(captured),
             });
             commands.Add(new Command
             {
                 Name = $"Delete FX Preset: {captured}",
+                Category = "FX Presets",
                 Description = $"Delete {captured}",
                 Execute = () =>
                 {

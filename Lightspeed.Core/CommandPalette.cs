@@ -3,33 +3,49 @@ using Srui;
 namespace Lightspeed.Core;
 
 /// <summary>
-/// The command palette: one filter-list dialog over what the user can
-/// do right now — the focused widget's commands (if it carries any)
-/// and the active app's commands. Ownership is the visibility rule: a
+/// The command palette: filter lists over what the user can do right
+/// now — the focused widget's commands (if it carries any), the
+/// active app's commands, and every other app's global commands,
+/// labeled with their source. Ownership is the visibility rule: a
 /// dialog covering a widget hides that widget's commands with it,
-/// while app commands show through any layer. Lines read "name,
-/// binding, description"; disabled commands stay listed as
-/// unavailable and refuse activation. Opens on a clean Alt tap or the
-/// shell's palette combo.
+/// while app commands show through any layer. An "All Commands" list
+/// comes first; each category is its own list after it, in the shared
+/// category order. Lines read "name, unavailable, bindings, from app,
+/// description" — identity first, prose last, so a listening user can
+/// tune out early. Opens on a clean Alt tap or the shell's palette
+/// combo.
 /// </summary>
 public static class CommandPalette
 {
+    /// <summary>The palette's category display order: these first, in
+    /// this order, anything else alphabetically after.</summary>
+    private static readonly string[] CategoryOrder =
+    {
+        "File", "Edit", "Selection", "Navigation", "Sort",
+        "Playback", "FX", "FX Presets", "Playlist", "Playlists",
+    };
+
     private sealed class CommandItem : IListItem
     {
         public required Command Command { get; init; }
+
+        /// <summary>The app the command executes in when it is not the
+        /// one the palette opened on — the "from X" entries.</summary>
+        public HostedApp? OtherApp { get; init; }
 
         public string Text
         {
             get
             {
-                var text = Command.Name;
-                if (Command.Binding is { } binding)
-                    text += $", {binding.DisplayName()}";
-                if (Command.Description is { } description)
-                    text += $", {description}";
+                var parts = new List<string> { Command.Name };
                 if (!Command.IsEnabled)
-                    text += ", unavailable";
-                return text;
+                    parts.Add("unavailable");
+                parts.AddRange(Command.Bindings.Select(combo => combo.DisplayName()));
+                if (OtherApp is { } other)
+                    parts.Add($"from {other.Name}");
+                if (Command.Description is { } description)
+                    parts.Add(description);
+                return string.Join(", ", parts);
             }
         }
     }
@@ -38,24 +54,25 @@ public static class CommandPalette
     /// Enter runs the selection; Ctrl+Space rebinds it.</summary>
     private sealed class PaletteList : FilterListBox<CommandItem>
     {
-        public event Action? BindRequested;
+        public event Action<CommandItem>? ItemActivated;
+        public event Action<CommandItem>? BindRequested;
 
-        public PaletteList(IWidgetContainer parent, IReadOnlyList<CommandItem> items)
-            : base(parent, "", items)
+        public PaletteList(IWidgetContainer parent, string name, IReadOnlyList<CommandItem> items)
+            : base(parent, name, items)
         {
             Description = "control space rebinds";
         }
 
         protected override bool OnInput(in InputEvent input)
         {
-            if (input.Kind == InputKind.Activate && SelectedItem is not null)
+            if (input.Kind == InputKind.Activate && SelectedItem is { } activated)
             {
-                PostActivated();
+                Post(() => ItemActivated?.Invoke(activated));
                 return true;
             }
-            if (input.Is(KeyCombo.WithCtrl(Key.Space)) && SelectedItem is not null)
+            if (input.Is(KeyCombo.WithCtrl(Key.Space)) && SelectedItem is { } selected)
             {
-                Post(() => BindRequested?.Invoke());
+                Post(() => BindRequested?.Invoke(selected));
                 return true;
             }
             return base.OnInput(input);
@@ -78,6 +95,10 @@ public static class CommandPalette
         if (shell.AppCommandsOf(active) is { } appCommands)
             items.AddRange(appCommands.Commands
                 .Select(command => new CommandItem { Command = command }));
+        foreach (var (hosted, commands) in shell.GlobalSources())
+            items.AddRange(commands.Commands
+                .Where(command => command.Scope == CommandScope.Global)
+                .Select(command => new CommandItem { Command = command, OtherApp = hosted }));
         if (items.Count == 0)
         {
             app.Announce("No commands here");
@@ -86,11 +107,9 @@ public static class CommandPalette
 
         var dialog = app.OpenDialog();
         _ = new Label(dialog, "Commands");
-        var list = new PaletteList(dialog, items);
-        list.Activated += () =>
+
+        void Activate(CommandItem item)
         {
-            if (list.SelectedItem is not { } item)
-                return;
             if (!item.Command.IsEnabled)
             {
                 app.Announce($"{item.Command.Name} is unavailable");
@@ -99,31 +118,64 @@ public static class CommandPalette
             // Close first: the command may push its own dialog or
             // switch apps, and the palette must not be under it.
             dialog.Close();
-            item.Command.Execute();
-        };
-        list.BindRequested += () =>
-        {
-            if (list.SelectedItem is { } item)
-                PushBindDialog(shell, app, item.Command,
-                    items.Select(i => i.Command).ToList());
-        };
+            if (item.OtherApp is { } other)
+                Shell.RunInBackground(other, item.Command.Execute);
+            else
+                item.Command.Execute();
+        }
+
+        void RequestBind(CommandItem item) =>
+            PushBindDialog(shell, app, item, items);
+
+        AddList(dialog, "All Commands", items, Activate, RequestBind);
+        foreach (var category in CategoriesOf(items))
+            AddList(dialog, category,
+                items.Where(item => item.Command.Category == category).ToList(),
+                Activate, RequestBind);
+
         dialog.AnnounceOpened();
     }
 
+    private static void AddList(
+        Dialog dialog, string name, IReadOnlyList<CommandItem> items,
+        Action<CommandItem> activate, Action<CommandItem> requestBind)
+    {
+        var list = new PaletteList(dialog, name, items);
+        list.ItemActivated += activate;
+        list.BindRequested += requestBind;
+    }
+
+    /// <summary>The categories present, ranked by the shared order and
+    /// alphabetically beyond it.</summary>
+    private static IEnumerable<string> CategoriesOf(IEnumerable<CommandItem> items) =>
+        items.Select(item => item.Command.Category)
+            .Distinct(StringComparer.Ordinal)
+            .OrderBy(category =>
+            {
+                var rank = Array.IndexOf(CategoryOrder, category);
+                return rank < 0 ? int.MaxValue : rank;
+            })
+            .ThenBy(category => category, StringComparer.Ordinal);
+
     /// <summary>
-    /// The bind dialog: press a combo to bind it, press the current
-    /// binding to unbind (the Rust toggle), with reserved combos
-    /// refused aloud and a conflicting command's combo moved after a
-    /// spoken confirmation. Buttons cover the rest: explicit unbind,
-    /// and reset to the code default. Changes land everywhere at once
-    /// and persist immediately.
+    /// The bind dialog: press a combo and it lands instantly — added
+    /// to the command's bindings, or removed if it was already there
+    /// (the toggle is how one of several bindings comes off). Reserved
+    /// combos are refused aloud and the dialog stays for another try.
+    /// A combo bound elsewhere confirms first: a conflict inside the
+    /// same app moves the combo; one with another app's global command
+    /// can coexist, so yes means both keep it. Buttons cover the rest:
+    /// unbind everything, and reset to the code default. Changes land
+    /// everywhere at once and persist immediately.
     /// </summary>
     private static void PushBindDialog(
-        Shell shell, SruiApp app, Command command, IReadOnlyList<Command> pool)
+        Shell shell, SruiApp app, CommandItem target, IReadOnlyList<CommandItem> pool)
     {
+        var command = target.Command;
+        var identity = command.Identity;
         var dialog = app.OpenDialog();
-        var current = command.Binding is { } bound
-            ? $"Currently {bound.DisplayName()}."
+        var current = command.Bindings.Count > 0
+            ? $"Currently {string.Join(", ", command.Bindings.Select(c => c.DisplayName()))}."
             : "Currently unbound.";
         _ = new Label(dialog, $"Bind {command.Name}. {current}");
         var field = new ShortcutField(dialog, "New shortcut") { Echo = false };
@@ -134,14 +186,22 @@ public static class CommandPalette
             app.Announce(announcement);
         }
 
+        void Add(KeyCombo captured)
+        {
+            shell.Bindings.SetOverride(
+                identity, command.Bindings.Append(captured).ToList());
+            Finish($"Bound {command.Name} to {captured.DisplayName()}");
+        }
+
         field.Changed += () =>
         {
             if (field.Combo is not { } captured)
                 return;
-            if (captured == command.Binding)
+            if (command.Bindings.Contains(captured))
             {
-                shell.Bindings.SetOverride(command.Name, null);
-                Finish($"Unbound {command.Name}");
+                shell.Bindings.SetOverride(
+                    identity, command.Bindings.Where(c => c != captured).ToList());
+                Finish($"{captured.DisplayName()} unbound from {command.Name}");
                 return;
             }
             if (shell.ReservedReasonFor(app, captured) is { } reason)
@@ -150,42 +210,62 @@ public static class CommandPalette
                 field.Combo = null;
                 return;
             }
-            void Bind()
-            {
-                shell.Bindings.SetOverride(command.Name, captured);
-                Finish($"Bound {command.Name} to {captured.DisplayName()}");
-            }
             var conflict = pool.FirstOrDefault(other =>
-                !ReferenceEquals(other, command) && other.BindsCombo(captured));
+                !ReferenceEquals(other, target) && other.Command.BindsCombo(captured));
             if (conflict is null)
             {
-                Bind();
+                Add(captured);
+                return;
+            }
+            if (conflict.OtherApp is { } otherApp)
+            {
+                // Another app's global: both can hold the combo — the
+                // active app's own commands win while the user is in it.
+                app.Confirm(
+                    $"{captured.DisplayName()} is also bound to {conflict.Command.Name} " +
+                    $"from {otherApp.Name}. Bind anyway?",
+                    onYes: () => Add(captured),
+                    onNo: () => field.Combo = null);
+                return;
+            }
+            if (!conflict.Command.Bindings.Contains(captured))
+            {
+                // The clash is with a fixed extra binding (a media
+                // key) — it cannot move, so binding means sharing.
+                app.Confirm(
+                    $"{captured.DisplayName()} is also bound to {conflict.Command.Name}. " +
+                    "Bind anyway?",
+                    onYes: () => Add(captured),
+                    onNo: () => field.Combo = null);
                 return;
             }
             app.Confirm(
-                $"{captured.DisplayName()} is bound to {conflict.Name}. Move it to {command.Name}?",
+                $"{captured.DisplayName()} is bound to {conflict.Command.Name}. " +
+                $"Move it to {command.Name}?",
                 onYes: () =>
                 {
-                    shell.Bindings.SetOverride(conflict.Name, null);
-                    Bind();
+                    shell.Bindings.SetOverride(
+                        conflict.Command.Identity,
+                        conflict.Command.Bindings.Where(c => c != captured).ToList());
+                    Add(captured);
                 },
                 onNo: () => field.Combo = null);
         };
 
-        var unbind = new Button(dialog, "Unbind") { Disabled = command.Binding is null };
+        var unbind = new Button(dialog, "Unbind All") { Disabled = command.Bindings.Count == 0 };
         unbind.Activated += () =>
         {
-            shell.Bindings.SetOverride(command.Name, null);
+            shell.Bindings.SetOverride(identity, Array.Empty<KeyCombo>());
             Finish($"Unbound {command.Name}");
         };
         var reset = new Button(dialog, "Reset to Default")
         {
-            Disabled = !shell.Bindings.HasOverride(command.Name),
+            Disabled = !shell.Bindings.HasOverride(identity),
         };
         reset.Activated += () =>
         {
-            shell.Bindings.RemoveOverride(command.Name);
-            Finish(command.DefaultBinding is { } fallback
+            shell.Bindings.RemoveOverride(identity);
+            Finish(command.Binding is { } fallback
                 ? $"Reset {command.Name} to {fallback.DisplayName()}"
                 : $"Reset {command.Name}, unbound by default");
         };

@@ -39,7 +39,8 @@ public enum SortKey
 /// search never lags an operation the user just made. Activating a file (or requesting Open
 /// With) is the host's business, delivered through drain-time events.
 /// Its widget-owned commands (<see cref="Commands"/>) are the pane's
-/// contribution to the future palette.
+/// contribution to the palette, under the shared "Files" identity so
+/// rebinds follow the widget into every host.
 /// </summary>
 public class DirectoryPane : ListBox<FileEntry>, ICommandOwner
 {
@@ -70,7 +71,10 @@ public class DirectoryPane : ListBox<FileEntry>, ICommandOwner
         CommandBindings? bindings = null)
         : base(parent, DisplayName(directory), Array.Empty<FileEntry>(), numbered: true)
     {
-        Commands = new CommandSet(bindings);
+        // One namespace for every pane, wherever it is hosted: a
+        // rebound Rename follows the widget from Explorer into any
+        // app's file dialogs.
+        Commands = new CommandSet(bindings, "Files");
         _index = index;
         CurrentDirectory = Path.TrimEndingDirectorySeparator(directory);
         BuildCommands();
@@ -552,6 +556,7 @@ public class DirectoryPane : ListBox<FileEntry>, ICommandOwner
         Commands.Add(new Command
         {
             Name = "Mark",
+            Category = "Selection",
             Description = "Mark or unmark the selected entry",
             Binding = KeyCombo.WithCtrl(Key.Space),
             Execute = ToggleMark,
@@ -559,30 +564,35 @@ public class DirectoryPane : ListBox<FileEntry>, ICommandOwner
         Commands.Add(new Command
         {
             Name = "Mark All",
+            Category = "Selection",
             Binding = KeyCombo.WithCtrl(Key.Char('a')),
             Execute = MarkAll,
         });
         Commands.Add(new Command
         {
             Name = "Clear Marks",
+            Category = "Selection",
             Binding = KeyCombo.CtrlShift(Key.Char('a')),
             Execute = ClearMarks,
         });
         Commands.Add(new Command
         {
             Name = "Copy",
+            Category = "File",
             Binding = KeyCombo.WithCtrl(Key.Char('c')),
             Execute = CopySelection,
         });
         Commands.Add(new Command
         {
             Name = "Cut",
+            Category = "File",
             Binding = KeyCombo.WithCtrl(Key.Char('x')),
             Execute = CutSelection,
         });
         Commands.Add(new Command
         {
             Name = "Paste",
+            Category = "File",
             Binding = KeyCombo.WithCtrl(Key.Char('v')),
             Execute = Paste,
             Enabled = () => !Clipboard.IsEmpty,
@@ -590,6 +600,7 @@ public class DirectoryPane : ListBox<FileEntry>, ICommandOwner
         Commands.Add(new Command
         {
             Name = "Delete",
+            Category = "File",
             Description = "Move to the recycle bin",
             Binding = KeyCombo.Plain(Key.Delete),
             Execute = () => Post(() => FileDialogs.PushDeleteConfirm(this, permanent: false)),
@@ -597,12 +608,14 @@ public class DirectoryPane : ListBox<FileEntry>, ICommandOwner
         Commands.Add(new Command
         {
             Name = "Delete Permanently",
+            Category = "File",
             Binding = KeyCombo.WithShift(Key.Delete),
             Execute = () => Post(() => FileDialogs.PushDeleteConfirm(this, permanent: true)),
         });
         Commands.Add(new Command
         {
             Name = "Rename",
+            Category = "File",
             Binding = KeyCombo.Plain(Key.F(2)),
             Execute = () => Post(() => FileDialogs.PushRename(this)),
             Enabled = () => SelectedItem is not null,
@@ -610,12 +623,14 @@ public class DirectoryPane : ListBox<FileEntry>, ICommandOwner
         Commands.Add(new Command
         {
             Name = "New Folder",
+            Category = "File",
             Binding = KeyCombo.CtrlShift(Key.Char('n')),
             Execute = () => Post(() => FileDialogs.PushNewFolder(this)),
         });
         Commands.Add(new Command
         {
             Name = "Find",
+            Category = "Edit",
             Description = "Search this folder and everything under it",
             Binding = KeyCombo.WithCtrl(Key.Char('f')),
             Execute = () => Post(() => FileDialogs.PushFindInFolder(this)),
@@ -623,30 +638,35 @@ public class DirectoryPane : ListBox<FileEntry>, ICommandOwner
         Commands.Add(new Command
         {
             Name = "Refresh",
+            Category = "Navigation",
             Binding = KeyCombo.Plain(Key.F(5)),
             Execute = RefreshListing,
         });
         Commands.Add(new Command
         {
             Name = "Sort by Name",
+            Category = "Sort",
             Binding = KeyCombo.CtrlShift(Key.Char('1')),
             Execute = () => SortBy(SortKey.Name),
         });
         Commands.Add(new Command
         {
             Name = "Sort by Type",
+            Category = "Sort",
             Binding = KeyCombo.CtrlShift(Key.Char('2')),
             Execute = () => SortBy(SortKey.Type),
         });
         Commands.Add(new Command
         {
             Name = "Sort by Size",
+            Category = "Sort",
             Binding = KeyCombo.CtrlShift(Key.Char('3')),
             Execute = () => SortBy(SortKey.Size),
         });
         Commands.Add(new Command
         {
             Name = "Sort by Date",
+            Category = "Sort",
             Binding = KeyCombo.CtrlShift(Key.Char('4')),
             Execute = () => SortBy(SortKey.Date),
         });

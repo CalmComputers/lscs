@@ -4,11 +4,15 @@ using Xunit;
 
 namespace Lightspeed.Tests;
 
-/// <summary>The palette's bind dialog: capture, the unbind toggle,
-/// reserved refusals, conflict moves, defaults, persistence, and live
-/// re-application across instances.</summary>
+/// <summary>The palette's bind dialog: instant capture, the multibind
+/// add and the toggle removal, reserved refusals, the same-app move
+/// confirmation, the cross-app coexist confirmation, defaults,
+/// persistence, and live re-application across instances.</summary>
 public sealed class BindDialogTests
 {
+    private static readonly CommandIdentity DoThing =
+        new(CommandScope.Local, "Prog", "Do Thing");
+
     private sealed class OwnerList : ListBox, ICommandOwner
     {
         public CommandSet Commands { get; }
@@ -16,7 +20,7 @@ public sealed class BindDialogTests
         public OwnerList(IWidgetContainer parent, CommandBindings bindings)
             : base(parent, "Things", new[] { "one" })
         {
-            Commands = new CommandSet(bindings);
+            Commands = new CommandSet(bindings, "Prog");
         }
 
         protected override bool OnInput(in InputEvent input) =>
@@ -44,12 +48,14 @@ public sealed class BindDialogTests
                 list.Commands.Add(new Command
                 {
                     Name = "Do Thing",
+                    Category = "Edit",
                     Binding = KeyCombo.WithCtrl(Key.Char('d')),
                     Execute = () => counters.Thing++,
                 });
                 list.Commands.Add(new Command
                 {
                     Name = "Other Thing",
+                    Category = "Edit",
                     Binding = KeyCombo.WithCtrl(Key.Char('j')),
                     Execute = () => counters.Other++,
                 });
@@ -58,7 +64,9 @@ public sealed class BindDialogTests
         return (definition, counters);
     }
 
-    /// <summary>Open the palette on "Do Thing" and enter bind mode.</summary>
+    /// <summary>Open the palette on "Do Thing" and enter bind mode.
+    /// The palette opens focused on the All Commands list with the
+    /// first entry selected.</summary>
     private static void OpenBind(ShellTestUi ui)
     {
         ui.Combo(KeyCombo.CtrlShift(Key.Char('p')));
@@ -68,7 +76,7 @@ public sealed class BindDialogTests
     }
 
     [Fact]
-    public void CapturingAComboRebindsEverywhereAndPersists()
+    public void CapturingAComboAddsItBesideTheDefaultAndPersists()
     {
         var (definition, counters) = Program();
         using var ui = new ShellTestUi(definition);
@@ -81,33 +89,40 @@ public sealed class BindDialogTests
         ui.Input(InputKind.Dismiss); // leave the palette
         ui.Drain();
 
-        // The new combo fires; the old default does nothing.
+        // Multibind: the new combo fires and the default still does.
         Assert.True(ui.Combo(KeyCombo.WithCtrl(Key.Char('g'))));
         Assert.Equal(1, counters.Thing);
         ui.Combo(KeyCombo.WithCtrl(Key.Char('d')));
-        Assert.Equal(1, counters.Thing);
+        Assert.Equal(2, counters.Thing);
 
-        // And it stuck in the settings document.
+        // And the whole list stuck in the settings document.
         var saved = ui.Shell.Settings.Get("bindings", BindingJsonContext.Default.BindingSettings);
-        Assert.Contains(saved.Entries, e => e.Command == "Do Thing" && e.Combo == "ctrl+g");
+        var entry = Assert.Single(saved.Entries,
+            e => e.Owner == "Prog" && e.Command == "Do Thing");
+        Assert.Equal(new[] { "ctrl+d", "ctrl+g" }, entry.Combos);
     }
 
     [Fact]
-    public void CapturingTheCurrentBindingUnbinds()
+    public void CapturingAnExistingComboRemovesJustThatCombo()
     {
         var (definition, counters) = Program();
         using var ui = new ShellTestUi(definition);
         ui.Shell.Spawn("Prog");
         ui.Drain();
+        ui.Shell.Bindings.SetOverride(DoThing,
+            new[] { KeyCombo.WithCtrl(Key.Char('d')), KeyCombo.Plain(Key.F(6)) });
 
         OpenBind(ui);
         ui.Combo(KeyCombo.WithCtrl(Key.Char('d')));
-        Assert.Contains(ui.Spoken(), s => s.Contains("Unbound Do Thing"));
+        Assert.Contains(ui.Spoken(), s => s.Contains("control d unbound from Do Thing"));
         ui.Input(InputKind.Dismiss);
         ui.Drain();
 
+        // The toggled combo is gone; the other survives.
         ui.Combo(KeyCombo.WithCtrl(Key.Char('d')));
         Assert.Equal(0, counters.Thing);
+        ui.Combo(KeyCombo.Plain(Key.F(6)));
+        Assert.Equal(1, counters.Thing);
     }
 
     [Fact]
@@ -129,7 +144,7 @@ public sealed class BindDialogTests
     }
 
     [Fact]
-    public void ConflictsMoveTheComboAfterConfirmation()
+    public void SameAppConflictsMoveTheComboAfterConfirmation()
     {
         var (definition, counters) = Program();
         using var ui = new ShellTestUi(definition);
@@ -176,17 +191,39 @@ public sealed class BindDialogTests
     }
 
     [Fact]
+    public void UnbindAllClearsEveryCombo()
+    {
+        var (definition, counters) = Program();
+        using var ui = new ShellTestUi(definition);
+        ui.Shell.Spawn("Prog");
+        ui.Drain();
+        ui.Shell.Bindings.SetOverride(DoThing,
+            new[] { KeyCombo.WithCtrl(Key.Char('d')), KeyCombo.Plain(Key.F(6)) });
+
+        OpenBind(ui);
+        ui.Input(InputKind.NavigateNext); // field -> Unbind All
+        ui.Input(InputKind.Activate);
+        Assert.Contains(ui.Spoken(), s => s.Contains("Unbound Do Thing"));
+        ui.Input(InputKind.Dismiss);
+        ui.Drain();
+
+        ui.Combo(KeyCombo.WithCtrl(Key.Char('d')));
+        ui.Combo(KeyCombo.Plain(Key.F(6)));
+        Assert.Equal(0, counters.Thing);
+    }
+
+    [Fact]
     public void ResetRestoresTheCodeDefault()
     {
         var (definition, counters) = Program();
         using var ui = new ShellTestUi(definition);
         ui.Shell.Spawn("Prog");
         ui.Drain();
-        ui.Shell.Bindings.SetOverride("Do Thing", KeyCombo.WithCtrl(Key.Char('g')));
+        ui.Shell.Bindings.SetOverride(DoThing, new[] { KeyCombo.WithCtrl(Key.Char('g')) });
 
         OpenBind(ui);
-        ui.Input(InputKind.NavigateNext); // field -> Unbind
-        ui.Input(InputKind.NavigateNext); // Unbind -> Reset to Default
+        ui.Input(InputKind.NavigateNext); // field -> Unbind All
+        ui.Input(InputKind.NavigateNext); // Unbind All -> Reset to Default
         ui.Input(InputKind.Activate);
         Assert.Contains(ui.Spoken(), s => s.Contains("Reset Do Thing to control d"));
         ui.Input(InputKind.Dismiss);
@@ -205,7 +242,7 @@ public sealed class BindDialogTests
         var second = ui.Shell.Spawn("Prog");
         ui.Drain();
 
-        ui.Shell.Bindings.SetOverride("Do Thing", KeyCombo.WithCtrl(Key.Char('g')));
+        ui.Shell.Bindings.SetOverride(DoThing, new[] { KeyCombo.WithCtrl(Key.Char('g')) });
 
         // Fires in the active (second) instance…
         ui.Combo(KeyCombo.WithCtrl(Key.Char('g')));
@@ -214,6 +251,9 @@ public sealed class BindDialogTests
         ui.Host.Activate(first);
         ui.Drain();
         ui.Combo(KeyCombo.WithCtrl(Key.Char('g')));
+        Assert.Equal(2, counters.Thing);
+        // The override replaced the list: the default is gone.
+        ui.Combo(KeyCombo.WithCtrl(Key.Char('d')));
         Assert.Equal(2, counters.Thing);
         _ = second;
     }
@@ -229,7 +269,7 @@ public sealed class BindDialogTests
             {
                 var shell = new Shell(host, new[] { definition },
                     new SettingsStore(dir), new FakeOpener());
-                shell.Bindings.SetOverride("Do Thing", KeyCombo.WithCtrl(Key.Char('g')));
+                shell.Bindings.SetOverride(DoThing, new[] { KeyCombo.WithCtrl(Key.Char('g')) });
             }
 
             var (freshDefinition, freshCounters) = Program();

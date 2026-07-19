@@ -27,7 +27,7 @@ internal sealed class EditorBox : EditBox, ICommandOwner
     public EditorBox(IWidgetContainer parent, CommandBindings? bindings = null)
         : base(parent, "", multiline: true)
     {
-        Commands = new CommandSet(bindings);
+        Commands = new CommandSet(bindings, "Editor");
     }
 
     /// <summary>Replace the document programmatically — silent, cursor
@@ -325,6 +325,7 @@ public static class EditorProgram
             _box.Commands.Add(new Command
             {
                 Name = "Save",
+                Category = "File",
                 Binding = KeyCombo.WithCtrl(Key.Char('s')),
                 Execute = () => Save(),
                 Enabled = () => _dirty || _path is null,
@@ -332,24 +333,28 @@ public static class EditorProgram
             _box.Commands.Add(new Command
             {
                 Name = "Save As",
+                Category = "File",
                 Binding = KeyCombo.CtrlShift(Key.Char('s')),
                 Execute = () => Post(() => SaveAs()),
             });
             _box.Commands.Add(new Command
             {
                 Name = "Open",
+                Category = "File",
                 Binding = KeyCombo.WithCtrl(Key.Char('o')),
                 Execute = () => Post(Open),
             });
             _box.Commands.Add(new Command
             {
                 Name = "Find",
+                Category = "Edit",
                 Binding = KeyCombo.WithCtrl(Key.Char('f')),
                 Execute = () => Post(PushFindBar),
             });
             _box.Commands.Add(new Command
             {
                 Name = "Find Next",
+                Category = "Edit",
                 Binding = KeyCombo.Plain(Key.F(3)),
                 Execute = () => FindStep(1),
                 Enabled = () => _findQuery.Length > 0,
@@ -357,6 +362,7 @@ public static class EditorProgram
             _box.Commands.Add(new Command
             {
                 Name = "Find Previous",
+                Category = "Edit",
                 Binding = KeyCombo.WithShift(Key.F(3)),
                 Execute = () => FindStep(-1),
                 Enabled = () => _findQuery.Length > 0,

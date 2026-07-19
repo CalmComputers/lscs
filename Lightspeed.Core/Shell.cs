@@ -58,6 +58,10 @@ public sealed class Shell
 
     private readonly Dictionary<HostedApp, Instance> _instances = new();
 
+    /// <summary>Shell-spawned apps, most recently active first — the
+    /// order cross-app dispatch and the palette walk other apps in.</summary>
+    private readonly List<HostedApp> _recentApps = new();
+
     public Shell(
         MultiAppHost host,
         IReadOnlyList<ProgramDefinition> definitions,
@@ -109,6 +113,16 @@ public sealed class Shell
         if (Active is { } current && AppCommandsOf(current) is { } commands
             && commands.TryHandle(input))
             return true;
+        // Other apps' global commands fire from anywhere, most recent
+        // owner first, executing in place without a switch.
+        foreach (var (hosted, appCommands) in GlobalSources())
+        {
+            var handled = false;
+            var localInput = input;
+            RunInBackground(hosted, () => handled = appCommands.TryHandleGlobal(localInput));
+            if (handled)
+                return true;
+        }
         if (PaletteCombo is { } palette && input.Is(palette))
         {
             OpenPalette();
@@ -146,6 +160,40 @@ public sealed class Shell
     public CommandSet? AppCommandsOf(HostedApp hosted) =>
         _instances.TryGetValue(hosted, out var instance) ? instance.AppCommands : null;
 
+    /// <summary>The non-active apps that could answer a global command
+    /// or contribute palette entries, most recently active first.</summary>
+    internal IEnumerable<(HostedApp Hosted, CommandSet Commands)> GlobalSources()
+    {
+        foreach (var hosted in _recentApps)
+        {
+            if (hosted.IsActive || hosted.IsClosed)
+                continue;
+            if (AppCommandsOf(hosted) is { } commands
+                && commands.Commands.Any(c => c.Scope == CommandScope.Global))
+                yield return (hosted, commands);
+        }
+    }
+
+    /// <summary>Run something in a non-active app so its announcements
+    /// are heard: cross-app commands speak from an app the user is not
+    /// in, which the host would otherwise mute.</summary>
+    internal static void RunInBackground(HostedApp hosted, Action action)
+    {
+        var announced = hosted.AnnouncesInBackground;
+        hosted.AnnouncesInBackground = true;
+        try
+        {
+            action();
+            // Announcements queue and the forwarder filters at
+            // dispatch time — flush while the opt-in still holds.
+            hosted.App.DispatchEvents();
+        }
+        finally
+        {
+            hosted.AnnouncesInBackground = announced;
+        }
+    }
+
     public IEnumerable<HostedApp> InstancesOf(string name) =>
         Host.Apps.Where(hosted =>
             DefinitionOf(hosted) is { } definition &&
@@ -178,7 +226,7 @@ public sealed class Shell
         }
 
         var hosted = Host.Add(definition.Name);
-        var appCommands = new CommandSet(Bindings);
+        var appCommands = new CommandSet(Bindings, definition.Name);
         var context = new ProgramContext
         {
             Shell = this,
@@ -187,7 +235,17 @@ public sealed class Shell
             AppCommands = appCommands,
         };
         _instances[hosted] = new Instance(definition, appCommands, context);
-        hosted.Closed += () => _instances.Remove(hosted);
+        _recentApps.Insert(0, hosted);
+        hosted.Activated += () =>
+        {
+            _recentApps.Remove(hosted);
+            _recentApps.Insert(0, hosted);
+        };
+        hosted.Closed += () =>
+        {
+            _instances.Remove(hosted);
+            _recentApps.Remove(hosted);
+        };
         definition.Build(context);
         Host.Activate(hosted, announcement);
         return hosted;

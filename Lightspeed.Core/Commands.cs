@@ -2,9 +2,29 @@ using Srui;
 
 namespace Lightspeed.Core;
 
+/// <summary>Whether a command is reachable only inside its owning app
+/// (Local) or from anywhere (Global): a global command surfaces in
+/// every palette, labeled with its app, and its combos fire from any
+/// app, executing in the owner without switching to it.</summary>
+public enum CommandScope
+{
+    Local,
+    Global,
+}
+
 /// <summary>
-/// A user-invokable action: a name, an optional key binding, and what
-/// it does. Commands are the unit the future palette lists and the
+/// What names a command for binding purposes: scope, the owning set's
+/// namespace, and the command name. The owner is a widget family
+/// ("Files" for every directory pane, wherever it is hosted) or a
+/// program name for app commands — so a rebind follows the widget
+/// across hosts while "Play" in one program stays distinct from
+/// "Play" in another.
+/// </summary>
+public readonly record struct CommandIdentity(CommandScope Scope, string Owner, string Name);
+
+/// <summary>
+/// A user-invokable action: a name, a palette category, key bindings,
+/// and what it does. Commands are the unit the palette lists and the
 /// bind flow rebinds. Ownership is by containment — a command in a
 /// widget's set is that widget's (it dies with the widget's
 /// reachability); a command in an app's set is the app's. Disabled
@@ -13,16 +33,28 @@ namespace Lightspeed.Core;
 public sealed class Command
 {
     public required string Name { get; init; }
+
+    /// <summary>The palette section this command files under.</summary>
+    public required string Category { get; init; }
+
     public string? Description { get; init; }
-    public KeyCombo? Binding { get; set; }
 
-    /// <summary>The code default, captured when the command joins a
-    /// bindings-attached set — what removing a user override restores.</summary>
-    public KeyCombo? DefaultBinding { get; internal set; }
+    /// <summary>Global commands must live in an app-owned set — a
+    /// widget's reachability cannot gate an anywhere-command.</summary>
+    public CommandScope Scope { get; init; } = CommandScope.Local;
 
-    /// <summary>Additional combos that invoke the command (media keys
-    /// beside a keyboard binding). The palette shows only
-    /// <see cref="Binding"/>.</summary>
+    /// <summary>The code-default binding — what the command ships with
+    /// and what Reset restores.</summary>
+    public KeyCombo? Binding { get; init; }
+
+    /// <summary>The combos that invoke the command right now: the code
+    /// default until a user override replaces the whole list. Managed
+    /// by <see cref="CommandBindings"/>; owners read, never write.</summary>
+    public IReadOnlyList<KeyCombo> Bindings { get; internal set; } = Array.Empty<KeyCombo>();
+
+    /// <summary>Additional fixed combos that invoke the command (media
+    /// keys beside a keyboard binding). Not user-editable and not
+    /// shown in the palette.</summary>
     public IReadOnlyList<KeyCombo> ExtraBindings { get; init; } = Array.Empty<KeyCombo>();
 
     public required Action Execute { get; init; }
@@ -30,10 +62,18 @@ public sealed class Command
 
     public bool IsEnabled => Enabled?.Invoke() ?? true;
 
+    /// <summary>Identity within the set that owns this command; set
+    /// when the command is added.</summary>
+    public CommandIdentity Identity { get; internal set; }
+
+    internal void ResetBindingsToDefault() =>
+        Bindings = Binding is { } binding ? new[] { binding } : Array.Empty<KeyCombo>();
+
     internal bool Matches(in InputEvent input)
     {
-        if (Binding is { } binding && input.Is(binding))
-            return true;
+        foreach (var combo in Bindings)
+            if (input.Is(combo))
+                return true;
         foreach (var extra in ExtraBindings)
             if (input.Is(extra))
                 return true;
@@ -41,7 +81,7 @@ public sealed class Command
     }
 
     internal bool BindsCombo(KeyCombo combo) =>
-        Binding == combo || ExtraBindings.Contains(combo);
+        Bindings.Contains(combo) || ExtraBindings.Contains(combo);
 }
 
 /// <summary>Implemented by widgets that carry commands. The palette
@@ -52,8 +92,9 @@ public interface ICommandOwner
     CommandSet Commands { get; }
 }
 
-/// <summary>An ordered command collection with key dispatch. Owners
-/// call <see cref="TryHandle"/> from their input path and fold
+/// <summary>An ordered command collection with key dispatch, named
+/// for identity: commands added here bind under (scope, owner, name).
+/// Owners call <see cref="TryHandle"/> from their input path and fold
 /// <see cref="Reserves"/> into ReservesKey so bind dialogs see the
 /// claims.</summary>
 public sealed class CommandSet
@@ -61,14 +102,20 @@ public sealed class CommandSet
     private readonly List<Command> _commands = new();
     private readonly CommandBindings? _bindings;
 
-    public CommandSet()
+    /// <summary>The identity namespace for commands in this set — a
+    /// widget family ("Files") or a program name.</summary>
+    public string Owner { get; }
+
+    public CommandSet(string owner = "")
     {
+        Owner = owner;
     }
 
     /// <summary>A set whose commands take the user's binding overrides
     /// as they are added, and follow later rebinds live.</summary>
-    public CommandSet(CommandBindings? bindings)
+    public CommandSet(CommandBindings? bindings, string owner)
     {
+        Owner = owner;
         _bindings = bindings;
         bindings?.Attach(this);
     }
@@ -77,6 +124,8 @@ public sealed class CommandSet
 
     public Command Add(Command command)
     {
+        command.Identity = new CommandIdentity(command.Scope, Owner, command.Name);
+        command.ResetBindingsToDefault();
         _bindings?.ApplyTo(command);
         _commands.Add(command);
         return command;
@@ -95,6 +144,23 @@ public sealed class CommandSet
             if (!command.Matches(input))
                 continue;
             if (!command.IsEnabled)
+                continue;
+            command.Execute();
+            return true;
+        }
+        return false;
+    }
+
+    /// <summary>Runs the first enabled global command bound to the
+    /// input — the cross-app dispatch path, which must not trip over
+    /// the owner's local commands.</summary>
+    public bool TryHandleGlobal(in InputEvent input)
+    {
+        foreach (var command in _commands)
+        {
+            if (command.Scope != CommandScope.Global)
+                continue;
+            if (!command.Matches(input) || !command.IsEnabled)
                 continue;
             command.Execute();
             return true;
