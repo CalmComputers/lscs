@@ -120,6 +120,40 @@ public sealed class HomeProgramTests
     }
 
     [Fact]
+    public void ShiftEnterOnAFileResultRaisesTheOpenWithChooser()
+    {
+        using var ui = HomeWith(Dummy("Editor"));
+        string? chosen = null;
+        ui.Shell.OpenWithChooser = (path, _) => chosen = path;
+        ui.Shell.Recency.Touch(@"C:\notes.txt", false);
+        ui.Shell.Spawn("Home");
+        ui.Drain();
+
+        // Move past the Editor program onto the recent file.
+        Assert.True(ui.Input(InputKind.MoveDown));
+        Assert.Contains(ui.Spoken(), s => s.Contains("notes.txt, recent file"));
+
+        Assert.True(ui.Input(InputKind.SecondaryActivate));
+        ui.Drain();
+        Assert.Equal(@"C:\notes.txt", chosen);
+    }
+
+    [Fact]
+    public void ShiftEnterOnAProgramResultDoesNotChooseAndSaysSo()
+    {
+        using var ui = HomeWith(Dummy("Editor"));
+        var chooserCalls = 0;
+        ui.Shell.OpenWithChooser = (_, _) => chooserCalls++;
+        ui.Shell.Spawn("Home");
+        ui.Drain();
+
+        // Browse mode's first result is the Editor program.
+        Assert.True(ui.Input(InputKind.SecondaryActivate));
+        Assert.Contains(ui.Spoken(), s => s.Contains("Programs do not have"));
+        Assert.Equal(0, chooserCalls);
+    }
+
+    [Fact]
     public void ProgramsAndTasksListsSitBehindTheHub()
     {
         using var ui = HomeWith(Dummy("Editor"));

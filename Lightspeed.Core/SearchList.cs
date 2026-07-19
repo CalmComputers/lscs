@@ -40,6 +40,13 @@ public class SearchList : FilterListBox<SearchResultItem>
     /// <summary>The engine result under the cursor.</summary>
     public SearchResult? SelectedResult => SelectedItem?.Result;
 
+    /// <summary>Shift+Enter on the selection: the owner's opt-in "Open
+    /// With" request, carrying the cursor's result at drain time. Home
+    /// subscribes and routes it (the chooser for a file, an
+    /// announcement otherwise); the in-folder overlay leaves it
+    /// unsubscribed, so Shift+Enter stays inert there.</summary>
+    public event Action<SearchResult>? OpenWithRequested;
+
     public bool Searching => _session.Searching;
 
     /// <summary>While async sources still stream, an empty pool is not
@@ -74,7 +81,23 @@ public class SearchList : FilterListBox<SearchResultItem>
             PostActivated();
             return true;
         }
+        // Only claim Shift+Enter when an owner is listening, so the
+        // in-folder overlay (no subscriber) leaves the key to fall
+        // through unchanged.
+        if (input.Kind == InputKind.SecondaryActivate
+            && OpenWithRequested is not null && SelectedResult is { } result)
+        {
+            Post(() => OpenWithRequested?.Invoke(result));
+            return true;
+        }
         return base.OnInput(input);
+    }
+
+    public override bool ReservesKey(KeyCombo combo)
+    {
+        if (OpenWithRequested is not null && combo == KeyCombo.WithShift(Key.Enter))
+            return true;
+        return base.ReservesKey(combo);
     }
 
     /// <summary>Drains async batches into the list: the swap is silent

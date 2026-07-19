@@ -72,6 +72,24 @@ public static class HomeProgram
             hub.Reset();
             Dispatch(shell, result.Action);
         };
+        // Shift+Enter offers Open With — but only for file-backed
+        // results. A program has no such menu, and an unavailable pick
+        // has no target; both say so rather than doing nothing.
+        hub.OpenWithRequested += result =>
+        {
+            switch (result.Action)
+            {
+                case SearchAction.OpenPath(var path):
+                    shell.OpenWithChooser?.Invoke(path, false);
+                    break;
+                case null:
+                    app.Announce($"{result.Title} is unavailable");
+                    break;
+                default:
+                    app.Announce("Programs do not have an Open With menu");
+                    break;
+            }
+        };
 
         var programs = new ListBox<ProgramItem>(
             app, "Programs",
