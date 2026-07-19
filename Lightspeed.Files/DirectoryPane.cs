@@ -632,21 +632,21 @@ public class DirectoryPane : ListBox<FileEntry>, ICommandOwner
             Category = "File",
             Description = "Move to the recycle bin",
             Binding = KeyCombo.Plain(Key.Delete),
-            Execute = () => Post(() => FileDialogs.PushDeleteConfirm(this, permanent: false)),
+            Execute = () => FileDialogs.PushDeleteConfirm(this, permanent: false),
         });
         Commands.Add(new Command
         {
             Name = "Delete Permanently",
             Category = "File",
             Binding = KeyCombo.WithShift(Key.Delete),
-            Execute = () => Post(() => FileDialogs.PushDeleteConfirm(this, permanent: true)),
+            Execute = () => FileDialogs.PushDeleteConfirm(this, permanent: true),
         });
         Commands.Add(new Command
         {
             Name = "Rename",
             Category = "File",
             Binding = KeyCombo.Plain(Key.F(2)),
-            Execute = () => Post(() => FileDialogs.PushRename(this)),
+            Execute = () => FileDialogs.PushRename(this),
             Enabled = () => SelectedItem is not null,
         });
         Commands.Add(new Command
@@ -654,7 +654,7 @@ public class DirectoryPane : ListBox<FileEntry>, ICommandOwner
             Name = "New Folder",
             Category = "File",
             Binding = KeyCombo.CtrlShift(Key.Char('n')),
-            Execute = () => Post(() => FileDialogs.PushNewFolder(this)),
+            Execute = () => FileDialogs.PushNewFolder(this),
         });
         Commands.Add(new Command
         {
@@ -662,7 +662,7 @@ public class DirectoryPane : ListBox<FileEntry>, ICommandOwner
             Category = "Edit",
             Description = "Search this folder and everything under it",
             Binding = KeyCombo.WithCtrl(Key.Char('f')),
-            Execute = () => Post(() => FileDialogs.PushFindInFolder(this)),
+            Execute = () => FileDialogs.PushFindInFolder(this),
         });
         Commands.Add(new Command
         {

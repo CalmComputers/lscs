@@ -50,6 +50,30 @@ public sealed class EditorProgramTests : IDisposable
     }
 
     [Fact]
+    public void APaletteCommandOpensItsDialogWithoutReSpeakingTheEditor()
+    {
+        // Regression: command Executes used to defer their dialog
+        // pushes (a Rust habit the retained model does not need), so
+        // the palette's closing focus restore read the editor box —
+        // its current line — before the dialog opened over it.
+        using var ui = Ui();
+        SpawnWith(ui, "notes.txt");
+
+        ui.Combo(KeyCombo.CtrlShift(Key.Char('p')));
+        ui.Drain();
+        // Walk to Find: Save, Save As, Open, Find in declared order.
+        ui.Input(InputKind.MoveDown);
+        ui.Input(InputKind.MoveDown);
+        ui.Input(InputKind.MoveDown);
+        ui.Drain();
+        ui.Input(InputKind.Activate);
+
+        var spoken = ui.Spoken();
+        Assert.Contains(spoken, s => s.Contains("Find"));
+        Assert.DoesNotContain(spoken, s => s.Contains("alpha line"));
+    }
+
+    [Fact]
     public void TypingDirtiesAndSaveCleans()
     {
         using var ui = Ui();

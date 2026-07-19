@@ -43,10 +43,6 @@ internal sealed class EditorBox : EditBox, ICommandOwner
 
     public override bool ReservesKey(KeyCombo combo) =>
         Commands.Reserves(combo) || base.ReservesKey(combo);
-
-    /// <summary>Drain-time deferral for the owning instance (dialog
-    /// pushes from command handlers).</summary>
-    internal void Defer(Action action) => Post(action);
 }
 
 /// <summary>
@@ -335,21 +331,21 @@ public static class EditorProgram
                 Name = "Save As",
                 Category = "File",
                 Binding = KeyCombo.CtrlShift(Key.Char('s')),
-                Execute = () => Post(() => SaveAs()),
+                Execute = () => SaveAs(),
             });
             _box.Commands.Add(new Command
             {
                 Name = "Open",
                 Category = "File",
                 Binding = KeyCombo.WithCtrl(Key.Char('o')),
-                Execute = () => Post(Open),
+                Execute = Open,
             });
             _box.Commands.Add(new Command
             {
                 Name = "Find",
                 Category = "Edit",
                 Binding = KeyCombo.WithCtrl(Key.Char('f')),
-                Execute = () => Post(PushFindBar),
+                Execute = PushFindBar,
             });
             _box.Commands.Add(new Command
             {
@@ -368,10 +364,6 @@ public static class EditorProgram
                 Enabled = () => _findQuery.Length > 0,
             });
         }
-
-        /// <summary>Defer through the box: dialog pushes belong at
-        /// drain time, not inside input dispatch.</summary>
-        private void Post(Action action) => _box.Defer(action);
 
         // ── Closing ──
 
