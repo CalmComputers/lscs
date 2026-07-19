@@ -507,6 +507,41 @@ public sealed class MediaPlayerTests : IDisposable
     }
 
     [Fact]
+    public void RemovingTheLastEffectFromTheEffectsListSpeaksAndSurvives()
+    {
+        // Regression: with the effects list focused, removing the last
+        // effect shrank the chain before the list swap, and the list
+        // engine's spoken-delta read of the outgoing selection indexed
+        // past the end.
+        MakeTrack("a.mp3", 60_000);
+        using var ui = Ui();
+        ui.Shell.Spawn(MediaPlayerProgram.ProgramName, argument: _root);
+        ui.Drain();
+        ui.Combo(KeyCombo.WithCtrl(Key.Char('e')));
+        ui.Drain();
+        ui.Input(InputKind.Dismiss); // close the editor
+        ui.Drain();
+
+        // Walk focus onto the effects list.
+        var landed = false;
+        for (var i = 0; i < 12 && !landed; i++)
+        {
+            ui.Input(InputKind.NavigateNext);
+            landed = ui.Spoken().Any(s => s.Contains("Effects"));
+        }
+        Assert.True(landed, "never reached the effects list");
+
+        ui.Combo(KeyCombo.CtrlShift(Key.Char('p')));
+        ui.Drain();
+        foreach (var c in "remove")
+            ui.Host.HandleInput(InputEvent.TypeChar(c));
+        ui.Input(InputKind.Activate);
+
+        Assert.Contains(ui.Spoken(), s => s.Contains("Removed"));
+        Assert.Empty(Player.FxChain);
+    }
+
+    [Fact]
     public void FxChainPersistsUnderThePlaylistName()
     {
         MakeTrack("a.mp3", 60_000);

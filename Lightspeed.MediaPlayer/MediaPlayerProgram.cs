@@ -889,6 +889,11 @@ internal sealed class PlayerInstance
         {
             get
             {
+                // The list engine reads the outgoing selection's line
+                // for its spoken delta after the backing list already
+                // shrank — a slipped index reads as nothing.
+                if (Index >= _player._entries.Count)
+                    return "";
                 var entry = _player._entries[Index];
                 return Index == _player._currentTrack && _player._playing
                     ? $"{entry.Title} (playing)"
@@ -914,6 +919,10 @@ internal sealed class PlayerInstance
         {
             get
             {
+                // Same slipped-index tolerance as TrackItem: the delta
+                // read happens after the chain mutated.
+                if (Index >= _player._fxChain.Count)
+                    return "";
                 var fx = _player._fxChain[Index];
                 return fx.NeedsPhonon && !_phonon
                     ? $"(nonfunctional) {fx.Summary}"
