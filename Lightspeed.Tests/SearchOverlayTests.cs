@@ -59,8 +59,8 @@ public sealed class SearchOverlayTests : IDisposable
             _ui.Type(c);
 
         // Two files match the name; only the one under "inside" counts.
-        var heard = TickUntil(h => h.Any(s => s.Contains("1 result")));
-        Assert.Contains(heard, s => s.Contains("1 result"));
+        var heard = TickUntil(h => h.Any(s => s.Contains("1 of 1")));
+        Assert.Contains(heard, s => s.Contains("target.txt, file 1 of 1"));
     }
 
     [Fact]
@@ -70,7 +70,7 @@ public sealed class SearchOverlayTests : IDisposable
         _ui.Drain();
         foreach (var c in "target")
             _ui.Type(c);
-        TickUntil(h => h.Any(s => s.Contains("1 result")));
+        TickUntil(h => h.Any(s => s.Contains("1 of 1")));
 
         _ui.Input(InputKind.Activate);
         var spoken = _ui.Spoken();
@@ -102,14 +102,14 @@ public sealed class SearchOverlayTests : IDisposable
             ui.Type(c);
 
         var heard = new List<string>();
-        for (var i = 0; i < 500 && !heard.Any(s => s.Contains("1 result")); i++)
+        for (var i = 0; i < 500 && !heard.Any(s => s.Contains("1 of 1")); i++)
         {
             Thread.Sleep(10);
             ui.App.Tick();
             heard.AddRange(ui.Spoken());
         }
         Assert.Contains(heard, s => s.Contains("Indexed"));
-        Assert.Contains(heard, s => s.Contains("1 result"));
+        Assert.Contains(heard, s => s.Contains("target.txt, file 1 of 1"));
         Assert.True(bare.IsCovered(Path.Combine(_root, "inside")));
     }
 

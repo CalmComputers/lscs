@@ -42,6 +42,12 @@ public sealed class SearchSession : IDisposable
     private int _pendingStreams;
     private CancellationTokenSource? _cancellation;
 
+    /// <summary>Cancelled sources whose streams are still winding
+    /// down, by generation, with the count of finish messages still
+    /// owed. See <see cref="RetireCancellation"/>.</summary>
+    private readonly Dictionary<long, (CancellationTokenSource Source, int Remaining)> _retired =
+        new();
+
     private readonly record struct Message(
         long Generation, IReadOnlyList<SearchResult>? Batch, string? Error);
 
@@ -71,8 +77,7 @@ public sealed class SearchSession : IDisposable
     public void SetQuery(string query)
     {
         Query = query;
-        _cancellation?.Cancel();
-        _cancellation?.Dispose();
+        RetireCancellation();
         _cancellation = new CancellationTokenSource();
         var generation = ++_generation;
         _results.Clear();
@@ -91,13 +96,51 @@ public sealed class SearchSession : IDisposable
     /// results (or <see cref="Searching"/>) changed — the caller's
     /// signal to refresh what the user sees. Call it from a ticker
     /// while <see cref="Searching"/>.</summary>
+    /// <summary>Cancel the current streams' source and park it for
+    /// disposal: the workers still hold its token, and disposing under
+    /// them turns clean cancellation into ObjectDisposedException.
+    /// Each superseded generation's source is disposed once its last
+    /// stream posts its finish message.</summary>
+    private void RetireCancellation()
+    {
+        if (_cancellation is not { } retiring)
+            return;
+        retiring.Cancel();
+        // _pendingStreams is exactly the finish messages still owed to
+        // this generation; a fully finished one can be disposed now.
+        if (_pendingStreams > 0)
+            _retired[_generation] = (retiring, _pendingStreams);
+        else
+            retiring.Dispose();
+        _cancellation = null;
+    }
+
+    private void OnStreamFinished(long generation)
+    {
+        if (!_retired.TryGetValue(generation, out var entry))
+            return;
+        if (entry.Remaining > 1)
+        {
+            _retired[generation] = (entry.Source, entry.Remaining - 1);
+            return;
+        }
+        _retired.Remove(generation);
+        entry.Source.Dispose();
+    }
+
     public bool Poll()
     {
         var changed = false;
         while (_incoming.Reader.TryRead(out var message))
         {
             if (message.Generation != _generation)
+            {
+                // A superseded stream ended (with or without an
+                // error): release its generation's cancellation source.
+                if (message.Batch is null)
+                    OnStreamFinished(message.Generation);
                 continue;
+            }
             if (message.Error is { } error)
                 Warning?.Invoke(error);
             if (message.Batch is { } batch)
@@ -122,6 +165,9 @@ public sealed class SearchSession : IDisposable
         _cancellation?.Cancel();
         _cancellation?.Dispose();
         _cancellation = null;
+        foreach (var entry in _retired.Values)
+            entry.Source.Dispose();
+        _retired.Clear();
     }
 
     private void StartStream(

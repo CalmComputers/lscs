@@ -95,6 +95,54 @@ public sealed class SearchSessionTests
         Assert.Contains(session.Results, r => r.Key == "late");
     }
 
+    /// <summary>Blocks on the token itself, so it wakes exactly when
+    /// cancellation is signaled — and records whether the token was
+    /// still safely usable at that moment.</summary>
+    private sealed class TokenWatchingStreamer : IStreamingSearchProvider
+    {
+        public ManualResetEventSlim Started { get; } = new();
+        public ManualResetEventSlim Cancelled { get; } = new();
+        public Exception? TokenFault { get; private set; }
+
+        public IEnumerable<IReadOnlyList<SearchResult>> Search(
+            string query, CancellationToken cancellation)
+        {
+            Started.Set();
+            try
+            {
+                if (cancellation.WaitHandle.WaitOne(TimeSpan.FromSeconds(10)))
+                    Cancelled.Set();
+            }
+            catch (Exception e)
+            {
+                TokenFault = e;
+            }
+            yield break;
+        }
+    }
+
+    [Fact]
+    public void ChangingTheQueryCancelsInFlightStreamsInstantly()
+    {
+        var streamer = new TokenWatchingStreamer();
+        using var session = new SearchSession(
+            Array.Empty<ISearchProvider>(),
+            new IStreamingSearchProvider[] { streamer });
+
+        session.SetQuery("aaa");
+        Assert.True(streamer.Started.Wait(TimeSpan.FromSeconds(5)),
+            "the stream never started");
+
+        var clock = System.Diagnostics.Stopwatch.StartNew();
+        session.SetQuery("aab");
+        Assert.True(streamer.Cancelled.Wait(TimeSpan.FromSeconds(5)),
+            "the superseded stream never observed the cancellation");
+        // "Instantly": the worker woke on the signal, not on a timeout.
+        Assert.True(clock.ElapsedMilliseconds < 2_000,
+            $"cancellation took {clock.ElapsedMilliseconds} ms");
+        Assert.Null(streamer.TokenFault);
+    }
+
     [Fact]
     public void StaleGenerationsAreDropped()
     {

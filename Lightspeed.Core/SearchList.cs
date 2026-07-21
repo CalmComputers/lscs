@@ -63,6 +63,13 @@ public class SearchList : FilterListBox<SearchResultItem>
     {
         _session.SetQuery(filter);
         SetItemsSilently(Rebuild());
+        // The base resets the selection to 0 and reports these results
+        // itself; baseline the speech diff to match, so polling speaks
+        // only what streaming changes afterward.
+        var results = Results;
+        _prevCount = results.Count;
+        _prevCursorPosition = results.Count == 0 ? null : 0;
+        _prevCursorKey = results.Count == 0 ? null : results[0].Result.Key;
     }
 
     /// <summary>Back to browse mode: the empty query's results, filter
@@ -100,15 +107,34 @@ public class SearchList : FilterListBox<SearchResultItem>
         return base.ReservesKey(combo);
     }
 
+    // The speech-diff baseline: what the user last heard about the
+    // pool. Announcements from polling speak only the delta against
+    // it, so streaming arrivals never re-read what typing or
+    // navigation already said.
+    private int _prevCount;
+    private int? _prevCursorPosition;
+    private string? _prevCursorKey;
+
     /// <summary>Drains async batches into the list: the swap is silent
     /// and the cursor stays on its item, so arriving results never
-    /// yank the user; completion speaks the final count. Driven by the
+    /// yank the user. What is spoken is the diff against the last
+    /// announcement: the first results landing in an empty pool read
+    /// in full ("item, 3 of 20"), a cursor displaced by a resort says
+    /// "3 of 20", a grown total alone says "of 20", and the tick that
+    /// finishes streaming appends ", complete" — or says a bare
+    /// "complete" when nothing else changed. An empty pool is spoken
+    /// ("no results") only once streaming is done. Driven by the
     /// owner's ticker while the session is searching.</summary>
     public void PollAndRefresh()
     {
         var wasSearching = _session.Searching;
         if (!_session.Poll())
+        {
+            // Nothing arrived: fold any user navigation into the
+            // baseline so the next delta is against what was heard.
+            CommitSpeechBaseline();
             return;
+        }
         var kept = SelectedResult?.Key;
         SetItemsSilently(Rebuild());
         if (kept is not null)
@@ -121,16 +147,36 @@ public class SearchList : FilterListBox<SearchResultItem>
                     break;
                 }
         }
-        if (wasSearching && !_session.Searching && Filter.Length > 0)
-        {
-            var count = Results.Count;
-            Announce(count switch
-            {
-                0 => "no results",
-                1 => "1 result",
-                _ => $"{count} results",
-            });
-        }
+        var justCompleted = wasSearching && !_session.Searching;
+        if (Filter.Length > 0 && BuildSpeechDiff(justCompleted) is { } speech)
+            Announce(speech);
+        CommitSpeechBaseline();
+    }
+
+    private string? BuildSpeechDiff(bool justCompleted)
+    {
+        var count = Results.Count;
+        if (count == 0)
+            return justCompleted || !_session.Searching ? "no results" : null;
+        if (SelectedItem is not { } item)
+            return null;
+        var suffix = justCompleted ? ", complete" : "";
+        var position = SelectedResultIndex;
+        if (item.Result.Key != _prevCursorKey)
+            return $"{item.Text} {position + 1} of {count}{suffix}";
+        if (_prevCursorPosition != position)
+            return $"{position + 1} of {count}{suffix}";
+        if (_prevCount != count)
+            return $"of {count}{suffix}";
+        return justCompleted ? "complete" : null;
+    }
+
+    private void CommitSpeechBaseline()
+    {
+        var count = Results.Count;
+        _prevCount = count;
+        _prevCursorPosition = count == 0 ? null : SelectedResultIndex;
+        _prevCursorKey = SelectedItem?.Result.Key;
     }
 
     private List<SearchResultItem> Rebuild() =>
