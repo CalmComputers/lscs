@@ -96,7 +96,8 @@ public sealed class CommandPaletteTests
 
         Assert.True(ui.Combo(KeyCombo.CtrlShift(Key.Char('p'))));
         var spoken = ui.Spoken();
-        Assert.Contains(spoken, s => s.Contains("Commands"));
+        // No title label: the opening announcement is the All list.
+        Assert.Contains(spoken, s => s.Contains("All"));
         Assert.Contains(spoken, s => s.Contains("Do Thing, control d, does the thing"));
 
         ui.Input(InputKind.Activate);
@@ -116,10 +117,10 @@ public sealed class CommandPaletteTests
         ui.Drain();
 
         ui.Combo(KeyCombo.CtrlShift(Key.Char('p')));
-        // Focus opens on the All Commands list.
+        // Focus opens on the All list.
         ui.Drain();
         ui.Input(InputKind.SpeakFocus);
-        Assert.Contains(ui.Spoken(), s => s.Contains("All Commands"));
+        Assert.Contains(ui.Spoken(), s => s.Contains("All"));
 
         // Next list is Edit (category order), holding only Do Thing.
         ui.Input(InputKind.NavigateNext);
@@ -131,6 +132,36 @@ public sealed class CommandPaletteTests
         var playback = ui.Spoken();
         Assert.Contains(playback, s => s.Contains("Playback"));
         Assert.Contains(playback, s => s.Contains("Transport"));
+    }
+
+    [Fact]
+    public void AltLettersJumpBetweenThePaletteLists()
+    {
+        var (definition, counters) = TestProgram();
+        using var ui = new ShellTestUi(definition);
+        ui.Shell.Spawn("Prog");
+        ui.Drain();
+
+        ui.Combo(KeyCombo.CtrlShift(Key.Char('p')));
+        ui.Drain();
+
+        // First free letter of each list name: All a, Edit e,
+        // Playback p.
+        Assert.True(ui.Combo(KeyCombo.WithAlt(Key.Char('p'))));
+        var playback = ui.Spoken();
+        Assert.Contains(playback, s => s.Contains("Playback"));
+        Assert.Contains(playback, s => s.Contains("Transport"));
+
+        Assert.True(ui.Combo(KeyCombo.WithAlt(Key.Char('e'))));
+        Assert.Contains(ui.Spoken(), s => s.Contains("Edit"));
+
+        Assert.True(ui.Combo(KeyCombo.WithAlt(Key.Char('a'))));
+        Assert.Contains(ui.Spoken(), s => s.Contains("All"));
+
+        // The jump landed somewhere activation works from.
+        ui.Input(InputKind.Activate);
+        ui.Drain();
+        Assert.Equal(1, counters.WidgetRuns);
     }
 
     [Fact]
@@ -160,7 +191,7 @@ public sealed class CommandPaletteTests
         ui.Drain();
 
         ui.Host.AltTap!.Invoke();
-        Assert.Contains(ui.Spoken(), s => s.Contains("Commands"));
+        Assert.Contains(ui.Spoken(), s => s.Contains("All"));
     }
 
     [Fact]

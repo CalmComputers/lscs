@@ -8,12 +8,13 @@ namespace Lightspeed.Core;
 /// active app's commands, and every other app's global commands,
 /// labeled with their source. Ownership is the visibility rule: a
 /// dialog covering a widget hides that widget's commands with it,
-/// while app commands show through any layer. An "All Commands" list
-/// comes first; each category is its own list after it, in the shared
-/// category order. Lines read "name, unavailable, bindings, from app,
-/// description" — identity first, prose last, so a listening user can
-/// tune out early. Opens on a clean Alt tap or the shell's palette
-/// combo.
+/// while app commands show through any layer. An "All" list comes
+/// first; each category is its own list after it, in the shared
+/// category order, and every list carries a dialog-mnemonic Alt+letter
+/// jump (first free letter of its name). Lines read "name,
+/// unavailable, bindings, from app, description" — identity first,
+/// prose last, so a listening user can tune out early. Opens on a
+/// clean Alt tap or the shell's palette combo.
 /// </summary>
 public static class CommandPalette
 {
@@ -113,8 +114,9 @@ public static class CommandPalette
             return;
         }
 
+        // No title label: the opening announcement reads the All list
+        // directly — the palette is self-evident.
         var dialog = app.OpenDialog();
-        _ = new Label(dialog, "Commands");
 
         void Activate(CommandItem item)
         {
@@ -137,22 +139,34 @@ public static class CommandPalette
         void RequestBind(CommandItem item) =>
             PushBindDialog(shell, app, item, items);
 
-        AddList(dialog, "All Commands", items, Activate, RequestBind);
+        var taken = new HashSet<char>();
+        AddList(dialog, "All", items, Activate, RequestBind, taken);
         foreach (var category in CategoriesOf(items))
             AddList(dialog, category,
                 items.Where(item => item.Command.Category == category).ToList(),
-                Activate, RequestBind);
+                Activate, RequestBind, taken);
 
         dialog.AnnounceOpened();
     }
 
     private static void AddList(
         Dialog dialog, string name, IReadOnlyList<CommandItem> items,
-        Action<CommandItem> activate, Action<CommandItem> requestBind)
+        Action<CommandItem> activate, Action<CommandItem> requestBind, HashSet<char> taken)
     {
         var list = new PaletteList(dialog, name, items);
         list.ItemActivated += activate;
         list.BindRequested += requestBind;
+        // Alt+letter jumps between the lists, dialog-mnemonic style:
+        // the first ascii letter of the name not already claimed (a
+        // name with none left gets no shortcut).
+        foreach (var raw in name)
+        {
+            var letter = char.ToLowerInvariant(raw);
+            if (letter is < 'a' or > 'z' || !taken.Add(letter))
+                continue;
+            list.AddShortcut(KeyCombo.WithAlt(Key.Char(letter)));
+            break;
+        }
     }
 
     /// <summary>The categories present, ranked by the shared order and
