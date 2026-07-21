@@ -21,7 +21,13 @@ var subscriptions = new IndexSubscriptions(index, new SettingsService(store));
 index.Start();
 subscriptions.Startup();
 
+#if DEBUG
+// From-source runs carry the local build counter in the window title,
+// so "which build am I on?" is answerable from the title bar.
+using var host = new MultiAppHost($"Lightspeed (build {Lightspeed.BuildInfo.Number})");
+#else
 using var host = new MultiAppHost("Lightspeed");
+#endif
 var shell = new Shell(
     host,
     new[]
