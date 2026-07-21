@@ -9,14 +9,14 @@
   </PropertyGroup>
 
   <ItemGroup>
-    <ProjectReference Include="..\Lightspeed.Core\Lightspeed.Core.csproj" />
-    <ProjectReference Include="..\Lightspeed.Editor\Lightspeed.Editor.csproj" />
-    <ProjectReference Include="..\Lightspeed.Explorer\Lightspeed.Explorer.csproj" />
-    <ProjectReference Include="..\Lightspeed.Files\Lightspeed.Files.csproj" />
-    <ProjectReference Include="..\Lightspeed.Home\Lightspeed.Home.csproj" />
-    <ProjectReference Include="..\Lightspeed.MediaPlayer\Lightspeed.MediaPlayer.csproj" />
-    <ProjectReference Include="..\Lightspeed.Settings\Lightspeed.Settings.csproj" />
-    <ProjectReference Include="..\Lightspeed.Wikipedia\Lightspeed.Wikipedia.csproj" />
+    <ProjectReference Include="..\Core\Lightspeed.Core.csproj" />
+    <ProjectReference Include="..\Editor\Lightspeed.Editor.csproj" />
+    <ProjectReference Include="..\Explorer\Lightspeed.Explorer.csproj" />
+    <ProjectReference Include="..\Files\Lightspeed.Files.csproj" />
+    <ProjectReference Include="..\Home\Lightspeed.Home.csproj" />
+    <ProjectReference Include="..\MediaPlayer\Lightspeed.MediaPlayer.csproj" />
+    <ProjectReference Include="..\Settings\Lightspeed.Settings.csproj" />
+    <ProjectReference Include="..\Wikipedia\Lightspeed.Wikipedia.csproj" />
     <ProjectReference Include="..\..\srui\Srui.Net\Srui.Net.csproj" />
   </ItemGroup>
 

@@ -1,12 +1,12 @@
 <Solution>
   <Project Path="Lightspeed/Lightspeed.csproj" />
-  <Project Path="Lightspeed.Core/Lightspeed.Core.csproj" />
-  <Project Path="Lightspeed.Editor/Lightspeed.Editor.csproj" />
-  <Project Path="Lightspeed.Explorer/Lightspeed.Explorer.csproj" />
-  <Project Path="Lightspeed.Files/Lightspeed.Files.csproj" />
-  <Project Path="Lightspeed.Home/Lightspeed.Home.csproj" />
-  <Project Path="Lightspeed.MediaPlayer/Lightspeed.MediaPlayer.csproj" />
-  <Project Path="Lightspeed.Settings/Lightspeed.Settings.csproj" />
-  <Project Path="Lightspeed.Tests/Lightspeed.Tests.csproj" />
-  <Project Path="Lightspeed.Wikipedia/Lightspeed.Wikipedia.csproj" />
+  <Project Path="Core/Lightspeed.Core.csproj" />
+  <Project Path="Editor/Lightspeed.Editor.csproj" />
+  <Project Path="Explorer/Lightspeed.Explorer.csproj" />
+  <Project Path="Files/Lightspeed.Files.csproj" />
+  <Project Path="Home/Lightspeed.Home.csproj" />
+  <Project Path="MediaPlayer/Lightspeed.MediaPlayer.csproj" />
+  <Project Path="Settings/Lightspeed.Settings.csproj" />
+  <Project Path="Tests/Lightspeed.Tests.csproj" />
+  <Project Path="Wikipedia/Lightspeed.Wikipedia.csproj" />
 </Solution>

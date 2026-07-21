@@ -5,11 +5,11 @@
     <ImplicitUsings>enable</ImplicitUsings>
     <Nullable>enable</Nullable>
     <IsAotCompatible>true</IsAotCompatible>
-    <AllowUnsafeBlocks>true</AllowUnsafeBlocks>
   </PropertyGroup>
 
   <ItemGroup>
-    <ProjectReference Include="..\Lightspeed.Core\Lightspeed.Core.csproj" />
+    <ProjectReference Include="..\Core\Lightspeed.Core.csproj" />
+    <ProjectReference Include="..\Files\Lightspeed.Files.csproj" />
   </ItemGroup>
 
   <ItemGroup>

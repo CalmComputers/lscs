@@ -8,8 +8,7 @@
   </PropertyGroup>
 
   <ItemGroup>
-    <ProjectReference Include="..\Lightspeed.Core\Lightspeed.Core.csproj" />
-    <ProjectReference Include="..\Lightspeed.Files\Lightspeed.Files.csproj" />
+    <ProjectReference Include="..\Core\Lightspeed.Core.csproj" />
   </ItemGroup>
 
   <ItemGroup>
