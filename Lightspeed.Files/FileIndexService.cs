@@ -97,6 +97,27 @@ public sealed class FileIndexService : IDisposable
     private volatile bool _ready;
     private bool _disposed;
 
+    // ── The name cache ──
+    // Search runs over a contiguous lowercase buffer of every live
+    // name ('\0'-separated) instead of per-node strings: the substring
+    // pass becomes one vectorized IndexOf sweep, the fuzzy pass plain
+    // char compares — the flat-buffer design the Rust index used
+    // (memmem over a lowercase byte arena). Rebuilt lazily when the
+    // version (bumped by every mutation) moves.
+    private readonly object _nameCacheLock = new();
+    private long _namesVersion;
+    private long _nameCacheVersion = -1;
+    private char[] _nameChars = Array.Empty<char>();
+    private int _nameCharsLength;
+    /// <summary>Entry start offsets, plus a final sentinel — entry e's
+    /// text is [_nameStarts[e], _nameStarts[e+1] - 1).</summary>
+    private int[] _nameStarts = Array.Empty<int>();
+    private int[] _nameNodes = Array.Empty<int>();
+    private int _nameCount;
+
+    /// <summary>Callers hold the write lock.</summary>
+    private void InvalidateNameCache() => _namesVersion++;
+
     /// <summary>An index over the given startup roots (none by
     /// default), reporting noteworthy events — walks, refusals, drops
     /// — to <paramref name="log"/> one line at a time.</summary>
@@ -189,6 +210,7 @@ public sealed class FileIndexService : IDisposable
     {
         var key = NormalizeDir(root);
         _lock.EnterWriteLock();
+        InvalidateNameCache();
         try
         {
             if (!_fullRoots.Remove(key))
@@ -252,12 +274,12 @@ public sealed class FileIndexService : IDisposable
             if (eligibleRoots.Count == 0)
                 return Array.Empty<IndexHit>();
 
+            EnsureNameCache();
+            var lowered = query.ToLowerInvariant();
             var hits = new List<IndexHit>();
-            Scan(hits, cap, cancellation, scope, eligibleRoots,
-                name => name.Contains(query, StringComparison.OrdinalIgnoreCase));
+            SubstringScan(hits, cap, cancellation, scope, eligibleRoots, lowered);
             if (hits.Count == 0 && !cancellation.IsCancellationRequested)
-                Scan(hits, cap, cancellation, scope, eligibleRoots,
-                    name => Core.SearchScoring.MatchScore(query, name) is not null);
+                FuzzyScan(hits, cap, cancellation, scope, eligibleRoots, lowered);
             return hits;
         }
         finally
@@ -266,21 +288,130 @@ public sealed class FileIndexService : IDisposable
         }
     }
 
-    private void Scan(List<IndexHit> hits, int cap, CancellationToken cancellation,
-        int? scope, HashSet<int> eligibleRoots, Func<string, bool> matches)
+    /// <summary>Rebuild the flat name buffer when a mutation moved the
+    /// version. Callers hold the read lock, so the version cannot move
+    /// underneath the build; the cache lock only serializes concurrent
+    /// searchers.</summary>
+    private void EnsureNameCache()
     {
-        for (var i = 0; i < _nodes.Count && hits.Count < cap; i++)
+        lock (_nameCacheLock)
         {
-            if ((i & 0xFFF) == 0 && cancellation.IsCancellationRequested)
+            if (_nameCacheVersion == _namesVersion)
                 return;
-            var node = _nodes[i];
-            if (node.Deleted || node.Parent < 0 || !matches(node.Name))
-                continue;
-            if (!Eligible(i, scope, eligibleRoots))
-                continue;
-            if (PathOf(i) is { } path)
-                hits.Add(new IndexHit(path, node.Name, node.IsDirectory));
+            var count = 0;
+            var chars = 0;
+            foreach (var node in _nodes)
+                if (!node.Deleted && node.Parent >= 0)
+                {
+                    count++;
+                    chars += node.Name.Length + 1;
+                }
+            if (_nameChars.Length < chars)
+                _nameChars = new char[chars];
+            if (_nameStarts.Length < count + 1)
+            {
+                _nameStarts = new int[count + 1];
+                _nameNodes = new int[count];
+            }
+            var at = 0;
+            var entry = 0;
+            for (var i = 0; i < _nodes.Count; i++)
+            {
+                var node = _nodes[i];
+                if (node.Deleted || node.Parent < 0)
+                    continue;
+                _nameStarts[entry] = at;
+                _nameNodes[entry] = i;
+                entry++;
+                foreach (var c in node.Name)
+                    _nameChars[at++] = char.ToLowerInvariant(c);
+                _nameChars[at++] = '\0';
+            }
+            _nameStarts[entry] = at;
+            _nameCount = entry;
+            _nameCharsLength = at;
+            _nameCacheVersion = _namesVersion;
         }
+    }
+
+    /// <summary>One vectorized IndexOf sweep over the buffer; each hit
+    /// maps back to its entry and the sweep resumes past that name, so
+    /// a node matches at most once. The '\0' separators keep a match
+    /// from spanning names.</summary>
+    private void SubstringScan(List<IndexHit> hits, int cap, CancellationToken cancellation,
+        int? scope, HashSet<int> eligibleRoots, string lowered)
+    {
+        var buffer = _nameChars.AsSpan(0, _nameCharsLength);
+        var position = 0;
+        while (hits.Count < cap && position < buffer.Length)
+        {
+            if (cancellation.IsCancellationRequested)
+                return;
+            var found = buffer[position..].IndexOf(lowered.AsSpan());
+            if (found < 0)
+                return;
+            var entry = EntryAt(position + found);
+            position = _nameStarts[entry + 1];
+            TryHit(hits, _nameNodes[entry], scope, eligibleRoots);
+        }
+    }
+
+    /// <summary>Subsequence pass over the buffer — every query char in
+    /// order within one name. Runs only when substring found
+    /// nothing.</summary>
+    private void FuzzyScan(List<IndexHit> hits, int cap, CancellationToken cancellation,
+        int? scope, HashSet<int> eligibleRoots, string lowered)
+    {
+        var buffer = _nameChars.AsSpan(0, _nameCharsLength);
+        for (var entry = 0; entry < _nameCount && hits.Count < cap; entry++)
+        {
+            if ((entry & 0xFFF) == 0 && cancellation.IsCancellationRequested)
+                return;
+            var start = _nameStarts[entry];
+            var length = _nameStarts[entry + 1] - 1 - start;
+            if (length < lowered.Length)
+                continue;
+            var name = buffer.Slice(start, length);
+            var qi = 0;
+            var position = 0;
+            while (qi < lowered.Length)
+            {
+                var found = name[position..].IndexOf(lowered[qi]);
+                if (found < 0)
+                    break;
+                position += found + 1;
+                qi++;
+            }
+            if (qi == lowered.Length)
+                TryHit(hits, _nameNodes[entry], scope, eligibleRoots);
+        }
+    }
+
+    /// <summary>The entry whose text contains the buffer offset.</summary>
+    private int EntryAt(int offset)
+    {
+        var low = 0;
+        var high = _nameCount - 1;
+        while (low < high)
+        {
+            var mid = (low + high + 1) / 2;
+            if (_nameStarts[mid] <= offset)
+                low = mid;
+            else
+                high = mid - 1;
+        }
+        return low;
+    }
+
+    private void TryHit(List<IndexHit> hits, int nodeIndex, int? scope, HashSet<int> eligibleRoots)
+    {
+        var node = _nodes[nodeIndex];
+        if (node.Deleted || node.Parent < 0)
+            return;
+        if (!Eligible(nodeIndex, scope, eligibleRoots))
+            return;
+        if (PathOf(nodeIndex) is { } path)
+            hits.Add(new IndexHit(path, node.Name, node.IsDirectory));
     }
 
     /// <summary>Whether the node sits strictly inside the scope (when
@@ -333,6 +464,7 @@ public sealed class FileIndexService : IDisposable
             return true;
         var key = NormalizeDir(directory);
         _lock.EnterWriteLock();
+        InvalidateNameCache();
         try
         {
             if (_directories.TryGetValue(key, out var index) && !_nodes[index].Deleted)
@@ -383,6 +515,7 @@ public sealed class FileIndexService : IDisposable
     public void ApplyCreate(string path, bool isDirectory)
     {
         _lock.EnterWriteLock();
+        InvalidateNameCache();
         try
         {
             AddPath(path, isDirectory);
@@ -396,6 +529,7 @@ public sealed class FileIndexService : IDisposable
     public void ApplyRemove(string path)
     {
         _lock.EnterWriteLock();
+        InvalidateNameCache();
         try
         {
             if (FindNode(path) is { } index)
@@ -410,6 +544,7 @@ public sealed class FileIndexService : IDisposable
     public void ApplyRename(string oldPath, string newPath)
     {
         _lock.EnterWriteLock();
+        InvalidateNameCache();
         try
         {
             var (oldParent, _) = SplitPath(oldPath);
@@ -492,12 +627,21 @@ public sealed class FileIndexService : IDisposable
         if (IsCovered(item.Root))
             return IndexOutcome.AlreadyCovered;
 
+        // The watcher arms before the walk so nothing created mid-walk
+        // can slip between enumeration and watching; its events buffer
+        // until the forest lands and replay after the splice.
+        var pending = Watch(item.Root, out var watchTrouble);
         var walk = Walk(item.Root, item.Cancellation);
+        WalkLandedForTest?.Invoke(item.Root);
         if (_disposed || item.Cancellation.IsCancellationRequested)
+        {
+            DisposeWatcher(item.Root);
             return IndexOutcome.Cancelled;
+        }
 
         if (Refusable(walk))
         {
+            DisposeWatcher(item.Root);
             _log?.Invoke(
                 $"refused {DisplayRoot(item.Root)} — {Counted(walk.Errors, "error")} against " +
                 $"{Counted(walk.Files, "file")}: {string.Join(" | ", walk.ErrorSamples)}");
@@ -509,6 +653,7 @@ public sealed class FileIndexService : IDisposable
 
         List<string> absorbed;
         _lock.EnterWriteLock();
+        InvalidateNameCache();
         try
         {
             absorbed = RemoveCoveredBy(item.Root);
@@ -525,23 +670,36 @@ public sealed class FileIndexService : IDisposable
         _log?.Invoke(LogLine("indexed", item.Root, walk));
         if (item.Announce)
             _announcements.Enqueue(Announcement(item.Root, walk.Files));
-        Watch(item.Root);
+        AnnounceWatchTrouble(item.Root, watchTrouble);
+        pending?.Deliver();
         return IndexOutcome.Indexed;
     }
+
+    /// <summary>Test seam: runs on the builder thread after a root's
+    /// walk enumerated but before its forest lands — the window whose
+    /// changes the pre-armed watcher must not lose. Null in
+    /// production.</summary>
+    internal Action<string>? WalkLandedForTest;
 
     private IndexOutcome RunRecovery(string root)
     {
         try
         {
-            // The old watcher is failed or stale either way; a fresh
-            // one starts after the swap.
+            // The old watcher is failed or stale either way; the
+            // fresh one arms before the rewalk, buffering like a
+            // first index.
             DisposeWatcher(root);
+            var pending = Watch(root, out var watchTrouble);
             var walk = Walk(root, CancellationToken.None);
             if (_disposed)
+            {
+                DisposeWatcher(root);
                 return IndexOutcome.Cancelled;
+            }
             var dropped = Refusable(walk);
             var hadOld = false;
             _lock.EnterWriteLock();
+            InvalidateNameCache();
             try
             {
                 if (_directories.TryGetValue(NormalizeDir(root), out var oldIndex))
@@ -561,6 +719,7 @@ public sealed class FileIndexService : IDisposable
             }
             if (dropped)
             {
+                DisposeWatcher(root);
                 _log?.Invoke(
                     $"dropped {DisplayRoot(root)} — unreadable after a watcher error: " +
                     string.Join(" | ", walk.ErrorSamples));
@@ -569,7 +728,8 @@ public sealed class FileIndexService : IDisposable
                 return IndexOutcome.Refused;
             }
             _log?.Invoke(LogLine("recovered after a watcher error", root, walk));
-            Watch(root);
+            AnnounceWatchTrouble(root, watchTrouble);
+            pending?.Deliver();
             return IndexOutcome.Indexed;
         }
         finally
@@ -757,6 +917,7 @@ public sealed class FileIndexService : IDisposable
 
         var key = NormalizeDir(directory);
         _lock.EnterWriteLock();
+        InvalidateNameCache();
         try
         {
             if (!_directories.TryGetValue(key, out var index) || _nodes[index].Deleted)
@@ -920,20 +1081,84 @@ public sealed class FileIndexService : IDisposable
 
     // ── Watchers ──
 
-    private void Watch(string root)
+    /// <summary>The holding pen between arming a root's watcher and its
+    /// forest landing. The watcher starts before the walk, so a change
+    /// in that window cannot slip by unseen — but it also cannot apply
+    /// yet, because the splice would replace whatever it touched. So
+    /// events buffer here, and <see cref="Deliver"/> replays the
+    /// backlog in arrival order once the forest is in, then switches
+    /// to direct dispatch. Replay is safe against what the walk
+    /// already saw: a create of a known path is a no-op, a remove or
+    /// rename of an unknown one likewise.</summary>
+    private sealed class PendingEvents
     {
+        private readonly object _gate = new();
+        private List<Action>? _backlog = new();
+
+        /// <summary>Run the handler now, or queue it while the root's
+        /// forest is still landing.</summary>
+        public void Dispatch(Action apply)
+        {
+            lock (_gate)
+            {
+                if (_backlog is { } backlog)
+                {
+                    backlog.Add(apply);
+                    return;
+                }
+            }
+            apply();
+        }
+
+        /// <summary>Replay the backlog and switch to direct dispatch.
+        /// Events arriving mid-replay join the tail; the switch only
+        /// happens once the queue is seen empty under the gate.</summary>
+        public void Deliver()
+        {
+            while (true)
+            {
+                List<Action> drained;
+                lock (_gate)
+                {
+                    if (_backlog is null || _backlog.Count == 0)
+                    {
+                        _backlog = null;
+                        return;
+                    }
+                    drained = _backlog;
+                    _backlog = new List<Action>();
+                }
+                foreach (var apply in drained)
+                    apply();
+            }
+        }
+    }
+
+    /// <summary>Arm a root's watcher with its events held in a
+    /// <see cref="PendingEvents"/> pen — call before the walk, and
+    /// <see cref="PendingEvents.Deliver"/> once the forest is spliced
+    /// in. Null when watching is unavailable, with the trouble message
+    /// in <paramref name="trouble"/> (logged here; the caller
+    /// announces it only if the root actually lands — a refused root's
+    /// refusal is the whole story).</summary>
+    private PendingEvents? Watch(string root, out string? trouble)
+    {
+        trouble = null;
         try
         {
+            var pending = new PendingEvents();
             var watcher = new FileSystemWatcher(root)
             {
                 IncludeSubdirectories = true,
                 NotifyFilter = NotifyFilters.FileName | NotifyFilters.DirectoryName,
                 InternalBufferSize = 64 * 1024,
             };
-            watcher.Created += (_, e) => Guarded(() =>
-                ApplyCreate(e.FullPath, Directory.Exists(e.FullPath)));
-            watcher.Deleted += (_, e) => Guarded(() => ApplyRemove(e.FullPath));
-            watcher.Renamed += (_, e) => Guarded(() => ApplyRename(e.OldFullPath, e.FullPath));
+            watcher.Created += (_, e) => pending.Dispatch(() => Guarded(() =>
+                ApplyCreate(e.FullPath, Directory.Exists(e.FullPath))));
+            watcher.Deleted += (_, e) => pending.Dispatch(() => Guarded(() =>
+                ApplyRemove(e.FullPath)));
+            watcher.Renamed += (_, e) => pending.Dispatch(() => Guarded(() =>
+                ApplyRename(e.OldFullPath, e.FullPath)));
             watcher.Error += (_, _) => BeginRecovery(root);
             watcher.EnableRaisingEvents = true;
             lock (_watchers)
@@ -941,16 +1166,24 @@ public sealed class FileIndexService : IDisposable
                 if (_disposed)
                 {
                     watcher.Dispose();
-                    return;
+                    return null;
                 }
                 _watchers.Add(watcher);
             }
+            return pending;
         }
         catch (Exception e) when (e is IOException or ArgumentException or UnauthorizedAccessException)
         {
-            _announcements.Enqueue($"File watching unavailable for {root}: {e.Message}");
+            trouble = e.Message;
             _log?.Invoke($"watching unavailable for {DisplayRoot(root)}: {e.Message}");
+            return null;
         }
+    }
+
+    private void AnnounceWatchTrouble(string root, string? trouble)
+    {
+        if (trouble is not null)
+            _announcements.Enqueue($"File watching unavailable for {root}: {trouble}");
     }
 
     /// <summary>Watcher events run on pool threads, where any escaped

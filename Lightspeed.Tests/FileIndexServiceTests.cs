@@ -30,6 +30,39 @@ public sealed class FileIndexServiceTests : IDisposable
     }
 
     [Fact]
+    public void AFileBornBetweenWalkAndSpliceIsStillSeen()
+    {
+        // Regression: the watcher used to arm only after the walk
+        // landed, so a file created in that window was never indexed —
+        // and the enumerated root then served the stale listing
+        // forever. The watcher now arms first and buffers across the
+        // splice, so the create replays; the seam below runs exactly
+        // inside the old blind spot.
+        var index = new FileIndexService(new[] { _root });
+        index.WalkLandedForTest = _ =>
+            File.WriteAllText(Path.Combine(_root, "latecomer.txt"), "x");
+        using (index)
+        {
+            index.Start();
+            for (var i = 0; i < 500 && !index.IsReady; i++)
+                Thread.Sleep(10);
+            Assert.True(index.IsReady);
+
+            // The watcher's delivery is asynchronous; it must land,
+            // not merely may.
+            var seen = false;
+            for (var i = 0; i < 500 && !seen; i++)
+            {
+                seen = index.ListChildren(_root)?
+                    .Any(hit => hit.Name == "latecomer.txt") ?? false;
+                if (!seen)
+                    Thread.Sleep(10);
+            }
+            Assert.True(seen, "latecomer.txt never appeared in the listing");
+        }
+    }
+
+    [Fact]
     public void BuildsAndAnnouncesReadiness()
     {
         using var index = BuiltIndex();
