@@ -44,6 +44,10 @@ public enum FxKind
     Binauralizer,
     Positional,
     Disperser,
+    Reverb,
+    Delay,
+    Distortion,
+    Eq,
 }
 
 /// <summary>A persisted effect: one flat shape for every kind (unused
@@ -63,6 +67,41 @@ public sealed record FxDef
     public double DistanceM { get; init; } = 2;
     public int Count { get; init; } = 8;
 
+    // Wet/dry, shared by reverb, delay, and distortion.
+    public double Wet { get; init; } = 0.3;
+    public double Dry { get; init; } = 0.7;
+
+    // Reverb.
+    public double PredelayMs { get; init; }
+    public double IrGain { get; init; } = 1;
+    public double StereoWidth { get; init; } = 1;
+    public double Decay { get; init; } = 1;
+    public double LowcutHz { get; init; } = 20;
+    public double HighcutHz { get; init; } = 20_000;
+    public double Diffuse { get; init; }
+
+    /// <summary>The impulse response file; null plays the built-in
+    /// one. A file the audio engine cannot load also falls back to
+    /// the built-in.</summary>
+    public string? IrPath { get; init; }
+
+    // Delay.
+    public double DelayMs { get; init; } = 300;
+    public double Feedback { get; init; } = 0.35;
+
+    // Distortion.
+    public double Drive { get; init; } = 0.5;
+    public double ToneHz { get; init; } = 4_000;
+
+    // Three-band EQ.
+    public double LowGainDb { get; init; }
+    public double MidGainDb { get; init; }
+    public double HighGainDb { get; init; }
+    public double LowFreq { get; init; } = 200;
+    public double MidFreq { get; init; } = 1_000;
+    public double HighFreq { get; init; } = 5_000;
+    public double MidQ { get; init; } = 0.7;
+
     public string Label => Kind switch
     {
         FxKind.Band => "Band",
@@ -73,8 +112,18 @@ public sealed record FxDef
         FxKind.HighShelf => "High Shelf",
         FxKind.Binauralizer => "Binauralizer",
         FxKind.Positional => "Positional",
+        FxKind.Reverb => "Reverb",
+        FxKind.Delay => "Delay",
+        FxKind.Distortion => "Distortion",
+        FxKind.Eq => "3-Band EQ",
         _ => "Disperser",
     };
+
+    /// <summary>The impulse response as spoken: the file's stem, or
+    /// "built-in IR".</summary>
+    public string IrName => IrPath is { } path
+        ? Path.GetFileNameWithoutExtension(path)
+        : "built-in IR";
 
     public string Summary => Kind switch
     {
@@ -86,6 +135,10 @@ public sealed record FxDef
         FxKind.Band => $"Band: {N(Frequency)} Hz, {N(GainDb)} dB, Q {N(Q)}",
         FxKind.Binauralizer => $"Binauralizer: ±{N(WidthDeg)}°",
         FxKind.Positional => $"Positional: az {N(AzimuthDeg)}°, el {N(ElevationDeg)}°, {N(DistanceM)} m",
+        FxKind.Reverb => $"Reverb: {IrName}, wet {N(Wet)}, decay {N(Decay)}",
+        FxKind.Delay => $"Delay: {N(DelayMs)} ms, feedback {N(Feedback)}, wet {N(Wet)}",
+        FxKind.Distortion => $"Distortion: drive {N(Drive)}, tone {N(ToneHz)} Hz, wet {N(Wet)}",
+        FxKind.Eq => $"EQ: low {N(LowGainDb)} dB, mid {N(MidGainDb)} dB, high {N(HighGainDb)} dB",
         _ => $"Disperser: {N(Frequency)} Hz, {Count} stages, Q {N(Q)}",
     };
 
@@ -102,6 +155,13 @@ public sealed record FxDef
         FxKind.HighShelf => new SoundEffect.HighShelf(Frequency, GainDb, Slope),
         FxKind.Binauralizer => new SoundEffect.Binauralizer(WidthDeg),
         FxKind.Positional => new SoundEffect.Positional(AzimuthDeg, ElevationDeg, DistanceM),
+        FxKind.Reverb => new SoundEffect.Reverb(
+            Wet, Dry, PredelayMs, IrGain, StereoWidth, Decay, LowcutHz, HighcutHz,
+            Diffuse, IrPath),
+        FxKind.Delay => new SoundEffect.Delay(DelayMs, Feedback, Wet, Dry),
+        FxKind.Distortion => new SoundEffect.Distortion(Drive, ToneHz, Wet, Dry),
+        FxKind.Eq => new SoundEffect.Eq(
+            LowGainDb, MidGainDb, HighGainDb, LowFreq, MidFreq, HighFreq, MidQ),
         _ => new SoundEffect.Disperser(Frequency, Count, Q),
     };
 

@@ -17,10 +17,14 @@ public static class SettingsProgram
     {
         Name = "Settings",
         SingleInstance = true,
-        Build = context => Build(context.App, subscriptions, log),
+        Build = context => Build(
+            context.App,
+            new FileDialogs(context.App, subscriptions.Index, context.Shell.Bindings),
+            subscriptions, log),
     };
 
-    private static void Build(SruiApp app, IndexSubscriptions subscriptions, IndexLog log)
+    private static void Build(
+        SruiApp app, FileDialogs dialogs, IndexSubscriptions subscriptions, IndexLog log)
     {
         var sections = new ListBox(
             app, "Sections",
@@ -31,7 +35,7 @@ public static class SettingsProgram
             switch (sections.SelectedIndex)
             {
                 case 0:
-                    PushFolders(app, subscriptions);
+                    PushFolders(app, dialogs, subscriptions);
                     break;
                 case 1:
                     PushLog(app, log);
@@ -44,7 +48,8 @@ public static class SettingsProgram
     /// Add queues a walk (its outcome speaks through the index's
     /// announcements); Remove honors coverage — an entry inside a
     /// broader one is list-only either way.</summary>
-    private static void PushFolders(SruiApp app, IndexSubscriptions subscriptions)
+    private static void PushFolders(
+        SruiApp app, FileDialogs dialogs, IndexSubscriptions subscriptions)
     {
         var dialog = app.OpenDialog();
         _ = new Label(dialog, "Indexed folders");
@@ -64,7 +69,7 @@ public static class SettingsProgram
             ticker.Stop();
         };
 
-        add.Activated += () => PushAddFolder(app, subscriptions);
+        add.Activated += () => PushAddFolder(app, dialogs, subscriptions);
         remove.Activated += () =>
         {
             if (list.SelectedItem is not { } selected)
@@ -83,7 +88,8 @@ public static class SettingsProgram
         dialog.AnnounceOpened();
     }
 
-    private static void PushAddFolder(SruiApp app, IndexSubscriptions subscriptions)
+    private static void PushAddFolder(
+        SruiApp app, FileDialogs dialogs, IndexSubscriptions subscriptions)
     {
         var dialog = app.OpenDialog();
         _ = new Label(dialog, "Add folder to index");
@@ -91,8 +97,8 @@ public static class SettingsProgram
         var browse = new Button(dialog, "Browse");
         var ok = new Button(dialog, "Add");
 
-        browse.Activated += () => FileDialogs.PushPickFolder(
-            app, subscriptions.Index, StartDirectory(path.Text),
+        browse.Activated += () => dialogs.PushPickFolder(
+            StartDirectory(path.Text),
             chosen =>
             {
                 if (chosen is not null)

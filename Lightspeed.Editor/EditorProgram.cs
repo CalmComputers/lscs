@@ -35,7 +35,7 @@ internal sealed class EditorBox : EditBox, ICommandOwner
     public void LoadText(string text)
     {
         SetTextSilently(text);
-        CursorPosition = 0;
+        SetCursorSilently(0);
     }
 
     protected override bool OnInput(in InputEvent input) =>
@@ -57,6 +57,7 @@ public static class EditorProgram
     public static ProgramDefinition Create(FileIndexService index) => new()
     {
         Name = "Editor",
+        SettingsKey = "editor",
         Capabilities = new Capability[]
         {
             new Capability.OpensFiles(
@@ -77,6 +78,7 @@ public static class EditorProgram
     {
         private readonly ProgramContext _context;
         private readonly FileIndexService _index;
+        private readonly FileDialogs _dialogs;
         private readonly EditorBox _box;
         private readonly EditorSettings _settings;
 
@@ -92,8 +94,8 @@ public static class EditorProgram
         {
             _context = context;
             _index = index;
-            _settings = context.Shell.Settings.Get(
-                "editor", EditorJsonContext.Default.EditorSettings);
+            _dialogs = new FileDialogs(App, index, context.Shell.Bindings);
+            _settings = context.Settings(EditorJsonContext.Default.EditorSettings);
             _box = new EditorBox(App, context.Shell.Bindings);
             _box.Changed += () =>
             {
@@ -163,6 +165,9 @@ public static class EditorProgram
             RememberFolder(path);
             if (isNew)
                 _index.ApplyCreate(path, isDirectory: false);
+            // Saves count toward Home's recent/frequent files, same
+            // as opens routed through the shell.
+            Shell.Recency.Touch(path, isDirectory: false);
             App.Announce($"Saved {DocumentName}");
             return true;
         }
@@ -170,7 +175,7 @@ public static class EditorProgram
         private void RememberFolder(string path)
         {
             _settings.LastFolder = Path.GetDirectoryName(path) ?? "";
-            Shell.Settings.Save("editor", EditorJsonContext.Default.EditorSettings);
+            _context.SaveSettings(EditorJsonContext.Default.EditorSettings);
         }
 
         private string StartFolder()
@@ -196,9 +201,8 @@ public static class EditorProgram
             }
         }
 
-        private void SaveAs(Action? afterSave = null) => FileDialogs.PushSaveFile(
-            App, _index, StartFolder(), DocumentName == "Untitled" ? "" : DocumentName,
-            bindings: Shell.Bindings, onResult: picked =>
+        private void SaveAs(Action? afterSave = null) => _dialogs.PushSaveFile(
+            StartFolder(), DocumentName == "Untitled" ? "" : DocumentName, picked =>
             {
                 if (picked is null)
                     return;
@@ -208,11 +212,16 @@ public static class EditorProgram
 
         private void Open()
         {
-            void PushDialog() => FileDialogs.PushOpenFile(App, _index, StartFolder(), picked =>
+            void PushDialog() => _dialogs.PushOpenFile(StartFolder(), picked =>
             {
                 if (picked is not null)
+                {
                     Load(picked);
-            }, Shell.Bindings);
+                    // Dialog opens bypass Shell.OpenPath; record the
+                    // recency it would have.
+                    Shell.Recency.Touch(picked, isDirectory: false);
+                }
+            });
             if (_dirty)
                 App.Confirm($"Discard unsaved changes to {DocumentName}?", PushDialog);
             else
@@ -308,7 +317,10 @@ public static class EditorProgram
         private void JumpToMatch(List<int> matches, int index, bool wrapped)
         {
             var start = matches[index];
-            _box.CursorPosition = start;
+            // Select the match (cursor at its start, so the next
+            // FindStep measures from here); typing replaces it. The
+            // find announcement below does all the speaking.
+            _box.SetSelectionSilently(start + _findQuery.Length, start);
             var line = _box.LineTextAt(start).Trim();
             var prefix = wrapped ? "wrapped, " : "";
             App.Announce($"{prefix}{index + 1} of {matches.Count}, {line}");

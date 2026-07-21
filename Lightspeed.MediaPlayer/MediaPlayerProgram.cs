@@ -14,9 +14,15 @@ public static class MediaPlayerProgram
 {
     public const string ProgramName = "Media Player";
 
+    /// <summary>The settings document — shared with
+    /// <see cref="PlaylistSearchProvider"/>, which reads it outside a
+    /// program context.</summary>
+    internal const string SettingsDocument = "media-player";
+
     public static ProgramDefinition Create(FileIndexService index) => new()
     {
         Name = ProgramName,
+        SettingsKey = SettingsDocument,
         Capabilities = new Capability[]
         {
             new Capability.OpensFiles(AudioFiles.Claimed),
@@ -35,6 +41,9 @@ internal sealed class StepList : ListBox
     public StepList(IWidgetContainer parent)
         : base(parent, "Seek Step", SeekStep.All.Select(s => s.Label).ToArray())
     {
+        // Typed letters fall through to the player's plain-letter
+        // commands; a four-item list has no need of prefix search.
+        Typeahead = false;
     }
 
     public void SetLabel(string label) => SetNameSilently(label);
@@ -53,10 +62,35 @@ internal sealed class TransportButton : Button
     public void SetLabel(string label) => SetNameSilently(label);
 }
 
-internal sealed class PlayerInstance
+/// <summary>The effects list. The chain's commands ride on the widget
+/// (Space adds, Enter edits, Delete removes, Shift+Up/Down reorder),
+/// so they are visible in the palette exactly while the list is
+/// focused and need no "only from the effects list" gate. Typeahead
+/// is off: the command keys and the player's plain-letter commands
+/// stay live.</summary>
+internal sealed class FxList : ListBox<PlayerInstance.FxItem>, ICommandOwner
+{
+    public CommandSet Commands { get; }
+
+    public FxList(IWidgetContainer parent, CommandBindings? bindings)
+        : base(parent, "Effects", Array.Empty<PlayerInstance.FxItem>(), numbered: true)
+    {
+        Typeahead = false;
+        Commands = new CommandSet(bindings, "Effects");
+    }
+
+    protected override bool OnInput(in InputEvent input) =>
+        Commands.TryHandle(input) || base.OnInput(input);
+
+    public override bool ReservesKey(KeyCombo combo) =>
+        Commands.Reserves(combo) || base.ReservesKey(combo);
+}
+
+internal sealed partial class PlayerInstance
 {
     private readonly ProgramContext _context;
     private readonly FileIndexService _index;
+    private readonly FileDialogs _dialogs;
     private readonly MediaPlayerSettings _settings;
 
     private readonly List<PlaylistEntry> _entries = new();
@@ -83,27 +117,29 @@ internal sealed class PlayerInstance
     private readonly Slider _volumeSlider;
     private readonly StepList _stepList;
     private readonly ListBox<TrackItem> _tracks;
-    private readonly ListBox<FxItem> _fxList;
+    private readonly FxList _fxList;
 
     private Shell Shell => _context.Shell;
     private SruiApp App => _context.App;
-
-    internal SruiApp AppForDialogs => App;
 
     public PlayerInstance(ProgramContext context, FileIndexService index)
     {
         _context = context;
         _index = index;
-        _settings = context.Shell.Settings.Get(
-            "media-player", MediaPlayerJsonContext.Default.MediaPlayerSettings);
+        _dialogs = new FileDialogs(App, index, context.Shell.Bindings);
+        _settings = context.Settings(MediaPlayerJsonContext.Default.MediaPlayerSettings);
         _volume = Math.Clamp(_settings.Volume, 0, 100);
         _settings.SavePositionFilesIndex = Math.Clamp(
             _settings.SavePositionFilesIndex, 0, FilePositionOptions.Length - 1);
 
         _playButton = new TransportButton(App);
         _playButton.Activated += TogglePlayPause;
+        // Alt+letter jumps for the whole view: transport and volume as
+        // in Rust, the three lists (T/L/F below) as additions.
+        _playButton.AddShortcut(KeyCombo.WithAlt(Key.Char('p')));
         _volumeSlider = new Slider(App, "Volume", _volume, 0, 100, smallStep: 1,
             largeStep: 10, unit: "%");
+        _volumeSlider.AddShortcut(KeyCombo.WithAlt(Key.Char('v')));
         _volumeSlider.Changed += () =>
         {
             _volume = _volumeSlider.Value;
@@ -111,8 +147,10 @@ internal sealed class PlayerInstance
                 audio.SetVolume(_volume);
         };
         _stepList = new StepList(App);
+        _stepList.AddShortcut(KeyCombo.WithAlt(Key.Char('t')));
         _tracks = new ListBox<TrackItem>(App, "Playlist", Array.Empty<TrackItem>(),
             numbered: true, activateItems: true);
+        _tracks.AddShortcut(KeyCombo.WithAlt(Key.Char('l')));
         _tracks.Activated += () =>
         {
             if (_tracks.SelectedItem is { } item)
@@ -121,13 +159,8 @@ internal sealed class PlayerInstance
                 Speak($"Playing {CurrentTrackName}");
             }
         };
-        _fxList = new ListBox<FxItem>(App, "Effects", Array.Empty<FxItem>(),
-            numbered: true, activateItems: true);
-        _fxList.Activated += () =>
-        {
-            if (_fxList.SelectedItem is { } item)
-                PlayerDialogs.PushFxEdit(this, item.Index);
-        };
+        _fxList = new FxList(App, context.Shell.Bindings);
+        _fxList.AddShortcut(KeyCombo.WithAlt(Key.Char('f')));
 
         BuildCommands();
 
@@ -695,8 +728,7 @@ internal sealed class PlayerInstance
             else
                 _settings.PlaylistFxChains.Remove(id);
         }
-        Shell.Settings.Save("media-player",
-            MediaPlayerJsonContext.Default.MediaPlayerSettings);
+        _context.SaveSettings(MediaPlayerJsonContext.Default.MediaPlayerSettings);
     }
 
     // ── FX ──
@@ -730,7 +762,26 @@ internal sealed class PlayerInstance
         SaveAll();
         RefreshFxList();
         _fxList.SelectedIndex = _fxChain.Count - 1;
-        PlayerDialogs.PushFxEdit(this, _fxChain.Count - 1);
+        PushFxEdit(_fxChain.Count - 1);
+    }
+
+    internal void MoveSelectedEffect(int delta)
+    {
+        var index = _fxList.SelectedIndex;
+        if (index < 0 || index >= _fxChain.Count)
+            return;
+        var target = index + delta;
+        if (target < 0 || target >= _fxChain.Count)
+        {
+            Speak(delta < 0 ? "Already first" : "Already last");
+            return;
+        }
+        (_fxChain[index], _fxChain[target]) = (_fxChain[target], _fxChain[index]);
+        ApplyFxChain();
+        SaveAll();
+        RefreshFxList();
+        _fxList.SelectedIndex = target;
+        Speak($"Moved to {target + 1} of {_fxChain.Count}");
     }
 
     internal void RemoveSelectedEffect()
@@ -738,12 +789,12 @@ internal sealed class PlayerInstance
         var index = _fxList.SelectedIndex;
         if (index < 0 || index >= _fxChain.Count)
             return;
-        var label = _fxChain[index].Label;
         _fxChain.RemoveAt(index);
         ApplyFxChain();
         SaveAll();
+        // No "Removed" announcement: the removal was volitional, and
+        // the list swap already speaks where the selection landed.
         RefreshFxList();
-        Speak($"Removed {label}");
     }
 
     internal void LoadFxPreset(string name)
@@ -783,18 +834,13 @@ internal sealed class PlayerInstance
         Speak($"Saved {name}");
     }
 
-    private bool OnFxList => ReferenceEquals(App.FocusedWidget, _fxList);
-
-    private const string FxListGateMessage =
-        "These commands can only be used from the effects list.";
-
     // ── Files ──
 
     internal void AddFiles()
     {
         var music = Environment.GetFolderPath(Environment.SpecialFolder.MyMusic);
         var start = music.Length > 0 && Directory.Exists(music) ? music : @"C:\";
-        FileDialogs.PushOpenFile(App, _index, start, bindings: Shell.Bindings, onResult: picked =>
+        _dialogs.PushOpenFile(start, picked =>
         {
             if (picked is null)
                 return;
@@ -805,6 +851,9 @@ internal sealed class PlayerInstance
             }
             var wasEmpty = _entries.Count == 0;
             AddEntryFor(picked);
+            // Dialog opens bypass Shell.OpenPath; record the recency
+            // it would have.
+            Shell.Recency.Touch(picked, isDirectory: false);
             RefreshTracks();
             if (wasEmpty && _entries.Count > 0)
             {
@@ -902,7 +951,7 @@ internal sealed class PlayerInstance
         }
     }
 
-    private sealed class FxItem : IListItem
+    internal sealed class FxItem : IListItem
     {
         private readonly PlayerInstance _player;
         private readonly bool _phonon;
@@ -963,7 +1012,7 @@ internal sealed class PlayerInstance
             Name = "Announce Position",
             Category = "Playback",
             Description = "Speak current position",
-            Binding = KeyCombo.CtrlShift(Key.Char('a')),
+            Binding = KeyCombo.Plain(Key.Char('p')),
             Execute = AnnouncePosition,
         });
         commands.Add(new Command
@@ -1053,67 +1102,14 @@ internal sealed class PlayerInstance
             Description = "Save current playlist",
             Binding = KeyCombo.WithCtrl(Key.Char('s')),
             Enabled = () => _entries.Count > 0,
-            Execute = () => PlayerDialogs.PushSavePlaylist(this),
-        });
-        commands.Add(new Command
-        {
-            Name = "Add Effect",
-            Category = "FX",
-            Description = "Append a new effect to the chain",
-            Binding = KeyCombo.WithCtrl(Key.Char('e')),
-            Execute = AddEffect,
-        });
-        commands.Add(new Command
-        {
-            Name = "Edit Effect",
-            Category = "FX",
-            Description = "Edit the selected effect",
-            Enabled = () => _fxChain.Count > 0,
-            Execute = () =>
-            {
-                if (!OnFxList)
-                    Speak(FxListGateMessage);
-                else if (_fxList.SelectedIndex >= 0 && _fxList.SelectedIndex < _fxChain.Count)
-                {
-                    var index = _fxList.SelectedIndex;
-                    PlayerDialogs.PushFxEdit(this, index);
-                }
-            },
-        });
-        commands.Add(new Command
-        {
-            Name = "Remove Effect",
-            Category = "FX",
-            Description = "Remove the selected effect",
-            Enabled = () => _fxChain.Count > 0,
-            Execute = () =>
-            {
-                if (!OnFxList)
-                    Speak(FxListGateMessage);
-                else
-                    RemoveSelectedEffect();
-            },
-        });
-        commands.Add(new Command
-        {
-            Name = "Save FX Preset",
-            Category = "FX",
-            Description = "Save the current FX chain as a preset",
-            Enabled = () => _fxChain.Count > 0,
-            Execute = () =>
-            {
-                if (!OnFxList)
-                    Speak(FxListGateMessage);
-                else
-                    PlayerDialogs.PushSaveFxPreset(this);
-            },
+            Execute = PushSavePlaylist,
         });
         commands.Add(new Command
         {
             Name = "Settings",
             Category = "Playlist",
             Description = "Open media player settings",
-            Execute = () => PlayerDialogs.PushSettings(this),
+            Execute = PushSettings,
         });
 
         foreach (var name in SortedNames(_settings.SavedPlaylists.Keys))
@@ -1137,18 +1133,83 @@ internal sealed class PlayerInstance
                 Description = $"Load {captured}",
                 Execute = () => LoadFxPreset(captured),
             });
+        }
+
+        RefreshFxCommands();
+    }
+
+    /// <summary>The chain's commands, on the list itself — visible in
+    /// the palette exactly while it is focused, so no gate messages.</summary>
+    private void RefreshFxCommands()
+    {
+        var commands = _fxList.Commands;
+        commands.Clear();
+        commands.Add(new Command
+        {
+            Name = "Add Effect",
+            Category = "FX",
+            Description = "Append a new effect to the chain",
+            Binding = KeyCombo.Plain(Key.Space),
+            Execute = AddEffect,
+        });
+        commands.Add(new Command
+        {
+            Name = "Edit Effect",
+            Category = "FX",
+            Description = "Edit the selected effect",
+            Binding = KeyCombo.Plain(Key.Enter),
+            Enabled = () => _fxChain.Count > 0,
+            Execute = () =>
+            {
+                var index = _fxList.SelectedIndex;
+                if (index >= 0 && index < _fxChain.Count)
+                    PushFxEdit(index);
+            },
+        });
+        commands.Add(new Command
+        {
+            Name = "Remove Effect",
+            Category = "FX",
+            Description = "Remove the selected effect",
+            Binding = KeyCombo.Plain(Key.Delete),
+            Enabled = () => _fxChain.Count > 0,
+            Execute = RemoveSelectedEffect,
+        });
+        commands.Add(new Command
+        {
+            Name = "Move Effect Up",
+            Category = "FX",
+            Description = "Move the selected effect earlier in the chain",
+            Binding = KeyCombo.WithShift(Key.Up),
+            Enabled = () => _fxChain.Count > 1,
+            Execute = () => MoveSelectedEffect(-1),
+        });
+        commands.Add(new Command
+        {
+            Name = "Move Effect Down",
+            Category = "FX",
+            Description = "Move the selected effect later in the chain",
+            Binding = KeyCombo.WithShift(Key.Down),
+            Enabled = () => _fxChain.Count > 1,
+            Execute = () => MoveSelectedEffect(1),
+        });
+        commands.Add(new Command
+        {
+            Name = "Save FX Preset",
+            Category = "FX",
+            Description = "Save the current FX chain as a preset",
+            Enabled = () => _fxChain.Count > 0,
+            Execute = PushSaveFxPreset,
+        });
+        foreach (var name in SortedNames(_settings.SavedFxPresets.Keys))
+        {
+            var captured = name;
             commands.Add(new Command
             {
                 Name = $"Delete FX Preset: {captured}",
                 Category = "FX Presets",
                 Description = $"Delete {captured}",
-                Execute = () =>
-                {
-                    if (!OnFxList)
-                        Speak(FxListGateMessage);
-                    else
-                        DeleteFxPreset(captured);
-                },
+                Execute = () => DeleteFxPreset(captured),
             });
         }
     }

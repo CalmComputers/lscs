@@ -139,6 +139,36 @@ public sealed class HomeProgramTests
     }
 
     [Fact]
+    public void ShiftEnterOnAFolderResultReportsItAsAFolder()
+    {
+        var folder = Path.Combine(
+            Path.GetTempPath(), "lightspeed-home-" + Guid.NewGuid().ToString("N"));
+        Directory.CreateDirectory(folder);
+        try
+        {
+            using var ui = HomeWith(Dummy("Editor"));
+            string? chosen = null;
+            var wasDirectory = false;
+            ui.Shell.OpenWithChooser = (path, isDirectory) =>
+                (chosen, wasDirectory) = (path, isDirectory);
+            ui.Shell.Recency.Touch(folder, true);
+            ui.Shell.Spawn("Home");
+            ui.Drain();
+
+            // Move past the Editor program onto the recent folder.
+            Assert.True(ui.Input(InputKind.MoveDown));
+            Assert.True(ui.Input(InputKind.SecondaryActivate));
+            ui.Drain();
+            Assert.Equal(folder, chosen);
+            Assert.True(wasDirectory);
+        }
+        finally
+        {
+            Directory.Delete(folder);
+        }
+    }
+
+    [Fact]
     public void ShiftEnterOnAProgramResultDoesNotChooseAndSaysSo()
     {
         using var ui = HomeWith(Dummy("Editor"));
@@ -151,6 +181,59 @@ public sealed class HomeProgramTests
         Assert.True(ui.Input(InputKind.SecondaryActivate));
         Assert.Contains(ui.Spoken(), s => s.Contains("Programs do not have"));
         Assert.Equal(0, chooserCalls);
+    }
+
+    /// <summary>A provider returning one fixed result for any query.</summary>
+    private sealed class FixedProvider : ISearchProvider
+    {
+        private readonly SearchResult _result;
+
+        public FixedProvider(SearchResult result) => _result = result;
+
+        public IEnumerable<SearchResult> Search(string query)
+        {
+            yield return _result;
+        }
+    }
+
+    private static ProgramDefinition Contributor(int precedence) => new()
+    {
+        Name = "Contributor",
+        UserVisible = false,
+        Capabilities = new Capability[]
+        {
+            new Capability.ContributesSearch(
+                _ => new FixedProvider(new SearchResult(
+                    SearchKeys.ForProgram("Editor"), "Hijacked", "program", 100_000,
+                    new SearchAction.Spawn("Editor"))),
+                precedence),
+        },
+        Build = context => _ = new ListBox(context.App, "x", Array.Empty<string>()),
+    };
+
+    [Fact]
+    public void ContributedPrecedenceDecidesDedupOwnership()
+    {
+        // Above Programs, the contributed provider claims the key
+        // first: its result stands in for the program's.
+        using var ui = HomeWith(Dummy("Editor"), Contributor(SearchPrecedence.Programs + 10));
+        ui.Shell.Spawn("Home");
+        ui.Drain();
+        ui.Host.HandleInput(InputEvent.TypeChar('e'));
+        Assert.Contains(ui.Spoken(), s => s.Contains("Hijacked"));
+    }
+
+    [Fact]
+    public void ContributedProvidersDefaultBelowPrograms()
+    {
+        // At the default rung the program claims the key first; the
+        // duplicate is dropped, so the top-scored "Hijacked" cannot
+        // appear.
+        using var ui = HomeWith(Dummy("Editor"), Contributor(SearchPrecedence.Contributed));
+        ui.Shell.Spawn("Home");
+        ui.Drain();
+        ui.Host.HandleInput(InputEvent.TypeChar('e'));
+        Assert.Contains(ui.Spoken(), s => s.Contains("Editor, program"));
     }
 
     [Fact]
@@ -175,11 +258,12 @@ public sealed class HomeProgramTests
 
     /// <summary>Gated fake filesystem: like the real provider it
     /// ignores short queries (including the hub's browse-mode empty
-    /// query), so exactly one worker ever reaches the gate.</summary>
+    /// query), so exactly one worker ever reaches the gate. Each
+    /// batch waits for its own <see cref="Release"/>.</summary>
     private sealed class GatedStreamer : IStreamingSearchProvider
     {
         private readonly SemaphoreSlim _gate = new(0);
-        public required Func<string, IReadOnlyList<SearchResult>> Batch { get; init; }
+        public required Func<string, IReadOnlyList<SearchResult>>[] Batches { get; init; }
 
         public void Release() => _gate.Release();
 
@@ -188,20 +272,84 @@ public sealed class HomeProgramTests
         {
             if (query.Length < 2)
                 yield break;
-            _gate.Wait(TimeSpan.FromSeconds(10));
-            yield return Batch(query);
+            foreach (var batch in Batches)
+            {
+                _gate.Wait(TimeSpan.FromSeconds(10));
+                yield return batch(query);
+            }
         }
     }
 
+    /// <summary>Tick until an utterance matching the predicate arrives
+    /// (or the wait budget runs out), accumulating everything heard.</summary>
+    private static List<string> TickUntilHeard(
+        ShellTestUi ui, List<string> heard, Func<string, bool> predicate)
+    {
+        for (var i = 0; i < 500 && !heard.Any(predicate); i++)
+        {
+            Thread.Sleep(10);
+            ui.Tick();
+            heard.AddRange(ui.Spoken());
+        }
+        return heard;
+    }
+
     [Fact]
-    public void StreamedResultsLandSilentlyAndCompletionSpeaksTheCount()
+    public void FirstStreamedResultsReadInFullWithCompletion()
     {
         var streamer = new GatedStreamer
         {
-            Batch = query => new[]
+            Batches = new Func<string, IReadOnlyList<SearchResult>>[]
             {
-                new SearchResult("path:c:\\zz-streamed.txt", "zz-streamed.txt", "file", 5,
-                    new SearchAction.OpenPath(@"C:\zz-streamed.txt")),
+                query => new[]
+                {
+                    new SearchResult("path:c:\\zz-streamed.txt", "zz-streamed.txt", "file", 5,
+                        new SearchAction.OpenPath(@"C:\zz-streamed.txt")),
+                },
+            },
+        };
+        using var ui = HomeWithRoot(HomeProgram.CreateWithStreaming(new[] { streamer }));
+        ui.Shell.Spawn("Home");
+        ui.Drain();
+
+        ui.Host.HandleInput(InputEvent.TypeChar('z'));
+        ui.Host.HandleInput(InputEvent.TypeChar('z'));
+        ui.Drain();
+
+        // The first results landing in an empty pool read in full —
+        // not held back until completion.
+        streamer.Release();
+        var heard = TickUntilHeard(
+            ui, new List<string>(), s => s.Contains("zz-streamed.txt, file 1 of 1"));
+        Assert.Contains(heard, s => s.Contains("zz-streamed.txt, file 1 of 1"));
+
+        // Completion arrives as a ", complete" suffix or a bare
+        // "complete", depending on whether it shared the batch's tick.
+        TickUntilHeard(ui, heard, s => s.Contains("complete"));
+        Assert.Contains(heard, s => s.Contains("complete"));
+
+        // The streamed result is live under the cursor.
+        ui.Input(InputKind.SpeakFocus);
+        Assert.Contains(ui.Spoken(), s => s.Contains("zz-streamed.txt"));
+    }
+
+    [Fact]
+    public void LaterBatchesSpeakOnlyTheGrownTotal()
+    {
+        var streamer = new GatedStreamer
+        {
+            Batches = new Func<string, IReadOnlyList<SearchResult>>[]
+            {
+                _ => new[]
+                {
+                    new SearchResult("path:c:\\zz-first.txt", "zz-first.txt", "file", 9,
+                        new SearchAction.OpenPath(@"C:\zz-first.txt")),
+                },
+                _ => new[]
+                {
+                    new SearchResult("path:c:\\zz-second.txt", "zz-second.txt", "file", 5,
+                        new SearchAction.OpenPath(@"C:\zz-second.txt")),
+                },
             },
         };
         using var ui = HomeWithRoot(HomeProgram.CreateWithStreaming(new[] { streamer }));
@@ -213,26 +361,33 @@ public sealed class HomeProgramTests
         ui.Drain();
 
         streamer.Release();
-        var heard = new List<string>();
-        for (var i = 0; i < 500 && !heard.Any(s => s.Contains("1 result")); i++)
-        {
-            Thread.Sleep(10);
-            ui.Tick();
-            heard.AddRange(ui.Spoken());
-        }
-        Assert.Contains(heard, s => s.Contains("1 result"));
-        // The arrival itself said nothing beyond the completion count.
-        Assert.DoesNotContain(heard, s => s.Contains("zz-streamed") && !s.Contains("results"));
+        var heard = TickUntilHeard(
+            ui, new List<string>(), s => s.Contains("zz-first.txt, file 1 of 1"));
+        Assert.Contains(heard, s => s.Contains("zz-first.txt, file 1 of 1"));
 
-        // The streamed result is live under the cursor.
-        ui.Input(InputKind.SpeakFocus);
-        Assert.Contains(ui.Spoken(), s => s.Contains("zz-streamed.txt"));
+        // The second batch sorts below the cursor's item: the total
+        // grew but nothing under the cursor changed, so only "of 2"
+        // is spoken — no re-read of the item.
+        var after = new List<string>();
+        streamer.Release();
+        TickUntilHeard(ui, after, s => s.Contains("of 2"));
+        Assert.Contains(after, s => s.Contains("of 2"));
+        Assert.DoesNotContain(after, s => s.Contains("zz-first.txt"));
+
+        TickUntilHeard(ui, after, s => s.Contains("complete"));
+        Assert.Contains(after, s => s.Contains("complete"));
     }
 
     [Fact]
     public void AnEmptyPoolStaysSilentWhileStreamsStillRun()
     {
-        var streamer = new GatedStreamer { Batch = _ => Array.Empty<SearchResult>() };
+        var streamer = new GatedStreamer
+        {
+            Batches = new Func<string, IReadOnlyList<SearchResult>>[]
+            {
+                _ => Array.Empty<SearchResult>(),
+            },
+        };
         using var ui = HomeWithRoot(HomeProgram.CreateWithStreaming(new[] { streamer }));
         ui.Shell.Spawn("Home");
         ui.Drain();

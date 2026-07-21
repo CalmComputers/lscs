@@ -61,13 +61,26 @@ public sealed class ProgramProvider : ISearchProvider
         {
             if (!program.UserVisible)
                 continue;
-            if (SearchScoring.MatchScore(query, program.Name) is not { } match)
+            // The tagline matches too, so "wikipedia" finds Wick —
+            // but a name match scores as itself, never worse.
+            var byName = SearchScoring.MatchScore(query, program.Name);
+            var byTagline = program.Tagline is { } tagline
+                ? SearchScoring.MatchScore(query, tagline)
+                : null;
+            if (Best(byName, byTagline) is not { } match)
                 continue;
             yield return new SearchResult(
                 SearchKeys.ForProgram(program.Name), program.Name, "program",
                 match + SearchScoring.ProgramBonus,
                 new SearchAction.Spawn(program.Name));
         }
+    }
+
+    private static int? Best(int? a, int? b)
+    {
+        if (a is null)
+            return b;
+        return b is null ? a : Math.Max(a.Value, b.Value);
     }
 }
 

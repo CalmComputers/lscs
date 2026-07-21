@@ -73,12 +73,30 @@ public sealed class Shell
     private readonly Dictionary<string, (CommandSet Set, Command Command)> _goHere =
         new(StringComparer.Ordinal);
 
+    /// <summary>Settings-store documents the shell itself owns; a
+    /// program declaring one of these is a bug caught at startup.</summary>
+    private static readonly string[] ReservedSettingsKeys =
+        { "recency", "learned", "routing", "bindings" };
+
     public Shell(
         MultiAppHost host,
         IReadOnlyList<ProgramDefinition> definitions,
         SettingsStore settings,
         IFileOpener opener)
     {
+        var declaredKeys = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+        foreach (var definition in definitions)
+        {
+            if (definition.SettingsKey is not { } key)
+                continue;
+            if (ReservedSettingsKeys.Contains(key, StringComparer.OrdinalIgnoreCase))
+                throw new ArgumentException(
+                    $"{definition.Name}: settings key \"{key}\" is reserved for the shell");
+            if (!declaredKeys.Add(key))
+                throw new ArgumentException(
+                    $"{definition.Name}: settings key \"{key}\" is already declared by another program");
+        }
+
         Host = host;
         Definitions = definitions;
         _store = settings;
@@ -311,6 +329,7 @@ public sealed class Shell
         var context = new ProgramContext
         {
             Shell = this,
+            Definition = definition,
             Hosted = hosted,
             Argument = argument,
             AppCommands = appCommands,
@@ -349,13 +368,22 @@ public sealed class Shell
         switch (Router.Resolve(path, isDir))
         {
             case OpenRoute.Internal(var program):
-                Spawn(program, argument: path);
+                // The user just activated this path from a list, so the
+                // program name would be noise on top of the focus read.
+                Spawn(program, argument: path, SwitchAnnouncement.FocusOnly);
                 break;
             case OpenRoute.External(var exe):
-                Opener.OpenWithExe(path, exe);
+                if (!Opener.OpenWithExe(path, exe))
+                    Active?.App.Announce(
+                        $"Could not start {Path.GetFileNameWithoutExtension(exe)}");
+                break;
+            case OpenRoute.Handler(var id):
+                if (!Opener.OpenWithHandler(path, id))
+                    Active?.App.Announce($"Could not open {Path.GetFileName(path)}");
                 break;
             case OpenRoute.RunExecutable:
-                Opener.OpenWithSystemDefault(path);
+                if (!Opener.OpenWithSystemDefault(path))
+                    Active?.App.Announce($"Could not run {Path.GetFileName(path)}");
                 break;
             case OpenRoute.SystemDialog:
                 Opener.OpenWithSystemDialog(path);

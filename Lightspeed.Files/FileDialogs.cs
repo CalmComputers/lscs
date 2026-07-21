@@ -4,15 +4,28 @@ using Srui;
 namespace Lightspeed.Files;
 
 /// <summary>
-/// The shared file dialogs, all over a <see cref="DirectoryPane"/>:
-/// the pane's sub-dialogs (rename, new folder, delete confirm) and the
-/// self-contained Open and Save dialogs any program uses. Results
-/// arrive through callbacks; Escape means null. Every prompt is a
-/// Label preceding the widgets so the opening announcement reads
-/// naturally.
+/// The shared file dialogs, all over a <see cref="DirectoryPane"/>.
+/// An instance carries a program's app, index, and bindings so the
+/// self-contained Open, Save, and folder-pick dialogs take only
+/// per-call arguments; the pane's sub-dialogs (rename, new folder,
+/// delete confirm, in-folder search) are static over the pane, which
+/// already carries the same services. Results arrive through
+/// callbacks; Escape means null. Every prompt is a Label preceding
+/// the widgets so the opening announcement reads naturally.
 /// </summary>
-public static class FileDialogs
+public sealed class FileDialogs
 {
+    private readonly SruiApp _app;
+    private readonly FileIndexService _index;
+    private readonly CommandBindings? _bindings;
+
+    public FileDialogs(SruiApp app, FileIndexService index, CommandBindings? bindings = null)
+    {
+        _app = app;
+        _index = index;
+        _bindings = bindings;
+    }
+
     public static void PushRename(DirectoryPane pane)
     {
         if (pane.SelectedItem is not { } entry)
@@ -85,6 +98,71 @@ public static class FileDialogs
         dialog.AnnounceOpened();
     }
 
+    /// <summary>One pickable drive: its root path and its spoken line
+    /// ("C:, Windows" — the letter, then the volume label if any).</summary>
+    public sealed record DriveEntry(string Root, string Label);
+
+    /// <summary>Test seam: substitute the machine's drive listing.
+    /// Null in production.</summary>
+    internal static Func<IReadOnlyList<DriveEntry>>? DrivesForTest;
+
+    private static IReadOnlyList<DriveEntry> ListDrives()
+    {
+        if (DrivesForTest is { } drives)
+            return drives();
+        var result = new List<DriveEntry>();
+        foreach (var drive in DriveInfo.GetDrives())
+        {
+            if (!drive.IsReady)
+                continue;
+            string label;
+            try
+            {
+                label = drive.VolumeLabel;
+            }
+            catch (Exception e) when (e is IOException or UnauthorizedAccessException)
+            {
+                label = "";
+            }
+            var letter = drive.Name.TrimEnd('\\');
+            result.Add(new DriveEntry(
+                drive.Name, label.Length > 0 ? $"{letter}, {label}" : letter));
+        }
+        return result;
+    }
+
+    /// <summary>The drive picker: ready drives with their volume
+    /// labels, the pane's current drive preselected. Enter jumps to
+    /// the chosen root — the closing focus restore then reads the
+    /// pane's new listing. An unreadable drive speaks its refusal and
+    /// keeps the picker open for another choice.</summary>
+    public static void PushGoToDrive(DirectoryPane pane)
+    {
+        var app = pane.App;
+        var drives = ListDrives();
+        if (drives.Count == 0)
+        {
+            app.Announce("No drives found");
+            return;
+        }
+        var dialog = app.OpenDialog();
+        _ = new Label(dialog, "Go to drive");
+        var list = new ListBox(dialog, "Drive", drives.Select(d => d.Label).ToArray());
+        var current = drives.ToList().FindIndex(d => pane.CurrentDirectory.StartsWith(
+            Path.TrimEndingDirectorySeparator(d.Root), StringComparison.OrdinalIgnoreCase));
+        if (current > 0)
+            list.SelectedIndex = current;
+        var go = new Button(dialog, "Go");
+        go.Activated += () =>
+        {
+            if (pane.NavigateTo(drives[list.SelectedIndex].Root))
+                dialog.Close();
+        };
+        app.SetPrimary(go);
+        list.Focus();
+        dialog.AnnounceOpened();
+    }
+
     /// <summary>The in-folder search overlay: a live results list over
     /// the pane's current subtree. A subtree outside full coverage is
     /// indexed first — a transient root for the session, announced and
@@ -92,7 +170,7 @@ public static class FileDialogs
     /// it lands. Picking a result reveals it in the pane — the closing
     /// focus restore then reads the revealed selection, so the reveal
     /// itself needs no words.</summary>
-    public static void PushFindInFolder(DirectoryPane pane, CommandBindings? bindings = null)
+    public static void PushFindInFolder(DirectoryPane pane)
     {
         var app = pane.App;
         var index = pane.Index;
@@ -168,13 +246,12 @@ public static class FileDialogs
     /// <summary>A folder-pick dialog: a directory pane and a Choose
     /// button delivering the pane's current folder. Escape delivers
     /// null.</summary>
-    public static Dialog PushPickFolder(
-        SruiApp app, FileIndexService index, string startDirectory, Action<string?> onResult,
-        CommandBindings? bindings = null)
+    public Dialog PushPickFolder(string startDirectory, Action<string?> onResult)
     {
+        var app = _app;
         var dialog = app.OpenDialog();
         _ = new Label(dialog, "Choose folder");
-        var pane = new DirectoryPane(dialog, index, startDirectory, bindings);
+        var pane = new DirectoryPane(dialog, _index, startDirectory, _bindings);
         var choose = new Button(dialog, "Choose this folder");
         var done = false;
         choose.Activated += () =>
@@ -197,13 +274,11 @@ public static class FileDialogs
 
     /// <summary>A file-open dialog: a directory pane; Enter on a file
     /// delivers its path. Escape delivers null.</summary>
-    public static Dialog PushOpenFile(
-        SruiApp app, FileIndexService index, string startDirectory, Action<string?> onResult,
-        CommandBindings? bindings = null)
+    public Dialog PushOpenFile(string startDirectory, Action<string?> onResult)
     {
-        var dialog = app.OpenDialog();
+        var dialog = _app.OpenDialog();
         _ = new Label(dialog, "Open file");
-        var pane = new DirectoryPane(dialog, index, startDirectory, bindings);
+        var pane = new DirectoryPane(dialog, _index, startDirectory, _bindings);
         var done = false;
         pane.FileActivated += path =>
         {
@@ -223,14 +298,13 @@ public static class FileDialogs
     /// <summary>A file-save dialog: a directory pane, a name field, and
     /// Save. Activating an existing file prefills the name; saving over
     /// an existing file asks first. Escape delivers null.</summary>
-    public static Dialog PushSaveFile(
-        SruiApp app, FileIndexService index, string startDirectory,
-        string suggestedName, Action<string?> onResult,
-        CommandBindings? bindings = null)
+    public Dialog PushSaveFile(
+        string startDirectory, string suggestedName, Action<string?> onResult)
     {
+        var app = _app;
         var dialog = app.OpenDialog();
         _ = new Label(dialog, "Save file");
-        var pane = new DirectoryPane(dialog, index, startDirectory, bindings);
+        var pane = new DirectoryPane(dialog, _index, startDirectory, _bindings);
         var name = new EditBox(dialog, "File name") { Text = suggestedName };
         var save = new Button(dialog, "Save");
         var done = false;

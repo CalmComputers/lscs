@@ -1,6 +1,27 @@
+using System.Text.Json.Serialization.Metadata;
 using Srui;
 
 namespace Lightspeed.Core;
+
+/// <summary>The search-provider ladder, highest first. A provider's
+/// precedence decides its place in the session's provider order —
+/// which is dedup precedence: the first provider to claim a result
+/// key owns it. Contributed providers may pick any value; these are
+/// the built-ins' rungs.</summary>
+public static class SearchPrecedence
+{
+    /// <summary>Taught picks — a learned choice outranks everything.</summary>
+    public const int Learned = 100;
+
+    /// <summary>The program registry.</summary>
+    public const int Programs = 80;
+
+    /// <summary>Where a contributed provider lands by default.</summary>
+    public const int Contributed = 60;
+
+    /// <summary>Recent and frequent paths.</summary>
+    public const int Recents = 40;
+}
 
 /// <summary>
 /// Something a program declares it can do. Capabilities are how the
@@ -13,8 +34,11 @@ namespace Lightspeed.Core;
 public abstract record Capability
 {
     /// <summary>I can open files with these extensions (dotless,
-    /// matched case-insensitively).</summary>
-    public sealed record OpensFiles(IReadOnlyList<string> Extensions) : Capability
+    /// matched case-insensitively). Among programs claiming the same
+    /// extension, the highest <paramref name="Priority"/> wins;
+    /// registration order breaks ties.</summary>
+    public sealed record OpensFiles(IReadOnlyList<string> Extensions, int Priority = 0)
+        : Capability
     {
         public OpensFiles(params string[] extensions)
             : this((IReadOnlyList<string>)extensions)
@@ -22,15 +46,26 @@ public abstract record Capability
         }
     }
 
-    /// <summary>I can open folders. The first registered program with
-    /// this capability is where activated directories go.</summary>
-    public sealed record OpensFolders : Capability;
+    /// <summary>I can open folders. Activated directories go to the
+    /// claimant with the highest <paramref name="Priority"/>;
+    /// registration order breaks ties.</summary>
+    public sealed record OpensFolders(int Priority = 0) : Capability;
 
     /// <summary>I contribute results to the launcher's search (saved
     /// playlists, and whatever else a program wants findable). The
-    /// factory runs once per search session, after the program
-    /// providers and before recents in precedence.</summary>
-    public sealed record ContributesSearch(Func<Shell, ISearchProvider> Factory) : Capability;
+    /// factory runs once per search session; the provider slots into
+    /// the <see cref="SearchPrecedence"/> ladder at
+    /// <paramref name="Precedence"/>.</summary>
+    public sealed record ContributesSearch(
+        Func<Shell, ISearchProvider> Factory,
+        int Precedence = SearchPrecedence.Contributed) : Capability;
+
+    /// <summary>I contribute a streaming provider to the launcher's
+    /// search — for sources that answer on their own time (network,
+    /// slow stores). Batches merge through the session's keyed pool
+    /// like any other streamed results.</summary>
+    public sealed record ContributesStreamingSearch(
+        Func<Shell, IStreamingSearchProvider> Factory) : Capability;
 }
 
 /// <summary>
@@ -45,6 +80,12 @@ public sealed class ProgramDefinition
 {
     public required string Name { get; init; }
 
+    /// <summary>A short elaboration for programs whose name alone
+    /// does not say what they do — the launcher's programs list shows
+    /// "Name (tagline)", and the search hub matches queries against it
+    /// (typing "wikipedia" finds Wick). Null for self-evident names.</summary>
+    public string? Tagline { get; init; }
+
     /// <summary>Whether the launcher lists it. The shell root (Home)
     /// is not listed; it is where the listing happens.</summary>
     public bool UserVisible { get; init; } = true;
@@ -53,6 +94,13 @@ public sealed class ProgramDefinition
     public bool Closable { get; init; } = true;
 
     public bool SingleInstance { get; init; }
+
+    /// <summary>The program's settings-store document name ("editor",
+    /// "media-player"). Declared here so the shell can refuse
+    /// collisions at startup; access it through
+    /// <see cref="ProgramContext.Settings{T}"/>. Null when the program
+    /// keeps no settings.</summary>
+    public string? SettingsKey { get; init; }
 
     public IReadOnlyList<Capability> Capabilities { get; init; } = Array.Empty<Capability>();
 
@@ -66,6 +114,20 @@ public sealed class ProgramDefinition
     public bool CanOpen(string extension) => Capabilities
         .OfType<Capability.OpensFiles>()
         .Any(c => c.Extensions.Contains(extension, StringComparer.OrdinalIgnoreCase));
+
+    /// <summary>The strongest folder claim, or null without one.</summary>
+    public int? FolderPriority => Capabilities
+        .OfType<Capability.OpensFolders>()
+        .Select(c => (int?)c.Priority)
+        .Max();
+
+    /// <summary>The strongest claim on an extension, or null without
+    /// one.</summary>
+    public int? FilePriority(string extension) => Capabilities
+        .OfType<Capability.OpensFiles>()
+        .Where(c => c.Extensions.Contains(extension, StringComparer.OrdinalIgnoreCase))
+        .Select(c => (int?)c.Priority)
+        .Max();
 }
 
 /// <summary>What a program factory receives: its hosted app, the shell
@@ -77,8 +139,25 @@ public sealed class ProgramDefinition
 public sealed class ProgramContext
 {
     public required Shell Shell { get; init; }
+    public required ProgramDefinition Definition { get; init; }
     public required HostedApp Hosted { get; init; }
     public object? Argument { get; init; }
+
+    /// <summary>The program's settings document, under its declared
+    /// <see cref="ProgramDefinition.SettingsKey"/>. Loaded on first
+    /// ask, shared across instances. Throws when the program declared
+    /// no key — declare one rather than inventing a name at the call
+    /// site.</summary>
+    public T Settings<T>(JsonTypeInfo<T> type) where T : class, new() =>
+        Shell.Settings.Get(RequiredSettingsKey, type);
+
+    /// <summary>Persist the program's settings document.</summary>
+    public void SaveSettings<T>(JsonTypeInfo<T> type) where T : class, new() =>
+        Shell.Settings.Save(RequiredSettingsKey, type);
+
+    private string RequiredSettingsKey => Definition.SettingsKey
+        ?? throw new InvalidOperationException(
+            $"{Definition.Name} declares no SettingsKey");
 
     /// <summary>The instance's app-owned commands: alive while the app
     /// runs, visible through any dialog layer (unlike widget-owned

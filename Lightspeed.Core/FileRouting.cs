@@ -10,6 +10,12 @@ public abstract record OpenRoute
 {
     public sealed record Internal(string Program) : OpenRoute;
     public sealed record External(string Exe) : OpenRoute;
+
+    /// <summary>A shell association handler with no launchable
+    /// executable (a store app): invoked through the shell by its
+    /// registration id.</summary>
+    public sealed record Handler(string Id) : OpenRoute;
+
     public sealed record RunExecutable : OpenRoute;
     public sealed record SystemDialog : OpenRoute;
 }
@@ -19,8 +25,21 @@ public abstract record OpenRoute
 /// Lightspeed.Files; tests substitute their own.</summary>
 public interface IFileOpener
 {
-    void OpenWithExe(string path, string exe);
-    void OpenWithSystemDefault(string path);
+    /// <summary>Launch the file with the executable. False when the
+    /// process could not start — callers announce the failure; a bad
+    /// handler must never take the shell down.</summary>
+    bool OpenWithExe(string path, string exe);
+
+    /// <summary>Open the path with its system default. False when the
+    /// shell refused.</summary>
+    bool OpenWithSystemDefault(string path);
+
+    /// <summary>Open the path with an association handler that has no
+    /// launchable executable (a store app), by the id
+    /// <see cref="EnumerateHandlers"/> reported. False when the
+    /// handler is gone or the shell refused.</summary>
+    bool OpenWithHandler(string path, string handlerId);
+
     void OpenWithSystemDialog(string path);
 
     /// <summary>Recommended handlers for a no-dot, lowercase extension.</summary>
@@ -28,22 +47,22 @@ public interface IFileOpener
 }
 
 /// <summary>An Open With candidate from the shell: a display name and
-/// the executable path that both launches it and identifies it when the
-/// choice is remembered.</summary>
-public sealed record ShellHandler(string Name, string Exe);
+/// the identity that launches it and is remembered. For a classic
+/// handler the identity is the executable path; for a store app
+/// (<paramref name="IsApplication"/>) it is the registration id,
+/// launched through <see cref="IFileOpener.OpenWithHandler"/>.</summary>
+public sealed record ShellHandler(string Name, string Exe, bool IsApplication = false);
 
 /// <summary>A do-nothing opener: the bootstrap placeholder until the
 /// Windows implementation lands in Lightspeed.Files, and a base for
 /// test fakes.</summary>
 public sealed class NullFileOpener : IFileOpener
 {
-    public void OpenWithExe(string path, string exe)
-    {
-    }
+    public bool OpenWithExe(string path, string exe) => true;
 
-    public void OpenWithSystemDefault(string path)
-    {
-    }
+    public bool OpenWithSystemDefault(string path) => true;
+
+    public bool OpenWithHandler(string path, string handlerId) => true;
 
     public void OpenWithSystemDialog(string path)
     {
@@ -98,7 +117,12 @@ public sealed class FileRouter
     {
         if (isDirectory)
         {
-            var opener = _programs.FirstOrDefault(p => p.OpensFolders);
+            // Highest declared priority wins; OrderByDescending is
+            // stable, so ties keep registration order.
+            var opener = _programs
+                .Where(p => p.OpensFolders)
+                .OrderByDescending(p => p.FolderPriority)
+                .FirstOrDefault();
             return opener is null ? null : new OpenRoute.Internal(opener.Name);
         }
 
@@ -111,7 +135,10 @@ public sealed class FileRouter
                 return route;
         }
 
-        var program = _programs.FirstOrDefault(p => p.CanOpen(extension));
+        var program = _programs
+            .Where(p => p.CanOpen(extension))
+            .OrderByDescending(p => p.FilePriority(extension))
+            .FirstOrDefault();
         if (program is not null)
             return new OpenRoute.Internal(program.Name);
 
@@ -131,6 +158,8 @@ public sealed class FileRouter
             new OpenRoute.Internal(saved.Program!),
         OpenerKind.External when !string.IsNullOrEmpty(saved.Exe) =>
             new OpenRoute.External(saved.Exe!),
+        OpenerKind.Handler when !string.IsNullOrEmpty(saved.Exe) =>
+            new OpenRoute.Handler(saved.Exe!),
         OpenerKind.Executable => new OpenRoute.RunExecutable(),
         _ => null,
     };
@@ -181,6 +210,10 @@ public enum OpenerKind
     Internal,
     External,
     Executable,
+
+    /// <summary>A store-app association handler, stored by its
+    /// registration id in <see cref="SavedOpener.Exe"/>.</summary>
+    Handler,
 }
 
 /// <summary>A remembered Open With choice for one extension.</summary>

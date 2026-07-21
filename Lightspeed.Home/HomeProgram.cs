@@ -45,18 +45,31 @@ public static class HomeProgram
         var shell = context.Shell;
         var app = context.App;
 
-        var providers = new List<ISearchProvider>
+        // Provider order is dedup precedence (the first claimant of a
+        // key owns it): the SearchPrecedence ladder, highest first,
+        // stable within a rung.
+        var ranked = new List<(int Precedence, ISearchProvider Provider)>
         {
-            new LearnedProvider(shell.Learned, shell.Definitions),
-            new ProgramProvider(shell.Definitions),
+            (SearchPrecedence.Learned, new LearnedProvider(shell.Learned, shell.Definitions)),
+            (SearchPrecedence.Programs, new ProgramProvider(shell.Definitions)),
+            (SearchPrecedence.Recents, new RecentProvider(shell.Recency)),
+            (SearchPrecedence.Recents, new FrequentProvider(shell.Recency)),
         };
         foreach (var definition in shell.Definitions)
             foreach (var contributed in definition.Capabilities
                 .OfType<Capability.ContributesSearch>())
-                providers.Add(contributed.Factory(shell));
-        providers.Add(new RecentProvider(shell.Recency));
-        providers.Add(new FrequentProvider(shell.Recency));
-        var session = new SearchSession(providers, streaming);
+                ranked.Add((contributed.Precedence, contributed.Factory(shell)));
+        var providers = ranked
+            .OrderByDescending(entry => entry.Precedence)
+            .Select(entry => entry.Provider)
+            .ToList();
+
+        var streamers = new List<IStreamingSearchProvider>(streaming);
+        foreach (var definition in shell.Definitions)
+            foreach (var contributed in definition.Capabilities
+                .OfType<Capability.ContributesStreamingSearch>())
+                streamers.Add(contributed.Factory(shell));
+        var session = new SearchSession(providers, streamers);
         session.Warning += app.Announce;
         var hub = new SearchList(app, "Search", session);
         hub.Activated += () =>
@@ -69,18 +82,22 @@ public static class HomeProgram
                 return;
             }
             shell.Learned.Learn(hub.Filter, result);
-            hub.Reset();
+            // Dispatch first, reset second: by the time the hub
+            // resets, a dialog or app switch holds focus, so the
+            // reset selection has nothing to say over it.
             Dispatch(shell, result.Action);
+            hub.Reset();
         };
-        // Shift+Enter offers Open With — but only for file-backed
-        // results. A program has no such menu, and an unavailable pick
+        // Shift+Enter offers Open With — but only for path-backed
+        // results (folders included, so folder-capable programs are
+        // listed). A program has no such menu, and an unavailable pick
         // has no target; both say so rather than doing nothing.
         hub.OpenWithRequested += result =>
         {
             switch (result.Action)
             {
                 case SearchAction.OpenPath(var path):
-                    shell.OpenWithChooser?.Invoke(path, false);
+                    shell.OpenWithChooser?.Invoke(path, Directory.Exists(path));
                     break;
                 case null:
                     app.Announce($"{result.Title} is unavailable");
@@ -153,7 +170,9 @@ public static class HomeProgram
 
         public ProgramItem(ProgramDefinition definition) => Definition = definition;
 
-        public string Text => Definition.Name;
+        public string Text => Definition.Tagline is { } tagline
+            ? $"{Definition.Name} ({tagline})"
+            : Definition.Name;
     }
 
     private sealed class TaskItem : IListItem

@@ -66,10 +66,18 @@ public static class OpenWithDialog
                 shell.Spawn(program, argument: path, SwitchAnnouncement.FocusOnly);
                 break;
             case OpenRoute.External(var exe):
-                shell.Opener.OpenWithExe(path, exe);
+                if (!shell.Opener.OpenWithExe(path, exe))
+                    shell.Active?.App.Announce(
+                        $"Could not start {Path.GetFileNameWithoutExtension(exe)}");
+                break;
+            case OpenRoute.Handler(var id):
+                if (!shell.Opener.OpenWithHandler(path, id))
+                    shell.Active?.App.Announce(
+                        $"Could not open {Path.GetFileName(path)}");
                 break;
             case OpenRoute.RunExecutable:
-                shell.Opener.OpenWithSystemDefault(path);
+                if (!shell.Opener.OpenWithSystemDefault(path))
+                    shell.Active?.App.Announce($"Could not run {Path.GetFileName(path)}");
                 break;
             case OpenRoute.SystemDialog:
                 shell.Opener.OpenWithSystemDialog(path);
@@ -104,10 +112,14 @@ public static class OpenWithDialog
                 items.Add(new OpenerItem
                 {
                     Label = handler.Name,
-                    Route = new OpenRoute.External(handler.Exe),
+                    Route = handler.IsApplication
+                        ? new OpenRoute.Handler(handler.Exe)
+                        : new OpenRoute.External(handler.Exe),
                     Remember = new SavedOpener
                     {
-                        Kind = OpenerKind.External,
+                        Kind = handler.IsApplication
+                            ? OpenerKind.Handler
+                            : OpenerKind.External,
                         Exe = handler.Exe,
                     },
                 });

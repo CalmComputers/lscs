@@ -19,7 +19,9 @@ public sealed class PlaylistSearchProvider : ISearchProvider
     {
         if (query.Length == 0)
             yield break;
-        var settings = _settings.Get("media-player", MediaPlayerJsonContext.Default.MediaPlayerSettings);
+        var settings = _settings.Get(
+            MediaPlayerProgram.SettingsDocument,
+            MediaPlayerJsonContext.Default.MediaPlayerSettings);
         foreach (var name in settings.SavedPlaylists.Keys)
         {
             if (SearchScoring.MatchScore(query, name) is not { } match)

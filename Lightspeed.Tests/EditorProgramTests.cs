@@ -74,6 +74,30 @@ public sealed class EditorProgramTests : IDisposable
     }
 
     [Fact]
+    public void OpeningAFileThroughTheDialogSpeaksNoDocumentText()
+    {
+        // Regression: Load ended with a plain CursorPosition set, whose
+        // setter speaks like a user cursor move — so the focused editor
+        // read a piece of the file as though the user had typed it.
+        using var ui = Ui();
+        ui.Shell.Settings.Save("editor",
+            new EditorSettings { LastFolder = _root }, EditorJsonContext.Default.EditorSettings);
+        SpawnWith(ui);
+
+        Assert.True(ui.Combo(KeyCombo.WithCtrl(Key.Char('o'))));
+        ui.Drain();
+        // notes.txt is the sandbox's only entry; Enter picks it.
+        ui.Input(InputKind.Activate);
+
+        var spoken = ui.Spoken();
+        Assert.DoesNotContain(spoken, s => s.Contains("alpha"));
+        Assert.DoesNotContain(spoken, s => s == "a");
+
+        ui.Input(InputKind.SpeakFocus);
+        Assert.Contains(ui.Spoken(), s => s.Contains("alpha line"));
+    }
+
+    [Fact]
     public void TypingDirtiesAndSaveCleans()
     {
         using var ui = Ui();
@@ -121,6 +145,46 @@ public sealed class EditorProgramTests : IDisposable
         Assert.Equal(@"C:\x\notes.txt", EditorProgram.DefaultTxtExtension(@"C:\x\notes"));
         Assert.Equal(@"C:\x\notes.md", EditorProgram.DefaultTxtExtension(@"C:\x\notes.md"));
         Assert.Equal(@"C:\x\.gitignore", EditorProgram.DefaultTxtExtension(@"C:\x\.gitignore"));
+    }
+
+    [Fact]
+    public void TypingAfterAFindReplacesTheMatch()
+    {
+        using var ui = Ui();
+        SpawnWith(ui, "notes.txt");
+
+        ui.Combo(KeyCombo.WithCtrl(Key.Char('f')));
+        foreach (var c in "alpha")
+            ui.Host.HandleInput(InputEvent.TypeChar(c));
+        ui.Input(InputKind.Activate);
+        Assert.Contains(ui.Spoken(), s => s.Contains("1 of 2"));
+        ui.Input(InputKind.SpeakFocus);
+        Assert.Contains(ui.Spoken(), s => s.Contains("selected"));
+
+        // The jump selected the match, so typing replaces it.
+        Assert.True(ui.Host.HandleInput(InputEvent.TypeChar('Z')));
+        ui.Input(InputKind.SpeakFocus);
+        Assert.Contains(ui.Spoken(), s => s.Contains("Z line"));
+        ui.Combo(KeyCombo.WithCtrl(Key.Char('s')));
+        ui.Drain();
+        Assert.StartsWith(
+            "Z line", File.ReadAllText(Path.Combine(_root, "notes.txt")));
+    }
+
+    [Fact]
+    public void SavingTouchesRecency()
+    {
+        using var ui = Ui();
+        SpawnWith(ui, "notes.txt");
+
+        ui.Host.HandleInput(InputEvent.TypeChar('x'));
+        ui.Drain();
+        Assert.True(ui.Combo(KeyCombo.WithCtrl(Key.Char('s'))));
+        Assert.Contains(ui.Spoken(), s => s.Contains("Saved notes.txt"));
+
+        Assert.Contains(ui.Shell.Recency.RecentPaths, r =>
+            string.Equals(r.Path, Path.Combine(_root, "notes.txt"),
+                StringComparison.OrdinalIgnoreCase));
     }
 
     [Fact]

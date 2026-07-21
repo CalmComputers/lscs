@@ -16,6 +16,24 @@ public sealed class ShellTests
     };
 
     [Fact]
+    public void DuplicateSettingsKeysAreRefusedAtConstruction()
+    {
+        var first = new ProgramDefinition
+            { Name = "A", SettingsKey = "notes", Build = _ => { } };
+        var second = new ProgramDefinition
+            { Name = "B", SettingsKey = "Notes", Build = _ => { } };
+        Assert.Throws<ArgumentException>(() => new ShellTestUi(first, second));
+    }
+
+    [Fact]
+    public void ReservedSettingsKeysAreRefusedAtConstruction()
+    {
+        var program = new ProgramDefinition
+            { Name = "A", SettingsKey = "recency", Build = _ => { } };
+        Assert.Throws<ArgumentException>(() => new ShellTestUi(program));
+    }
+
+    [Fact]
     public void SpawnBuildsActivatesAndAnnounces()
     {
         using var ui = new ShellTestUi(Simple("Editor"));
@@ -92,6 +110,20 @@ public sealed class ShellTests
         Assert.Equal(@"C:\notes.txt", argument);
         Assert.Single(ui.Shell.InstancesOf("Editor"));
         Assert.Equal(@"C:\notes.txt", ui.Shell.Recency.RecentPaths[0].Path);
+    }
+
+    [Fact]
+    public void OpenPathAnnouncesFocusButNotTheProgramName()
+    {
+        var definition = Simple("Editor",
+            capabilities: new Capability[] { new Capability.OpensFiles("txt") });
+        using var ui = new ShellTestUi(definition);
+
+        ui.Shell.OpenPath(@"C:\notes.txt", isDirectory: false);
+
+        var spoken = ui.Spoken();
+        Assert.DoesNotContain("Editor", spoken);
+        Assert.Contains(spoken, s => s.Contains("Editor list"));
     }
 
     [Fact]

@@ -11,14 +11,35 @@ public sealed class OpenWithDialogTests
     {
         public List<string> Calls { get; } = new();
 
-        public void OpenWithExe(string path, string exe) => Calls.Add($"exe:{exe}:{path}");
+        /// <summary>Set false to simulate a launch the OS refused.</summary>
+        public bool Succeeds { get; set; } = true;
 
-        public void OpenWithSystemDefault(string path) => Calls.Add($"default:{path}");
+        public bool OpenWithExe(string path, string exe)
+        {
+            Calls.Add($"exe:{exe}:{path}");
+            return Succeeds;
+        }
+
+        public bool OpenWithSystemDefault(string path)
+        {
+            Calls.Add($"default:{path}");
+            return Succeeds;
+        }
+
+        public bool OpenWithHandler(string path, string handlerId)
+        {
+            Calls.Add($"handler:{handlerId}:{path}");
+            return Succeeds;
+        }
 
         public void OpenWithSystemDialog(string path) => Calls.Add($"dialog:{path}");
 
         public IReadOnlyList<ShellHandler> EnumerateHandlers(string extension) =>
-            new[] { new ShellHandler("Notepad", @"C:\notepad.exe") };
+            new[]
+            {
+                new ShellHandler("Notepad", @"C:\notepad.exe"),
+                new ShellHandler("Photos", "AppX-photos-registration", IsApplication: true),
+            };
     }
 
     private static ProgramDefinition Editor => new()
@@ -58,6 +79,31 @@ public sealed class OpenWithDialogTests
     }
 
     [Fact]
+    public void ARefusedLaunchAnnouncesInsteadOfCrashing()
+    {
+        var (ui, opener) = Setup();
+        using var _ui = ui;
+        opener.Succeeds = false;
+        var hosted = ui.Shell.Spawn("Editor");
+        ui.Drain();
+
+        OpenWithDialog.Push(hosted.App, ui.Shell, @"C:\notes.txt", isDirectory: false);
+        var opening = ui.Spoken();
+        Assert.True(opening.Any(s => s.Contains("Open with")),
+            "heard instead: " + string.Join(" | ", opening));
+        ui.Input(InputKind.MoveDown); // Editor, internal -> Notepad
+        ui.Input(InputKind.SpeakFocus);
+        var moved = ui.Spoken();
+        Assert.True(moved.Any(s => s.Contains("Notepad")),
+            "heard instead: " + string.Join(" | ", moved));
+        ui.Input(InputKind.Activate);
+        var heard = ui.Spoken();
+
+        Assert.Contains(opener.Calls, c => c.StartsWith("exe:"));
+        Assert.Contains(heard, s => s.Contains("Could not start notepad"));
+    }
+
+    [Fact]
     public void PickingAShellHandlerLaunchesIt()
     {
         var (ui, opener) = Setup();
@@ -72,6 +118,57 @@ public sealed class OpenWithDialogTests
         ui.Drain();
 
         Assert.Equal(new[] { @"exe:C:\notepad.exe:C:\notes.txt" }, opener.Calls);
+    }
+
+    [Fact]
+    public void StoreAppsListAndInvokeThroughTheHandlerPath()
+    {
+        var (ui, opener) = Setup();
+        using var _ui = ui;
+        var hosted = ui.Shell.Spawn("Editor");
+        ui.Drain();
+
+        OpenWithDialog.Push(hosted.App, ui.Shell, @"C:\notes.txt", isDirectory: false);
+        ui.Drain();
+        ui.Input(InputKind.MoveDown); // Editor, internal -> Notepad
+        ui.Input(InputKind.MoveDown); // -> Photos (store app)
+        ui.Input(InputKind.SpeakFocus);
+        Assert.Contains(ui.Spoken(), s => s.Contains("Photos"));
+        ui.Input(InputKind.Activate);
+        ui.Drain();
+
+        Assert.Equal(
+            new[] { @"handler:AppX-photos-registration:C:\notes.txt" }, opener.Calls);
+    }
+
+    [Fact]
+    public void RememberedStoreAppsRouteThroughTheHandlerPath()
+    {
+        var (ui, opener) = Setup();
+        using var _ui = ui;
+        var hosted = ui.Shell.Spawn("Editor");
+        ui.Drain();
+
+        OpenWithDialog.Push(hosted.App, ui.Shell, @"C:\notes.txt", isDirectory: false);
+        ui.Drain();
+        ui.Input(InputKind.MoveDown);
+        ui.Input(InputKind.MoveDown); // Photos
+        ui.Input(InputKind.NavigateNext); // the remember checkbox
+        ui.Host.HandleInput(InputEvent.TypeChar(' '));
+        ui.Input(InputKind.NavigatePrev);
+        ui.Input(InputKind.Activate);
+        ui.Drain();
+
+        var saved = ui.Shell.Router.OverrideFor("txt");
+        Assert.Equal(OpenerKind.Handler, saved!.Kind);
+        Assert.Equal("AppX-photos-registration", saved.Exe);
+
+        // The override now routes future opens straight to the store
+        // app — no chooser.
+        opener.Calls.Clear();
+        ui.Shell.OpenPath(@"C:\notes.txt", isDirectory: false);
+        Assert.Equal(
+            new[] { @"handler:AppX-photos-registration:C:\notes.txt" }, opener.Calls);
     }
 
     [Fact]

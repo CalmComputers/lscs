@@ -9,6 +9,7 @@ public sealed class FileDialogTests : IDisposable
     private readonly string _root;
     private readonly FileIndexService _index;
     private readonly AppTestUi _ui = new();
+    private readonly FileDialogs _dialogs;
 
     public FileDialogTests()
     {
@@ -23,6 +24,7 @@ public sealed class FileDialogTests : IDisposable
         _ = new ListBox(_ui.App, "Background", new[] { "item" });
         _ui.App.EnsureFocus();
         _ui.Drain();
+        _dialogs = new FileDialogs(_ui.App, _index);
     }
 
     public void Dispose()
@@ -36,7 +38,7 @@ public sealed class FileDialogTests : IDisposable
     public void OpenDialogDeliversTheActivatedFile()
     {
         string? result = "unset";
-        FileDialogs.PushOpenFile(_ui.App, _index, _root, path => result = path);
+        _dialogs.PushOpenFile(_root, path => result = path);
         Assert.Contains(_ui.Spoken(), s => s.Contains("Open file"));
 
         _ui.Input(InputKind.MoveDown); // sub -> existing.txt
@@ -50,7 +52,7 @@ public sealed class FileDialogTests : IDisposable
     public void OpenDialogEscapeDeliversNull()
     {
         string? result = "unset";
-        FileDialogs.PushOpenFile(_ui.App, _index, _root, path => result = path);
+        _dialogs.PushOpenFile(_root, path => result = path);
         _ui.Drain();
 
         _ui.Input(InputKind.Dismiss);
@@ -63,7 +65,7 @@ public sealed class FileDialogTests : IDisposable
     public void OpenDialogBrowsesIntoFoldersWithoutResolving()
     {
         string? result = "unset";
-        FileDialogs.PushOpenFile(_ui.App, _index, _root, path => result = path);
+        _dialogs.PushOpenFile(_root, path => result = path);
         _ui.Drain();
 
         _ui.Input(InputKind.Activate); // into sub (empty folder)
@@ -75,7 +77,7 @@ public sealed class FileDialogTests : IDisposable
     public void SaveDialogJoinsDirectoryAndTypedName()
     {
         string? result = "unset";
-        FileDialogs.PushSaveFile(_ui.App, _index, _root, "draft.txt", path => result = path);
+        _dialogs.PushSaveFile(_root, "draft.txt", path => result = path);
         _ui.Drain();
 
         // Descend into sub, then commit the suggested name from the
@@ -92,7 +94,7 @@ public sealed class FileDialogTests : IDisposable
     public void SaveDialogPrefillsFromAnActivatedFile()
     {
         string? result = "unset";
-        FileDialogs.PushSaveFile(_ui.App, _index, _root, "", path => result = path);
+        _dialogs.PushSaveFile(_root, "", path => result = path);
         _ui.Drain();
 
         _ui.Input(InputKind.MoveDown); // existing.txt
@@ -114,7 +116,7 @@ public sealed class FileDialogTests : IDisposable
     public void SaveDialogRefusesAnEmptyName()
     {
         string? result = "unset";
-        FileDialogs.PushSaveFile(_ui.App, _index, _root, "", path => result = path);
+        _dialogs.PushSaveFile(_root, "", path => result = path);
         _ui.Drain();
 
         _ui.Input(InputKind.NavigateNext); // name field

@@ -28,6 +28,7 @@ public static class ExplorerProgram
     public static ProgramDefinition Create(FileIndexService index) => new()
     {
         Name = "Explorer",
+        SettingsKey = "explorer",
         Capabilities = new Capability[] { new Capability.OpensFolders() },
         Build = context => Build(context, index),
     };
@@ -36,7 +37,7 @@ public static class ExplorerProgram
     {
         var shell = context.Shell;
         var app = context.App;
-        var settings = shell.Settings.Get("explorer", ExplorerJsonContext.Default.ExplorerSettings);
+        var settings = context.Settings(ExplorerJsonContext.Default.ExplorerSettings);
 
         var pane = new DirectoryPane(app, index, StartDirectory(context.Argument, settings),
             shell.Bindings);
@@ -48,7 +49,7 @@ public static class ExplorerProgram
         {
             shell.Recency.Touch(directory, isDirectory: true);
             settings.LastFolder = directory;
-            shell.Settings.Save("explorer", ExplorerJsonContext.Default.ExplorerSettings);
+            context.SaveSettings(ExplorerJsonContext.Default.ExplorerSettings);
         };
     }
 

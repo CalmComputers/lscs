@@ -120,9 +120,26 @@ internal sealed class FakeOpener : IFileOpener
 {
     public List<string> Calls { get; } = new();
 
-    public void OpenWithExe(string path, string exe) => Calls.Add($"exe:{exe}:{path}");
+    /// <summary>Set false to simulate a launch the OS refused.</summary>
+    public bool Succeeds { get; set; } = true;
 
-    public void OpenWithSystemDefault(string path) => Calls.Add($"default:{path}");
+    public bool OpenWithExe(string path, string exe)
+    {
+        Calls.Add($"exe:{exe}:{path}");
+        return Succeeds;
+    }
+
+    public bool OpenWithSystemDefault(string path)
+    {
+        Calls.Add($"default:{path}");
+        return Succeeds;
+    }
+
+    public bool OpenWithHandler(string path, string handlerId)
+    {
+        Calls.Add($"handler:{handlerId}:{path}");
+        return Succeeds;
+    }
 
     public void OpenWithSystemDialog(string path) => Calls.Add($"dialog:{path}");
 

@@ -14,7 +14,7 @@ namespace Lightspeed.Files;
 /// </summary>
 public sealed partial class WindowsFileOpener : IFileOpener
 {
-    public void OpenWithExe(string path, string exe)
+    public bool OpenWithExe(string path, string exe)
     {
         var info = new ProcessStartInfo(exe)
         {
@@ -22,10 +22,10 @@ public sealed partial class WindowsFileOpener : IFileOpener
             UseShellExecute = false,
         };
         info.ArgumentList.Add(path);
-        Process.Start(info)?.Dispose();
+        return TryStart(info);
     }
 
-    public void OpenWithSystemDefault(string path)
+    public bool OpenWithSystemDefault(string path)
     {
         // ShellExecute semantics: documents open in their default
         // handler, executables run — from their own directory, so
@@ -35,7 +35,25 @@ public sealed partial class WindowsFileOpener : IFileOpener
             WorkingDirectory = Path.GetDirectoryName(path) ?? "",
             UseShellExecute = true,
         };
-        Process.Start(info)?.Dispose();
+        return TryStart(info);
+    }
+
+    /// <summary>A launch that cannot start (missing exe, refused
+    /// association, store-app registration with no real path) reports
+    /// false instead of throwing through the event loop.</summary>
+    private static bool TryStart(ProcessStartInfo info)
+    {
+        try
+        {
+            Process.Start(info)?.Dispose();
+            return true;
+        }
+        catch (Exception e) when (e is System.ComponentModel.Win32Exception
+            or InvalidOperationException or FileNotFoundException
+            or PlatformNotSupportedException)
+        {
+            return false;
+        }
     }
 
     public unsafe void OpenWithSystemDialog(string path)
@@ -66,13 +84,90 @@ public sealed partial class WindowsFileOpener : IFileOpener
         {
             if (handler.GetName(out var exe) == 0 && exe.Length > 0)
             {
+                // Store-app registrations (Windows 11's "Media Player"
+                // and friends) come back without a real executable
+                // path. They cannot be Process.Started; they launch
+                // through OpenWithHandler instead.
+                var isApplication = !Path.IsPathRooted(exe) || !File.Exists(exe);
                 var name = handler.GetUIName(out var uiName) == 0 && uiName.Length > 0
                     ? uiName
                     : Path.GetFileNameWithoutExtension(exe);
-                handlers.Add(new ShellHandler(name, exe));
+                handlers.Add(new ShellHandler(name, exe, isApplication));
             }
         }
         return handlers;
+    }
+
+    /// <summary>Launch a store-app handler: re-enumerate the
+    /// extension's handlers, find the one whose registration id
+    /// matches, and hand it the file as a shell data object — the
+    /// association API's own launch path, since there is no
+    /// executable to start.</summary>
+    public bool OpenWithHandler(string path, string handlerId)
+    {
+        EnsureCom();
+        try
+        {
+            var extension = Executables.ExtensionOf(path);
+            if (extension.Length == 0
+                || SHAssocEnumHandlers("." + extension,
+                    ASSOC_FILTER_RECOMMENDED, out var enumerator) != 0
+                || enumerator is null)
+                return false;
+            while (enumerator.Next(1, out var handler, out var fetched) == 0
+                && fetched == 1 && handler is not null)
+            {
+                if (handler.GetName(out var name) != 0
+                    || !string.Equals(name, handlerId, StringComparison.OrdinalIgnoreCase))
+                    continue;
+                if (SHCreateItemFromParsingName(path, 0, in IidShellItem, out var item) != 0
+                    || item is null)
+                    return false;
+                if (item.BindToHandler(0, in BhidDataObject, in IidDataObject,
+                        out var dataObject) != 0 || dataObject == 0)
+                    return false;
+                var invoked = handler.Invoke(dataObject) == 0;
+                Marshal.Release(dataObject);
+                return invoked;
+            }
+            return false;
+        }
+        catch (COMException)
+        {
+            return false;
+        }
+    }
+
+    // From shobjidl_core.h / objidl.h.
+    private static readonly Guid IidShellItem = new("43826d1e-e718-42ee-bc55-a1e261c37bfe");
+    private static readonly Guid IidDataObject = new("0000010e-0000-0000-c000-000000000046");
+    private static readonly Guid BhidDataObject = new("b8c0bd9f-ed24-455c-83e6-d5390c4fe8c4");
+
+    [LibraryImport("shell32.dll", StringMarshalling = StringMarshalling.Utf16)]
+    private static partial int SHCreateItemFromParsingName(
+        string path, nint bindContext, in Guid riid,
+        [MarshalAs(UnmanagedType.Interface)] out IShellItem? item);
+
+    /// <summary>Only BindToHandler is used; the rest keep the vtable
+    /// honest.</summary>
+    [GeneratedComInterface]
+    [Guid("43826d1e-e718-42ee-bc55-a1e261c37bfe")]
+    internal partial interface IShellItem
+    {
+        [PreserveSig]
+        int BindToHandler(nint bindContext, in Guid bhid, in Guid riid, out nint ppv);
+
+        [PreserveSig]
+        int GetParent(out nint parent);
+
+        [PreserveSig]
+        int GetDisplayName(int form, out nint name);
+
+        [PreserveSig]
+        int GetAttributes(uint mask, out uint attributes);
+
+        [PreserveSig]
+        int Compare(nint other, uint hint, out int order);
     }
 
     /// <summary>Shell APIs want COM initialized on the calling thread;

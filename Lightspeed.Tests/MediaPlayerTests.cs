@@ -13,7 +13,7 @@ namespace Lightspeed.Tests;
 public sealed class MediaPlayerTests : IDisposable
 {
     private readonly string _root;
-    private readonly FileIndexService _index;
+    private FileIndexService? _index;
     private readonly Dictionary<string, ulong> _durations = new(StringComparer.OrdinalIgnoreCase);
     private FakeAudio? _audio;
 
@@ -21,8 +21,6 @@ public sealed class MediaPlayerTests : IDisposable
     {
         _root = Path.Combine(Path.GetTempPath(), "lightspeed-mp-" + Guid.NewGuid().ToString("N"));
         Directory.CreateDirectory(_root);
-        _index = new FileIndexService(new[] { _root });
-        _index.Start();
         PlayerInstance.AudioFactoryForTest = _ => _audio = new FakeAudio();
         PlayerInstance.ProbeForTest = path =>
             _durations.TryGetValue(path, out var ms) ? ms : 0;
@@ -33,7 +31,7 @@ public sealed class MediaPlayerTests : IDisposable
         PlayerInstance.AudioFactoryForTest = null;
         PlayerInstance.ProbeForTest = null;
         PlayerInstance.LastCreatedForTest = null;
-        _index.Dispose();
+        _index?.Dispose();
         Directory.Delete(_root, recursive: true);
     }
 
@@ -45,7 +43,17 @@ public sealed class MediaPlayerTests : IDisposable
         return path;
     }
 
-    private ShellTestUi Ui() => new(MediaPlayerProgram.Create(_index));
+    /// <summary>Build the shell UI, starting the index over whatever
+    /// the test has put in the sandbox by now — production ordering
+    /// (roots have their content before indexing starts); starting it
+    /// in the constructor put MakeTrack's files into the walk-to-
+    /// watcher gap, where they were sometimes never seen.</summary>
+    private ShellTestUi Ui()
+    {
+        _index = new FileIndexService(new[] { _root });
+        _index.Start();
+        return new ShellTestUi(MediaPlayerProgram.Create(_index));
+    }
 
     private PlayerInstance Player => PlayerInstance.LastCreatedForTest!;
 
@@ -244,6 +252,36 @@ public sealed class MediaPlayerTests : IDisposable
         Player.OnTick();
         Assert.Contains("End of playlist", ui.Spoken());
         Assert.Contains("pause", _audio.Calls);
+    }
+
+    [Fact]
+    public void BackgroundedPlayerAdvancesSilentlyAndSpeaksOnReturn()
+    {
+        MakeTrack("a.mp3", 10_000);
+        MakeTrack("b.mp3", 10_000);
+        using var ui = Ui();
+        ui.Shell.Spawn(MediaPlayerProgram.ProgramName, argument: _root);
+        ui.Drain();
+
+        // Background the player behind a second hosted app.
+        var player = ui.Host.Apps[0];
+        var other = ui.Host.Add("Other");
+        _ = new ListBox(other.App, "Elsewhere", new[] { "item" });
+        ui.Host.Activate(other);
+        ui.Drain();
+
+        // The track ends while backgrounded: the advance still
+        // happens, but the announcement is held.
+        _audio!.AtEnd = true;
+        Player.OnTick();
+        Assert.Equal(2, _audio.Loaded.Count);
+        Assert.DoesNotContain(ui.Spoken(), s => s.Contains("Now playing"));
+
+        // Returning to the player flushes it on the next tick.
+        ui.Host.Activate(player);
+        ui.Drain();
+        Player.OnTick();
+        Assert.Contains("Now playing b.mp3", ui.Spoken());
     }
 
     [Fact]
@@ -470,7 +508,8 @@ public sealed class MediaPlayerTests : IDisposable
         ui.Shell.Spawn(MediaPlayerProgram.ProgramName, argument: _root);
         ui.Drain();
 
-        ui.Combo(KeyCombo.WithCtrl(Key.Char('e')));
+        FocusEffectsList(ui);
+        ui.Host.HandleInput(InputEvent.TypeChar(' '));
         var spokenOnAdd = ui.Spoken();
 
         var fx = Assert.Single(Player.FxChain);
@@ -483,27 +522,128 @@ public sealed class MediaPlayerTests : IDisposable
     }
 
     [Fact]
-    public void FxManagementIsGatedOnTheEffectsList()
+    public void FxCommandKeysAreScopedToTheEffectsList()
     {
         MakeTrack("a.mp3", 60_000);
         using var ui = Ui();
         ui.Shell.Spawn(MediaPlayerProgram.ProgramName, argument: _root);
         ui.Drain();
-        ui.Combo(KeyCombo.WithCtrl(Key.Char('e')));
+        FocusEffectsList(ui);
+        ui.Host.HandleInput(InputEvent.TypeChar(' '));
         ui.Drain();
         ui.Input(InputKind.Dismiss); // close the editor
         ui.Drain();
 
-        // Focus is not on the effects list.
-        ui.Combo(KeyCombo.CtrlShift(Key.Char('p')));
+        // Off the list, Delete is not a chain command.
+        ui.Input(InputKind.NavigatePrev);
         ui.Drain();
-        foreach (var c in "remove")
-            ui.Host.HandleInput(InputEvent.TypeChar(c));
-        ui.Input(InputKind.Activate);
-
-        Assert.Contains(ui.Spoken(),
-            s => s.Contains("These commands can only be used from the effects list."));
+        ui.Input(InputKind.DeleteForward);
+        ui.Drain();
         Assert.Single(Player.FxChain);
+
+        // Back on it, Delete removes — no "Removed" announcement; the
+        // list swap speaks the landing, here the now-empty chain.
+        ui.Input(InputKind.NavigateNext);
+        ui.Drain();
+        ui.Input(InputKind.DeleteForward);
+        var spoken = ui.Spoken();
+        Assert.DoesNotContain(spoken, s => s.Contains("Removed"));
+        Assert.Contains(spoken, s => s.Contains("empty"));
+        Assert.Empty(Player.FxChain);
+    }
+
+    [Fact]
+    public void ShiftArrowsReorderTheChain()
+    {
+        MakeTrack("a.mp3", 60_000);
+        using var ui = Ui();
+        ui.Shell.Spawn(MediaPlayerProgram.ProgramName, argument: _root);
+        ui.Drain();
+        FocusEffectsList(ui);
+        foreach (var _ in "ab")
+        {
+            ui.Host.HandleInput(InputEvent.TypeChar(' '));
+            ui.Drain();
+            ui.Input(InputKind.Dismiss);
+            ui.Drain();
+        }
+        Player.SetFxAt(1, new FxDef { Kind = FxKind.Lowpass, Frequency = 800, Order = 4 });
+        ui.Input(InputKind.MoveToDocStart); // select the first effect
+        ui.Drain();
+
+        ui.Combo(KeyCombo.WithShift(Key.Down));
+        Assert.Contains(ui.Spoken(), s => s.Contains("Moved to 2 of 2"));
+        Assert.Equal(FxKind.Lowpass, Player.FxChain[0].Kind);
+        Assert.Equal(FxKind.Band, Player.FxChain[1].Kind);
+
+        // The selection rode along; the boundary refuses politely.
+        ui.Combo(KeyCombo.WithShift(Key.Down));
+        Assert.Contains(ui.Spoken(), s => s.Contains("Already last"));
+
+        ui.Combo(KeyCombo.WithShift(Key.Up));
+        Assert.Contains(ui.Spoken(), s => s.Contains("Moved to 1 of 2"));
+        Assert.Equal(FxKind.Band, Player.FxChain[0].Kind);
+    }
+
+    [Fact]
+    public void AltShortcutsJumpToTransportAndVolume()
+    {
+        MakeTrack("a.mp3", 60_000);
+        using var ui = Ui();
+        ui.Shell.Spawn(MediaPlayerProgram.ProgramName, argument: _root);
+        ui.Drain();
+
+        Assert.True(ui.Combo(KeyCombo.WithAlt(Key.Char('v'))));
+        Assert.Contains(ui.Spoken(), s => s.Contains("Volume"));
+
+        Assert.True(ui.Combo(KeyCombo.WithAlt(Key.Char('p'))));
+        Assert.Contains(ui.Spoken(), s => s.Contains("Pause"));
+
+        // The list jumps: seek step (still resting-named — no tick has
+        // relabeled it with the position), playlist, and effects.
+        Assert.True(ui.Combo(KeyCombo.WithAlt(Key.Char('t'))));
+        Assert.Contains(ui.Spoken(), s => s.Contains("Seek Step"));
+
+        Assert.True(ui.Combo(KeyCombo.WithAlt(Key.Char('l'))));
+        Assert.Contains(ui.Spoken(), s => s.Contains("Playlist"));
+
+        Assert.True(ui.Combo(KeyCombo.WithAlt(Key.Char('f'))));
+        Assert.Contains(ui.Spoken(), s => s.Contains("Effects"));
+    }
+
+    [Fact]
+    public void FxEditorAltShortcutsJumpToVisibleParametersOnly()
+    {
+        MakeTrack("a.mp3", 60_000);
+        using var ui = Ui();
+        ui.Shell.Spawn(MediaPlayerProgram.ProgramName, argument: _root);
+        ui.Drain();
+        FocusEffectsList(ui);
+        ui.Host.HandleInput(InputEvent.TypeChar(' ')); // add Band, open editor
+        ui.Drain();
+
+        Assert.True(ui.Combo(KeyCombo.WithAlt(Key.Char('f'))));
+        Assert.Contains(ui.Spoken(), s => s.Contains("Frequency"));
+        Assert.True(ui.Combo(KeyCombo.WithAlt(Key.Char('g'))));
+        Assert.Contains(ui.Spoken(), s => s.Contains("Gain"));
+        Assert.True(ui.Combo(KeyCombo.WithAlt(Key.Char('q'))));
+        Assert.Contains(ui.Spoken(), s => s.Contains("Q"));
+
+        // A Band shows no wet field; its shortcut is inert.
+        ui.Combo(KeyCombo.WithAlt(Key.Char('w')));
+        Assert.DoesNotContain(ui.Spoken(), s => s.Contains("Wet"));
+    }
+
+    [Fact]
+    public void PlainPAnnouncesThePosition()
+    {
+        MakeTrack("a.mp3", 60_000);
+        using var ui = Ui();
+        ui.Shell.Spawn(MediaPlayerProgram.ProgramName, argument: _root);
+        ui.Drain();
+
+        ui.Host.HandleInput(InputEvent.TypeChar('p'));
+        Assert.Contains(ui.Spoken(), s => s.Contains("0 seconds of 1 minute"));
     }
 
     [Fact]
@@ -517,28 +657,96 @@ public sealed class MediaPlayerTests : IDisposable
         using var ui = Ui();
         ui.Shell.Spawn(MediaPlayerProgram.ProgramName, argument: _root);
         ui.Drain();
-        ui.Combo(KeyCombo.WithCtrl(Key.Char('e')));
+        FocusEffectsList(ui);
+        ui.Host.HandleInput(InputEvent.TypeChar(' '));
         ui.Drain();
         ui.Input(InputKind.Dismiss); // close the editor
         ui.Drain();
 
-        // Walk focus onto the effects list.
-        var landed = false;
-        for (var i = 0; i < 12 && !landed; i++)
+        ui.Input(InputKind.DeleteForward);
+
+        // The list swap does the speaking (the chain is now empty).
+        Assert.Contains(ui.Spoken(), s => s.Contains("empty"));
+        Assert.Empty(Player.FxChain);
+    }
+
+    [Fact]
+    public void NewFxKindsMapToSoundEffects()
+    {
+        var reverb = new FxDef { Kind = FxKind.Reverb, IrPath = @"C:\irs\hall.wav", Wet = 0.5 };
+        var soundReverb = Assert.IsType<Srui.Audio.SoundEffect.Reverb>(reverb.ToSoundEffect());
+        Assert.Equal(@"C:\irs\hall.wav", soundReverb.IrPath);
+        Assert.Equal(0.5, soundReverb.Wet);
+        Assert.Equal("Reverb: hall, wet 0.5, decay 1", reverb.Summary);
+        Assert.Equal(
+            "Reverb: built-in IR, wet 0.3, decay 1",
+            new FxDef { Kind = FxKind.Reverb }.Summary);
+
+        var delay = new FxDef { Kind = FxKind.Delay, DelayMs = 250 };
+        Assert.Equal(250, Assert.IsType<Srui.Audio.SoundEffect.Delay>(
+            delay.ToSoundEffect()).DelayMs);
+        Assert.IsType<Srui.Audio.SoundEffect.Distortion>(
+            new FxDef { Kind = FxKind.Distortion }.ToSoundEffect());
+        Assert.IsType<Srui.Audio.SoundEffect.Eq>(
+            new FxDef { Kind = FxKind.Eq }.ToSoundEffect());
+    }
+
+    [Fact]
+    public void ReverbAppliesLiveWithItsImpulseResponse()
+    {
+        MakeTrack("a.mp3", 60_000);
+        using var ui = Ui();
+        ui.Shell.Spawn(MediaPlayerProgram.ProgramName, argument: _root);
+        ui.Drain();
+
+        Player.AddEffect();
+        ui.Drain();
+        Player.SetFxAt(0, new FxDef { Kind = FxKind.Reverb, IrPath = @"C:\irs\hall.wav" });
+
+        var applied = Assert.Single(_audio!.Chains.Last());
+        Assert.Equal(FxKind.Reverb, applied.Kind);
+        Assert.Equal(@"C:\irs\hall.wav", applied.IrPath);
+    }
+
+    [Fact]
+    public void TheIrPickerFeedsTheReverbFromTheOpenDialog()
+    {
+        MakeTrack("a.mp3", 60_000);
+        MakeTrack("hall.wav", 1_000);
+        using var ui = Ui();
+        ui.Shell.Spawn(MediaPlayerProgram.ProgramName, argument: _root);
+        ui.Drain();
+
+        // Add an effect and switch its type to Reverb (index 9).
+        FocusEffectsList(ui);
+        ui.Host.HandleInput(InputEvent.TypeChar(' '));
+        ui.Drain();
+        for (var i = 0; i < 9; i++)
+            ui.Input(InputKind.MoveDown);
+        ui.Drain();
+
+        // Walk to the IR picker and open the shared file dialog.
+        var onPicker = false;
+        for (var i = 0; i < 20 && !onPicker; i++)
         {
             ui.Input(InputKind.NavigateNext);
-            landed = ui.Spoken().Any(s => s.Contains("Effects"));
+            onPicker = ui.Spoken().Any(s => s.Contains("Impulse response"));
         }
-        Assert.True(landed, "never reached the effects list");
-
-        ui.Combo(KeyCombo.CtrlShift(Key.Char('p')));
-        ui.Drain();
-        foreach (var c in "remove")
-            ui.Host.HandleInput(InputEvent.TypeChar(c));
+        Assert.True(onPicker, "never reached the IR picker");
         ui.Input(InputKind.Activate);
+        Assert.Contains(ui.Spoken(), s => s.Contains("Open file"));
 
-        Assert.Contains(ui.Spoken(), s => s.Contains("Removed"));
-        Assert.Empty(Player.FxChain);
+        // Pick hall.wav; the editor applies it live.
+        ui.Host.HandleInput(InputEvent.TypeChar('h'));
+        ui.Input(InputKind.SpeakFocus);
+        Assert.Contains(ui.Spoken(), s => s.Contains("hall.wav"));
+        ui.Input(InputKind.Activate);
+        ui.Drain();
+
+        var applied = Assert.Single(_audio!.Chains.Last());
+        Assert.Equal(FxKind.Reverb, applied.Kind);
+        Assert.Equal(Path.Combine(_root, "hall.wav"), applied.IrPath);
+        Assert.Contains(Player.FxChain, fx => fx.IrPath is not null);
     }
 
     [Fact]
@@ -549,7 +757,7 @@ public sealed class MediaPlayerTests : IDisposable
         ui.Shell.Spawn(MediaPlayerProgram.ProgramName, argument: _root);
         ui.Drain();
         Player.SavePlaylistAs("Mix");
-        ui.Combo(KeyCombo.WithCtrl(Key.Char('e')));
+        Player.AddEffect();
         ui.Drain();
 
         Assert.True(Player.Settings.PlaylistFxChains.ContainsKey("Mix"));
@@ -580,6 +788,18 @@ public sealed class MediaPlayerTests : IDisposable
     }
 
     // ── Helpers ──
+
+    /// <summary>Walk focus onto the effects list.</summary>
+    private static void FocusEffectsList(ShellTestUi ui)
+    {
+        var landed = false;
+        for (var i = 0; i < 12 && !landed; i++)
+        {
+            ui.Input(InputKind.NavigateNext);
+            landed = ui.Spoken().Any(s => s.Contains("Effects"));
+        }
+        Assert.True(landed, "never reached the effects list");
+    }
 
     private List<string> TickUntilHeard(ShellTestUi ui, string fragment)
     {

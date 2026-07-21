@@ -189,6 +189,28 @@ public class DirectoryPane : ListBox<FileEntry>, ICommandOwner
         return true;
     }
 
+    /// <summary>Jump straight into a directory — a drive root, a
+    /// breadcrumb. Silent like <see cref="RevealPath"/>: the caller
+    /// (or its closing focus restore) speaks. An unreadable target
+    /// announces itself and leaves the pane where it was.</summary>
+    public bool NavigateTo(string directory)
+    {
+        var previous = CurrentDirectory;
+        CurrentDirectory = Path.TrimEndingDirectorySeparator(directory);
+        if (!Reload(rememberName: null))
+        {
+            CurrentDirectory = previous;
+            Reload(rememberName: null);
+            return false;
+        }
+        if (!string.Equals(previous, CurrentDirectory, StringComparison.OrdinalIgnoreCase))
+        {
+            var landed = CurrentDirectory;
+            Post(() => DirectoryChanged?.Invoke(landed));
+        }
+        return true;
+    }
+
     // ── Marks ──
 
     public void ToggleMark()
@@ -482,6 +504,10 @@ public class DirectoryPane : ListBox<FileEntry>, ICommandOwner
             Announce($"Cannot read {DisplayName(CurrentDirectory)}");
             return false;
         }
+        // A new listing invalidates any half-typed prefix: entering a
+        // folder and typing right away must start a fresh search, not
+        // wait out the typeahead timeout.
+        ResetTypeahead();
         // The pane is named for the folder it shows. Silently: the
         // navigation flow speaks transitions on its own terms.
         SetNameSilently(DisplayName(CurrentDirectory));
@@ -663,6 +689,14 @@ public class DirectoryPane : ListBox<FileEntry>, ICommandOwner
             Description = "Search this folder and everything under it",
             Binding = KeyCombo.WithCtrl(Key.Char('f')),
             Execute = () => FileDialogs.PushFindInFolder(this),
+        });
+        Commands.Add(new Command
+        {
+            Name = "Go to Drive",
+            Category = "Navigation",
+            Description = "Jump to another drive's root",
+            Binding = KeyCombo.WithCtrl(Key.Char('d')),
+            Execute = () => FileDialogs.PushGoToDrive(this),
         });
         Commands.Add(new Command
         {

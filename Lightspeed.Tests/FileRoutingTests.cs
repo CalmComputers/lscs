@@ -57,6 +57,50 @@ public sealed class FileRoutingTests
     }
 
     [Fact]
+    public void HigherPriorityBeatsRegistrationOrder()
+    {
+        var viewer = new ProgramDefinition
+        {
+            Name = "Viewer",
+            Capabilities = new Capability[] { new Capability.OpensFiles(new[] { "txt" }, Priority: 5) },
+            Build = _ => { },
+        };
+        var vault = new ProgramDefinition
+        {
+            Name = "Vault",
+            Capabilities = new Capability[] { new Capability.OpensFolders(Priority: 5) },
+            Build = _ => { },
+        };
+        var router = new FileRouter(new[] { Editor, Explorer, viewer, vault });
+
+        Assert.Equal(new OpenRoute.Internal("Viewer"),
+            router.Resolve(@"C:\notes.txt", isDirectory: false));
+        Assert.Equal(new OpenRoute.Internal("Vault"),
+            router.Resolve(@"C:\Users", isDirectory: true));
+    }
+
+    [Fact]
+    public void EqualPrioritiesFallBackToRegistrationOrder()
+    {
+        var second = new ProgramDefinition
+        {
+            Name = "Second",
+            Capabilities = new Capability[]
+            {
+                new Capability.OpensFiles("txt"),
+                new Capability.OpensFolders(),
+            },
+            Build = _ => { },
+        };
+        var router = new FileRouter(new[] { Editor, Explorer, second });
+
+        Assert.Equal(new OpenRoute.Internal("Editor"),
+            router.Resolve(@"C:\notes.txt", isDirectory: false));
+        Assert.Equal(new OpenRoute.Internal("Explorer"),
+            router.Resolve(@"C:\Users", isDirectory: true));
+    }
+
+    [Fact]
     public void OverrideBeatsTheRegistry()
     {
         var router = NewRouter();

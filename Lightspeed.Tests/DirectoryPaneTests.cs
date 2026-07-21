@@ -128,6 +128,60 @@ public sealed class DirectoryPaneTests : IDisposable
     }
 
     [Fact]
+    public void EnteringAFolderResetsTypeaheadImmediately()
+    {
+        using var fixture = new DisposableTuple(Open());
+        var (ui, pane) = fixture.Value;
+
+        // Type toward docs, enter it, and type again at once — the new
+        // keystroke must start a fresh prefix search, not extend "do"
+        // within the 400 ms typeahead window (host time is frozen here,
+        // so without the reset the old buffer always lingers).
+        ui.Type('d');
+        ui.Type('o');
+        ui.Drain();
+        ui.Input(InputKind.Activate); // into docs
+        ui.Drain();
+
+        ui.Type('i');
+        Assert.Contains(ui.Spoken(), s => s.Contains("inner.md"));
+    }
+
+    [Fact]
+    public void GoToDriveJumpsToTheChosenRoot()
+    {
+        FileDialogs.DrivesForTest = () => new[]
+        {
+            new FileDialogs.DriveEntry(@"C:\", "C:, Windows"),
+            new FileDialogs.DriveEntry(_root, "T:, Sandbox"),
+        };
+        try
+        {
+            using var fixture = new DisposableTuple(Open(Path.Combine(_root, "docs")));
+            var (ui, pane) = fixture.Value;
+
+            Assert.True(ui.Combo(KeyCombo.WithCtrl(Key.Char('d'))));
+            var spoken = ui.Spoken();
+            Assert.Contains(spoken, s => s.Contains("Go to drive"));
+            // The pane's own drive is preselected.
+            Assert.Contains(spoken, s => s.Contains("C:, Windows"));
+
+            ui.Input(InputKind.MoveDown); // -> the sandbox "drive"
+            ui.Drain();
+            ui.Input(InputKind.Activate);
+            ui.Drain();
+
+            Assert.Equal(_root, pane.CurrentDirectory);
+            Assert.Equal(new[] { "docs", "music", "apple.txt", "zebra.txt" },
+                pane.Items.Select(e => e.Name));
+        }
+        finally
+        {
+            FileDialogs.DrivesForTest = null;
+        }
+    }
+
+    [Fact]
     public void ShiftEnterRequestsOpenWith()
     {
         using var fixture = new DisposableTuple(Open());
