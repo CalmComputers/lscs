@@ -8,6 +8,7 @@ using Lightspeed.Files;
 using Lightspeed.Home;
 using Lightspeed.MediaPlayer;
 using Lightspeed.Settings;
+using Lightspeed.Wikipedia;
 using Srui;
 
 var store = SettingsStore.ForUser();
@@ -37,6 +38,7 @@ var shell = new Shell(
         EditorProgram.Create(index),
         MediaPlayerProgram.Create(index),
         SettingsProgram.Create(subscriptions, log),
+        WikipediaProgram.Create(),
     },
     store,
     new WindowsFileOpener());

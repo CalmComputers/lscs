@@ -16,6 +16,7 @@
     <ProjectReference Include="..\Lightspeed.Home\Lightspeed.Home.csproj" />
     <ProjectReference Include="..\Lightspeed.MediaPlayer\Lightspeed.MediaPlayer.csproj" />
     <ProjectReference Include="..\Lightspeed.Settings\Lightspeed.Settings.csproj" />
+    <ProjectReference Include="..\Lightspeed.Wikipedia\Lightspeed.Wikipedia.csproj" />
     <ProjectReference Include="..\..\srui\Srui.Net\Srui.Net.csproj" />
   </ItemGroup>
 

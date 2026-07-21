@@ -8,4 +8,5 @@
   <Project Path="Lightspeed.MediaPlayer/Lightspeed.MediaPlayer.csproj" />
   <Project Path="Lightspeed.Settings/Lightspeed.Settings.csproj" />
   <Project Path="Lightspeed.Tests/Lightspeed.Tests.csproj" />
+  <Project Path="Lightspeed.Wikipedia/Lightspeed.Wikipedia.csproj" />
 </Solution>
