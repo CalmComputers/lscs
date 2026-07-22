@@ -73,12 +73,15 @@ public class SearchList : FilterListBox<SearchResultItem>
     }
 
     /// <summary>Back to browse mode: the empty query's results, filter
-    /// cleared.</summary>
+    /// cleared. Silent — the reset runs when the user's attention is
+    /// elsewhere (Home clears its hub once focus leaves it), so
+    /// speaking would land over whatever took over.</summary>
     public void Reset()
     {
         _session.SetQuery("");
-        Items = Rebuild();
-        ClearFilter();
+        SetItemsSilently(Rebuild());
+        ClearFilterSilently();
+        CommitSpeechBaseline();
     }
 
     protected override bool OnInput(in InputEvent input)

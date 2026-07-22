@@ -169,6 +169,70 @@ public sealed class HomeProgramTests
     }
 
     [Fact]
+    public void AnOpenWithPickClearsTheHubOnceTheChosenAppTakesFocus()
+    {
+        using var ui = HomeWith(Dummy("Editor"));
+        // The chooser resolved to an in-shell program, as if the user
+        // picked it from the dialog.
+        ui.Shell.OpenWithChooser = (_, _) => ui.Shell.Spawn("Editor");
+        ui.Shell.Recency.Touch(@"C:\notes.txt", false);
+        var home = ui.Shell.Spawn("Home");
+        ui.Drain();
+
+        foreach (var c in "notes")
+            ui.Host.HandleInput(InputEvent.TypeChar(c));
+        Assert.True(ui.Input(InputKind.SecondaryActivate));
+        ui.Drain();
+        Assert.Single(ui.Shell.InstancesOf("Editor"));
+
+        ui.Host.Activate(home);
+        ui.Drain();
+        ui.Input(InputKind.SpeakFocus);
+        Assert.Contains(ui.Spoken(), s => s.Contains("blank"));
+    }
+
+    [Fact]
+    public void ACanceledOpenWithKeepsTheQuery()
+    {
+        using var ui = HomeWith(Dummy("Editor"));
+        // The chooser opened and was dismissed: nothing takes focus.
+        ui.Shell.OpenWithChooser = (_, _) => { };
+        ui.Shell.Recency.Touch(@"C:\notes.txt", false);
+        ui.Shell.Spawn("Home");
+        ui.Drain();
+
+        foreach (var c in "notes")
+            ui.Host.HandleInput(InputEvent.TypeChar(c));
+        Assert.True(ui.Input(InputKind.SecondaryActivate));
+        ui.Drain();
+
+        ui.Input(InputKind.SpeakFocus);
+        Assert.Contains(ui.Spoken(), s => s.Contains("filter notes"));
+    }
+
+    [Fact]
+    public void WindowFocusLossClearsTheHubSilently()
+    {
+        using var ui = HomeWith(Dummy("Editor"));
+        ui.Shell.Recency.Touch(@"C:\notes.txt", false);
+        var home = ui.Shell.Spawn("Home");
+        ui.Drain();
+        foreach (var c in "notes")
+            ui.Host.HandleInput(InputEvent.TypeChar(c));
+        ui.Drain();
+
+        // An external launch takes the OS window's focus; the pump
+        // surfaces that as the active app's FocusLost.
+        home.App.FocusLost?.Invoke();
+        // Home is still the active app, so a spoken reset would land
+        // over the program that just opened — it must say nothing.
+        Assert.Empty(ui.Spoken());
+
+        ui.Input(InputKind.SpeakFocus);
+        Assert.Contains(ui.Spoken(), s => s.Contains("blank"));
+    }
+
+    [Fact]
     public void ShiftEnterOnAProgramResultDoesNotChooseAndSaysSo()
     {
         using var ui = HomeWith(Dummy("Editor"));

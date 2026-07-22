@@ -82,12 +82,15 @@ public static class HomeProgram
                 return;
             }
             shell.Learned.Learn(hub.Filter, result);
-            // Dispatch first, reset second: by the time the hub
-            // resets, a dialog or app switch holds focus, so the
-            // reset selection has nothing to say over it.
             Dispatch(shell, result.Action);
-            hub.Reset();
         };
+        // The hub resets when focus truly leaves Home — an in-shell
+        // switch backgrounds it, an external launch takes the OS
+        // window's focus — so a successful activation (Enter, or a
+        // pick in the Open With chooser) comes back to a blank box,
+        // while one that opened nothing (an activation that failed, a
+        // canceled chooser) keeps the query for correction.
+        app.FocusLost = hub.Reset;
         // Shift+Enter offers Open With — but only for path-backed
         // results (folders included, so folder-capable programs are
         // listed). A program has no such menu, and an unavailable pick
