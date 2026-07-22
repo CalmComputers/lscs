@@ -20,6 +20,7 @@ public sealed class MediaPlayerSettings
     public bool SavePositionPlaylists { get; set; } = true;
     public int SavePositionFilesIndex { get; set; }
     public bool AnnouncePlayback { get; set; } = true;
+    public string LastFolder { get; set; } = "";
     public Dictionary<string, List<PlaylistEntry>> SavedPlaylists { get; set; } = new();
     public Dictionary<string, SavedPosition> PlaylistPositions { get; set; } = new();
     public Dictionary<string, SavedPosition> FilePositions { get; set; } = new();

@@ -183,10 +183,10 @@ internal sealed partial class PlayerInstance
         var highFreq = Seeded("High frequency (Hz)", N(def.HighFreq));
         var midQ = Seeded("Mid Q", N(def.MidQ));
 
-        // Alt+letter jumps straight to a parameter (the two IR buttons
-        // activate, dialog-button style). Letters recur across kinds
-        // that never show their fields together — a hidden widget's
-        // shortcuts are inert, so only the visible claimant fires.
+        // Alt+letter jumps straight to a parameter. Letters recur
+        // across kinds that never show their fields together — a
+        // hidden widget's shortcuts are inert, so only the visible
+        // claimant fires.
         void Jump(Widget widget, char letter) =>
             widget.AddShortcut(KeyCombo.WithAlt(Key.Char(letter)));
         Jump(type, 't');
@@ -202,8 +202,8 @@ internal sealed partial class PlayerInstance
         Jump(distance, 'd');
         Jump(wet, 'w');
         Jump(dry, 'd');
-        chooseIr.AddShortcut(KeyCombo.WithAlt(Key.Char('i')), ShortcutAction.Activate);
-        clearIr.AddShortcut(KeyCombo.WithAlt(Key.Char('u')), ShortcutAction.Activate);
+        Jump(chooseIr, 'i');
+        Jump(clearIr, 'u');
         Jump(predelay, 'p');
         Jump(irGain, 'g');
         Jump(stereoWidth, 's');

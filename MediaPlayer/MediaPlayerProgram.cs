@@ -840,12 +840,11 @@ internal sealed partial class PlayerInstance
 
     internal void AddFiles()
     {
-        var music = Environment.GetFolderPath(Environment.SpecialFolder.MyMusic);
-        var start = music.Length > 0 && Directory.Exists(music) ? music : @"C:\";
-        _dialogs.PushOpenFile(start, picked =>
+        _dialogs.PushOpenFile(AddFilesStartFolder(), picked =>
         {
             if (picked is null)
                 return;
+            _settings.LastFolder = Path.GetDirectoryName(picked) ?? "";
             if (AudioFiles.IsZeroByte(picked))
             {
                 Speak($"{Path.GetFileName(picked)} is 0 bytes");
@@ -868,6 +867,16 @@ internal sealed partial class PlayerInstance
                 Speak("Added to playlist");
             }
         });
+    }
+
+    /// <summary>Where Add Files opens: the last folder a file was
+    /// added from, else Music, else the C: root.</summary>
+    private string AddFilesStartFolder()
+    {
+        if (_settings.LastFolder.Length > 0 && Directory.Exists(_settings.LastFolder))
+            return _settings.LastFolder;
+        var music = Environment.GetFolderPath(Environment.SpecialFolder.MyMusic);
+        return music.Length > 0 && Directory.Exists(music) ? music : @"C:\";
     }
 
     // ── UI upkeep ──

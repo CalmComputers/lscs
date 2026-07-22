@@ -787,6 +787,35 @@ public sealed class MediaPlayerTests : IDisposable
         Assert.Contains(ui.Spoken(), s => s.Contains("fake load failure"));
     }
 
+    [Fact]
+    public void AddFilesOpensInAndRemembersTheLastFolder()
+    {
+        var albums = Path.Combine(_root, "albums");
+        Directory.CreateDirectory(albums);
+        var track = Path.Combine(albums, "song.mp3");
+        File.WriteAllBytes(track, new byte[] { 1 });
+        _durations[track] = 30_000;
+        using var ui = Ui();
+        for (var i = 0; i < 500 && !_index!.IsReady; i++)
+            Thread.Sleep(10);
+        ui.Shell.Spawn(MediaPlayerProgram.ProgramName);
+        ui.Drain();
+        Player.Settings.LastFolder = _root;
+
+        Assert.True(ui.Combo(KeyCombo.WithCtrl(Key.Char('o'))));
+        ui.Drain();
+        // The dialog opened in the remembered root, whose only entry
+        // is the albums folder: Enter browses in, Enter picks song.mp3.
+        ui.Input(InputKind.Activate);
+        ui.Drain();
+        ui.Input(InputKind.Activate);
+        ui.Drain();
+
+        Assert.Equal(track, _audio!.Loaded.Single());
+        // The picked file's folder is the next start folder.
+        Assert.Equal(albums, Player.Settings.LastFolder);
+    }
+
     // ── Helpers ──
 
     /// <summary>Walk focus onto the effects list.</summary>

@@ -61,7 +61,6 @@ public static class CommandPalette
         public PaletteList(IWidgetContainer parent, string name, IReadOnlyList<CommandItem> items)
             : base(parent, name, items)
         {
-            Description = "control space rebinds";
         }
 
         protected override bool OnInput(in InputEvent input)
