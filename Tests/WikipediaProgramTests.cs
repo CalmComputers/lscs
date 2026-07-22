@@ -144,8 +144,66 @@ public sealed class WikipediaProgramTests
         var heard = TickUntilHeard(
             ui, new List<string>(), s => s.Contains("domesticated"));
 
-        Assert.Contains(heard, s => s.Contains("Loading article."));
+        // The loading announcement is the placeholder's focus read.
+        Assert.Contains(heard, s => s.Contains("Loading article"));
         Assert.Contains(heard, s => s.Contains("domesticated"));
+    }
+
+    [Fact]
+    public void TheLookupControlsHideWhileAFetchRuns()
+    {
+        using var ui = Ui(new FakeWiki());
+        ui.Shell.Spawn(WikipediaProgram.ProgramName);
+        ui.Drain();
+
+        foreach (var c in "Cat")
+            ui.Host.HandleInput(InputEvent.TypeChar(c));
+        ui.Input(InputKind.Activate);
+        ui.Drain();
+
+        // Mid-fetch (no ticks yet): focus sits on the placeholder…
+        ui.Input(InputKind.SpeakFocus);
+        Assert.Contains(ui.Spoken(), s => s.Contains("Loading article"));
+
+        // …and the lookup controls have left the tab ring entirely.
+        var walked = new List<string>();
+        for (var i = 0; i < 4; i++)
+        {
+            ui.Input(InputKind.NavigateNext);
+            walked.AddRange(ui.Spoken());
+        }
+        Assert.DoesNotContain(walked, s =>
+            s.Contains("Look up") || s.Contains("Site") || s.Contains("Open"));
+
+        // Completion lands on the article and restores the controls.
+        TickUntilHeard(ui, new List<string>(), s => s.Contains("domesticated"));
+        var back = false;
+        for (var i = 0; i < 5 && !back; i++)
+        {
+            ui.Input(InputKind.NavigateNext);
+            back = ui.Spoken().Any(s => s.Contains("Look up"));
+        }
+        Assert.True(back, "the lookup field never returned");
+    }
+
+    [Fact]
+    public void AFailedLookupRestoresTheControlsOntoTheField()
+    {
+        using var ui = Ui(new FakeWiki());
+        ui.Shell.Spawn(WikipediaProgram.ProgramName);
+        ui.Drain();
+
+        foreach (var c in "Dog")
+            ui.Host.HandleInput(InputEvent.TypeChar(c));
+        ui.Input(InputKind.Activate);
+        var heard = TickUntilHeard(ui, new List<string>(),
+            s => s.Contains("No Wikipedia article named Dog"));
+        Assert.Contains(heard, s => s.Contains("No Wikipedia article named Dog"));
+
+        // Hiding the focused placeholder recovered onto the lookup
+        // field, whose text survives for correction.
+        ui.Input(InputKind.SpeakFocus);
+        Assert.Contains(ui.Spoken(), s => s.Contains("Look up") && s.Contains("Dog"));
     }
 
     [Fact]

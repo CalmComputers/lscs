@@ -63,6 +63,8 @@ public static class WikipediaProgram
         private readonly IWikiApi _api;
         private readonly EditBox _lookup;
         private readonly ListBox _site;
+        private readonly Button _open;
+        private readonly CustomWidget _loading;
         private readonly ArticleBox _article;
 
         private CancellationTokenSource? _cancel;
@@ -80,11 +82,15 @@ public static class WikipediaProgram
             _lookup = new EditBox(App, "Look up");
             _site = new ListBox(App, "Site",
                 new[] { WikiSite.Wikipedia.DisplayName(), WikiSite.Wiktionary.DisplayName() });
-            var open = new Button(App, "Open");
+            _open = new Button(App, "Open");
+            // The in-flight placeholder: holds focus while the lookup
+            // controls are hidden, and its focus read is the loading
+            // announcement.
+            _loading = new CustomWidget(App, "Loading article") { Hidden = true };
             _article = new ArticleBox(App);
-            open.Activated += () => StartFetch(
+            _open.Activated += () => StartFetch(
                 (WikiSite)_site.SelectedIndex, _lookup.Text.Trim());
-            App.SetPrimary(open);
+            App.SetPrimary(_open);
 
             var ticker = App.StartTicker(100);
             ticker.Tick += OnTick;
@@ -119,7 +125,33 @@ public static class WikipediaProgram
             _pendingSite = site;
             _pendingTitle = title;
             _pending = _api.FetchExtractAsync(site, title, _cancel.Token);
-            App.Announce("Loading article.");
+            SetBusy(true);
+        }
+
+        /// <summary>Busy: the lookup controls leave — nothing to edit
+        /// or re-fire mid-fetch (a hidden primary is inert) — and the
+        /// placeholder takes focus. Idle: they return; whoever holds
+        /// focus by then keeps it, and when that was the placeholder
+        /// (a failed fetch) hiding it recovers onto the lookup field.
+        /// Ordered so focus moves once, never rippling through the
+        /// cluster as it hides.</summary>
+        private void SetBusy(bool busy)
+        {
+            if (busy)
+            {
+                _loading.Hidden = false;
+                _loading.Focus();
+                _lookup.Hidden = true;
+                _site.Hidden = true;
+                _open.Hidden = true;
+            }
+            else
+            {
+                _lookup.Hidden = false;
+                _site.Hidden = false;
+                _open.Hidden = false;
+                _loading.Hidden = true;
+            }
         }
 
         private void OnTick()
@@ -135,18 +167,22 @@ public static class WikipediaProgram
             {
                 var reason = done.Exception?.GetBaseException().Message ?? "unknown error";
                 App.Announce($"Could not load {_pendingTitle}: {reason}");
+                SetBusy(false);
                 return;
             }
             if (done.Result is not { } text || text.Length == 0)
             {
                 App.Announce($"No {_pendingSite.Category()} named {_pendingTitle}");
+                SetBusy(false);
                 return;
             }
             _article.Load(WikiTextFormatter.Format(text));
             _context.Hosted.Name = $"{_pendingTitle}, {_pendingSite.DisplayName()}";
-            // Land on the article; the focus announcement reads from
-            // the top.
+            // Land on the article (the focus announcement reads from
+            // the top) before the controls return, so the restore has
+            // no focus to move and nothing to say.
             _article.Focus();
+            SetBusy(false);
         }
     }
 }
