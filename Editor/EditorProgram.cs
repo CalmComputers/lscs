@@ -172,11 +172,8 @@ public static class EditorProgram
             return true;
         }
 
-        private void RememberFolder(string path)
-        {
+        private void RememberFolder(string path) =>
             _settings.LastFolder = Path.GetDirectoryName(path) ?? "";
-            _context.SaveSettings(EditorJsonContext.Default.EditorSettings);
-        }
 
         private string StartFolder()
         {

@@ -12,13 +12,16 @@ using Lightspeed.Wikipedia;
 using Srui;
 
 var store = SettingsStore.ForUser();
+// The one settings service for the whole process: every consumer
+// shares its document cache, so nothing is ever loaded twice.
+var settings = new SettingsService(store);
 var log = new IndexLog(store.DirectoryPath);
 
 // The index covers what the user subscribed (Settings → Indexed
 // folders; empty by default) plus whatever find pulls in for the
 // session. Browsing needs no coverage at all.
 using var index = new FileIndexService(log: log.Append);
-var subscriptions = new IndexSubscriptions(index, new SettingsService(store));
+var subscriptions = new IndexSubscriptions(index, settings);
 index.Start();
 subscriptions.Startup();
 
@@ -29,6 +32,14 @@ using var host = new MultiAppHost($"Lightspeed (build {Lightspeed.BuildInfo.Numb
 #else
 using var host = new MultiAppHost("Lightspeed");
 #endif
+
+// The shared device's buffer size (Settings → Audio), applied before
+// anything touches audio so the device is born at the saved size
+// instead of reconfiguring mid-startup.
+host.AudioPeriodFrames = settings.Get(
+    SettingsProgram.AudioSettingsKey,
+    AudioJsonContext.Default.AudioSettings).PeriodFrames;
+
 var shell = new Shell(
     host,
     new[]
@@ -40,7 +51,7 @@ var shell = new Shell(
         SettingsProgram.Create(subscriptions, log),
         WikipediaProgram.Create(),
     },
-    store,
+    settings,
     new WindowsFileOpener());
 shell.HomeProgram = "Home";
 shell.OpenWithChooser = (path, isDirectory) =>

@@ -20,7 +20,7 @@ All projects target net10.0, nullable enabled, implicit usings, namespace root `
 
 # 3. Settings
 
-One JSON file per program (plus a few shared stores such as recency) under %APPDATA%\Lightspeed, via source-generated System.Text.Json so Native AOT needs no reflection. Each program defines a plain settings class and a JsonSerializerContext; the store exposes Load and Save keyed by name.
+One JSON file per program (plus a few shared stores such as recency) under %APPDATA%\Lightspeed, via source-generated System.Text.Json so Native AOT needs no reflection. Each program defines a plain settings class and a JsonSerializerContext. Two layers: the store (raw per-name Load/Save) and one process-wide service caching each named document, so every consumer holds the same object. Persistence is write-behind — code only mutates the shared document (collections included), and the shell flushes changed documents (detected by serialized-form comparison) once a second, on window focus loss, and at exit. Settings warnings (corrupt files, failed writes) are announced through the active app.
 
 The store is deliberately paranoid, because settings are the one place data loss is unrecoverable:
 

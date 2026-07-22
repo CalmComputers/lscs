@@ -6,29 +6,37 @@ namespace Lightspeed.Settings;
 
 /// <summary>
 /// Settings — a sections list whose pages open as dialogs, so Escape
-/// always walks back out. Two sections today: the indexed-folder list
-/// (the intent behind filesystem search) and the indexing log (what
-/// the index did and why). Future settings domains slot in as new
-/// sections without changing the navigation.
+/// always walks back out. Three sections today: the indexed-folder
+/// list (the intent behind filesystem search), the indexing log (what
+/// the index did and why), and audio (the shared device's buffer
+/// size). Future settings domains slot in as new sections without
+/// changing the navigation.
 /// </summary>
 public static class SettingsProgram
 {
+    /// <summary>The audio settings document — the entry point reads it
+    /// at startup, before any program touches the device.</summary>
+    public const string AudioSettingsKey = "audio";
+
     public static ProgramDefinition Create(IndexSubscriptions subscriptions, IndexLog log) => new()
     {
         Name = "Settings",
         SingleInstance = true,
+        SettingsKey = AudioSettingsKey,
         Build = context => Build(
-            context.App,
+            context,
             new FileDialogs(context.App, subscriptions.Index, context.Shell.Bindings),
             subscriptions, log),
     };
 
     private static void Build(
-        SruiApp app, FileDialogs dialogs, IndexSubscriptions subscriptions, IndexLog log)
+        ProgramContext context, FileDialogs dialogs, IndexSubscriptions subscriptions,
+        IndexLog log)
     {
+        var app = context.App;
         var sections = new ListBox(
             app, "Sections",
-            new[] { "Indexed folders", "Indexing log" },
+            new[] { "Indexed folders", "Indexing log", "Audio" },
             activateItems: true);
         sections.Activated += () =>
         {
@@ -39,6 +47,9 @@ public static class SettingsProgram
                     break;
                 case 1:
                     PushLog(app, log);
+                    break;
+                case 2:
+                    PushAudio(context);
                     break;
             }
         };
@@ -146,6 +157,55 @@ public static class SettingsProgram
             dialog, "Log",
             lines.Count > 0 ? lines : new[] { "The log is empty" });
         list.Focus();
+        dialog.AnnounceOpened();
+    }
+
+    /// <summary>The buffer sizes offered, matching what devices
+    /// typically grant.</summary>
+    private static readonly uint[] Periods = { 8, 16, 32, 64, 128, 256, 512, 1024 };
+
+    /// <summary>A buffer-size choice; the millisecond figure follows
+    /// the device sample rate captured at page open.</summary>
+    private sealed class PeriodItem(uint frames, uint sampleRate) : IListItem
+    {
+        public uint Frames { get; } = frames;
+
+        public string Text =>
+            $"{Frames} frames, {Frames * 1000.0 / sampleRate:0.#} milliseconds";
+    }
+
+    /// <summary>The audio page: the shared device's buffer size.
+    /// Changes apply live — the device rebuilds in place with every
+    /// open sound surviving — and persist. The device may align or
+    /// clamp the request, so a mismatched grant is spoken.</summary>
+    private static void PushAudio(ProgramContext context)
+    {
+        var app = context.App;
+        var host = context.Shell.Host;
+        var settings = context.Settings(AudioJsonContext.Default.AudioSettings);
+
+        var dialog = app.OpenDialog();
+        _ = new Label(dialog, "Audio");
+        var rate = host.Audio.SampleRate;
+        var buffer = new ListBox<PeriodItem>(
+            dialog, "Buffer size",
+            Periods.Select(p => new PeriodItem(p, rate)).ToList());
+        var index = Array.IndexOf(Periods, settings.PeriodFrames);
+        buffer.SelectedIndex = index >= 0
+            ? index
+            : Array.IndexOf(Periods, AudioSettings.DefaultPeriodFrames);
+
+        buffer.Changed += () =>
+        {
+            var requested = Periods[buffer.SelectedIndex];
+            host.AudioPeriodFrames = requested;
+            settings.PeriodFrames = requested;
+            var granted = host.AudioPeriodFrames;
+            if (granted != requested)
+                app.Announce($"Device granted {granted} frames.");
+        };
+
+        buffer.Focus();
         dialog.AnnounceOpened();
     }
 }

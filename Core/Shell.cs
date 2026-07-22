@@ -15,12 +15,12 @@ public sealed class Shell
     public IReadOnlyList<ProgramDefinition> Definitions { get; }
 
     /// <summary>The shared settings layer: one cached document per
-    /// name, mutated in place by everyone, saved whole.</summary>
+    /// name, mutated in place by everyone, saved whole. The one
+    /// service for the whole process — the entry point constructs it
+    /// and every consumer, shell-owned or program-owned, goes through
+    /// it, so no document is ever cached twice.</summary>
     public SettingsService Settings { get; }
 
-    /// <summary>The raw store, for the shell-owned documents below
-    /// (recency, learned, routing) that live as converted services.</summary>
-    private readonly SettingsStore _store;
     public RecencyService Recency { get; }
     public LearnedChoices Learned { get; }
     public FileRouter Router { get; }
@@ -81,7 +81,7 @@ public sealed class Shell
     public Shell(
         MultiAppHost host,
         IReadOnlyList<ProgramDefinition> definitions,
-        SettingsStore settings,
+        SettingsService settings,
         IFileOpener opener)
     {
         var declaredKeys = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
@@ -99,19 +99,22 @@ public sealed class Shell
 
         Host = host;
         Definitions = definitions;
-        _store = settings;
-        Settings = new SettingsService(settings);
+        Settings = settings;
+        // Settings trouble (a corrupt file, a failed write) should be
+        // heard, not swallowed — data loss here is unrecoverable.
+        Settings.Warning += message => Active?.App.Announce(message);
         Bindings = new CommandBindings(Settings);
         Opener = opener;
         Recency = RecencyService.FromSettings(
-            settings.Load("recency", RecencyJsonContext.Default.RecencySettings));
+            settings.Get("recency", RecencyJsonContext.Default.RecencySettings));
         Learned = LearnedChoices.FromSettings(
-            settings.Load("learned", LearnedJsonContext.Default.LearnedSettings));
+            settings.Get("learned", LearnedJsonContext.Default.LearnedSettings));
         Router = new FileRouter(definitions);
-        Router.LoadSettings(settings.Load("routing", RoutingJsonContext.Default.RoutingSettings));
+        Router.LoadSettings(settings.Get("routing", RoutingJsonContext.Default.RoutingSettings));
         Host.UnhandledInput = HandleHostInput;
         Host.AltTap = OpenPalette;
         Host.QuitRequested = OnQuitRequested;
+        Host.FocusLost = SaveState;
         foreach (var definition in definitions)
         {
             var set = new CommandSet(Bindings, definition.Name);
@@ -335,6 +338,10 @@ public sealed class Shell
             AppCommands = appCommands,
         };
         _instances[hosted] = new Instance(definition, appCommands, context);
+        // Every instance carries a flush ticker (background tickers
+        // keep running), so settings persist while any app lives;
+        // SaveState throttles itself against the herd.
+        hosted.App.StartTicker(FlushIntervalMs).Tick += OnFlushTick;
         _recentApps.Insert(0, hosted);
         hosted.Activated += () =>
         {
@@ -402,13 +409,30 @@ public sealed class Shell
         }
     }
 
-    /// <summary>Persists the shell-owned state (recency, routing
-    /// overrides). Programs persist their own settings as they change
-    /// them; this covers the stores mutated on the shell's behalf.</summary>
+    private const int FlushIntervalMs = 1000;
+    private long _lastFlushMs;
+
+    /// <summary>The per-instance tickers all land here; one SaveState
+    /// per interval regardless of how many apps are running.</summary>
+    private void OnFlushTick()
+    {
+        var now = Environment.TickCount64;
+        if (now - _lastFlushMs < FlushIntervalMs - 100)
+            return;
+        _lastFlushMs = now;
+        SaveState();
+    }
+
+    /// <summary>Snapshots the shell-owned state (recency, learned,
+    /// routing) into its settings documents and flushes every changed
+    /// document — programs' included. Runs periodically, on window
+    /// focus loss, and at exit; unchanged documents cost a comparison,
+    /// not a write.</summary>
     public void SaveState()
     {
-        _store.Save("recency", Recency.ToSettings(), RecencyJsonContext.Default.RecencySettings);
-        _store.Save("learned", Learned.ToSettings(), LearnedJsonContext.Default.LearnedSettings);
-        _store.Save("routing", Router.ToSettings(), RoutingJsonContext.Default.RoutingSettings);
+        Settings.Replace("recency", Recency.ToSettings(), RecencyJsonContext.Default.RecencySettings);
+        Settings.Replace("learned", Learned.ToSettings(), LearnedJsonContext.Default.LearnedSettings);
+        Settings.Replace("routing", Router.ToSettings(), RoutingJsonContext.Default.RoutingSettings);
+        Settings.Flush();
     }
 }

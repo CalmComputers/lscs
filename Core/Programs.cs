@@ -145,15 +145,13 @@ public sealed class ProgramContext
 
     /// <summary>The program's settings document, under its declared
     /// <see cref="ProgramDefinition.SettingsKey"/>. Loaded on first
-    /// ask, shared across instances. Throws when the program declared
-    /// no key — declare one rather than inventing a name at the call
+    /// ask, shared across instances. Mutate it freely — the shell
+    /// flushes changed documents automatically; there is nothing to
+    /// call after a change. Throws when the program declared no key —
+    /// declare one rather than inventing a name at the call
     /// site.</summary>
     public T Settings<T>(JsonTypeInfo<T> type) where T : class, new() =>
         Shell.Settings.Get(RequiredSettingsKey, type);
-
-    /// <summary>Persist the program's settings document.</summary>
-    public void SaveSettings<T>(JsonTypeInfo<T> type) where T : class, new() =>
-        Shell.Settings.Save(RequiredSettingsKey, type);
 
     private string RequiredSettingsKey => Definition.SettingsKey
         ?? throw new InvalidOperationException(

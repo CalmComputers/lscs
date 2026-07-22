@@ -465,7 +465,7 @@ public sealed class MediaPlayerTests : IDisposable
         Assert.Contains("Saved My Mix", ui.Spoken());
         _audio!.PositionMs = 70_000; // 10 s into b
         Player.SavePosition();
-        Player.SaveAll();
+        Player.SyncSettings();
 
         // A second instance resumes it by name. Its "Playing …"
         // announcement was stashed during construction (the app was

@@ -32,7 +32,9 @@ internal sealed class ShellTestUi : IDisposable
     public ShellTestUi(IFileOpener? opener, params ProgramDefinition[] definitions)
     {
         Host.AddReader(Reader);
-        Shell = new Shell(Host, definitions, new SettingsStore(_settingsDir), opener ?? Opener);
+        Shell = new Shell(
+            Host, definitions,
+            new SettingsService(new SettingsStore(_settingsDir)), opener ?? Opener);
     }
 
     public void Dispose()

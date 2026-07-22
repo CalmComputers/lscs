@@ -87,6 +87,14 @@ public sealed class SettingsStore
             return false;
         }
 
+        return SaveSerialized(name, json);
+    }
+
+    /// <summary>Writes already-serialized settings — the disk half of
+    /// <see cref="Save{T}"/>, for callers that serialize themselves
+    /// (the service's change detection).</summary>
+    internal bool SaveSerialized(string name, string json)
+    {
         var path = PathFor(name);
         var tmp = path + ".tmp";
         try
@@ -122,37 +130,123 @@ public sealed class SettingsStore
 /// The shared settings layer every app reads and writes: each named
 /// document is loaded once and cached, so all consumers — every
 /// instance of every program — hold the same object and see each
-/// other's changes; saving serializes that shared object. Everything
-/// here runs on the one app thread, like the rest of the shell.
+/// other's changes. Persistence is write-behind: nobody saves, they
+/// just mutate the shared document, and <see cref="Flush"/> — driven
+/// by the shell periodically, on focus loss, and at exit — compares
+/// each document against its last-written form and persists the ones
+/// that changed. Everything here runs on the one app thread, like the
+/// rest of the shell.
 /// </summary>
 public sealed class SettingsService
 {
+    private sealed class Entry
+    {
+        public Entry(object document, JsonTypeInfo type, string? lastSaved)
+        {
+            Document = document;
+            Type = type;
+            LastSaved = lastSaved;
+        }
+
+        /// <summary>The shared object everyone holds and mutates.</summary>
+        public object Document { get; set; }
+
+        public JsonTypeInfo Type { get; }
+
+        /// <summary>The serialized form last known to be on disk;
+        /// null forces the next flush to write.</summary>
+        public string? LastSaved { get; set; }
+
+        /// <summary>The serialized form of the last failed write —
+        /// retried only when the document changes again, so a bad
+        /// disk warns once per state instead of every flush.</summary>
+        public string? LastAttempted { get; set; }
+
+        /// <summary>Whether the current unserializable state has
+        /// already been reported.</summary>
+        public bool SerializeWarned { get; set; }
+    }
+
     private readonly SettingsStore _store;
-    private readonly Dictionary<string, object> _documents = new(StringComparer.Ordinal);
+    private readonly Dictionary<string, Entry> _documents = new(StringComparer.Ordinal);
 
-    public SettingsService(SettingsStore store) => _store = store;
+    /// <summary>Raised with a human-readable message when a load,
+    /// serialization, or write goes wrong — the store's warnings plus
+    /// this layer's own. Nothing here ever throws for I/O or data
+    /// problems.</summary>
+    public event Action<string>? Warning;
 
-    /// <summary>The shared document, loaded on first ask.</summary>
+    public SettingsService(SettingsStore store)
+    {
+        _store = store;
+        _store.Warning += message => Warning?.Invoke(message);
+    }
+
+    /// <summary>The shared document, loaded on first ask. Mutate it
+    /// freely — in place, collections included — and the next flush
+    /// persists it; there is nothing to call after a change.</summary>
     public T Get<T>(string name, JsonTypeInfo<T> type) where T : class, new()
     {
         if (_documents.TryGetValue(name, out var cached))
-            return (T)cached;
+            return (T)cached.Document;
         var loaded = _store.Load(name, type);
-        _documents[name] = loaded;
+        _documents[name] = new Entry(loaded, type, TrySerialize(loaded, type));
         return loaded;
     }
 
-    /// <summary>Persist the shared document (loading it first if nobody
-    /// has yet).</summary>
-    public bool Save<T>(string name, JsonTypeInfo<T> type) where T : class, new() =>
-        _store.Save(name, Get(name, type), type);
-
-    /// <summary>Replace the shared document and persist — seeding, or
-    /// wholesale resets. Everyone holding the old object keeps it;
-    /// prefer mutating the shared document in place.</summary>
-    public bool Save<T>(string name, T value, JsonTypeInfo<T> type) where T : class, new()
+    /// <summary>Replace the shared document — seeding, or snapshot
+    /// producers like the shell's recency conversion. Everyone holding
+    /// the old object keeps it; prefer mutating the shared document in
+    /// place. The next flush persists it if it differs from disk.</summary>
+    public void Replace<T>(string name, T value, JsonTypeInfo<T> type) where T : class, new()
     {
-        _documents[name] = value;
-        return _store.Save(name, value, type);
+        if (_documents.TryGetValue(name, out var entry))
+            entry.Document = value;
+        else
+            _documents[name] = new Entry(value, type, lastSaved: null);
+    }
+
+    /// <summary>Persist every cached document whose serialized form
+    /// changed since it was loaded or last written. Failures are
+    /// reported through <see cref="Warning"/> once per offending
+    /// state, and a failed write is retried when the document next
+    /// changes.</summary>
+    public void Flush()
+    {
+        foreach (var (name, entry) in _documents)
+        {
+            var json = TrySerialize(entry.Document, entry.Type);
+            if (json is null)
+            {
+                if (!entry.SerializeWarned)
+                {
+                    entry.SerializeWarned = true;
+                    Warning?.Invoke(
+                        $"Could not serialize {name} settings; changes are not persisted.");
+                }
+                continue;
+            }
+            entry.SerializeWarned = false;
+            if (json == entry.LastSaved || json == entry.LastAttempted)
+                continue;
+            entry.LastAttempted = json;
+            if (_store.SaveSerialized(name, json))
+            {
+                entry.LastSaved = json;
+                entry.LastAttempted = null;
+            }
+        }
+    }
+
+    private static string? TrySerialize(object document, JsonTypeInfo type)
+    {
+        try
+        {
+            return JsonSerializer.Serialize(document, type);
+        }
+        catch (Exception)
+        {
+            return null;
+        }
     }
 }

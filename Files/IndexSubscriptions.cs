@@ -39,14 +39,12 @@ public enum SubscriptionChange
 public sealed class IndexSubscriptions
 {
     private readonly FileIndexService _index;
-    private readonly SettingsService _settings;
     private readonly IndexSettings _document;
     private readonly List<(string Folder, Task<IndexOutcome> Walk)> _pendingAdds = new();
 
     public IndexSubscriptions(FileIndexService index, SettingsService settings)
     {
         _index = index;
-        _settings = settings;
         _document = settings.Get("index", IndexJsonContext.Default.IndexSettings);
     }
 
@@ -87,7 +85,6 @@ public sealed class IndexSubscriptions
         if (_document.Folders.Contains(normalized, StringComparer.OrdinalIgnoreCase))
             return SubscriptionChange.AlreadyListed;
         _document.Folders.Add(normalized);
-        Save();
         _pendingAdds.Add((normalized, _index.EnsureIndexed(normalized)));
         Changed?.Invoke();
         return SubscriptionChange.Added;
@@ -101,7 +98,6 @@ public sealed class IndexSubscriptions
         if (found < 0)
             return SubscriptionChange.NotListed;
         _document.Folders.RemoveAt(found);
-        Save();
         // Covered by a surviving entry: the removal is list-only.
         if (!_document.Folders.Any(other => IsInside(normalized, other)))
         {
@@ -135,12 +131,9 @@ public sealed class IndexSubscriptions
             if (found < 0)
                 continue;
             _document.Folders.RemoveAt(found);
-            Save();
             Changed?.Invoke();
         }
     }
-
-    private void Save() => _settings.Save("index", IndexJsonContext.Default.IndexSettings);
 
     /// <summary>Strictly inside — a folder does not cover itself.</summary>
     private static bool IsInside(string path, string root)

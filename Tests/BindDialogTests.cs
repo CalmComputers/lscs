@@ -268,14 +268,16 @@ public sealed class BindDialogTests
             using (var host = MultiAppHost.Headless())
             {
                 var shell = new Shell(host, new[] { definition },
-                    new SettingsStore(dir), new FakeOpener());
+                    new SettingsService(new SettingsStore(dir)), new FakeOpener());
                 shell.Bindings.SetOverride(DoThing, new[] { KeyCombo.WithCtrl(Key.Char('g')) });
+                // Overrides persist at the next flush, not at SetOverride.
+                shell.SaveState();
             }
 
             var (freshDefinition, freshCounters) = Program();
             using var freshHost = MultiAppHost.Headless();
             var freshShell = new Shell(freshHost, new[] { freshDefinition },
-                new SettingsStore(dir), new FakeOpener());
+                new SettingsService(new SettingsStore(dir)), new FakeOpener());
             freshShell.Spawn("Prog");
             freshHost.DispatchEvents();
 

@@ -91,6 +91,26 @@ public sealed class SettingsProgramTests : IDisposable
     }
 
     [Fact]
+    public void TheSectionsIncludeAudio()
+    {
+        using var ui = Open();
+        ui.Input(InputKind.MoveDown); // Indexing log
+        ui.Input(InputKind.MoveDown); // Audio
+        var spoken = ui.Spoken();
+        Assert.Contains(spoken, s => s.Contains("Audio"));
+    }
+
+    // The audio page itself opens the real device (the millisecond
+    // labels need the live sample rate), so headless tests stop at the
+    // section; the default is pinned here instead.
+    [Fact]
+    public void TheBufferDefaultsToFiveHundredTwelveFrames()
+    {
+        Assert.Equal(512u, new AudioSettings().PeriodFrames);
+        Assert.Equal(512u, AudioSettings.DefaultPeriodFrames);
+    }
+
+    [Fact]
     public void TheLogPageReadsNewestFirst()
     {
         _log.Append("older entry about indexing");

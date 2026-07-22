@@ -219,7 +219,7 @@ public sealed class ShellTests
             using (var host = MultiAppHost.Headless())
             {
                 var shell = new Shell(host, new[] { Simple("Editor") },
-                    new SettingsStore(dir), new FakeOpener());
+                    new SettingsService(new SettingsStore(dir)), new FakeOpener());
                 shell.Recency.Touch(@"C:\a.txt", false);
                 shell.Router.SetOverride("txt",
                     new SavedOpener { Kind = OpenerKind.Executable });
@@ -228,7 +228,7 @@ public sealed class ShellTests
 
             using var freshHost = MultiAppHost.Headless();
             var fresh = new Shell(freshHost, new[] { Simple("Editor") },
-                new SettingsStore(dir), new FakeOpener());
+                new SettingsService(new SettingsStore(dir)), new FakeOpener());
             Assert.Equal(@"C:\a.txt", fresh.Recency.RecentPaths[0].Path);
             Assert.Equal(OpenerKind.Executable, fresh.Router.OverrideFor("txt")!.Kind);
         }

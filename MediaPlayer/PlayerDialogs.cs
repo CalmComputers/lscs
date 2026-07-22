@@ -20,7 +20,7 @@ internal sealed partial class PlayerInstance
         playlists.Toggled += on =>
         {
             _settings.SavePositionPlaylists = on;
-            SaveAll();
+            SyncSettings();
         };
 
         var files = new ListBox(dialog, "Remember position in individual files",
@@ -29,7 +29,7 @@ internal sealed partial class PlayerInstance
         files.Changed += () =>
         {
             _settings.SavePositionFilesIndex = files.SelectedIndex;
-            SaveAll();
+            SyncSettings();
         };
 
         var announce = new CheckBox(dialog, "Announce when playing file changes",
@@ -37,7 +37,7 @@ internal sealed partial class PlayerInstance
         announce.Toggled += on =>
         {
             _settings.AnnouncePlayback = on;
-            SaveAll();
+            SyncSettings();
         };
 
         var clearPlaylists = new Button(dialog, "Clear saved playlist positions");
@@ -45,7 +45,7 @@ internal sealed partial class PlayerInstance
         {
             var count = _settings.PlaylistPositions.Count;
             _settings.PlaylistPositions.Clear();
-            SaveAll();
+            SyncSettings();
             app.Announce($"Cleared {count} saved playlist positions");
         };
 
@@ -54,7 +54,7 @@ internal sealed partial class PlayerInstance
         {
             var count = _settings.FilePositions.Count;
             _settings.FilePositions.Clear();
-            SaveAll();
+            SyncSettings();
             app.Announce($"Cleared {count} saved file positions");
         };
 

@@ -50,14 +50,14 @@ public sealed class CommandBindings
             command.Bindings = combos.ToArray();
     }
 
-    /// <summary>Replace the command's combo list everywhere, persisting
-    /// immediately. An empty list unbinds; adding and removing single
-    /// combos is list surgery on the current state at the caller.</summary>
+    /// <summary>Replace the command's combo list everywhere. An empty
+    /// list unbinds; adding and removing single combos is list surgery
+    /// on the current state at the caller.</summary>
     public void SetOverride(CommandIdentity identity, IReadOnlyList<KeyCombo> combos)
     {
         _overrides[identity] = combos.Distinct().ToList();
         Reapply(identity, live => live.Bindings = combos.Distinct().ToArray());
-        Persist();
+        SyncDocument();
     }
 
     /// <summary>Drop the override: the code default returns.</summary>
@@ -66,7 +66,7 @@ public sealed class CommandBindings
         if (!_overrides.Remove(identity))
             return;
         Reapply(identity, live => live.ResetBindingsToDefault());
-        Persist();
+        SyncDocument();
     }
 
     private void Reapply(CommandIdentity identity, Action<Command> apply)
@@ -81,7 +81,9 @@ public sealed class CommandBindings
         }
     }
 
-    private void Persist()
+    /// <summary>Rebuild the shared bindings document from the live
+    /// override map; the settings layer persists it from there.</summary>
+    private void SyncDocument()
     {
         var document = _settings.Get("bindings", BindingJsonContext.Default.BindingSettings);
         document.Entries = _overrides
@@ -95,7 +97,6 @@ public sealed class CommandBindings
                 Combos = pair.Value.Select(combo => combo.ToConfigString()).ToList(),
             })
             .ToList();
-        _settings.Save("bindings", BindingJsonContext.Default.BindingSettings);
     }
 }
 

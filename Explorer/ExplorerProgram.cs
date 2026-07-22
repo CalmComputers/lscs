@@ -49,7 +49,6 @@ public static class ExplorerProgram
         {
             shell.Recency.Touch(directory, isDirectory: true);
             settings.LastFolder = directory;
-            context.SaveSettings(ExplorerJsonContext.Default.ExplorerSettings);
         };
     }
 

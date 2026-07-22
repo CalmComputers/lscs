@@ -169,7 +169,7 @@ internal sealed partial class PlayerInstance
         context.Hosted.Closed += () =>
         {
             SavePosition();
-            SaveAll();
+            SyncSettings();
             _audio?.Dispose();
             _audio = null;
         };
@@ -468,7 +468,7 @@ internal sealed partial class PlayerInstance
     internal void Stop()
     {
         SavePosition();
-        SaveAll();
+        SyncSettings();
         if (_audio is { IsLoaded: true } audio)
             audio.Stop();
         _loadedPath = null;
@@ -718,7 +718,10 @@ internal sealed partial class PlayerInstance
         audio.PositionMs = _entries[_currentTrack].StartMs + saved.PositionMs;
     }
 
-    internal void SaveAll()
+    /// <summary>Copy the instance's live state (volume, the current
+    /// FX chain) into the shared settings document; the settings layer
+    /// persists it from there.</summary>
+    internal void SyncSettings()
     {
         _settings.Volume = _volume;
         if (_playlistId is { } id)
@@ -728,7 +731,6 @@ internal sealed partial class PlayerInstance
             else
                 _settings.PlaylistFxChains.Remove(id);
         }
-        _context.SaveSettings(MediaPlayerJsonContext.Default.MediaPlayerSettings);
     }
 
     // ── FX ──
@@ -748,7 +750,7 @@ internal sealed partial class PlayerInstance
             return;
         _fxChain[index] = def;
         ApplyFxChain();
-        SaveAll();
+        SyncSettings();
         RefreshFxList();
     }
 
@@ -759,7 +761,7 @@ internal sealed partial class PlayerInstance
         var fresh = new FxDef { Kind = FxKind.Band, Frequency = 20, GainDb = 0, Q = 1 };
         _fxChain.Add(fresh);
         ApplyFxChain();
-        SaveAll();
+        SyncSettings();
         RefreshFxList();
         _fxList.SelectedIndex = _fxChain.Count - 1;
         PushFxEdit(_fxChain.Count - 1);
@@ -778,7 +780,7 @@ internal sealed partial class PlayerInstance
         }
         (_fxChain[index], _fxChain[target]) = (_fxChain[target], _fxChain[index]);
         ApplyFxChain();
-        SaveAll();
+        SyncSettings();
         RefreshFxList();
         _fxList.SelectedIndex = target;
         Speak($"Moved to {target + 1} of {_fxChain.Count}");
@@ -791,7 +793,7 @@ internal sealed partial class PlayerInstance
             return;
         _fxChain.RemoveAt(index);
         ApplyFxChain();
-        SaveAll();
+        SyncSettings();
         // No "Removed" announcement: the removal was volitional, and
         // the list swap already speaks where the selection landed.
         RefreshFxList();
@@ -803,7 +805,7 @@ internal sealed partial class PlayerInstance
             return;
         _fxChain = new List<FxDef>(chain);
         ApplyFxChain();
-        SaveAll();
+        SyncSettings();
         RefreshFxList();
         var count = _fxChain.Count;
         Speak($"Loaded {name}, {count} {(count == 1 ? "effect" : "effects")}");
@@ -812,7 +814,7 @@ internal sealed partial class PlayerInstance
     internal void SaveFxPreset(string name)
     {
         _settings.SavedFxPresets[name] = new List<FxDef>(_fxChain);
-        SaveAll();
+        SyncSettings();
         RefreshCommands();
         Speak($"Saved {name}");
     }
@@ -820,7 +822,7 @@ internal sealed partial class PlayerInstance
     internal void DeleteFxPreset(string name)
     {
         _settings.SavedFxPresets.Remove(name);
-        SaveAll();
+        SyncSettings();
         RefreshCommands();
         Speak($"Deleted {name}");
     }
@@ -829,7 +831,7 @@ internal sealed partial class PlayerInstance
     {
         _settings.SavedPlaylists[name] = new List<PlaylistEntry>(_entries);
         _playlistId = name;
-        SaveAll();
+        SyncSettings();
         RefreshCommands();
         Speak($"Saved {name}");
     }
@@ -882,7 +884,7 @@ internal sealed partial class PlayerInstance
         if (_playing && App.Now - _lastSaveMs >= 30_000)
         {
             SavePosition();
-            SaveAll();
+            SyncSettings();
             _lastSaveMs = App.Now;
         }
         _stepList.SetLabel(_entries.Count == 0

@@ -78,7 +78,7 @@ public sealed class ExplorerProgramTests : IDisposable
     public void NextLaunchStartsInThePersistedFolder()
     {
         using var ui = new ShellTestUi(ExplorerProgram.Create(_index));
-        ui.Shell.Settings.Save("explorer",
+        ui.Shell.Settings.Replace("explorer",
             new ExplorerSettings { LastFolder = Path.Combine(_root, "docs") },
             ExplorerJsonContext.Default.ExplorerSettings);
 

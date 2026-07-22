@@ -114,3 +114,99 @@ public sealed class SettingsStoreTests : IDisposable
         Assert.Equal(2, _store.Load("player", TestSettingsContext.Default.TestSettings).Volume);
     }
 }
+
+/// <summary>The write-behind service layer: mutate the shared
+/// document, flush persists what changed.</summary>
+public sealed class SettingsServiceTests : IDisposable
+{
+    private readonly string _dir;
+    private readonly SettingsStore _store;
+    private readonly SettingsService _service;
+
+    public SettingsServiceTests()
+    {
+        _dir = Path.Combine(Path.GetTempPath(), "lightspeed-tests-" + Guid.NewGuid().ToString("N"));
+        _store = new SettingsStore(_dir);
+        _service = new SettingsService(_store);
+    }
+
+    public void Dispose()
+    {
+        if (Directory.Exists(_dir))
+            Directory.Delete(_dir, recursive: true);
+    }
+
+    [Fact]
+    public void GetReturnsTheSameObjectEveryTime()
+    {
+        var first = _service.Get("doc", TestSettingsContext.Default.TestSettings);
+        var second = _service.Get("doc", TestSettingsContext.Default.TestSettings);
+        Assert.Same(first, second);
+    }
+
+    [Fact]
+    public void FlushPersistsAMutatedDocument()
+    {
+        _service.Get("doc", TestSettingsContext.Default.TestSettings).Volume = 33;
+        _service.Flush();
+        Assert.Equal(33, _store.Load("doc", TestSettingsContext.Default.TestSettings).Volume);
+    }
+
+    [Fact]
+    public void FlushSeesCollectionMutations()
+    {
+        _service.Get("doc", TestSettingsContext.Default.TestSettings).Pinned.Add("a.txt");
+        _service.Flush();
+        Assert.Contains("a.txt", _store.Load("doc", TestSettingsContext.Default.TestSettings).Pinned);
+    }
+
+    [Fact]
+    public void FlushWithoutChangesWritesNothing()
+    {
+        // An untouched default document never even creates its file.
+        _ = _service.Get("doc", TestSettingsContext.Default.TestSettings);
+        _service.Flush();
+        Assert.False(File.Exists(_store.PathFor("doc")));
+
+        // And an unchanged persisted one is not rewritten.
+        _service.Get("doc", TestSettingsContext.Default.TestSettings).Volume = 33;
+        _service.Flush();
+        var stamp = File.GetLastWriteTimeUtc(_store.PathFor("doc"));
+        _service.Flush();
+        Assert.Equal(stamp, File.GetLastWriteTimeUtc(_store.PathFor("doc")));
+    }
+
+    [Fact]
+    public void ReplacePersistsAtTheNextFlush()
+    {
+        _service.Replace("doc", new TestSettings { Volume = 9 },
+            TestSettingsContext.Default.TestSettings);
+        _service.Flush();
+        Assert.Equal(9, _store.Load("doc", TestSettingsContext.Default.TestSettings).Volume);
+    }
+
+    [Fact]
+    public void ReplaceWithAnEquivalentDocumentWritesNothing()
+    {
+        _service.Get("doc", TestSettingsContext.Default.TestSettings).Volume = 33;
+        _service.Flush();
+        var stamp = File.GetLastWriteTimeUtc(_store.PathFor("doc"));
+
+        _service.Replace("doc", new TestSettings { Volume = 33 },
+            TestSettingsContext.Default.TestSettings);
+        _service.Flush();
+        Assert.Equal(stamp, File.GetLastWriteTimeUtc(_store.PathFor("doc")));
+    }
+
+    [Fact]
+    public void StoreWarningsSurfaceThroughTheService()
+    {
+        var warnings = new List<string>();
+        _service.Warning += warnings.Add;
+        Directory.CreateDirectory(_dir);
+        File.WriteAllText(_store.PathFor("doc"), "{ not json");
+
+        _ = _service.Get("doc", TestSettingsContext.Default.TestSettings);
+        Assert.Contains(warnings, w => w.Contains("corrupt"));
+    }
+}

@@ -80,7 +80,7 @@ public sealed class EditorProgramTests : IDisposable
         // setter speaks like a user cursor move — so the focused editor
         // read a piece of the file as though the user had typed it.
         using var ui = Ui();
-        ui.Shell.Settings.Save("editor",
+        ui.Shell.Settings.Replace("editor",
             new EditorSettings { LastFolder = _root }, EditorJsonContext.Default.EditorSettings);
         SpawnWith(ui);
 
@@ -119,7 +119,7 @@ public sealed class EditorProgramTests : IDisposable
         using var ui = Ui();
         // Persist a last folder so the Save dialog starts in the
         // sandbox, never the real Documents.
-        ui.Shell.Settings.Save("editor",
+        ui.Shell.Settings.Replace("editor",
             new EditorSettings { LastFolder = _root }, EditorJsonContext.Default.EditorSettings);
         SpawnWith(ui);
         ui.Host.HandleInput(InputEvent.TypeChar('h'));
