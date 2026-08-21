@@ -7,12 +7,13 @@ using Srui;
 namespace Lightspeed.Settings;
 
 /// <summary>
-/// Settings — a sections list whose pages open as dialogs, so Escape
-/// always walks back out. Three sections today: the indexed-folder
-/// list (the intent behind filesystem search), the indexing log (what
-/// the index did and why), and audio (the shared device's buffer
-/// size). Future settings domains slot in as new sections without
-/// changing the navigation.
+/// Settings — one searchable list over every program's declared
+/// configuration (see <see cref="Capability.DeclaresSettings"/>), the
+/// way an editor's unified settings page works: type to filter across
+/// names, descriptions, and keywords, activate to edit. Editors open
+/// as dialogs, so Escape always walks back out. Toggles flip in place.
+/// The indexing log rides along as a page item — not a setting, but
+/// findable the same way.
 /// </summary>
 public sealed class SettingsEntry : IProgramEntry
 {
@@ -23,71 +24,287 @@ public sealed class SettingsEntry : IProgramEntry
 
 public static class SettingsProgram
 {
-    /// <summary>Settings declares no document of its own: every page
-    /// edits someone else's — the index's folder list, the shell's
-    /// audio settings — which is the whole job.</summary>
+    /// <summary>Settings declares no document of its own: every entry
+    /// on its screen edits someone else's — the index's folder list,
+    /// the shell's audio settings, other programs' declarations —
+    /// which is the whole job. Its own two descriptors cover the
+    /// shell-owned documents no program declares.</summary>
     public static ProgramDefinition Create(IndexSubscriptions subscriptions, IndexLog log) => new()
     {
         Name = "Settings",
         SingleInstance = true,
+        Capabilities = new Capability[]
+        {
+            new Capability.DeclaresSettings(shell => new SettingDescriptor[]
+            {
+                IndexedFolders(subscriptions),
+                BufferSize(shell),
+            }),
+        },
         Build = context => Build(
             context,
             new FileDialogs(context.App, subscriptions.Index, context.Shell.Bindings),
-            subscriptions, log),
+            log),
     };
 
-    private static void Build(
-        ProgramContext context, FileDialogs dialogs, IndexSubscriptions subscriptions,
-        IndexLog log)
-    {
-        var app = context.App;
-        var sections = new ListBox(
-            app, "Sections",
-            new[] { "Indexed folders", "Indexing log", "Audio" },
-            activateItems: true);
-        sections.Activated += () =>
-        {
-            switch (sections.SelectedIndex)
+    /// <summary>The indexed-folder list: what filesystem search
+    /// covers. Add queues a walk (its outcome speaks through the
+    /// index's announcements); Remove honors coverage — an entry
+    /// inside a broader one is list-only either way. Pump reaps
+    /// refused adds while the editor is open to see it happen.</summary>
+    private static SettingDescriptor IndexedFolders(IndexSubscriptions subscriptions) =>
+        new SettingDescriptor.PathList(
+            "Indexed folders",
+            "The folders filesystem search covers.",
+            Get: () => subscriptions.Folders,
+            Add: path => subscriptions.Add(path) switch
             {
-                case 0:
-                    PushFolders(app, dialogs, subscriptions);
-                    break;
-                case 1:
-                    PushLog(app, log);
-                    break;
-                case 2:
-                    PushAudio(context);
-                    break;
-            }
+                SubscriptionChange.Added => (true, $"Added {path}"),
+                SubscriptionChange.AlreadyListed => (false, "Already listed"),
+                _ => (false, "Not a valid folder path"),
+            },
+            Remove: path => subscriptions.Remove(path) switch
+            {
+                SubscriptionChange.Removed => $"Removed {path}",
+                _ => $"{path} is not listed",
+            },
+            Poll: subscriptions.Pump)
+        {
+            Keywords = new[] { "index", "search", "folders" },
+        };
+
+    /// <summary>The buffer sizes offered, matching what devices
+    /// typically grant.</summary>
+    private static readonly uint[] Periods = { 8, 16, 32, 64, 128, 256, 512, 1024 };
+
+    /// <summary>The shared device's buffer size. Applies live — the
+    /// device rebuilds in place with every open sound surviving — and
+    /// persists through the shell's audio document. Options render at
+    /// editor open, because the millisecond labels need the live
+    /// sample rate and the listing must not touch the device.</summary>
+    private static SettingDescriptor BufferSize(Shell shell)
+    {
+        AudioSettings Document() => shell.Settings.Get(
+            AudioSettings.Key, AudioJsonContext.Default.AudioSettings);
+        return new SettingDescriptor.Choice(
+            "Buffer size",
+            "The audio device's period. Smaller answers faster; larger resists dropouts.",
+            Options: () =>
+            {
+                var rate = shell.Host.Audio.SampleRate;
+                return Periods
+                    .Select(p => $"{p} frames, {p * 1000.0 / rate:0.#} milliseconds")
+                    .ToList();
+            },
+            Get: () =>
+            {
+                var index = Array.IndexOf(Periods, Document().PeriodFrames);
+                return index >= 0
+                    ? index
+                    : Array.IndexOf(Periods, AudioSettings.DefaultPeriodFrames);
+            },
+            Set: index =>
+            {
+                var requested = Periods[index];
+                shell.Host.AudioPeriodFrames = requested;
+                Document().PeriodFrames = requested;
+                var granted = shell.Host.AudioPeriodFrames;
+                return granted != requested ? $"Device granted {granted} frames." : null;
+            })
+        {
+            Keywords = new[] { "audio", "latency", "period" },
         };
     }
 
-    /// <summary>The indexed-folder list: what filesystem search covers.
-    /// Add queues a walk (its outcome speaks through the index's
-    /// announcements); Remove honors coverage — an entry inside a
-    /// broader one is list-only either way.</summary>
-    private static void PushFolders(
-        SruiApp app, FileDialogs dialogs, IndexSubscriptions subscriptions)
+    /// <summary>One line of the screen: a descriptor, or a plain page
+    /// (the log). Value-bearing kinds render their current value in
+    /// the line, read live, so the list is the answer to "what is it
+    /// set to" without opening anything.</summary>
+    private sealed class ScreenItem : IListItem
+    {
+        private readonly SettingDescriptor? _descriptor;
+        private readonly string _name;
+        private readonly string _description;
+
+        public Action Open { get; }
+
+        public ScreenItem(SettingDescriptor descriptor, Action open)
+        {
+            _descriptor = descriptor;
+            _name = descriptor.Name;
+            _description = descriptor.Description;
+            Open = open;
+        }
+
+        public ScreenItem(string name, string description, Action open)
+        {
+            _name = name;
+            _description = description;
+            Open = open;
+        }
+
+        public string Text => _descriptor switch
+        {
+            SettingDescriptor.Toggle t => $"{_name}: {(t.Get() ? "on" : "off")}",
+            SettingDescriptor.WholeNumber n => $"{_name}: {n.Get()}",
+            SettingDescriptor.Text t when t.Get() is { Length: > 0 } value =>
+                $"{_name}: {value}",
+            SettingDescriptor.PathList p => $"{_name}: {p.Get().Count}",
+            _ => _name,
+        };
+
+        public int? FilterScore(string query) =>
+            _descriptor?.MatchScore(query)
+                ?? ((IListItem)new ListItem($"{_name} {_description}")).FilterScore(query);
+    }
+
+    /// <summary>The screen's list: a filter list whose Enter opens the
+    /// selection — the same claim <c>SearchList</c> makes, which the
+    /// base deliberately does not.</summary>
+    private sealed class SettingsList : FilterListBox<ScreenItem>
+    {
+        public SettingsList(IWidgetContainer parent, IReadOnlyList<ScreenItem> items)
+            : base(parent, "Settings", items)
+        {
+        }
+
+        protected override bool OnInput(in InputEvent input)
+        {
+            if (input.Kind == InputKind.Activate && SelectedItem is not null)
+            {
+                PostActivated();
+                return true;
+            }
+            return base.OnInput(input);
+        }
+    }
+
+    private static void Build(ProgramContext context, FileDialogs dialogs, IndexLog log)
+    {
+        var app = context.App;
+        var shell = context.Shell;
+
+        var items = new List<ScreenItem>();
+        foreach (var definition in shell.Definitions)
+            foreach (var declared in definition.Capabilities
+                .OfType<Capability.DeclaresSettings>())
+                foreach (var descriptor in declared.Factory(shell))
+                    items.Add(new ScreenItem(
+                        descriptor, () => Push(app, dialogs, descriptor)));
+        items.Add(new ScreenItem(
+            "Indexing log", "What the index did and why.", () => PushLog(app, log)));
+
+        var list = new SettingsList(app, items);
+        list.Activated += () => list.SelectedItem?.Open();
+    }
+
+    /// <summary>Route one activated descriptor to its editor. Toggle
+    /// is the exception: it flips here, in place, and the announcement
+    /// is the new state.</summary>
+    private static void Push(SruiApp app, FileDialogs dialogs, SettingDescriptor descriptor)
+    {
+        switch (descriptor)
+        {
+            case SettingDescriptor.Toggle toggle:
+                var now = !toggle.Get();
+                app.Announce(toggle.Set(now) ?? (now ? "On" : "Off"));
+                break;
+            case SettingDescriptor.Choice choice:
+                PushChoice(app, choice);
+                break;
+            case SettingDescriptor.WholeNumber number:
+                PushNumber(app, number);
+                break;
+            case SettingDescriptor.Text text:
+                PushText(app, text);
+                break;
+            case SettingDescriptor.PathList paths:
+                PushPathList(app, dialogs, paths);
+                break;
+        }
+    }
+
+    private static void PushChoice(SruiApp app, SettingDescriptor.Choice choice)
     {
         var dialog = app.OpenDialog();
-        _ = new Label(dialog, "Indexed folders");
-        var list = new ListBox(dialog, "Folders", subscriptions.Folders);
+        _ = new Label(dialog, choice.Name);
+        var options = choice.Options();
+        var box = new ListBox(dialog, choice.Name, options);
+        var current = choice.Get();
+        if (current >= 0 && current < options.Count)
+            box.SelectedIndex = current;
+        box.Changed += () =>
+        {
+            if (choice.Set(box.SelectedIndex) is { } outcome)
+                app.Announce(outcome);
+        };
+        box.Focus();
+        dialog.AnnounceOpened();
+    }
+
+    private static void PushNumber(SruiApp app, SettingDescriptor.WholeNumber number)
+    {
+        var dialog = app.OpenDialog();
+        _ = new Label(dialog, number.Name);
+        var slider = new Slider(
+            dialog, number.Name, number.Get(), number.Min, number.Max);
+        slider.Changed += () =>
+        {
+            if (number.Set(slider.Value) is { } outcome)
+                app.Announce(outcome);
+        };
+        slider.Focus();
+        dialog.AnnounceOpened();
+    }
+
+    private static void PushText(SruiApp app, SettingDescriptor.Text text)
+    {
+        var dialog = app.OpenDialog();
+        _ = new Label(dialog, text.Name);
+        var box = new EditBox(dialog, text.Name) { Text = text.Get() };
+        var save = new Button(dialog, "Save");
+        save.Activated += () =>
+        {
+            var outcome = text.Set(box.Text);
+            dialog.Close();
+            if (outcome is not null)
+                app.Announce(outcome);
+        };
+        app.SetPrimary(save);
+        box.Focus();
+        dialog.AnnounceOpened();
+    }
+
+    private static void PushPathList(
+        SruiApp app, FileDialogs dialogs, SettingDescriptor.PathList paths)
+    {
+        var dialog = app.OpenDialog();
+        _ = new Label(dialog, paths.Name);
+        var list = new ListBox(dialog, paths.Name, paths.Get());
         var add = new Button(dialog, "Add folder");
         var remove = new Button(dialog, "Remove folder");
 
-        void Refresh() => list.SetItems(subscriptions.Folders);
-        subscriptions.Changed += Refresh;
-        // The pump reaps finished walks (a refused add un-lists
-        // itself) while the page is open to see it happen.
-        var ticker = app.StartTicker(200);
-        ticker.Tick += subscriptions.Pump;
-        dialog.Closed += () =>
+        var shown = paths.Get();
+        void Refresh()
         {
-            subscriptions.Changed -= Refresh;
-            ticker.Stop();
+            var current = paths.Get();
+            if (!current.SequenceEqual(shown))
+            {
+                shown = current;
+                list.SetItems(current);
+            }
+        }
+        // The ticker drives background settling (a refused add
+        // un-listing itself); the verbs refresh directly.
+        var ticker = app.StartTicker(200);
+        ticker.Tick += () =>
+        {
+            paths.Poll?.Invoke();
+            Refresh();
         };
+        dialog.Closed += ticker.Stop;
 
-        add.Activated += () => PushAddFolder(app, dialogs, subscriptions);
+        add.Activated += () => PushAddPath(app, dialogs, paths, Refresh);
         remove.Activated += () =>
         {
             if (list.SelectedItem is not { } selected)
@@ -95,22 +312,19 @@ public static class SettingsProgram
                 app.Announce("Nothing to remove");
                 return;
             }
-            app.Announce(subscriptions.Remove(selected.Text) switch
-            {
-                SubscriptionChange.Removed => $"Removed {selected.Text}",
-                _ => $"{selected.Text} is not listed",
-            });
+            app.Announce(paths.Remove(selected.Text));
+            Refresh();
         };
 
         list.Focus();
         dialog.AnnounceOpened();
     }
 
-    private static void PushAddFolder(
-        SruiApp app, FileDialogs dialogs, IndexSubscriptions subscriptions)
+    private static void PushAddPath(
+        SruiApp app, FileDialogs dialogs, SettingDescriptor.PathList paths, Action refresh)
     {
         var dialog = app.OpenDialog();
-        _ = new Label(dialog, "Add folder to index");
+        _ = new Label(dialog, $"Add folder to {paths.Name}");
         var path = new EditBox(dialog, "Folder path");
         var browse = new Button(dialog, "Browse");
         var ok = new Button(dialog, "Add");
@@ -125,19 +339,13 @@ public static class SettingsProgram
 
         ok.Activated += () =>
         {
-            switch (subscriptions.Add(path.Text))
+            var (accepted, message) = paths.Add(path.Text);
+            if (accepted)
             {
-                case SubscriptionChange.Added:
-                    dialog.Close();
-                    app.Announce($"Added {path.Text}");
-                    break;
-                case SubscriptionChange.AlreadyListed:
-                    app.Announce("Already listed");
-                    break;
-                default:
-                    app.Announce("Not a valid folder path");
-                    break;
+                dialog.Close();
+                refresh();
             }
+            app.Announce(message);
         };
 
         app.SetPrimary(ok);
@@ -164,56 +372,6 @@ public static class SettingsProgram
             dialog, "Log",
             lines.Count > 0 ? lines : new[] { "The log is empty" });
         list.Focus();
-        dialog.AnnounceOpened();
-    }
-
-    /// <summary>The buffer sizes offered, matching what devices
-    /// typically grant.</summary>
-    private static readonly uint[] Periods = { 8, 16, 32, 64, 128, 256, 512, 1024 };
-
-    /// <summary>A buffer-size choice; the millisecond figure follows
-    /// the device sample rate captured at page open.</summary>
-    private sealed class PeriodItem(uint frames, uint sampleRate) : IListItem
-    {
-        public uint Frames { get; } = frames;
-
-        public string Text =>
-            $"{Frames} frames, {Frames * 1000.0 / sampleRate:0.#} milliseconds";
-    }
-
-    /// <summary>The audio page: the shared device's buffer size.
-    /// Changes apply live — the device rebuilds in place with every
-    /// open sound surviving — and persist. The device may align or
-    /// clamp the request, so a mismatched grant is spoken.</summary>
-    private static void PushAudio(ProgramContext context)
-    {
-        var app = context.App;
-        var host = context.Shell.Host;
-        var settings = context.Shell.Settings.Get(
-            AudioSettings.Key, AudioJsonContext.Default.AudioSettings);
-
-        var dialog = app.OpenDialog();
-        _ = new Label(dialog, "Audio");
-        var rate = host.Audio.SampleRate;
-        var buffer = new ListBox<PeriodItem>(
-            dialog, "Buffer size",
-            Periods.Select(p => new PeriodItem(p, rate)).ToList());
-        var index = Array.IndexOf(Periods, settings.PeriodFrames);
-        buffer.SelectedIndex = index >= 0
-            ? index
-            : Array.IndexOf(Periods, AudioSettings.DefaultPeriodFrames);
-
-        buffer.Changed += () =>
-        {
-            var requested = Periods[buffer.SelectedIndex];
-            host.AudioPeriodFrames = requested;
-            settings.PeriodFrames = requested;
-            var granted = host.AudioPeriodFrames;
-            if (granted != requested)
-                app.Announce($"Device granted {granted} frames.");
-        };
-
-        buffer.Focus();
         dialog.AnnounceOpened();
     }
 }

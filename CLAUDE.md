@@ -147,16 +147,25 @@ constructs one entry type per assembly — and it is bounded to that,
 touching no user data.
 
 The declaration hangs off the definition, not the instance —
-`Func<SettingsService, IReadOnlyList<SettingDescriptor>>`, so the
-program pulls its own typed document and returns descriptors bound to it
-with no UI and no running instance. It slots into the existing
-`Capability` hierarchy as a new derived record, which is the extension
-point `Core/Programs.cs` already describes.
+`Capability.DeclaresSettings(Func<Shell, IReadOnlyList<SettingDescriptor>>)`,
+so the program pulls its own typed document and returns descriptors
+bound to it with no UI and no running instance. The factory takes the
+shell rather than just the settings service because applying a setting
+may reach shell state — the buffer-size setter resizes the shared
+device through the host.
 
-Descriptor kinds map onto widgets SRUI already has: bool to a checkbox,
-ranged int to `Slider`, enum to `ListBox`, string to `EditBox`, path to
-the file dialog, shortcut to `ShortcutField`. Search matches name,
-description, and keywords across every program at once.
+The kinds are a closed set, switched over exhaustively by the renderer:
+`Toggle` (flips in place, no dialog), `Choice` (options produced at
+editor open, so labels may depend on live state the listing must not
+touch), `WholeNumber` (a slider), `Text`, and `PathList` — the shape of
+settings that are memberships with consequences rather than values,
+which is what the indexed-folder list is; its add and remove return
+outcomes to speak, and an optional poll runs while its editor is open.
+Setters return an announcement beyond the widget's echo, or null.
+Search matches name, keywords, and description, name outranking the
+hidden fields. Value-bearing kinds render their current value in the
+line, read live. Pages that are not settings (the indexing log) ride
+along as plain items the renderer adds locally.
 
 Keybindings stay out. The palette's bind dialog is contextual and better
 than a list; Settings may display bindings but does not own them.
@@ -327,12 +336,13 @@ one nothing covers.
 
 ## 4.9 Order
 
-1. Move the audio settings document into `Lightspeed.Core` (4.8).
-2. Per-program failure containment (4.5), while everything is still
-   compiled in and the behaviour is easy to test.
-3. The services object and the entry-point interface (4.3); move Home
-   and Settings onto it with no loader yet.
-4. Settings descriptors and the unified screen (4.4), still with
+1. Done. Move the audio settings document into `Lightspeed.Core` (4.8).
+2. Done. Per-program failure containment (4.5), while everything is
+   still compiled in and the behaviour is easy to test.
+3. Done. The services object and the entry-point interface (4.3) —
+   every program moved onto it, not just Home and Settings, so step 9
+   is purely moving assemblies.
+4. Done. Settings descriptors and the unified screen (4.4), still with
    everything compiled in.
 5. The shell-owned audio service (4.7), which MediaPlayer moves onto.
 6. Per-instance subscription scopes and exact teardown (4.7).

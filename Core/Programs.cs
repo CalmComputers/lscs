@@ -66,6 +66,16 @@ public abstract record Capability
     /// like any other streamed results.</summary>
     public sealed record ContributesStreamingSearch(
         Func<Shell, IStreamingSearchProvider> Factory) : Capability;
+
+    /// <summary>I have user-facing configuration, declared as
+    /// descriptors for the Settings screen to list, search, and edit —
+    /// with no instance of me running. The factory runs when the
+    /// screen builds; it takes the shell because applying a setting
+    /// may reach shell state (the audio page resizes the shared
+    /// device), and the descriptors it returns close over my own
+    /// settings document.</summary>
+    public sealed record DeclaresSettings(
+        Func<Shell, IReadOnlyList<SettingDescriptor>> Factory) : Capability;
 }
 
 /// <summary>

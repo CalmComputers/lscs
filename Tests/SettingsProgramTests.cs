@@ -37,37 +37,48 @@ public sealed class SettingsProgramTests : IDisposable
             Directory.Delete(_settingsDir, recursive: true);
     }
 
-    private ShellTestUi Open()
+    private ShellTestUi Open(params ProgramDefinition[] others)
     {
-        var ui = new ShellTestUi(SettingsProgram.Create(_subscriptions, _log));
+        var definitions = new List<ProgramDefinition>
+            { SettingsProgram.Create(_subscriptions, _log) };
+        definitions.AddRange(others);
+        var ui = new ShellTestUi(definitions.ToArray());
         ui.Shell.Spawn("Settings");
         ui.Drain();
         return ui;
     }
 
-    [Fact]
-    public void TheSectionsListIsTheRoot()
+    private void Type(ShellTestUi ui, string text)
     {
-        using var ui = Open();
-        ui.Input(InputKind.SpeakFocus);
-        Assert.Contains(ui.Spoken(), s => s.Contains("Sections") && s.Contains("Indexed folders"));
+        foreach (var c in text)
+            ui.Host.HandleInput(InputEvent.TypeChar(c));
     }
 
     [Fact]
-    public void FoldersPageAddsAndRemoves()
+    public void TheScreenIsOneSearchableList()
+    {
+        using var ui = Open();
+        ui.Input(InputKind.SpeakFocus);
+        // Settings' own declarations lead; the folder count renders in
+        // the line.
+        Assert.Contains(ui.Spoken(), s =>
+            s.Contains("Settings") && s.Contains("Indexed folders: 0"));
+    }
+
+    [Fact]
+    public void FoldersEditorAddsAndRemoves()
     {
         using var ui = Open();
         Assert.True(ui.Input(InputKind.Activate));
         Assert.Contains(ui.Spoken(), s => s.Contains("Indexed folders"));
 
-        // The page: Folders list, Add, Remove. Add opens the path
+        // The editor: folder list, Add, Remove. Add opens the path
         // prompt; typing a path and Enter (the dialog primary) lists
         // and indexes it.
         Assert.True(ui.Input(InputKind.NavigateNext)); // Add folder
         Assert.True(ui.Input(InputKind.Activate));
         ui.Drain();
-        foreach (var c in _root)
-            ui.Host.HandleInput(InputEvent.TypeChar(c));
+        Type(ui, _root);
         Assert.True(ui.Input(InputKind.Activate));
         Assert.Contains(ui.Spoken(), s => s.Contains($"Added {_root}"));
         Assert.Contains(_root, _subscriptions.Folders);
@@ -76,7 +87,7 @@ public sealed class SettingsProgramTests : IDisposable
             Thread.Sleep(10);
         Assert.True(_index.IsCovered(_root));
 
-        // The add dialog closed onto the Add button; the refreshed
+        // The add prompt closed onto the Add button; the refreshed
         // list is one step back, Remove one step forward.
         Assert.True(ui.Input(InputKind.NavigatePrev));
         ui.Drain();
@@ -90,19 +101,17 @@ public sealed class SettingsProgramTests : IDisposable
         Assert.False(_index.IsCovered(_root));
     }
 
+    // The buffer-size editor opens the real device (the millisecond
+    // labels need the live sample rate), so headless tests stop at the
+    // listing; the default itself is pinned below.
     [Fact]
-    public void TheSectionsIncludeAudio()
+    public void TheListIncludesBufferSize()
     {
         using var ui = Open();
-        ui.Input(InputKind.MoveDown); // Indexing log
-        ui.Input(InputKind.MoveDown); // Audio
-        var spoken = ui.Spoken();
-        Assert.Contains(spoken, s => s.Contains("Audio"));
+        ui.Input(InputKind.MoveDown);
+        Assert.Contains(ui.Spoken(), s => s.Contains("Buffer size"));
     }
 
-    // The audio page itself opens the real device (the millisecond
-    // labels need the live sample rate), so headless tests stop at the
-    // section; the default is pinned here instead.
     [Fact]
     public void TheBufferDefaultsToFiveHundredTwelveFrames()
     {
@@ -111,11 +120,12 @@ public sealed class SettingsProgramTests : IDisposable
     }
 
     [Fact]
-    public void TheLogPageReadsNewestFirst()
+    public void TheLogReadsNewestFirst()
     {
         _log.Append("older entry about indexing");
         _log.Append("newer entry about a refusal");
         using var ui = Open();
+        ui.Input(InputKind.MoveDown); // Buffer size
         ui.Input(InputKind.MoveDown); // Indexing log
         Assert.True(ui.Input(InputKind.Activate));
 
@@ -123,5 +133,74 @@ public sealed class SettingsProgramTests : IDisposable
         Assert.Contains(spoken, s => s.Contains("Indexing log"));
         // Newest first: the focused line is the refusal.
         Assert.Contains(spoken, s => s.Contains("newer entry about a refusal"));
+    }
+
+    /// <summary>A program with declared settings, standing in for any
+    /// external program: one toggle and one text value bound to plain
+    /// fields.</summary>
+    private sealed class FakeState
+    {
+        public bool Dark;
+        public string Greeting = "";
+    }
+
+    private static ProgramDefinition Declaring(FakeState state) => new()
+    {
+        Name = "Fake",
+        Capabilities = new Capability[]
+        {
+            new Capability.DeclaresSettings(_ => new SettingDescriptor[]
+            {
+                new SettingDescriptor.Toggle(
+                    "Dark mode", "Draws everything darkly.",
+                    Get: () => state.Dark,
+                    Set: value => { state.Dark = value; return null; })
+                {
+                    Keywords = new[] { "theme" },
+                },
+                new SettingDescriptor.Text(
+                    "Greeting", "What the fake program says on start.",
+                    Get: () => state.Greeting,
+                    Set: value => { state.Greeting = value; return null; }),
+            }),
+        },
+        Build = _ => { },
+    };
+
+    [Fact]
+    public void AnotherProgramsDeclarationsAppearAndItsToggleFlipsInPlace()
+    {
+        var state = new FakeState();
+        using var ui = Open(Declaring(state));
+
+        // Search reaches the keyword, not just the name.
+        Type(ui, "theme");
+        Assert.Contains(ui.Spoken(), s => s.Contains("Dark mode: off"));
+
+        Assert.True(ui.Input(InputKind.Activate));
+        var spoken = ui.Spoken(); // dispatch runs the posted activation
+        Assert.True(state.Dark);
+        Assert.Contains("On", spoken);
+
+        // The line re-renders from the live getter.
+        ui.Input(InputKind.SpeakFocus);
+        Assert.Contains(ui.Spoken(), s => s.Contains("Dark mode: on"));
+    }
+
+    [Fact]
+    public void ATextSettingEditsThroughItsDialog()
+    {
+        var state = new FakeState();
+        using var ui = Open(Declaring(state));
+
+        Type(ui, "greeting");
+        ui.Drain();
+        Assert.True(ui.Input(InputKind.Activate));
+        ui.Drain();
+        Type(ui, "hello");
+        Assert.True(ui.Input(InputKind.Activate)); // the dialog primary, Save
+        ui.Drain(); // dispatch runs the posted activation
+
+        Assert.Equal("hello", state.Greeting);
     }
 }
