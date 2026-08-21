@@ -48,7 +48,8 @@ Consumed as a `ProjectReference` to `c:\srui`, not as a package, because
 the two are co-developed and a project reference fails the build the
 moment a change in SRUI breaks this one. `samples/HelloSrui` over there
 is the package-consumption canary; Lightspeed does not need to be a
-second one. Revisit when SRUI is published to nuget.org.
+second one. Revisit when SRUI is published to nuget.org, or never, since
+SRUI and Lightspeed are effectively coded in lockstep.
 
 `Lightspeed/Lightspeed.csproj` copies four native DLLs out of
 `c:\srui\native\out`. Under a package reference those copies would be
@@ -234,9 +235,17 @@ and reaches into the assembly for delegates only when it needs to act.
 The subtlety worth stating plainly: a program reading shell state is
 free, but a program *subscribing* to shell state is not. `Warning +=`
 reads in the source as a reference from the program to the shell, and is
-a reference from the shell to the program at run time. Subscriptions are
-therefore collected in a per-instance scope that teardown drops, as a
-mechanism rather than a discipline each program has to remember.
+a reference from the shell to the program at run time. Therefore
+subscriptions are best avoided in factory code — prefer tick-style
+methods, or requests for static methods that run outside the context of
+an instance, such as notifications and search providers.
+
+The exception is a subscription to something that outlives the instance:
+the host, the index, `IndexSubscriptions`. Unhook it on a definite
+close. `Settings`' indexed-folders dialog is the pattern — subscribe,
+and drop it in `dialog.Closed` — and `context.Hosted.Closed` is the
+instance-level hook. Tickers need no such care: `App.StartTicker` is
+app-owned, so a ticker and its handlers die with the app.
 
 Audio is not the special case it looks like. `SoundEffect` in
 `Srui.Audio` is a pure data record hierarchy with no delegates, so an FX
@@ -247,7 +256,10 @@ torn down, and a restarting instance re-acquires the same objects from
 the service instead of rebuilding them. This is wanted independently —
 FX chains are not going to stay MediaPlayer-exclusive. The one rule that
 keeps it true: a program must never hand the audio service a delegate to
-run, or program code is back on the audio thread.
+run, or program code is back on the audio thread. Custom effects are not
+a good idea in managed code anyway — the GC and the absence of realtime
+guarantees, not raw speed — so this is a footgun we are unlikely to hit
+by accident.
 
 Most of the goal needs no unload at all. "The player restarts with its
 playlist and FX" is instance restart plus session restore, and
@@ -292,7 +304,8 @@ one nothing covers.
    Wikipedia first — the most self-contained program, and it takes no
    index.
 8. The `.lsi` format and the installer (4.6).
-9. The rest, one at a time. MediaPlayer last; it is the largest.
+9. The rest, one at a time. MediaPlayer first; it is the largest, so it
+   catches contract problems while only one program has been converted.
 10. Reload on top, once the boundary is already reference-clean.
 
 There is no external user yet, so the installer and the update flow can
@@ -304,16 +317,17 @@ the polish.
 Out-of-process programs over IPC were considered and set aside. SRUI is
 a retained tree with one host, one focus, and one speech stream, so an
 out-of-process program cannot own widgets; the honest versions are
-either a remote widget protocol, which puts a round-trip in front of
-every arrow key when speech latency is the product, or separate windows,
-which gives up the unified palette and task switching that are most of
-what the shell is.
+either a remote widget protocol, which is dangerous because it invites
+desync and disqualified because it puts a round-trip in front of every
+arrow key when speech latency is the product, or separate windows, which
+give up the unified palette and task switching that are most of what the
+shell is.
 
 WASM was considered on the same ground. Its boundary is in-process and
 cheap enough that a remote widget protocol would actually be viable on
-latency, unlike IPC — but it would mean every program written against a
-foreign ABI instead of against SRUI, which buys sandboxing of untrusted
-code when every program is first-party.
+latency, unlike naive IPC — but it would mean every program written
+against a foreign ABI instead of against SRUI, which buys sandboxing of
+untrusted code when every program is first-party.
 
 Where another language earns its place, the shape is a first-party C#
 program with a worker subprocess behind it. That needs no contract and
