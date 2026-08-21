@@ -17,7 +17,7 @@
     <ProjectReference Include="..\MediaPlayer\Lightspeed.MediaPlayer.csproj" />
     <ProjectReference Include="..\Settings\Lightspeed.Settings.csproj" />
     <ProjectReference Include="..\Wikipedia\Lightspeed.Wikipedia.csproj" />
-    <ProjectReference Include="..\..\srui\Srui.Net\Srui.Net.csproj" />
+    <ProjectReference Include="..\..\srui\Srui\Srui.csproj" />
   </ItemGroup>
 
   <!-- The local build counter: bumped on every Debug build (the

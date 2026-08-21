@@ -8,7 +8,7 @@
   </PropertyGroup>
 
   <ItemGroup>
-    <ProjectReference Include="..\..\srui\Srui.Net\Srui.Net.csproj" />
+    <ProjectReference Include="..\..\srui\Srui\Srui.csproj" />
   </ItemGroup>
 
   <ItemGroup>
