@@ -170,16 +170,45 @@ public sealed class SettingsService
     private readonly SettingsStore _store;
     private readonly Dictionary<string, Entry> _documents = new(StringComparer.Ordinal);
 
+    private Action<string>? _warning;
+
+    /// <summary>Warnings raised before anyone was listening. The entry
+    /// point reads documents to size the audio device and seed the
+    /// index before the shell exists, so a corrupt file at launch would
+    /// otherwise be preserved on disk and reported to no one. The
+    /// backlog replays to the first subscriber and is then done.</summary>
+    private readonly List<string> _backlog = new();
+
     /// <summary>Raised with a human-readable message when a load,
     /// serialization, or write goes wrong — the store's warnings plus
     /// this layer's own. Nothing here ever throws for I/O or data
-    /// problems.</summary>
-    public event Action<string>? Warning;
+    /// problems. Subscribing replays anything raised beforehand.</summary>
+    public event Action<string> Warning
+    {
+        add
+        {
+            _warning += value;
+            if (_backlog.Count == 0)
+                return;
+            foreach (var message in _backlog)
+                value(message);
+            _backlog.Clear();
+        }
+        remove => _warning -= value;
+    }
+
+    private void Warn(string message)
+    {
+        if (_warning is { } listeners)
+            listeners(message);
+        else
+            _backlog.Add(message);
+    }
 
     public SettingsService(SettingsStore store)
     {
         _store = store;
-        _store.Warning += message => Warning?.Invoke(message);
+        _store.Warning += Warn;
     }
 
     /// <summary>The shared document, loaded on first ask. Mutate it
@@ -221,8 +250,7 @@ public sealed class SettingsService
                 if (!entry.SerializeWarned)
                 {
                     entry.SerializeWarned = true;
-                    Warning?.Invoke(
-                        $"Could not serialize {name} settings; changes are not persisted.");
+                    Warn($"Could not serialize {name} settings; changes are not persisted.");
                 }
                 continue;
             }

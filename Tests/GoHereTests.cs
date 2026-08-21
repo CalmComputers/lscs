@@ -19,7 +19,7 @@ public sealed class GoHereTests
     public void PaletteListsGoHerePerOtherTaskAndSwitches()
     {
         using var ui = new ShellTestUi(Plain("Player"), Plain("Prog"));
-        var player = ui.Shell.Spawn("Player");
+        var player = ui.Shell.Spawn("Player")!;
         ui.Shell.Spawn("Prog");
         ui.Drain();
 
@@ -40,8 +40,8 @@ public sealed class GoHereTests
     public void ABoundGoHereJumpsFromAnywhere()
     {
         using var ui = new ShellTestUi(Plain("Player"), Plain("Prog"));
-        var player = ui.Shell.Spawn("Player");
-        var prog = ui.Shell.Spawn("Prog");
+        var player = ui.Shell.Spawn("Player")!;
+        var prog = ui.Shell.Spawn("Prog")!;
         ui.Drain();
         ui.Shell.Bindings.SetOverride(
             new CommandIdentity(CommandScope.Global, "Player", Shell.GoHereName),

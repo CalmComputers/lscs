@@ -33,7 +33,7 @@ public sealed class EditorProgramTests : IDisposable
     private HostedApp SpawnWith(ShellTestUi ui, string? file = null)
     {
         var hosted = ui.Shell.Spawn("Editor",
-            argument: file is null ? null : Path.Combine(_root, file));
+            argument: file is null ? null : Path.Combine(_root, file))!;
         ui.Drain();
         return hosted;
     }

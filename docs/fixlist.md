@@ -20,15 +20,7 @@ Editor claims `bat`, `cmd`, `ps1` (Editor/EditorProgram.cs:64-66); the router co
 
 `FileTransfer.CopyDirectory` (Files/FileClipboard.cs:67-78) and `AudioFiles.CollectAudioFiles` (MediaPlayer/PlaylistModel.cs:261-287) both recurse with no reparse-point guard; a directory-junction cycle hangs or overflows the stack. The index already guards exactly this (Files/FileIndexService.cs:867-871) — propagate the check to both walkers.
 
-## 1.5 Settings warnings lost at startup and exit
-
-`Shell` subscribes `Settings.Warning` at Core/Shell.cs:105, but the index settings read (Lightspeed/Program.cs:24) and audio settings read (39-41) run before the Shell exists, so a corrupt file at launch is preserved on disk but announced to no one. At the other end, the final `shell.SaveState()` (66) runs after the host closed, so a failed final write is silent and the changes are gone. Queue pre-shell warnings and announce them once the shell is up; run the final flush before the host tears down (or report failure through a message box as a last resort — silent loss is the one unacceptable outcome).
-
-## 1.6 Spawn has no containment around program factories
-
-`definition.Build(context)` at Core/Shell.cs:356 can throw with the instance already in `_instances` (340) and `_recentApps` (345), unwinding through the input path with half-registered state. Wrap it: on failure, unregister, announce ("ProgramName failed to start"), and keep the shell alive — matching the router's own "a bad handler must never take the shell down" rule (Core/FileRouting.cs:30).
-
-## 1.7 Filesystem search caps before ranking
+## 1.5 Filesystem search caps before ranking
 
 `FilesystemSearchProvider` scans at most `ScanCap = 5000` index hits in node order and ranks only those (Files/FilesystemSearchProvider.cs:13-14, 34-48; the index stops the sweep at the cap, Files/FileIndexService.cs:346). For a common substring on a large index, the globally best match may never be scored — the Rust version ranks the full hit set and is the behavior reference here. Fix without giving up responsiveness: rank while scanning into a bounded max-heap (keep the top 500 by score, never materialize the rest), or two-pass with the cap applied after scoring.
 

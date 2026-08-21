@@ -199,7 +199,7 @@ public sealed class CommandPaletteTests
     {
         var (definition, _) = TestProgram();
         using var ui = new ShellTestUi(definition);
-        var hosted = ui.Shell.Spawn("Prog");
+        var hosted = ui.Shell.Spawn("Prog")!;
         ui.Drain();
 
         hosted.App.ShowMessage("Busy now");
@@ -237,7 +237,7 @@ public sealed class CommandPaletteTests
         var (prog, _) = TestProgram();
         using var ui = new ShellTestUi(player, prog);
         ui.Shell.Spawn("Player");
-        var active = ui.Shell.Spawn("Prog");
+        var active = ui.Shell.Spawn("Prog")!;
         ui.Drain();
 
         Assert.True(ui.Combo(KeyCombo.CtrlShift(Key.Char('9'))));
@@ -254,7 +254,7 @@ public sealed class CommandPaletteTests
         var (prog, _) = TestProgram();
         using var ui = new ShellTestUi(player, prog);
         ui.Shell.Spawn("Player");
-        var active = ui.Shell.Spawn("Prog");
+        var active = ui.Shell.Spawn("Prog")!;
         ui.Drain();
 
         ui.Combo(KeyCombo.CtrlShift(Key.Char('p')));

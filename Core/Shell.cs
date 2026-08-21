@@ -105,8 +105,11 @@ public sealed class Shell
         Definitions = definitions;
         Settings = settings;
         // Settings trouble (a corrupt file, a failed write) should be
-        // heard, not swallowed — data loss here is unrecoverable.
-        Settings.Warning += message => Active?.App.Announce(message);
+        // heard, not swallowed — data loss here is unrecoverable. The
+        // service replays whatever it raised before this subscription,
+        // and Announce needs somewhere to land, so anything arriving
+        // before the first app waits for it.
+        Settings.Warning += Announce;
         Bindings = new CommandBindings(Settings);
         Opener = opener;
         Recency = RecencyService.FromSettings(
@@ -134,14 +137,38 @@ public sealed class Shell
         }
     }
 
+    /// <summary>Messages raised before any app existed to speak them.
+    /// Drained onto the first app the shell activates.</summary>
+    private readonly List<string> _pendingAnnouncements = new();
+
+    /// <summary>Speak on the active app, or hold it until one exists.
+    /// The shell's own voice: settings warnings at launch, and a
+    /// program that failed where the user was not looking.</summary>
+    public void Announce(string message)
+    {
+        if (Active is { } active)
+            active.App.Announce(message);
+        else
+            _pendingAnnouncements.Add(message);
+    }
+
+    private void DrainAnnouncements()
+    {
+        if (_pendingAnnouncements.Count == 0 || Active is not { } active)
+            return;
+        foreach (var message in _pendingAnnouncements)
+            active.App.Announce(message);
+        _pendingAnnouncements.Clear();
+    }
+
     /// <summary>The live Go Here command for a program, or null for
     /// names the shell does not register.</summary>
     internal Command? GoHereFor(string program) =>
         _goHere.TryGetValue(program, out var entry) ? entry.Command : null;
 
     /// <summary>Jump to the program's most recent instance, spawning
-    /// one when none runs.</summary>
-    public HostedApp GoTo(string name)
+    /// one when none runs. Null when that spawn failed.</summary>
+    public HostedApp? GoTo(string name)
     {
         foreach (var hosted in _recentApps)
             if (!hosted.IsClosed && DefinitionOf(hosted)?.Name is { } running
@@ -174,6 +201,11 @@ public sealed class Shell
         }
         foreach (var hosted in _instances.Keys.ToList())
             hosted.Close();
+        // The last flush happens here, not after the host has gone:
+        // close-time state (playback positions, last folders) has just
+        // been written by the closes above, and a failed final write
+        // still has an app to announce itself on.
+        SaveState();
         return true;
     }
 
@@ -313,8 +345,12 @@ public sealed class Shell
     /// follows the same rule as app switching: the default speaks the
     /// program's name, <see cref="SwitchAnnouncement.FocusOnly"/> is for
     /// activations where the user just picked the name from a list.
+    ///
+    /// Null when the program's factory threw: the failure is announced
+    /// and nothing is left registered. An unknown name is a caller bug
+    /// and still throws.
     /// </summary>
-    public HostedApp Spawn(
+    public HostedApp? Spawn(
         string name,
         object? argument = null,
         SwitchAnnouncement announcement = SwitchAnnouncement.NameAndFocus)
@@ -357,8 +393,25 @@ public sealed class Shell
             _instances.Remove(hosted);
             _recentApps.Remove(hosted);
         };
-        definition.Build(context);
+        try
+        {
+            definition.Build(context);
+        }
+        catch (Exception e)
+        {
+            // A program that throws while building must not take the
+            // shell with it, and must not leave a half-registered
+            // instance for the palette, Go Here, and the task list to
+            // find. Close unwinds the registration through the handlers
+            // above; the explicit removes cover a Closed that defers.
+            _instances.Remove(hosted);
+            _recentApps.Remove(hosted);
+            hosted.Close();
+            Announce($"{definition.Name} failed to start: {e.Message}");
+            return null;
+        }
         Host.Activate(hosted, announcement);
+        DrainAnnouncements();
         return hosted;
     }
 

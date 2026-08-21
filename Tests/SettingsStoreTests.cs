@@ -36,6 +36,28 @@ public sealed class SettingsStoreTests : IDisposable
     }
 
     [Fact]
+    public void WarningsRaisedBeforeAnyoneSubscribedReplayToTheFirstSubscriber()
+    {
+        // The entry point reads documents to size the audio device and
+        // seed the index before the shell exists to listen, so a
+        // corrupt file at launch must not be raised into nothing.
+        Directory.CreateDirectory(_dir);
+        File.WriteAllText(Path.Combine(_dir, "editor.json"), "{ not json");
+        var service = new SettingsService(new SettingsStore(_dir));
+        service.Get("editor", TestSettingsContext.Default.TestSettings);
+
+        var heard = new List<string>();
+        service.Warning += heard.Add;
+
+        Assert.Contains(heard, w => w.Contains("editor") && w.Contains("corrupt"));
+
+        // Replayed once, not on every later subscriber.
+        var second = new List<string>();
+        service.Warning += second.Add;
+        Assert.Empty(second);
+    }
+
+    [Fact]
     public void MissingFileLoadsDefaults()
     {
         var loaded = _store.Load("editor", TestSettingsContext.Default.TestSettings);

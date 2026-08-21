@@ -46,7 +46,7 @@ public sealed class ShellTests
     public void SpawnBuildsActivatesAndAnnounces()
     {
         using var ui = new ShellTestUi(Simple("Editor"));
-        var hosted = ui.Shell.Spawn("Editor");
+        var hosted = ui.Shell.Spawn("Editor")!;
 
         Assert.True(hosted.IsActive);
         Assert.Same(ui.Shell.DefinitionOf(hosted), ui.Shell.Definitions[0]);
@@ -66,8 +66,8 @@ public sealed class ShellTests
     public void EachSpawnOfAMultiInstanceProgramIsANewApp()
     {
         using var ui = new ShellTestUi(Simple("Editor"));
-        var first = ui.Shell.Spawn("Editor");
-        var second = ui.Shell.Spawn("Editor");
+        var first = ui.Shell.Spawn("Editor")!;
+        var second = ui.Shell.Spawn("Editor")!;
 
         Assert.NotSame(first, second);
         Assert.Equal(2, ui.Shell.InstancesOf("Editor").Count());
@@ -80,12 +80,12 @@ public sealed class ShellTests
         var definition = Simple("Player", singleInstance: true);
         using var ui = new ShellTestUi(definition, Simple("Editor"));
 
-        var first = ui.Shell.Spawn("Player");
+        var first = ui.Shell.Spawn("Player")!;
         first.MessageReceived += received.Add;
         ui.Shell.Spawn("Editor");
         ui.Drain();
 
-        var again = ui.Shell.Spawn("Player", argument: "some playlist");
+        var again = ui.Shell.Spawn("Player", argument: "some playlist")!;
         ui.Drain();
 
         Assert.Same(first, again);
@@ -98,7 +98,7 @@ public sealed class ShellTests
     public void ClosedInstancesLeaveTheRegistry()
     {
         using var ui = new ShellTestUi(Simple("Editor"));
-        var hosted = ui.Shell.Spawn("Editor");
+        var hosted = ui.Shell.Spawn("Editor")!;
         hosted.Close();
 
         Assert.Empty(ui.Shell.InstancesOf("Editor"));
@@ -173,8 +173,8 @@ public sealed class ShellTests
     public void CloseComboClosesTheActiveApp()
     {
         using var ui = new ShellTestUi(Simple("Home"), Simple("Editor"));
-        var home = ui.Shell.Spawn("Home");
-        var editor = ui.Shell.Spawn("Editor");
+        var home = ui.Shell.Spawn("Home")!;
+        var editor = ui.Shell.Spawn("Editor")!;
         ui.Drain();
 
         Assert.True(ui.Combo(KeyCombo.WithCtrl(Key.Char('w'))));
@@ -194,7 +194,7 @@ public sealed class ShellTests
             Build = context => _ = new ListBox(context.App, "Programs", Array.Empty<string>()),
         };
         using var ui = new ShellTestUi(home);
-        var hosted = ui.Shell.Spawn("Home");
+        var hosted = ui.Shell.Spawn("Home")!;
         ui.Drain();
 
         Assert.True(ui.Combo(KeyCombo.WithCtrl(Key.Char('w'))));
@@ -209,7 +209,7 @@ public sealed class ShellTests
     {
         using var ui = new ShellTestUi(Simple("Home", singleInstance: true), Simple("Editor"));
         ui.Shell.HomeProgram = "Home";
-        var home = ui.Shell.Spawn("Home");
+        var home = ui.Shell.Spawn("Home")!;
         ui.Shell.Spawn("Editor");
         ui.Drain();
 
@@ -217,6 +217,47 @@ public sealed class ShellTests
 
         Assert.True(home.IsActive);
         Assert.Single(ui.Shell.InstancesOf("Home"));
+    }
+
+    [Fact]
+    public void AProgramWhoseFactoryThrowsIsRefusedAndTheShellSurvives()
+    {
+        using var ui = new ShellTestUi(
+            Simple("Home"),
+            Simple("Bad", build: _ => throw new InvalidOperationException("no disk")));
+        ui.Shell.Spawn("Home");
+        ui.Drain();
+
+        Assert.Null(ui.Shell.Spawn("Bad"));
+
+        // Nothing half-registered for the palette, Go Here, or the task
+        // list to find, and the user is told where they still are.
+        Assert.Empty(ui.Shell.InstancesOf("Bad"));
+        Assert.Contains(ui.Spoken(), s => s.Contains("Bad failed to start"));
+        Assert.True(ui.Shell.InstancesOf("Home").Single().IsActive);
+    }
+
+    [Fact]
+    public void AFailedSpawnLeavesTheHostWithoutTheApp()
+    {
+        using var ui = new ShellTestUi(
+            Simple("Bad", build: _ => throw new InvalidOperationException("no disk")));
+
+        Assert.Null(ui.Shell.Spawn("Bad"));
+        Assert.DoesNotContain(ui.Host.Apps, hosted => !hosted.IsClosed);
+    }
+
+    [Fact]
+    public void WarningsRaisedBeforeAnyAppExistsAreHeldUntilOneDoes()
+    {
+        using var ui = new ShellTestUi(Simple("Home"));
+        // No app yet, so this has nowhere to land.
+        ui.Shell.Announce("The audio settings file was corrupt.");
+        Assert.Empty(ui.Spoken());
+
+        ui.Shell.Spawn("Home");
+
+        Assert.Contains("The audio settings file was corrupt.", ui.Spoken());
     }
 
     [Fact]

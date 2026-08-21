@@ -61,7 +61,7 @@ public sealed class HomeProgramTests
     public void EnterOnAResultSpawnsTeachesAndResets()
     {
         using var ui = HomeWith(Dummy("Editor"));
-        var home = ui.Shell.Spawn("Home");
+        var home = ui.Shell.Spawn("Home")!;
         ui.Drain();
 
         ui.Host.HandleInput(InputEvent.TypeChar('e'));
@@ -82,7 +82,7 @@ public sealed class HomeProgramTests
     public void TaughtPicksSurfaceFirstForTheirQuery()
     {
         using var ui = HomeWith(Dummy("Editor"), Dummy("Ed2"));
-        var home = ui.Shell.Spawn("Home");
+        var home = ui.Shell.Spawn("Home")!;
         ui.Drain();
 
         // Untaught, "Ed2" sorts first (equal scores, ordinal title
@@ -176,7 +176,7 @@ public sealed class HomeProgramTests
         // picked it from the dialog.
         ui.Shell.OpenWithChooser = (_, _) => ui.Shell.Spawn("Editor");
         ui.Shell.Recency.Touch(@"C:\notes.txt", false);
-        var home = ui.Shell.Spawn("Home");
+        var home = ui.Shell.Spawn("Home")!;
         ui.Drain();
 
         foreach (var c in "notes")
@@ -215,7 +215,7 @@ public sealed class HomeProgramTests
     {
         using var ui = HomeWith(Dummy("Editor"));
         ui.Shell.Recency.Touch(@"C:\notes.txt", false);
-        var home = ui.Shell.Spawn("Home");
+        var home = ui.Shell.Spawn("Home")!;
         ui.Drain();
         foreach (var c in "notes")
             ui.Host.HandleInput(InputEvent.TypeChar(c));
@@ -304,8 +304,8 @@ public sealed class HomeProgramTests
     public void ProgramsAndTasksListsSitBehindTheHub()
     {
         using var ui = HomeWith(Dummy("Editor"));
-        var home = ui.Shell.Spawn("Home");
-        var editor = ui.Shell.Spawn("Editor");
+        var home = ui.Shell.Spawn("Home")!;
+        var editor = ui.Shell.Spawn("Editor")!;
         ui.Host.Activate(home);
         ui.Drain();
 
@@ -485,8 +485,8 @@ public sealed class HomeProgramTests
     public void ClosedTasksLeaveTheList()
     {
         using var ui = HomeWith(Dummy("Editor"));
-        var home = ui.Shell.Spawn("Home");
-        var editor = ui.Shell.Spawn("Editor");
+        var home = ui.Shell.Spawn("Home")!;
+        var editor = ui.Shell.Spawn("Editor")!;
         editor.Close();
         ui.Host.Activate(home);
         ui.Drain();

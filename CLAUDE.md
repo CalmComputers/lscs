@@ -153,11 +153,20 @@ shell carrying on. This is the rule the router already states: a bad
 handler must never take the shell down.
 
 An announcement is heard once. The refusals also need somewhere to be
-read later, which is a Programs section in Settings listing what loaded,
-what did not, and why. That is the second reason Settings is internal.
+read later, so a startup that refused anything opens a dialog listing
+what did not load and why — an info box to begin with, growing the
+actions a refused program needs (uninstall, roll back to the previous
+version) as the installer arrives. That is the second reason Settings is
+internal: its Programs section is where the same list is read on demand
+rather than at launch.
 
-Related and already on the fixlist: item 1.6, program factories running
-without containment in `Spawn`.
+The dialog lands with the loader at step 7, which is the first thing
+that can refuse a program. Until then the machinery underneath it is
+built and in use: `Shell.Announce` holds anything raised before an app
+exists to speak it, and `SettingsService` replays warnings raised before
+anyone subscribed, so a corrupt document at launch is heard rather than
+lost. A failed spawn already unregisters, announces, and returns null
+rather than unwinding through the input path.
 
 ## 4.6 Packaging and installation
 

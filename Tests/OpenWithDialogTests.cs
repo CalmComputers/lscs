@@ -61,7 +61,7 @@ public sealed class OpenWithDialogTests
     {
         var (ui, _) = Setup();
         using var _ui = ui;
-        var hosted = ui.Shell.Spawn("Editor");
+        var hosted = ui.Shell.Spawn("Editor")!;
         ui.Drain();
 
         OpenWithDialog.Push(hosted.App, ui.Shell, @"C:\notes.txt", isDirectory: false);
@@ -84,7 +84,7 @@ public sealed class OpenWithDialogTests
         var (ui, opener) = Setup();
         using var _ui = ui;
         opener.Succeeds = false;
-        var hosted = ui.Shell.Spawn("Editor");
+        var hosted = ui.Shell.Spawn("Editor")!;
         ui.Drain();
 
         OpenWithDialog.Push(hosted.App, ui.Shell, @"C:\notes.txt", isDirectory: false);
@@ -108,7 +108,7 @@ public sealed class OpenWithDialogTests
     {
         var (ui, opener) = Setup();
         using var _ui = ui;
-        var hosted = ui.Shell.Spawn("Editor");
+        var hosted = ui.Shell.Spawn("Editor")!;
         ui.Drain();
 
         OpenWithDialog.Push(hosted.App, ui.Shell, @"C:\notes.txt", isDirectory: false);
@@ -125,7 +125,7 @@ public sealed class OpenWithDialogTests
     {
         var (ui, opener) = Setup();
         using var _ui = ui;
-        var hosted = ui.Shell.Spawn("Editor");
+        var hosted = ui.Shell.Spawn("Editor")!;
         ui.Drain();
 
         OpenWithDialog.Push(hosted.App, ui.Shell, @"C:\notes.txt", isDirectory: false);
@@ -146,7 +146,7 @@ public sealed class OpenWithDialogTests
     {
         var (ui, opener) = Setup();
         using var _ui = ui;
-        var hosted = ui.Shell.Spawn("Editor");
+        var hosted = ui.Shell.Spawn("Editor")!;
         ui.Drain();
 
         OpenWithDialog.Push(hosted.App, ui.Shell, @"C:\notes.txt", isDirectory: false);
@@ -176,7 +176,7 @@ public sealed class OpenWithDialogTests
     {
         var (ui, _) = Setup();
         using var _ui = ui;
-        var hosted = ui.Shell.Spawn("Editor");
+        var hosted = ui.Shell.Spawn("Editor")!;
         ui.Drain();
 
         OpenWithDialog.Push(hosted.App, ui.Shell, @"C:\notes.txt", isDirectory: false);
@@ -206,7 +206,7 @@ public sealed class OpenWithDialogTests
         };
         var opener = new HandlerOpener();
         using var ui = new ShellTestUi(opener, Editor, explorer);
-        var hosted = ui.Shell.Spawn("Editor");
+        var hosted = ui.Shell.Spawn("Editor")!;
         ui.Drain();
 
         OpenWithDialog.Push(hosted.App, ui.Shell, @"C:\Users", isDirectory: true);

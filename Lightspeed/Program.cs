@@ -60,7 +60,17 @@ shell.OpenWithChooser = (path, isDirectory) =>
         OpenWithDialog.Push(active.App, shell, path, isDirectory);
 };
 
-// Index announcements should be heard wherever the user is.
-shell.Spawn("Home").AnnouncesInBackground = true;
+// Index announcements should be heard wherever the user is. Home is
+// the one program whose failure is not survivable — there would be no
+// shell root to fall back to and nowhere to say so — so it is the one
+// spawn that refuses to carry on.
+if (shell.Spawn("Home") is not { } home)
+    throw new InvalidOperationException("Home failed to start; there is no shell without it.");
+home.AnnouncesInBackground = true;
+
 host.Run();
+// The guarded quit already flushed while the apps were alive. This
+// catches the paths that bypass it — a killed window, a host that
+// stops for its own reasons — where a silent failure is the best
+// available outcome because there is no longer anywhere to speak.
 shell.SaveState();

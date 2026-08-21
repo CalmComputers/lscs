@@ -470,7 +470,7 @@ public sealed class MediaPlayerTests : IDisposable
         // A second instance resumes it by name. Its "Playing …"
         // announcement was stashed during construction (the app was
         // not yet foreground) and flushes on the first tick.
-        var second = ui.Shell.Spawn(MediaPlayerProgram.ProgramName, argument: "My Mix");
+        var second = ui.Shell.Spawn(MediaPlayerProgram.ProgramName, argument: "My Mix")!;
         Player.OnTick();
         Assert.Contains(ui.Spoken(), s => s.Contains("Playing b.mp3"));
         Assert.EndsWith("b.mp3", _audio!.Loaded.Last());

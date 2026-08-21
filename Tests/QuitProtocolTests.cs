@@ -71,7 +71,7 @@ public sealed class QuitProtocolTests
         using var ui = new ShellTestUi(
             Guarded("Edit", dirty: () => true, () => closed++),
             Counting("Other", () => closed++));
-        var guarded = ui.Shell.Spawn("Edit");
+        var guarded = ui.Shell.Spawn("Edit")!;
         ui.Shell.Spawn("Other");
         ui.Drain();
 

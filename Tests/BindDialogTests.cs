@@ -238,8 +238,8 @@ public sealed class BindDialogTests
     {
         var (definition, counters) = Program();
         using var ui = new ShellTestUi(definition);
-        var first = ui.Shell.Spawn("Prog");
-        var second = ui.Shell.Spawn("Prog");
+        var first = ui.Shell.Spawn("Prog")!;
+        var second = ui.Shell.Spawn("Prog")!;
         ui.Drain();
 
         ui.Shell.Bindings.SetOverride(DoThing, new[] { KeyCombo.WithCtrl(Key.Char('g')) });
