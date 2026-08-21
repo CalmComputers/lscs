@@ -5,7 +5,29 @@
     <TargetFramework>net10.0</TargetFramework>
     <ImplicitUsings>enable</ImplicitUsings>
     <Nullable>enable</Nullable>
-    <PublishAot>true</PublishAot>
+  </PropertyGroup>
+
+  <!-- Deployment: self-contained, ahead-of-time compiled by ReadyToRun,
+       never trimmed. Self-contained because the runtime a user already
+       has is not a thing to bet on. ReadyToRun rather than Native AOT
+       because programs are to become separate assemblies loaded at
+       startup, and AOT has no JIT to run them with; R2R recovers most
+       of the cold start AOT was bought for and leaves the JIT in place.
+       Trimming is the part that is genuinely incompatible — the trimmer
+       cannot see a code path only a loaded assembly reaches — so it
+       stays off even though it is off by default.
+
+       win-x64 is pinned because SRUI is published for that target alone
+       and warns (SRUI0001) on any other. `dotnet publish Lightspeed`
+       therefore needs no arguments to be correct. -->
+  <PropertyGroup>
+    <RuntimeIdentifier>win-x64</RuntimeIdentifier>
+    <!-- Release only: SelfContained applies to build as well as publish,
+         and a Debug build has no use for a 104MB copy of the runtime
+         beside it. -->
+    <SelfContained Condition="'$(Configuration)' == 'Release'">true</SelfContained>
+    <PublishReadyToRun>true</PublishReadyToRun>
+    <PublishTrimmed>false</PublishTrimmed>
   </PropertyGroup>
 
   <ItemGroup>
