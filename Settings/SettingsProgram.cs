@@ -14,15 +14,13 @@ namespace Lightspeed.Settings;
 /// </summary>
 public static class SettingsProgram
 {
-    /// <summary>The audio settings document — the entry point reads it
-    /// at startup, before any program touches the device.</summary>
-    public const string AudioSettingsKey = "audio";
-
+    /// <summary>Settings declares no document of its own: every page
+    /// edits someone else's — the index's folder list, the shell's
+    /// audio settings — which is the whole job.</summary>
     public static ProgramDefinition Create(IndexSubscriptions subscriptions, IndexLog log) => new()
     {
         Name = "Settings",
         SingleInstance = true,
-        SettingsKey = AudioSettingsKey,
         Build = context => Build(
             context,
             new FileDialogs(context.App, subscriptions.Index, context.Shell.Bindings),
@@ -182,7 +180,8 @@ public static class SettingsProgram
     {
         var app = context.App;
         var host = context.Shell.Host;
-        var settings = context.Settings(AudioJsonContext.Default.AudioSettings);
+        var settings = context.Shell.Settings.Get(
+            AudioSettings.Key, AudioJsonContext.Default.AudioSettings);
 
         var dialog = app.OpenDialog();
         _ = new Label(dialog, "Audio");

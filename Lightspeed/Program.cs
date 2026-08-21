@@ -37,7 +37,7 @@ using var host = new MultiAppHost("Lightspeed");
 // anything touches audio so the device is born at the saved size
 // instead of reconfiguring mid-startup.
 host.AudioPeriodFrames = settings.Get(
-    SettingsProgram.AudioSettingsKey,
+    AudioSettings.Key,
     AudioJsonContext.Default.AudioSettings).PeriodFrames;
 
 var shell = new Shell(

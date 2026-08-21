@@ -73,10 +73,14 @@ public sealed class Shell
     private readonly Dictionary<string, (CommandSet Set, Command Command)> _goHere =
         new(StringComparer.Ordinal);
 
-    /// <summary>Settings-store documents the shell itself owns; a
-    /// program declaring one of these is a bug caught at startup.</summary>
+    /// <summary>Settings-store documents the shell and its services
+    /// own; a program declaring one of these is a bug caught at
+    /// startup. "index" belongs to IndexSubscriptions and "audio" to
+    /// the shared device — neither is declared by any program, so
+    /// without listing them here a program could quietly share one
+    /// instead of being refused.</summary>
     private static readonly string[] ReservedSettingsKeys =
-        { "recency", "learned", "routing", "bindings" };
+        { "recency", "learned", "routing", "bindings", AudioSettings.Key, "index" };
 
     public Shell(
         MultiAppHost host,

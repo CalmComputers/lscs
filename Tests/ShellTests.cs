@@ -25,11 +25,20 @@ public sealed class ShellTests
         Assert.Throws<ArgumentException>(() => new ShellTestUi(first, second));
     }
 
-    [Fact]
-    public void ReservedSettingsKeysAreRefusedAtConstruction()
+    // "audio" and "index" belong to the shared device and to
+    // IndexSubscriptions; neither is declared by a program, so only
+    // this list stops one quietly sharing the document.
+    [Theory]
+    [InlineData("recency")]
+    [InlineData("learned")]
+    [InlineData("routing")]
+    [InlineData("bindings")]
+    [InlineData("audio")]
+    [InlineData("index")]
+    public void ReservedSettingsKeysAreRefusedAtConstruction(string key)
     {
         var program = new ProgramDefinition
-            { Name = "A", SettingsKey = "recency", Build = _ => { } };
+            { Name = "A", SettingsKey = key, Build = _ => { } };
         Assert.Throws<ArgumentException>(() => new ShellTestUi(program));
     }
 
