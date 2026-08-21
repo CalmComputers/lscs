@@ -2,6 +2,8 @@ using Lightspeed.Core;
 using Lightspeed.Files;
 using Srui;
 
+[assembly: ProgramAssembly(typeof(Lightspeed.Settings.SettingsEntry))]
+
 namespace Lightspeed.Settings;
 
 /// <summary>
@@ -12,6 +14,13 @@ namespace Lightspeed.Settings;
 /// size). Future settings domains slot in as new sections without
 /// changing the navigation.
 /// </summary>
+public sealed class SettingsEntry : IProgramEntry
+{
+    /// <inheritdoc/>
+    public IEnumerable<ProgramDefinition> Programs(ProgramServices services) =>
+        new[] { SettingsProgram.Create(services.Subscriptions, services.IndexLog) };
+}
+
 public static class SettingsProgram
 {
     /// <summary>Settings declares no document of its own: every page

@@ -1,6 +1,8 @@
 using Lightspeed.Core;
 using Srui;
 
+[assembly: ProgramAssembly(typeof(Lightspeed.Wikipedia.WikipediaEntry))]
+
 namespace Lightspeed.Wikipedia;
 
 /// <summary>A launch argument naming a page: which wiki, which title.
@@ -38,6 +40,13 @@ internal sealed class ArticleBox : EditBox
 /// that page. Fetches run on worker threads and land through the
 /// instance's ticker.
 /// </summary>
+public sealed class WikipediaEntry : IProgramEntry
+{
+    /// <inheritdoc/>
+    public IEnumerable<ProgramDefinition> Programs(ProgramServices services) =>
+        new[] { WikipediaProgram.Create() };
+}
+
 public static class WikipediaProgram
 {
     public const string ProgramName = "Wick";

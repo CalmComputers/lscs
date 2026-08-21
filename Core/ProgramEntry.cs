@@ -1,0 +1,73 @@
+namespace Lightspeed.Core;
+
+/// <summary>
+/// The shell services every program may ask for, handed to a program
+/// assembly's entry point. What belongs here is what the shell owns and
+/// keeps for the process: the index, the user's subscription to it, its
+/// log, and the settings layer. A dependency one program owns — the
+/// Wikipedia reader's API client, and whatever the next program invents
+/// — stays in that program's own factory; a shell-wide type with a slot
+/// per program is the shape to avoid.
+/// </summary>
+public sealed class ProgramServices
+{
+    public required FileIndexService Index { get; init; }
+    public required IndexSubscriptions Subscriptions { get; init; }
+    public required IndexLog IndexLog { get; init; }
+    public required SettingsService Settings { get; init; }
+}
+
+/// <summary>
+/// What a program assembly exposes: one type with a parameterless
+/// constructor, named by <see cref="ProgramAssemblyAttribute"/>, whose
+/// <see cref="Programs"/> returns the definitions it contributes.
+///
+/// Programs compiled into the executable implement this too. One path,
+/// or the path only loaded programs take will rot.
+///
+/// Tests do not come through here — they build a
+/// <see cref="ProgramDefinition"/> from a program's own factory and hand
+/// it to the harness, which keeps a program's tests independent of
+/// whether that program is currently internal or loaded. The discovery
+/// path gets a test of its own.
+/// </summary>
+public interface IProgramEntry
+{
+    /// <summary>The definitions this assembly contributes. Called once
+    /// at startup. Throwing refuses this assembly and no other.</summary>
+    IEnumerable<ProgramDefinition> Programs(ProgramServices services);
+}
+
+/// <summary>
+/// Marks an assembly as carrying Lightspeed programs and names the
+/// <see cref="IProgramEntry"/> to build. Applied once per assembly, so
+/// the loader reads one attribute rather than scanning every type.
+///
+/// <see cref="ContractVersion"/> is the shape of
+/// <see cref="ProgramDefinition"/>, <see cref="Capability"/>, and
+/// <see cref="Shell"/> that the assembly was compiled against. Programs
+/// are first-party and rebuilt together, so this is not a compatibility
+/// scheme; it exists because the feature's whole point is that a user
+/// can end up holding one stale assembly beside five current ones, and
+/// a mismatch should be a refusal naming the program rather than a
+/// TypeLoadException at first use.
+/// </summary>
+[AttributeUsage(AttributeTargets.Assembly, AllowMultiple = false)]
+public sealed class ProgramAssemblyAttribute : Attribute
+{
+    /// <summary>The current contract shape. Bump it when a change to
+    /// the program-facing surface would break an assembly compiled
+    /// against the previous one.</summary>
+    public const int CurrentContractVersion = 1;
+
+    public ProgramAssemblyAttribute(Type entry) => Entry = entry;
+
+    /// <summary>The <see cref="IProgramEntry"/> implementation, which
+    /// must have a parameterless constructor.</summary>
+    public Type Entry { get; }
+
+    /// <summary>Defaults to the version the assembly compiled against,
+    /// which is the answer that stays correct without being
+    /// maintained.</summary>
+    public int ContractVersion { get; init; } = CurrentContractVersion;
+}

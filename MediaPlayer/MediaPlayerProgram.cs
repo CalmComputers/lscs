@@ -3,6 +3,8 @@ using Lightspeed.Files;
 using Srui;
 using Srui.Audio;
 
+[assembly: ProgramAssembly(typeof(Lightspeed.MediaPlayer.MediaPlayerEntry))]
+
 namespace Lightspeed.MediaPlayer;
 
 /// <summary>
@@ -10,6 +12,13 @@ namespace Lightspeed.MediaPlayer;
 /// specified by docs/media-player-spec.md (transcribed from the Rust
 /// implementation); announcement strings there are exact.
 /// </summary>
+public sealed class MediaPlayerEntry : IProgramEntry
+{
+    /// <inheritdoc/>
+    public IEnumerable<ProgramDefinition> Programs(ProgramServices services) =>
+        new[] { MediaPlayerProgram.Create(services.Index) };
+}
+
 public static class MediaPlayerProgram
 {
     public const string ProgramName = "Media Player";

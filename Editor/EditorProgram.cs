@@ -3,6 +3,8 @@ using Lightspeed.Core;
 using Lightspeed.Files;
 using Srui;
 
+[assembly: ProgramAssembly(typeof(Lightspeed.Editor.EditorEntry))]
+
 namespace Lightspeed.Editor;
 
 public sealed class EditorSettings
@@ -52,6 +54,13 @@ internal sealed class EditorBox : EditBox, ICommandOwner
 /// the close behind a save/discard/cancel dialog. The task renames
 /// itself after its document ("*name, Editor" while dirty).
 /// </summary>
+public sealed class EditorEntry : IProgramEntry
+{
+    /// <inheritdoc/>
+    public IEnumerable<ProgramDefinition> Programs(ProgramServices services) =>
+        new[] { EditorProgram.Create(services.Index) };
+}
+
 public static class EditorProgram
 {
     public static ProgramDefinition Create(FileIndexService index) => new()

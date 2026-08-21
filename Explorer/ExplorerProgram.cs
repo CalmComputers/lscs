@@ -3,6 +3,8 @@ using Lightspeed.Core;
 using Lightspeed.Files;
 using Srui;
 
+[assembly: ProgramAssembly(typeof(Lightspeed.Explorer.ExplorerEntry))]
+
 namespace Lightspeed.Explorer;
 
 public sealed class ExplorerSettings
@@ -23,6 +25,13 @@ public sealed partial class ExplorerJsonContext : JsonSerializerContext
 /// the chooser. The last folder persists, and a launch argument naming
 /// a directory wins over it.
 /// </summary>
+public sealed class ExplorerEntry : IProgramEntry
+{
+    /// <inheritdoc/>
+    public IEnumerable<ProgramDefinition> Programs(ProgramServices services) =>
+        new[] { ExplorerProgram.Create(services.Index) };
+}
+
 public static class ExplorerProgram
 {
     public static ProgramDefinition Create(FileIndexService index) => new()

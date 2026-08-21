@@ -40,17 +40,30 @@ host.AudioPeriodFrames = settings.Get(
     AudioSettings.Key,
     AudioJsonContext.Default.AudioSettings).PeriodFrames;
 
+// What every program may ask the shell for. Compiled-in programs come
+// through the same entry points loaded ones will, so there is one path
+// rather than two, and step 7 replaces this list with discovery without
+// touching a program.
+var services = new ProgramServices
+{
+    Index = index,
+    Subscriptions = subscriptions,
+    IndexLog = log,
+    Settings = settings,
+};
+IProgramEntry[] entries =
+{
+    new HomeEntry(),
+    new ExplorerEntry(),
+    new EditorEntry(),
+    new MediaPlayerEntry(),
+    new SettingsEntry(),
+    new WikipediaEntry(),
+};
+
 var shell = new Shell(
     host,
-    new[]
-    {
-        HomeProgram.Create(index),
-        ExplorerProgram.Create(index),
-        EditorProgram.Create(index),
-        MediaPlayerProgram.Create(index),
-        SettingsProgram.Create(subscriptions, log),
-        WikipediaProgram.Create(),
-    },
+    entries.SelectMany(entry => entry.Programs(services)).ToList(),
     settings,
     new WindowsFileOpener());
 shell.HomeProgram = "Home";

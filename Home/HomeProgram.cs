@@ -2,6 +2,8 @@ using Lightspeed.Core;
 using Lightspeed.Files;
 using Srui;
 
+[assembly: ProgramAssembly(typeof(Lightspeed.Home.HomeEntry))]
+
 namespace Lightspeed.Home;
 
 /// <summary>
@@ -12,6 +14,13 @@ namespace Lightspeed.Home;
 /// teaches the query so the same ask surfaces it first next time. The
 /// programs and tasks lists behind it are the browsable fallbacks.
 /// </summary>
+public sealed class HomeEntry : IProgramEntry
+{
+    /// <inheritdoc/>
+    public IEnumerable<ProgramDefinition> Programs(ProgramServices services) =>
+        new[] { HomeProgram.Create(services.Index) };
+}
+
 public static class HomeProgram
 {
     /// <summary>Home's registration. The index feeds filesystem search

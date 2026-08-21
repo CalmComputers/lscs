@@ -13,11 +13,12 @@ almost entirely product code; the platform layer lives there.
 
 - `c:\lscs\Lightspeed` — the entry point. Services, the program
   registry, one `MultiAppHost`.
-- `c:\lscs\Core` — the shell, the program contract, commands and
-  bindings, the palette, search, settings, file routing.
-- `c:\lscs\Files` — the filesystem layer: the index and its
-  subscriptions, `DirectoryPane`, the file dialogs, shell interop.
-  A library, not a program.
+- `c:\lscs\Core` — the shell and its services: the program contract,
+  commands and bindings, the palette, search, settings, file routing,
+  and the index with its subscriptions and log.
+- `c:\lscs\Files` — the filesystem UI above the shell: `DirectoryPane`,
+  the file dialogs, Open With, the clipboard, shell interop, and the
+  filesystem search provider. A library, not a program.
 - `c:\lscs\Home` — the launcher and task switcher. The shell root.
 - `c:\lscs\Explorer` — the file browser. A thin wrapper over
   `DirectoryPane`.
@@ -32,9 +33,9 @@ almost entirely product code; the platform layer lives there.
 # 2. Build, Test, Publish
 
 - `dotnet build Lightspeed.slnx`
-- `dotnet test Lightspeed.slnx` — 266 tests, all headless, no window and
-  no native binaries involved. Runs in about two seconds; there is no
-  reason not to run it.
+- `dotnet test Lightspeed.slnx` — the whole suite, headless, no window
+  and no native binaries involved. Runs in about two seconds; there is
+  no reason not to run it.
 - `dotnet publish Lightspeed` — self-contained, ReadyToRun, win-x64,
   never trimmed. Needs no arguments; see the comment in
   `Lightspeed/Lightspeed.csproj` for why each property is set.
@@ -95,11 +96,17 @@ itself.
 
 ## 4.3 The contract
 
-An assembly-level attribute names an entry type, so the loader does not
-scan every type in every assembly. The entry type returns
-`IEnumerable<ProgramDefinition>` given a services object carrying what
-the current factories take between them: `FileIndexService`,
-`IndexSubscriptions`, `IndexLog`, and `SettingsService`.
+`[assembly: ProgramAssembly(typeof(SomeEntry))]` names an
+`IProgramEntry`, so the loader reads one attribute rather than scanning
+every type. The entry returns `IEnumerable<ProgramDefinition>` given a
+`ProgramServices` carrying what the shell owns and keeps for the
+process: `FileIndexService`, `IndexSubscriptions`, `IndexLog`, and
+`SettingsService`. The entry type needs a parameterless constructor,
+because the loader builds it.
+
+The attribute also carries `ContractVersion`, defaulting to the constant
+the assembly compiled against — the answer that stays correct without
+being maintained.
 
 Home and Settings go through the same interface. One path, or the path
 only external programs take will rot.
@@ -132,8 +139,12 @@ keywords, and a typed getter and setter pair — not as a schema:
 
 Descriptors keep the typed settings class and its source-generated JSON
 context intact, and require no reflection, which a schema-driven UI
-editing fields by name would. There is currently not one `GetType()` or
-`Activator.CreateInstance` in this codebase; keep it that way.
+editing fields by name would. Reading and writing user data stays
+reflection-free: no `GetType()` on a settings document, no serializer
+that discovers properties at run time. Discovery is the one place
+reflection is correct — the loader reads an assembly attribute and
+constructs one entry type per assembly — and it is bounded to that,
+touching no user data.
 
 The declaration hangs off the definition, not the instance —
 `Func<SettingsService, IReadOnlyList<SettingDescriptor>>`, so the
