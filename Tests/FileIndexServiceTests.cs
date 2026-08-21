@@ -1,3 +1,4 @@
+using Lightspeed.Core;
 using Lightspeed.Files;
 using Xunit;
 

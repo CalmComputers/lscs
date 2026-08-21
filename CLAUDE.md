@@ -104,6 +104,15 @@ the current factories take between them: `FileIndexService`,
 Home and Settings go through the same interface. One path, or the path
 only external programs take will rot.
 
+The services object carries what the shell owns and any program may ask
+for. A dependency one program owns — Wikipedia's `IWikiApi`, and
+whatever the next program invents — stays in that program's own factory
+and never appears here; a shell-wide type with a slot per program is the
+shape to avoid. Tests reach factories directly rather than through
+discovery, which is also why the loader needs a test of its own (4.8):
+it keeps a program's tests independent of whether that program is
+currently internal or external, so converting one churns no tests.
+
 Programs are all first-party, so `Lightspeed.Core` does not need a
 carefully evolved binary contract — everything is rebuilt together when
 it changes. It does need a cheap version stamp checked at load, because
@@ -237,9 +246,16 @@ garbage the moment it is torn down — so it may reference the shell and
 its services directly, and should, rather than reaching through handles
 and identifiers to satisfy a constraint that does not apply to it. The
 factory is what the shell holds for the process's whole life, so it is
-the factory whose references pin an assembly. Prefer a long-lived
-registry that holds *data* — name, key, settings key, capabilities —
-and reaches into the assembly for delegates only when it needs to act.
+the factory whose references pin an assembly.
+
+That is not an argument for splitting `ProgramDefinition` into data plus
+a delegate source. A shell able to spawn any program at any moment must
+hold something that can produce its `Build`, and that something lives in
+the assembly, so the assembly is pinned during normal operation either
+way; what unpins it is dropping the registration, which teardown does
+already. The split's real payoff is listing a program without loading
+it, which is the lazy-loading escape hatch in 4.6 — deferred until
+startup is measured, and not to be foreclosed.
 
 The subtlety worth stating plainly: a program reading shell state is
 free, but a program *subscribing* to shell state is not. `Warning +=`

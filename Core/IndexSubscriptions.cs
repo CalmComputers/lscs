@@ -1,7 +1,6 @@
 using System.Text.Json.Serialization;
-using Lightspeed.Core;
 
-namespace Lightspeed.Files;
+namespace Lightspeed.Core;
 
 public sealed class IndexSettings
 {

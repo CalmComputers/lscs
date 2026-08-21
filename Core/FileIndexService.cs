@@ -1,6 +1,6 @@
 using System.Collections.Concurrent;
 
-namespace Lightspeed.Files;
+namespace Lightspeed.Core;
 
 /// <summary>What the index knows about a path. Unknown means the index
 /// cannot answer (the path is outside enumerated coverage) —

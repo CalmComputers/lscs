@@ -1,4 +1,4 @@
-namespace Lightspeed.Files;
+namespace Lightspeed.Core;
 
 /// <summary>
 /// The indexing log: a capped append file recording what the index
