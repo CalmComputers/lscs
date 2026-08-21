@@ -101,15 +101,30 @@ public sealed class SettingsProgramTests : IDisposable
         Assert.False(_index.IsCovered(_root));
     }
 
-    // The buffer-size editor opens the real device (the millisecond
-    // labels need the live sample rate), so headless tests stop at the
-    // listing; the default itself is pinned below.
     [Fact]
     public void TheListIncludesBufferSize()
     {
         using var ui = Open();
         ui.Input(InputKind.MoveDown);
         Assert.Contains(ui.Spoken(), s => s.Contains("Buffer size"));
+    }
+
+    /// <summary>The editor labels its sizes in milliseconds at the live
+    /// sample rate, and picking one goes to the shell's audio service —
+    /// Settings itself neither holds the device nor writes the
+    /// document.</summary>
+    [Fact]
+    public void TheBufferEditorSizesTheDeviceThroughTheAudioService()
+    {
+        using var ui = Open();
+        ui.Input(InputKind.MoveDown);
+        Assert.True(ui.Input(InputKind.Activate));
+        // 48 kHz, so 512 frames reads as 10.7 milliseconds.
+        Assert.Contains(ui.Spoken(), s => s.Contains("512 frames, 10.7 milliseconds"));
+
+        ui.Input(InputKind.MoveUp); // 256 frames
+        ui.Drain();
+        Assert.Equal(256u, ui.Audio.PeriodFrames);
     }
 
     [Fact]

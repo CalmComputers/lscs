@@ -173,6 +173,14 @@ public sealed class ProgramContext
     /// bindings dispatch after the app's widgets decline the input.</summary>
     public required CommandSet AppCommands { get; init; }
 
+    /// <summary>A live sound on this program's bus, from the shell's
+    /// audio service. Dispose it when the instance closes; the shell
+    /// reclaims whatever is left when the program's last instance
+    /// goes. Programs do not name themselves to the service — the
+    /// owner is the definition, so the key the shell releases and the
+    /// key the program opened under cannot drift apart.</summary>
+    public IAudioChannel OpenAudioChannel() => Shell.Audio.OpenChannel(Definition.Name);
+
     /// <summary>Consulted before the shell closes the instance. Return
     /// true to allow the close; return false after taking over — an
     /// editor with unsaved changes pushes its save/discard/cancel

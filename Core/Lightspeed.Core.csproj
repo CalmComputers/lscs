@@ -8,6 +8,7 @@
 
   <ItemGroup>
     <ProjectReference Include="..\..\srui\Srui\Srui.csproj" />
+    <ProjectReference Include="..\..\srui\Srui.Audio\Srui.Audio.csproj" />
   </ItemGroup>
 
   <ItemGroup>

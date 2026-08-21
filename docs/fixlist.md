@@ -80,7 +80,7 @@ Program names are wire format in four persistent stores: binding owners (Core/Co
 
 ## 6.2 MediaPlayer global test seams
 
-`AudioFactoryForTest` and `ProbeForTest` are internal mutable statics (MediaPlayer/MediaPlayerProgram.cs:112-114), forcing `DisableParallelization` on the whole media suite (Tests/MediaPlayerTests.cs:11-12). Move them onto the definition or context so tests parallelize.
+`ProbeForTest` and `CreatedForTest` are internal mutable statics (MediaPlayer/MediaPlayerProgram.cs), forcing `DisableParallelization` on the whole media suite (Tests/MediaPlayerTests.cs:11-12). Move them onto the definition or context so tests parallelize. The audio surface is no longer among them — it comes from the shell's audio service, which the harness substitutes per-shell.
 
 ## 6.3 Extract the timeline from PlayerInstance
 

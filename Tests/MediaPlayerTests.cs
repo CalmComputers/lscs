@@ -2,6 +2,7 @@ using Lightspeed.Core;
 using Lightspeed.Files;
 using Lightspeed.MediaPlayer;
 using Srui;
+using Srui.Audio;
 using Xunit;
 
 namespace Lightspeed.Tests;
@@ -15,22 +16,22 @@ public sealed class MediaPlayerTests : IDisposable
     private readonly string _root;
     private FileIndexService? _index;
     private readonly Dictionary<string, ulong> _durations = new(StringComparer.OrdinalIgnoreCase);
-    private FakeAudio? _audio;
+    private ShellTestUi? _ui;
+    private PlayerInstance? _player;
 
     public MediaPlayerTests()
     {
         _root = Path.Combine(Path.GetTempPath(), "lightspeed-mp-" + Guid.NewGuid().ToString("N"));
         Directory.CreateDirectory(_root);
-        PlayerInstance.AudioFactoryForTest = _ => _audio = new FakeAudio();
+        PlayerInstance.CreatedForTest = player => _player = player;
         PlayerInstance.ProbeForTest = path =>
             _durations.TryGetValue(path, out var ms) ? ms : 0;
     }
 
     public void Dispose()
     {
-        PlayerInstance.AudioFactoryForTest = null;
+        PlayerInstance.CreatedForTest = null;
         PlayerInstance.ProbeForTest = null;
-        PlayerInstance.LastCreatedForTest = null;
         _index?.Dispose();
         Directory.Delete(_root, recursive: true);
     }
@@ -52,50 +53,14 @@ public sealed class MediaPlayerTests : IDisposable
     {
         _index = new FileIndexService(new[] { _root });
         _index.Start();
-        return new ShellTestUi(MediaPlayerProgram.Create(_index));
+        return _ui = new ShellTestUi(MediaPlayerProgram.Create(_index));
     }
 
-    private PlayerInstance Player => PlayerInstance.LastCreatedForTest!;
+    private PlayerInstance Player => _player!;
 
-    private sealed class FakeAudio : IPlayerAudio
-    {
-        public List<string> Loaded { get; } = new();
-        public List<string> Calls { get; } = new();
-        public List<IReadOnlyList<FxDef>> Chains { get; } = new();
-        public int Volume { get; private set; } = -1;
-        public bool IsLoaded { get; private set; }
-        public bool AtEnd { get; set; }
-        public ulong PositionMs { get; set; }
-        public bool PhononAvailable => false;
-        public bool FailNextLoad { get; set; }
-
-        public void Load(string path)
-        {
-            if (FailNextLoad)
-            {
-                FailNextLoad = false;
-                throw new Srui.Audio.AudioException("fake load failure");
-            }
-            Loaded.Add(path);
-            IsLoaded = true;
-            AtEnd = false;
-            PositionMs = 0;
-        }
-
-        public void Play() => Calls.Add("play");
-
-        public void Pause() => Calls.Add("pause");
-
-        public void Stop() => Calls.Add("stop");
-
-        public void SetVolume(int volume) => Volume = volume;
-
-        public void ApplyFxChain(IReadOnlyList<FxDef> chain) => Chains.Add(chain.ToList());
-
-        public void Dispose()
-        {
-        }
-    }
+    /// <summary>The channel the player opened on the shell's fake audio
+    /// service, or null when it never opened one.</summary>
+    private FakeAudioChannel? Audio => _ui?.Audio.Channel;
 
     // ── Loading ──
 
@@ -108,8 +73,8 @@ public sealed class MediaPlayerTests : IDisposable
         ui.Shell.Spawn(MediaPlayerProgram.ProgramName, argument: _root);
         ui.Drain();
 
-        Assert.Equal(Path.Combine(_root, "a.mp3"), _audio!.Loaded.Single());
-        Assert.Contains("play", _audio.Calls);
+        Assert.Equal(Path.Combine(_root, "a.mp3"), Audio!.Loaded.Single());
+        Assert.Contains("play", Audio.Calls);
         Assert.Equal("a.mp3, Media Player", ui.Host.Apps[0].Name);
     }
 
@@ -122,7 +87,7 @@ public sealed class MediaPlayerTests : IDisposable
         ui.Shell.Spawn(MediaPlayerProgram.ProgramName, argument: path);
         var heard = TickUntilHeard(ui, "0 bytes");
         Assert.Contains(heard, s => s.Contains("empty.mp3 is 0 bytes"));
-        Assert.Null(_audio);
+        Assert.Null(Audio);
     }
 
     [Fact]
@@ -138,7 +103,7 @@ public sealed class MediaPlayerTests : IDisposable
         ui.Shell.Spawn(MediaPlayerProgram.ProgramName, argument: m3u);
         ui.Drain();
 
-        Assert.Equal(real, _audio!.Loaded.Single());
+        Assert.Equal(real, Audio!.Loaded.Single());
         // The playlist id is the file stem — a name, not a path, so it
         // persists in the playlist store.
         Player.SavePosition();
@@ -191,10 +156,10 @@ public sealed class MediaPlayerTests : IDisposable
 
         ui.Combo(KeyCombo.CtrlShift(Key.Char('x')));
         Assert.Contains("Stopped", ui.Spoken());
-        Assert.Contains("stop", _audio!.Calls);
+        Assert.Contains("stop", Audio!.Calls);
 
         ui.Combo(KeyCombo.WithCtrl(Key.Char('p')));
-        Assert.Equal(2, _audio.Loaded.Count); // reloaded, not resumed
+        Assert.Equal(2, Audio.Loaded.Count); // reloaded, not resumed
         Assert.Contains("Playing tune.mp3", ui.Spoken());
     }
 
@@ -225,11 +190,11 @@ public sealed class MediaPlayerTests : IDisposable
 
         ui.Combo(KeyCombo.CtrlShift(Key.Up));
         Assert.Contains("60%", ui.Spoken());
-        Assert.Equal(60, _audio!.Volume);
+        Assert.Equal(60, Audio!.VolumePercent);
         for (var i = 0; i < 6; i++)
             ui.Combo(KeyCombo.CtrlShift(Key.Up));
         Assert.Contains("100%", ui.Spoken());
-        Assert.Equal(100, _audio.Volume);
+        Assert.Equal(100, Audio.VolumePercent);
     }
 
     // ── Auto-advance ──
@@ -243,15 +208,15 @@ public sealed class MediaPlayerTests : IDisposable
         ui.Shell.Spawn(MediaPlayerProgram.ProgramName, argument: _root);
         ui.Drain();
 
-        _audio!.AtEnd = true;
+        Audio!.AtEnd = true;
         Player.OnTick();
         Assert.Contains("Now playing b.mp3", ui.Spoken());
-        Assert.Equal(2, _audio.Loaded.Count);
+        Assert.Equal(2, Audio.Loaded.Count);
 
-        _audio.AtEnd = true;
+        Audio.AtEnd = true;
         Player.OnTick();
         Assert.Contains("End of playlist", ui.Spoken());
-        Assert.Contains("pause", _audio.Calls);
+        Assert.Contains("pause", Audio.Calls);
     }
 
     [Fact]
@@ -272,9 +237,9 @@ public sealed class MediaPlayerTests : IDisposable
 
         // The track ends while backgrounded: the advance still
         // happens, but the announcement is held.
-        _audio!.AtEnd = true;
+        Audio!.AtEnd = true;
         Player.OnTick();
-        Assert.Equal(2, _audio.Loaded.Count);
+        Assert.Equal(2, Audio.Loaded.Count);
         Assert.DoesNotContain(ui.Spoken(), s => s.Contains("Now playing"));
 
         // Returning to the player flushes it on the next tick.
@@ -294,10 +259,10 @@ public sealed class MediaPlayerTests : IDisposable
         ui.Drain();
         Player.Settings.AnnouncePlayback = false;
 
-        _audio!.AtEnd = true;
+        Audio!.AtEnd = true;
         Player.OnTick();
         Assert.DoesNotContain(ui.Spoken(), s => s.Contains("Now playing"));
-        Assert.Equal(2, _audio.Loaded.Count); // still advanced, silently
+        Assert.Equal(2, Audio.Loaded.Count); // still advanced, silently
     }
 
     [Fact]
@@ -316,9 +281,9 @@ public sealed class MediaPlayerTests : IDisposable
         ui.Combo(KeyCombo.WithCtrl(Key.Right));
         ui.Drain();
 
-        _audio!.AtEnd = true;
+        Audio!.AtEnd = true;
         Player.OnTick();
-        Assert.Single(_audio.Loaded); // no advance: hold-at-end
+        Assert.Single(Audio.Loaded); // no advance: hold-at-end
     }
 
     // ── The merged timeline ──
@@ -334,7 +299,7 @@ public sealed class MediaPlayerTests : IDisposable
 
         ui.Combo(KeyCombo.WithCtrl(Key.Right)); // +10 s
         Assert.Contains("10 seconds of 2 minutes 0 seconds", ui.Spoken());
-        Assert.Equal(10_000UL, _audio!.PositionMs);
+        Assert.Equal(10_000UL, Audio!.PositionMs);
     }
 
     [Fact]
@@ -352,9 +317,9 @@ public sealed class MediaPlayerTests : IDisposable
         ui.Drain();
         ui.Combo(KeyCombo.WithCtrl(Key.Right));
 
-        Assert.Equal(2, _audio!.Loaded.Count);
-        Assert.EndsWith("b.mp3", _audio.Loaded[1]);
-        Assert.Equal(45_000UL, _audio.PositionMs);
+        Assert.Equal(2, Audio!.Loaded.Count);
+        Assert.EndsWith("b.mp3", Audio.Loaded[1]);
+        Assert.Equal(45_000UL, Audio.PositionMs);
         Assert.Contains("1 minute 0 seconds of 1 minute 15 seconds", ui.Spoken());
     }
 
@@ -378,8 +343,8 @@ public sealed class MediaPlayerTests : IDisposable
         Assert.Contains("Playing Chapter Two", ui.Spoken());
         // One load only: the chapter transition was an in-place seek
         // to the chapter's absolute offset.
-        Assert.Single(_audio!.Loaded);
-        Assert.Equal(60_000UL, _audio.PositionMs);
+        Assert.Single(Audio!.Loaded);
+        Assert.Equal(60_000UL, Audio.PositionMs);
     }
 
     [Fact]
@@ -390,14 +355,14 @@ public sealed class MediaPlayerTests : IDisposable
         ui.Shell.Spawn(MediaPlayerProgram.ProgramName, argument: Path.Combine(_root, "a.mp3"));
         ui.Drain();
 
-        _audio!.AtEnd = true; // backend position now unreliable
-        _audio.PositionMs = 0;
+        Audio!.AtEnd = true; // backend position now unreliable
+        Audio.PositionMs = 0;
         ui.Combo(KeyCombo.WithCtrl(Key.Left)); // -10 s from the END
 
         // 60 s (entry duration) - 10 s = 50 s, and a reload (the
         // consumed channel cannot seek in place), and playback resumed.
-        Assert.Equal(2, _audio.Loaded.Count);
-        Assert.Equal(50_000UL, _audio.PositionMs);
+        Assert.Equal(2, Audio.Loaded.Count);
+        Assert.Equal(50_000UL, Audio.PositionMs);
         Assert.Contains("50 seconds of 1 minute 0 seconds", ui.Spoken());
     }
 
@@ -428,7 +393,7 @@ public sealed class MediaPlayerTests : IDisposable
         ui.Drain();
         Player.Settings.SavePositionFilesIndex = 2; // Longer than 1 minute
 
-        _audio!.PositionMs = 20_000;
+        Audio!.PositionMs = 20_000;
         Player.SavePosition();
         Assert.Empty(Player.Settings.FilePositions); // 30 s < 1 min
 
@@ -439,6 +404,27 @@ public sealed class MediaPlayerTests : IDisposable
         Assert.Equal(new SavedPosition(0, 20_000), saved.Value);
     }
 
+    /// <summary>Close-time state is written while the channel is still
+    /// alive: the shell reclaims a program's audio only after the
+    /// instance's own close handlers have run, and the position comes
+    /// out of the channel.</summary>
+    [Fact]
+    public void ClosingSavesThePositionBeforeTheChannelGoes()
+    {
+        var track = MakeTrack("long.mp3", 600_000);
+        using var ui = Ui();
+        var hosted = ui.Shell.Spawn(MediaPlayerProgram.ProgramName, argument: track)!;
+        ui.Drain();
+        Player.Settings.SavePositionFilesIndex = 1; // Always
+        Audio!.PositionMs = 100_000;
+
+        hosted.Close();
+
+        var saved = Assert.Single(Player.Settings.FilePositions);
+        Assert.Equal(new SavedPosition(0, 100_000), saved.Value);
+        Assert.True(Audio.IsDisposed);
+    }
+
     [Fact]
     public void NeverMeansNever()
     {
@@ -447,7 +433,7 @@ public sealed class MediaPlayerTests : IDisposable
         ui.Shell.Spawn(MediaPlayerProgram.ProgramName, argument: track);
         ui.Drain();
 
-        _audio!.PositionMs = 100_000;
+        Audio!.PositionMs = 100_000;
         Player.SavePosition(); // default index 0 = Never
         Assert.Empty(Player.Settings.FilePositions);
     }
@@ -463,7 +449,7 @@ public sealed class MediaPlayerTests : IDisposable
 
         Player.SavePlaylistAs("My Mix");
         Assert.Contains("Saved My Mix", ui.Spoken());
-        _audio!.PositionMs = 70_000; // 10 s into b
+        Audio!.PositionMs = 70_000; // 10 s into b
         Player.SavePosition();
         Player.SyncSettings();
 
@@ -473,9 +459,9 @@ public sealed class MediaPlayerTests : IDisposable
         var second = ui.Shell.Spawn(MediaPlayerProgram.ProgramName, argument: "My Mix")!;
         Player.OnTick();
         Assert.Contains(ui.Spoken(), s => s.Contains("Playing b.mp3"));
-        Assert.EndsWith("b.mp3", _audio!.Loaded.Last());
+        Assert.EndsWith("b.mp3", Audio!.Loaded.Last());
         // Restored offset: 10 s into the entry.
-        Assert.Equal(10_000UL, _audio.PositionMs);
+        Assert.Equal(10_000UL, Audio.PositionMs);
         _ = second;
         _ = a;
         _ = b;
@@ -516,7 +502,7 @@ public sealed class MediaPlayerTests : IDisposable
         Assert.Equal(FxKind.Band, fx.Kind);
         Assert.Equal(20, fx.Frequency);
         Assert.Equal(0, fx.GainDb);
-        Assert.Contains(_audio!.Chains, chain => chain.Count == 1);
+        Assert.Contains(Audio!.Chains, chain => chain.Count == 1);
         // The editor dialog opened.
         Assert.Contains(spokenOnAdd, s => s.Contains("Edit Effect"));
     }
@@ -674,7 +660,7 @@ public sealed class MediaPlayerTests : IDisposable
     public void NewFxKindsMapToSoundEffects()
     {
         var reverb = new FxDef { Kind = FxKind.Reverb, IrPath = @"C:\irs\hall.wav", Wet = 0.5 };
-        var soundReverb = Assert.IsType<Srui.Audio.SoundEffect.Reverb>(reverb.ToSoundEffect());
+        var soundReverb = Assert.IsType<SoundEffect.Reverb>(reverb.ToSoundEffect());
         Assert.Equal(@"C:\irs\hall.wav", soundReverb.IrPath);
         Assert.Equal(0.5, soundReverb.Wet);
         Assert.Equal("Reverb: hall, wet 0.5, decay 1", reverb.Summary);
@@ -683,11 +669,11 @@ public sealed class MediaPlayerTests : IDisposable
             new FxDef { Kind = FxKind.Reverb }.Summary);
 
         var delay = new FxDef { Kind = FxKind.Delay, DelayMs = 250 };
-        Assert.Equal(250, Assert.IsType<Srui.Audio.SoundEffect.Delay>(
+        Assert.Equal(250, Assert.IsType<SoundEffect.Delay>(
             delay.ToSoundEffect()).DelayMs);
-        Assert.IsType<Srui.Audio.SoundEffect.Distortion>(
+        Assert.IsType<SoundEffect.Distortion>(
             new FxDef { Kind = FxKind.Distortion }.ToSoundEffect());
-        Assert.IsType<Srui.Audio.SoundEffect.Eq>(
+        Assert.IsType<SoundEffect.Eq>(
             new FxDef { Kind = FxKind.Eq }.ToSoundEffect());
     }
 
@@ -703,8 +689,8 @@ public sealed class MediaPlayerTests : IDisposable
         ui.Drain();
         Player.SetFxAt(0, new FxDef { Kind = FxKind.Reverb, IrPath = @"C:\irs\hall.wav" });
 
-        var applied = Assert.Single(_audio!.Chains.Last());
-        Assert.Equal(FxKind.Reverb, applied.Kind);
+        var applied = Assert.IsType<SoundEffect.Reverb>(
+            Assert.Single(Audio!.Chains.Last()));
         Assert.Equal(@"C:\irs\hall.wav", applied.IrPath);
     }
 
@@ -743,8 +729,8 @@ public sealed class MediaPlayerTests : IDisposable
         ui.Input(InputKind.Activate);
         ui.Drain();
 
-        var applied = Assert.Single(_audio!.Chains.Last());
-        Assert.Equal(FxKind.Reverb, applied.Kind);
+        var applied = Assert.IsType<SoundEffect.Reverb>(
+            Assert.Single(Audio!.Chains.Last()));
         Assert.Equal(Path.Combine(_root, "hall.wav"), applied.IrPath);
         Assert.Contains(Player.FxChain, fx => fx.IrPath is not null);
     }
@@ -766,7 +752,7 @@ public sealed class MediaPlayerTests : IDisposable
         Player.LoadSavedPlaylist("Mix");
         ui.Drain();
         Assert.Single(Player.FxChain);
-        Assert.Contains(_audio!.Chains, chain => chain.Count == 1);
+        Assert.Contains(Audio!.Chains, chain => chain.Count == 1);
     }
 
     [Fact]
@@ -780,8 +766,7 @@ public sealed class MediaPlayerTests : IDisposable
         {
             new(Path.Combine(_root, "a.mp3"), "a.mp3", 0, 60_000),
         };
-        _audio = new FakeAudio { FailNextLoad = true };
-        PlayerInstance.AudioFactoryForTest = _ => _audio;
+        ui.Audio.FailNextLoad = true;
 
         Player.LoadSavedPlaylist("Mix");
         Assert.Contains(ui.Spoken(), s => s.Contains("fake load failure"));
@@ -811,7 +796,7 @@ public sealed class MediaPlayerTests : IDisposable
         ui.Input(InputKind.Activate);
         ui.Drain();
 
-        Assert.Equal(track, _audio!.Loaded.Single());
+        Assert.Equal(track, Audio!.Loaded.Single());
         // The picked file's folder is the next start folder.
         Assert.Equal(albums, Player.Settings.LastFolder);
     }

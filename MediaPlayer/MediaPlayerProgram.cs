@@ -112,15 +112,17 @@ internal sealed partial class PlayerInstance
     private readonly List<string> _pendingSpeech = new();
     private ulong _lastSaveMs;
 
-    private IPlayerAudio? _audio;
+    private IAudioChannel? _audio;
     private string? _loadedPath;
 
-    /// <summary>Test seams: substitute the audio surface and the
-    /// duration probe so the headless suite pins the spec without a
-    /// device or native decoders. Null in production.</summary>
-    internal static Func<SruiApp, IPlayerAudio>? AudioFactoryForTest;
+    /// <summary>Test seams: substitute the duration probe, and catch
+    /// the instance as it is built, so the headless suite pins the
+    /// spec without native decoders. Null in production, which is what
+    /// keeps a torn-down instance unreferenced. The audio surface is
+    /// no longer among them: it comes from the shell's audio service,
+    /// which the harness substitutes wholesale.</summary>
     internal static Func<string, ulong>? ProbeForTest;
-    internal static PlayerInstance? LastCreatedForTest;
+    internal static Action<PlayerInstance>? CreatedForTest;
 
     private readonly TransportButton _playButton;
     private readonly Slider _volumeSlider;
@@ -152,8 +154,8 @@ internal sealed partial class PlayerInstance
         _volumeSlider.Changed += () =>
         {
             _volume = _volumeSlider.Value;
-            if (_audio is { IsLoaded: true } audio)
-                audio.SetVolume(_volume);
+            if (_audio is { } audio)
+                audio.Volume = _volume / 100f;
         };
         _stepList = new StepList(App);
         _stepList.AddShortcut(KeyCombo.WithAlt(Key.Char('t')));
@@ -183,8 +185,7 @@ internal sealed partial class PlayerInstance
             _audio = null;
         };
 
-        if (AudioFactoryForTest is not null)
-            LastCreatedForTest = this;
+        CreatedForTest?.Invoke(this);
         LoadArgument(context.Argument);
         RefreshTracks();
         RefreshFxList();
@@ -385,8 +386,7 @@ internal sealed partial class PlayerInstance
 
     // ── Audio plumbing ──
 
-    private IPlayerAudio EnsureAudio() =>
-        _audio ??= AudioFactoryForTest?.Invoke(App) ?? new SoundPlayerAudio(App);
+    private IAudioChannel EnsureAudio() => _audio ??= _context.OpenAudioChannel();
 
     /// <summary>Position the engine at an offset into an entry; the
     /// same-file seek fast path covers chapter transitions, but a
@@ -421,7 +421,7 @@ internal sealed partial class PlayerInstance
             return;
         }
         _loadedPath = entry.Path;
-        audio.SetVolume(_volume);
+        audio.Volume = _volume / 100f;
         audio.PositionMs = absolute;
         ApplyFxChain();
     }
@@ -532,8 +532,8 @@ internal sealed partial class PlayerInstance
     internal void AdjustVolume(int delta)
     {
         _volume = Math.Clamp(_volume + delta, 0, 100);
-        if (_audio is { IsLoaded: true } audio)
-            audio.SetVolume(_volume);
+        if (_audio is { } audio)
+            audio.Volume = _volume / 100f;
         _volumeSlider.Value = _volume;
         Speak($"{_volume}%");
     }
@@ -750,7 +750,7 @@ internal sealed partial class PlayerInstance
     internal void ApplyFxChain()
     {
         if (_audio is { IsLoaded: true } audio && _loadedPath is not null)
-            audio.ApplyFxChain(_fxChain);
+            audio.SetEffects(_fxChain.Select(fx => fx.ToSoundEffect()).ToList());
     }
 
     internal void SetFxAt(int index, FxDef def)
@@ -933,7 +933,7 @@ internal sealed partial class PlayerInstance
     {
         // Only ask the audio stack when a phonon effect is actually in
         // the chain — creating the device just to label a list is rude.
-        var phonon = !_fxChain.Any(fx => fx.NeedsPhonon) || EnsureAudio().PhononAvailable;
+        var phonon = !_fxChain.Any(fx => fx.NeedsPhonon) || Shell.Audio.IsHrtfAvailable;
         _fxList.Items = _fxChain
             .Select((_, i) => new FxItem(this, i, phonon))
             .ToList();

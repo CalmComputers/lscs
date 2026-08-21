@@ -33,13 +33,6 @@ using var host = new MultiAppHost($"Lightspeed (build {Lightspeed.BuildInfo.Numb
 using var host = new MultiAppHost("Lightspeed");
 #endif
 
-// The shared device's buffer size (Settings → Audio), applied before
-// anything touches audio so the device is born at the saved size
-// instead of reconfiguring mid-startup.
-host.AudioPeriodFrames = settings.Get(
-    AudioSettings.Key,
-    AudioJsonContext.Default.AudioSettings).PeriodFrames;
-
 // What every program may ask the shell for. Compiled-in programs come
 // through the same entry points loaded ones will, so there is one path
 // rather than two, and step 7 replaces this list with discovery without

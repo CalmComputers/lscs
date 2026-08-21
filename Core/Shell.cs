@@ -21,6 +21,11 @@ public sealed class Shell
     /// it, so no document is ever cached twice.</summary>
     public SettingsService Settings { get; }
 
+    /// <summary>The shared device, the per-program buses, and the live
+    /// channels. Programs open sound through here rather than through
+    /// Srui.Audio, so every native object belongs to the shell.</summary>
+    public IAudioService Audio { get; }
+
     public RecencyService Recency { get; }
     public LearnedChoices Learned { get; }
     public FileRouter Router { get; }
@@ -86,7 +91,8 @@ public sealed class Shell
         MultiAppHost host,
         IReadOnlyList<ProgramDefinition> definitions,
         SettingsService settings,
-        IFileOpener opener)
+        IFileOpener opener,
+        IAudioService? audio = null)
     {
         var declaredKeys = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
         foreach (var definition in definitions)
@@ -110,6 +116,9 @@ public sealed class Shell
         // and Announce needs somewhere to land, so anything arriving
         // before the first app waits for it.
         Settings.Warning += Announce;
+        // Constructed here rather than by the entry point so the saved
+        // device period is requested before anything can open a device.
+        Audio = audio ?? new AudioService(host, settings);
         Bindings = new CommandBindings(Settings);
         Opener = opener;
         Recency = RecencyService.FromSettings(
@@ -407,12 +416,27 @@ public sealed class Shell
             _instances.Remove(hosted);
             _recentApps.Remove(hosted);
             hosted.Close();
+            ReleaseAudioIfLast(definition);
             Announce($"{definition.Name} failed to start: {e.Message}");
             return null;
         }
+        // Registered after Build, so it runs after the instance's own
+        // close handlers: those still need their channel alive to read
+        // a playback position out of it.
+        hosted.Closed += () => ReleaseAudioIfLast(definition);
         Host.Activate(hosted, announcement);
         DrainAnnouncements();
         return hosted;
+    }
+
+    /// <summary>A program's bus, and any channel an instance forgot to
+    /// dispose, go when its last instance does. The objects are the
+    /// shell's, so reclaiming them is the shell's job rather than
+    /// something a program can fail to do.</summary>
+    private void ReleaseAudioIfLast(ProgramDefinition definition)
+    {
+        if (!InstancesOf(definition.Name).Any())
+            Audio.ReleaseOwner(definition.Name);
     }
 
     /// <summary>

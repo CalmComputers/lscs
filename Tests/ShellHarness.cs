@@ -1,5 +1,6 @@
 using Lightspeed.Core;
 using Srui;
+using Srui.Audio;
 
 namespace Lightspeed.Tests;
 
@@ -29,12 +30,17 @@ internal sealed class ShellTestUi : IDisposable
     {
     }
 
+    /// <summary>The shell's audio, faked: a headless suite must never
+    /// open a device, and the fake is where the media tests read what
+    /// the player asked the audio stack to do.</summary>
+    public FakeAudioService Audio { get; } = new();
+
     public ShellTestUi(IFileOpener? opener, params ProgramDefinition[] definitions)
     {
         Host.AddReader(Reader);
         Shell = new Shell(
             Host, definitions,
-            new SettingsService(new SettingsStore(_settingsDir)), opener ?? Opener);
+            new SettingsService(new SettingsStore(_settingsDir)), opener ?? Opener, Audio);
     }
 
     public void Dispose()
@@ -147,4 +153,109 @@ internal sealed class FakeOpener : IFileOpener
 
     public IReadOnlyList<ShellHandler> EnumerateHandlers(string extension) =>
         Array.Empty<ShellHandler>();
+}
+
+/// <summary>An <see cref="IAudioService"/> with no device behind it:
+/// channels record what was asked of them, and tests drive the state a
+/// real one would report (at-end, position).</summary>
+internal sealed class FakeAudioService : IAudioService
+{
+    public List<FakeAudioChannel> Channels { get; } = new();
+
+    /// <summary>The most recently opened channel — what a test that
+    /// runs one program means by "the audio".</summary>
+    public FakeAudioChannel? Channel => Channels.Count > 0 ? Channels[^1] : null;
+
+    /// <summary>Seeded onto the next channel opened, for the tests that
+    /// need a load to fail before the channel exists.</summary>
+    public bool FailNextLoad { get; set; }
+
+    public List<string> Released { get; } = new();
+
+    public uint PeriodFrames { get; set; } = AudioSettings.DefaultPeriodFrames;
+
+    public uint GrantedPeriodFrames => PeriodFrames;
+
+    public uint SampleRate => 48_000;
+
+    public bool IsHrtfAvailable => false;
+
+    public IAudioChannel OpenChannel(string owner)
+    {
+        var channel = new FakeAudioChannel(owner) { FailNextLoad = FailNextLoad };
+        FailNextLoad = false;
+        Channels.Add(channel);
+        return channel;
+    }
+
+    public void ReleaseOwner(string owner)
+    {
+        Released.Add(owner);
+        foreach (var channel in Channels.Where(c => c.Owner == owner).ToList())
+            channel.Dispose();
+    }
+}
+
+internal sealed class FakeAudioChannel : IAudioChannel
+{
+    public FakeAudioChannel(string owner) => Owner = owner;
+
+    public string Owner { get; }
+    public List<string> Loaded { get; } = new();
+    public List<string> Calls { get; } = new();
+    public List<IReadOnlyList<SoundEffect>> Chains { get; } = new();
+    public bool IsDisposed { get; private set; }
+    public float Volume { get; set; } = 1f;
+    public bool FailNextLoad { get; set; }
+
+    private bool _loaded;
+    private bool _atEnd;
+    private ulong _position;
+
+    // A disposed channel is a dead channel, as the real one is: its
+    // sound is gone, so it reports nothing loaded and no position.
+    // Tests of close-time ordering depend on that being modelled.
+    public bool IsLoaded => _loaded && !IsDisposed;
+
+    public bool AtEnd
+    {
+        get => _atEnd && IsLoaded;
+        set => _atEnd = value;
+    }
+
+    public ulong PositionMs
+    {
+        get => IsLoaded ? _position : 0;
+        set
+        {
+            if (IsLoaded)
+                _position = value;
+        }
+    }
+
+    /// <summary>The volume as the player's slider reads it.</summary>
+    public int VolumePercent => (int)Math.Round(Volume * 100);
+
+    public void Load(string path)
+    {
+        if (FailNextLoad)
+        {
+            FailNextLoad = false;
+            throw new AudioException("fake load failure");
+        }
+        Loaded.Add(path);
+        _loaded = true;
+        _atEnd = false;
+        _position = 0;
+    }
+
+    public void Play() => Calls.Add("play");
+
+    public void Pause() => Calls.Add("pause");
+
+    public void Stop() => Calls.Add("stop");
+
+    public void SetEffects(IReadOnlyList<SoundEffect> effects) => Chains.Add(effects.ToList());
+
+    public void Dispose() => IsDisposed = true;
 }

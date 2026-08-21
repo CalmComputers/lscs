@@ -232,15 +232,8 @@ public static class AudioFiles
     public static readonly string[] Claimed =
         Playable.Concat(new[] { "m3u" }).ToArray();
 
-    /// <summary>Formats cosmos decodes natively; everything else goes
-    /// through Media Foundation.</summary>
-    private static readonly string[] Native = { "mp3", "wav", "flac", "ogg", "opus" };
-
     public static bool IsPlayable(string extension) =>
         Playable.Contains(extension, StringComparer.OrdinalIgnoreCase);
-
-    public static bool IsNativeFormat(string path) =>
-        Native.Contains(Lightspeed.Core.Executables.ExtensionOf(path), StringComparer.OrdinalIgnoreCase);
 
     public static bool IsZeroByte(string path)
     {

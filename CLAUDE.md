@@ -14,8 +14,8 @@ almost entirely product code; the platform layer lives there.
 - `c:\lscs\Lightspeed` — the entry point. Services, the program
   registry, one `MultiAppHost`.
 - `c:\lscs\Core` — the shell and its services: the program contract,
-  commands and bindings, the palette, search, settings, file routing,
-  and the index with its subscriptions and log.
+  commands and bindings, the palette, search, settings, audio, file
+  routing, and the index with its subscriptions and log.
 - `c:\lscs\Files` — the filesystem UI above the shell: `DirectoryPane`,
   the file dialogs, Open With, the clipboard, shell interop, and the
   filesystem search provider. A library, not a program.
@@ -292,17 +292,23 @@ and drop it in `dialog.Closed` — and `context.Hosted.Closed` is the
 instance-level hook. Tickers need no such care: `App.StartTicker` is
 app-owned, so a ticker and its handlers die with the app.
 
-Audio is not the special case it looks like. `SoundEffect` in
-`Srui.Audio` is a pure data record hierarchy with no delegates, so an FX
-chain is fully describable as data. Effect chains, buses, and the device
-belong to a shell-owned audio service that programs call into; native
-callbacks then run against shell code, never against an assembly being
-torn down, and a restarting instance re-acquires the same objects from
-the service instead of rebuilding them. This is wanted independently —
-FX chains are not going to stay MediaPlayer-exclusive. The one rule that
-keeps it true: a program must never hand the audio service a delegate to
-run, or program code is back on the audio thread. Custom effects are not
-a good idea in managed code anyway — the GC and the absence of realtime
+Audio is not the special case it looks like, and it is already built.
+`Core/AudioService.cs` owns the shared device, one bus per program, and
+the live channels; a program opens sound through
+`ProgramContext.OpenAudioChannel` and constructs nothing from
+`Srui.Audio` itself. Native callbacks therefore run against shell code,
+never against an assembly being torn down, and a restarting instance
+re-acquires its program's bus rather than rebuilding it. The shell
+reclaims that bus, and any channel an instance forgot to dispose, when
+the program's last instance closes — after that instance's own close
+handlers, which still need the channel alive to read a playback position
+out of it. `SoundEffect` is a pure data record hierarchy with no
+delegates, so an FX chain crosses the boundary as data; this was wanted
+independently, because FX chains are not going to stay
+MediaPlayer-exclusive. The one rule that keeps it true: nothing in
+`IAudioService` takes a delegate, and nothing added to it may, or
+program code is back on the audio thread. Custom effects are not a good
+idea in managed code anyway — the GC and the absence of realtime
 guarantees, not raw speed — so this is a footgun we are unlikely to hit
 by accident.
 
@@ -313,15 +319,6 @@ that first; it is crash recovery on its own merits. Genuine reload adds
 only that the new assembly takes effect without a process restart.
 
 ## 4.8 Known blockers
-
-**The audio settings document.** `Lightspeed/Program.cs` reads
-`SettingsProgram.AudioSettingsKey` and `AudioJsonContext` before the
-shell exists, to size the shared device at startup. No longer fatal now
-that Settings is internal, but `AudioSettings`, its key, and its context
-still belong in `Lightspeed.Core`: the buffer size configures the shared
-device, which is shell state that Settings merely edits. It also ends
-Settings declaring `"audio"` as the name of its whole document when it
-is one of three sections.
 
 **`SettingsService` pins program types.** `Entry` holds `object
 Document` — a live instance of a program-defined settings class — and
@@ -344,7 +341,8 @@ one nothing covers.
    is purely moving assemblies.
 4. Done. Settings descriptors and the unified screen (4.4), still with
    everything compiled in.
-5. The shell-owned audio service (4.7), which MediaPlayer moves onto.
+5. Done. The shell-owned audio service (4.7), which MediaPlayer moves
+   onto.
 6. Per-instance subscription scopes and exact teardown (4.7).
 7. The loader, the version stamp, and the installed-state record.
    Wikipedia first — the most self-contained program, and it takes no

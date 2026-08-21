@@ -77,28 +77,26 @@ public static class SettingsProgram
     /// typically grant.</summary>
     private static readonly uint[] Periods = { 8, 16, 32, 64, 128, 256, 512, 1024 };
 
-    /// <summary>The shared device's buffer size. Applies live — the
-    /// device rebuilds in place with every open sound surviving — and
-    /// persists through the shell's audio document. Options render at
-    /// editor open, because the millisecond labels need the live
+    /// <summary>The shared device's buffer size. The audio service
+    /// applies it live — the device rebuilds in place with every open
+    /// sound surviving — and persists it in the shell's audio
+    /// document; Settings only names the offered sizes. Options render
+    /// at editor open, because the millisecond labels need the live
     /// sample rate and the listing must not touch the device.</summary>
-    private static SettingDescriptor BufferSize(Shell shell)
-    {
-        AudioSettings Document() => shell.Settings.Get(
-            AudioSettings.Key, AudioJsonContext.Default.AudioSettings);
-        return new SettingDescriptor.Choice(
+    private static SettingDescriptor BufferSize(Shell shell) =>
+        new SettingDescriptor.Choice(
             "Buffer size",
             "The audio device's period. Smaller answers faster; larger resists dropouts.",
             Options: () =>
             {
-                var rate = shell.Host.Audio.SampleRate;
+                var rate = shell.Audio.SampleRate;
                 return Periods
                     .Select(p => $"{p} frames, {p * 1000.0 / rate:0.#} milliseconds")
                     .ToList();
             },
             Get: () =>
             {
-                var index = Array.IndexOf(Periods, Document().PeriodFrames);
+                var index = Array.IndexOf(Periods, shell.Audio.PeriodFrames);
                 return index >= 0
                     ? index
                     : Array.IndexOf(Periods, AudioSettings.DefaultPeriodFrames);
@@ -106,15 +104,13 @@ public static class SettingsProgram
             Set: index =>
             {
                 var requested = Periods[index];
-                shell.Host.AudioPeriodFrames = requested;
-                Document().PeriodFrames = requested;
-                var granted = shell.Host.AudioPeriodFrames;
+                shell.Audio.PeriodFrames = requested;
+                var granted = shell.Audio.GrantedPeriodFrames;
                 return granted != requested ? $"Device granted {granted} frames." : null;
             })
         {
             Keywords = new[] { "audio", "latency", "period" },
         };
-    }
 
     /// <summary>One line of the screen: a descriptor, or a plain page
     /// (the log). Value-bearing kinds render their current value in
