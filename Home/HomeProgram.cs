@@ -140,6 +140,11 @@ public static class HomeProgram
             .ToList();
         shell.Host.AppsChanged += RefreshTasks;
         RefreshTasks();
+        // The host outlives every instance, so its subscribers keep
+        // whatever they close over alive. Home never closes, but this
+        // is the tree's one example of subscribing to something
+        // process-lifetime, and an example is what gets copied.
+        context.Hosted.Closed += () => shell.Host.AppsChanged -= RefreshTasks;
 
         // The pulse: drain index announcements, and while a search is
         // streaming, feed arrived batches to the hub.
