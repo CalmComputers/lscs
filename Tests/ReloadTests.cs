@@ -9,12 +9,12 @@ using Xunit;
 namespace Lightspeed.Tests;
 
 /// <summary>
-/// Reload: a program is updated, its instances restart, and they come
-/// back with their state. The shell half (capture, restore, register)
-/// is tested on compiled-in dummies; the whole path - new assembly in,
-/// old assembly out, instances respawned, deferral until the last
-/// instance closes - on the real Wikipedia and Editor assemblies
-/// copied into a temp layout.
+/// Reload: a program is updated and, once it has no instance open, the
+/// new assembly takes the old one's place. The shell half (register)
+/// is tested on a compiled-in dummy; the whole path - new assembly in,
+/// old assembly out, deferral while an instance is open and the swap
+/// when the last one closes - on the real Wikipedia and Editor
+/// assemblies copied into a temp layout.
 /// </summary>
 public sealed class ReloadTests : IDisposable
 {
@@ -65,114 +65,11 @@ public sealed class ReloadTests : IDisposable
 
     // -- The shell half --
 
-    /// <summary>A program whose instances resume as their argument
-    /// with a mark appended, or decline when the argument says so.</summary>
-    private static ProgramDefinition Resumable(string name) => new()
-    {
-        Name = name,
-        Build = context =>
-        {
-            _ = new ListBox(context.App, name + " list", Array.Empty<string>());
-            context.Resume = () => context.Argument == "dirty" ? null : context.Argument + "!";
-        },
-    };
-
     private static ProgramDefinition Plain(string name) => new()
     {
         Name = name,
         Build = context => _ = new ListBox(context.App, name + " list", Array.Empty<string>()),
     };
-
-    [Fact]
-    public void CaptureFollowsHostOrderAndMarksTheActiveInstance()
-    {
-        using var ui = new ShellTestUi(Plain("Home"), Resumable("Notes"), Plain("Other"));
-        ui.Shell.Spawn("Home");
-        var first = ui.Shell.Spawn("Notes", "a")!;
-        ui.Shell.Spawn("Other");
-        ui.Shell.Spawn("Notes", "b");
-        ui.Host.Activate(first);
-        ui.Drain();
-
-        var notes = ui.Shell.Definitions.Single(d => d.Name == "Notes");
-        var points = ui.Shell.CaptureResume(new[] { notes })!;
-        Assert.Equal(
-            new[] { new Shell.ResumePoint("Notes", "a!", true), new Shell.ResumePoint("Notes", "b!", false) },
-            points);
-    }
-
-    [Fact]
-    public void AnInstanceWithoutAResumeHookComesBackWithItsArgument()
-    {
-        using var ui = new ShellTestUi(Plain("Home"), Plain("Other"));
-        ui.Shell.Spawn("Home");
-        ui.Shell.Spawn("Other", "x");
-        ui.Shell.Spawn("Other");
-        var other = ui.Shell.Definitions.Single(d => d.Name == "Other");
-
-        var points = ui.Shell.CaptureResume(new[] { other })!;
-        Assert.Equal(new[] { "x", "" }, points.Select(p => p.Argument));
-    }
-
-    [Fact]
-    public void OneInstanceThatDeclinesDefersTheWholeCapture()
-    {
-        using var ui = new ShellTestUi(Plain("Home"), Resumable("Notes"));
-        ui.Shell.Spawn("Home");
-        ui.Shell.Spawn("Notes", "a");
-        ui.Shell.Spawn("Notes", "dirty");
-        var notes = ui.Shell.Definitions.Single(d => d.Name == "Notes");
-
-        Assert.Null(ui.Shell.CaptureResume(new[] { notes }));
-    }
-
-    [Fact]
-    public void RestoreRespawnsInOrderAndReturnsTheUserToTheirInstance()
-    {
-        using var ui = new ShellTestUi(Plain("Home"), Resumable("Notes"));
-        var home = ui.Shell.Spawn("Home")!;
-        ui.Shell.Spawn("Notes", "a");
-        var second = ui.Shell.Spawn("Notes", "b")!;
-        ui.Host.Activate(second);
-        ui.Drain();
-        var notes = ui.Shell.Definitions.Single(d => d.Name == "Notes");
-        var points = ui.Shell.CaptureResume(new[] { notes })!;
-
-        // Out with the old generation, in with a new one of the same
-        // name, then the instances come back.
-        Assert.True(ui.Shell.Unregister(notes));
-        ui.Drain();
-        ui.Shell.Register(Resumable("Notes"));
-        ui.Shell.Restore(points);
-        var spoken = ui.Spoken();
-
-        var instances = ui.Shell.InstancesOf("Notes").ToList();
-        Assert.Equal(2, instances.Count);
-        Assert.Equal(new[] { home, instances[0], instances[1] }, ui.Host.Apps);
-        Assert.True(instances[1].IsActive);
-        // One switch announcement, for the instance the user was in;
-        // the silent spawn before it said nothing.
-        Assert.Equal(1, spoken.Count(s => s == "Notes"));
-    }
-
-    [Fact]
-    public void RestoreLeavesTheUserWhereTheyWereWhenTheyWereElsewhere()
-    {
-        using var ui = new ShellTestUi(Plain("Home"), Resumable("Notes"));
-        var home = ui.Shell.Spawn("Home")!;
-        ui.Shell.Spawn("Notes", "a");
-        ui.Host.Activate(home);
-        ui.Drain();
-        var notes = ui.Shell.Definitions.Single(d => d.Name == "Notes");
-        var points = ui.Shell.CaptureResume(new[] { notes })!;
-
-        ui.Shell.Unregister(notes);
-        ui.Shell.Register(Resumable("Notes"));
-        ui.Shell.Restore(points);
-
-        Assert.True(home.IsActive);
-        Assert.Empty(ui.Spoken());
-    }
 
     [Fact]
     public void RegisterAddsAProgramTheShellCanSpawnAndJumpTo()
@@ -201,34 +98,63 @@ public sealed class ReloadTests : IDisposable
     }
 
     [Fact]
-    public void AnUpdateSwapsTheAssemblyAndRestartsTheInstance()
+    public void AnUpdateToAProgramWithNoInstanceOpenSwapsTheAssembly()
     {
         Place("wikipedia", "1.0.0", WikipediaAssembly, "Wick");
         var (ui, loader) = Open(HomeProgram.Create());
         using (ui)
         {
             ui.Shell.Spawn("Home");
-            var before = ui.Shell.Spawn(WikipediaProgram.ProgramName)!;
             ui.Drain();
             var oldDefinition = ui.Shell.Definitions.Single(d => d.Name == WikipediaProgram.ProgramName);
 
             Place("wikipedia", "2.0.0", WikipediaAssembly, "Wick");
             var result = loader.Reload("wikipedia");
-            var spoken = ui.Spoken();
 
             Assert.Equal(ReloadOutcome.Updated, result.Outcome);
             Assert.Equal("Updated Wick to 2.0.0.", result.Message);
-            Assert.True(before.IsClosed);
-            var after = Assert.Single(ui.Shell.InstancesOf(WikipediaProgram.ProgramName));
-            Assert.True(after.IsActive);
+            Assert.Empty(ui.Shell.InstancesOf(WikipediaProgram.ProgramName));
             var newDefinition = ui.Shell.Definitions.Single(d => d.Name == WikipediaProgram.ProgramName);
             Assert.NotSame(oldDefinition, newDefinition);
             Assert.NotSame(
                 oldDefinition.Build.Method.Module.Assembly, newDefinition.Build.Method.Module.Assembly);
             Assert.Equal(new Version(2, 0, 0), Assert.Single(loader.Loaded).Installed.Version);
             Assert.Equal("2.0.0", Assert.Single(_services.Programs.Programs, r => r.Key == "wikipedia").Version);
-            // The user hears the switch back into Wick, once.
-            Assert.Equal(1, spoken.Count(s => s == WikipediaProgram.ProgramName));
+            // Nothing was opened or closed, so nothing was said.
+            Assert.Empty(ui.Spoken());
+            Assert.NotNull(ui.Shell.Spawn(WikipediaProgram.ProgramName));
+        }
+    }
+
+    /// <summary>Any open instance defers the update - not only one
+    /// with unsaved work. An updater closes nothing of the user's;
+    /// the program is replaced when they close it.</summary>
+    [Fact]
+    public void AnOpenInstanceDefersTheUpdateUntilItCloses()
+    {
+        Place("wikipedia", "1.0.0", WikipediaAssembly, "Wick");
+        var (ui, loader) = Open(HomeProgram.Create());
+        using (ui)
+        {
+            ui.Shell.Spawn("Home");
+            var running = ui.Shell.Spawn(WikipediaProgram.ProgramName)!;
+            ui.Drain();
+            var oldDefinition = ui.Shell.Definitions.Single(d => d.Name == WikipediaProgram.ProgramName);
+            Place("wikipedia", "2.0.0", WikipediaAssembly, "Wick");
+
+            var result = loader.Reload("wikipedia");
+            Assert.Equal(ReloadOutcome.Deferred, result.Outcome);
+            Assert.Equal("Wick will update when it is closed.", result.Message);
+            Assert.False(running.IsClosed);
+            Assert.Same(oldDefinition, ui.Shell.Definitions.Single(d => d.Name == WikipediaProgram.ProgramName));
+            Assert.Equal(new Version(1, 0, 0), Assert.Single(loader.Loaded).Installed.Version);
+
+            running.Close();
+            var spoken = ui.Spoken();
+            Assert.Equal(new Version(2, 0, 0), Assert.Single(loader.Loaded).Installed.Version);
+            Assert.NotSame(oldDefinition, ui.Shell.Definitions.Single(d => d.Name == WikipediaProgram.ProgramName));
+            Assert.Contains("Updated Wick to 2.0.0.", spoken);
+            Assert.Empty(ui.Shell.InstancesOf(WikipediaProgram.ProgramName));
         }
     }
 
@@ -266,7 +192,6 @@ public sealed class ReloadTests : IDisposable
         using (ui)
         {
             ui.Shell.Spawn("Home");
-            var before = ui.Shell.Spawn(FixturePrograms.Name)!;
             ui.Drain();
             Assert.Equal("first", ui.Shell.Definitions.Single(d => d.Name == FixturePrograms.Name).Tagline);
 
@@ -277,9 +202,6 @@ public sealed class ReloadTests : IDisposable
             var result = loader.Reload("fixture");
             Assert.Equal(ReloadOutcome.Updated, result.Outcome);
             Assert.Equal("Updated Fixture to 1.0.0.", result.Message);
-            Assert.True(before.IsClosed);
-            var after = Assert.Single(ui.Shell.InstancesOf(FixturePrograms.Name));
-            Assert.True(after.IsActive);
             Assert.Equal("second", ui.Shell.Definitions.Single(d => d.Name == FixturePrograms.Name).Tagline);
             var running = Assert.Single(loader.Loaded).Installed;
             Assert.Equal(second, running.Directory);
@@ -321,14 +243,13 @@ public sealed class ReloadTests : IDisposable
     }
 
     [Fact]
-    public void ARefusedUpdateLeavesTheOldVersionRunning()
+    public void ARefusedUpdateLeavesTheOldVersionLoaded()
     {
         Place("wikipedia", "1.0.0", WikipediaAssembly, "Wick");
         var (ui, loader) = Open(HomeProgram.Create());
         using (ui)
         {
             ui.Shell.Spawn("Home");
-            var running = ui.Shell.Spawn(WikipediaProgram.ProgramName)!;
             var garbage = Path.Combine(_dir, "Lightspeed.Wikipedia.dll");
             File.WriteAllBytes(garbage, new byte[] { 1, 2, 3 });
             Place("wikipedia", "2.0.0", garbage, "Wick");
@@ -336,27 +257,27 @@ public sealed class ReloadTests : IDisposable
             var result = loader.Reload("wikipedia");
             Assert.Equal(ReloadOutcome.Refused, result.Outcome);
             Assert.StartsWith("Wick 2.0.0 did not load:", result.Message);
-            Assert.False(running.IsClosed);
             Assert.Equal(new Version(1, 0, 0), Assert.Single(loader.Loaded).Installed.Version);
             // A second attempt says the same thing rather than tripping
-            // over its own bookkeeping.
+            // over its own bookkeeping, and the old version still opens.
             Assert.Equal(ReloadOutcome.Refused, loader.Reload("wikipedia").Outcome);
+            Assert.NotNull(ui.Shell.Spawn(WikipediaProgram.ProgramName));
         }
     }
 
+    /// <summary>The deferred update waits for the program's last
+    /// instance, not its first: with two open, closing one changes
+    /// nothing.</summary>
     [Fact]
-    public void AnEditorWithUnsavedWorkDefersTheUpdateUntilItCloses()
+    public void ADeferredUpdateWaitsForTheLastInstance()
     {
         Place("editor", "1.0.0", EditorAssembly, "Editor");
         var (ui, loader) = Open(HomeProgram.Create());
         using (ui)
         {
             ui.Shell.Spawn("Home");
+            var first = ui.Shell.Spawn("Editor")!;
             var editor = ui.Shell.Spawn("Editor")!;
-            ui.Drain();
-            // Typing dirties the document; a dirty editor cannot be
-            // restored without loss.
-            Assert.True(ui.Host.HandleInput(InputEvent.TypeChar('x')));
             ui.Drain();
             Place("editor", "2.0.0", EditorAssembly, "Editor");
 
@@ -366,9 +287,12 @@ public sealed class ReloadTests : IDisposable
             Assert.False(editor.IsClosed);
             Assert.Equal(new Version(1, 0, 0), Assert.Single(loader.Loaded).Installed.Version);
 
-            // The user closes it (the harness bypasses the save guard);
-            // the update applies on the spot and is announced where
-            // the user now is.
+            first.Close();
+            Assert.Equal(new Version(1, 0, 0), Assert.Single(loader.Loaded).Installed.Version);
+            Assert.Empty(ui.Spoken());
+
+            // The last one closes; the update applies on the spot and
+            // is announced where the user now is.
             editor.Close();
             var spoken = ui.Spoken();
             Assert.Equal(new Version(2, 0, 0), Assert.Single(loader.Loaded).Installed.Version);

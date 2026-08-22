@@ -113,10 +113,6 @@ public static class EditorProgram
             };
             BuildCommands();
             context.CloseGuard = OnCloseRequested;
-            // A clean document comes back by path after a reload; a
-            // dirty one cannot be restored without loss, so the reload
-            // waits for it.
-            context.Resume = () => _dirty ? null : _path ?? "";
             UpdateTaskName();
             if (context.Argument is string path && File.Exists(path))
                 Load(path);

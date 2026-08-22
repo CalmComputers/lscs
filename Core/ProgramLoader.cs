@@ -60,14 +60,14 @@ public sealed class ProgramReport
 
 public enum ReloadOutcome
 {
-    /// <summary>The new version is running; instances were restored.</summary>
+    /// <summary>The new version is running.</summary>
     Updated,
 
     /// <summary>The program was not running before; it is now.</summary>
     Started,
 
-    /// <summary>An instance cannot be restored without loss; the update
-    /// applies when the program's last instance closes.</summary>
+    /// <summary>The program has an instance open; the update applies
+    /// when its last instance closes.</summary>
     Deferred,
 
     /// <summary>The installed version is already the running one.</summary>
@@ -389,17 +389,16 @@ public sealed class ProgramLoader : IProgramReloader
     // -- Reload --
 
     /// <summary>Apply the newest installed version of a program at run
-    /// time. The order is what keeps the shell safe: the new version
-    /// is loaded first, so a refusal changes nothing; every running
-    /// instance is asked how it comes back, and one that cannot
-    /// (unsaved work) defers the whole update until the program's last
-    /// instance closes; only then is the old generation unregistered
-    /// and unloaded, the new one registered, and each instance
-    /// respawned with its resume argument, the one the user was in
-    /// announced as a switch. State crosses as data - settings
-    /// documents are flushed and evicted on the way out and reloaded
-    /// by the new generation, arguments are strings - which is why a
-    /// different assembly can pick it up.</summary>
+    /// time. A program with an instance open is not touched: the
+    /// update is deferred until its last instance closes, which is
+    /// what the user expects of an updater and costs no program any
+    /// serialisation of its state. Otherwise the new version is loaded
+    /// first, so a refusal changes nothing; only then is the old
+    /// generation unregistered and unloaded and the new one
+    /// registered. Program state crosses as data - settings documents
+    /// are flushed and evicted on the way out and reloaded by the new
+    /// generation - which is why a different assembly can pick it
+    /// up.</summary>
     public ReloadResult Reload(string key)
     {
         if (_shell is not { } shell)
@@ -424,16 +423,14 @@ public sealed class ProgramLoader : IProgramReloader
             return new ReloadResult(
                 ReloadOutcome.UpToDate, $"{name} {old.Installed.Version} is already installed.");
 
-        IReadOnlyList<Shell.ResumePoint> points = Array.Empty<Shell.ResumePoint>();
         if (old is not null)
         {
-            if (shell.CaptureResume(old.Definitions) is not { } captured)
+            if (old.Definitions.Any(d => shell.InstancesOf(d.Name).Any()))
             {
                 _pending.Add(key);
                 return new ReloadResult(
                     ReloadOutcome.Deferred, $"{name} will update when it is closed.");
             }
-            points = captured;
             // The new generation's names collide with the old one's
             // until it is gone; check the new against everything else.
             Forget(old);
@@ -471,7 +468,6 @@ public sealed class ProgramLoader : IProgramReloader
         }
         foreach (var definition in fresh.Definitions)
             shell.Register(definition);
-        shell.Restore(points);
         return old is null
             ? new ReloadResult(ReloadOutcome.Started, $"Installed {name} {fresh.Installed.Version}.")
             : new ReloadResult(ReloadOutcome.Updated, $"Updated {name} to {fresh.Installed.Version}.");

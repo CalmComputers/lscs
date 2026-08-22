@@ -6,10 +6,8 @@ using Srui;
 namespace Lightspeed.Wikipedia;
 
 /// <summary>A launch argument naming a page: which wiki, which title.
-/// Search results carry one; a bare spawn starts at the lookup
-/// field instead.</summary>
-/// <summary>A page on one site. Crosses program boundaries - search
-/// results, spawn arguments, resume tokens - as the string
+/// Search results carry one; a bare spawn starts at the lookup field
+/// instead. It crosses program boundaries as the string
 /// <see cref="Format"/> produces ("Wikipedia:Cat"), since only data
 /// crosses them; <see cref="TryParse"/> reads it back.</summary>
 public sealed record WikiPageRef(WikiSite Site, string Title)
@@ -138,15 +136,10 @@ public static class WikipediaProgram
                 _site.SelectedIndex = (int)page.Site;
                 StartFetch(page.Site, page.Title);
             }
-            // After a reload: the page being read, or a blank reader.
-            context.Resume = () => _current?.Format() ?? "";
         }
-
-        private WikiPageRef? _current;
 
         private void StartFetch(WikiSite site, string title)
         {
-            _current = new WikiPageRef(site, title);
             if (title.Length == 0)
             {
                 App.Announce("Nothing to look up");

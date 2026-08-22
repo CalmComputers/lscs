@@ -56,12 +56,9 @@ public static class MyProgramProgram
             list.Activated += () => app.Announce($"{list.SelectedItem?.Text} activated");
 
             // The launch argument is a string: a path from the router,
-            // or whatever a search result of ours carried. After a
-            // reload the instance comes back with whatever Resume
-            // returns, in the same format.
+            // or whatever a search result of ours carried.
             if (context.Argument is { Length: > 0 } argument)
                 app.Announce($"Opened with {argument}");
-            context.Resume = () => context.Argument ?? "";
         }
     }
 }

@@ -205,62 +205,6 @@ public sealed class Shell
         Wire(definition);
     }
 
-    /// <summary>One running instance as a reload will recreate it: the
-    /// program, the argument to spawn it with, and whether the user
-    /// was in it.</summary>
-    public sealed record ResumePoint(string Program, string Argument, bool WasActive);
-
-    /// <summary>Ask every instance of the given programs how it comes
-    /// back (<see cref="ProgramContext.Resume"/>), in host order so
-    /// the task list and the switching cycle are rebuilt as they
-    /// were. Null when any instance says it cannot be restored without
-    /// loss - the caller waits.</summary>
-    public IReadOnlyList<ResumePoint>? CaptureResume(IEnumerable<ProgramDefinition> definitions)
-    {
-        var set = definitions.ToHashSet();
-        var points = new List<ResumePoint>();
-        foreach (var hosted in Host.Apps)
-        {
-            if (!_instances.TryGetValue(hosted, out var instance) || !set.Contains(instance.Definition))
-                continue;
-            var context = instance.Context;
-            string? argument;
-            if (context.Resume is { } resume)
-            {
-                argument = resume();
-                if (argument is null)
-                    return null;
-            }
-            else
-            {
-                argument = context.Argument ?? "";
-            }
-            points.Add(new ResumePoint(instance.Definition.Name, argument, hosted.IsActive));
-        }
-        return points;
-    }
-
-    /// <summary>Recreate captured instances, silently, in order, then
-    /// put the user back where they were: in the restored instance
-    /// they were in, announced as a switch, or - if they were
-    /// elsewhere - where they already are, with nothing said. A spawn
-    /// that fails is announced by <see cref="Spawn"/> and skipped.</summary>
-    public void Restore(IReadOnlyList<ResumePoint> points)
-    {
-        var previous = Active;
-        HostedApp? activate = null;
-        foreach (var point in points)
-        {
-            var spawned = Spawn(point.Program, point.Argument, SwitchAnnouncement.Silent);
-            if (point.WasActive)
-                activate = spawned;
-        }
-        if (activate is not null)
-            Host.Activate(activate);
-        else if (previous is { IsClosed: false })
-            Host.Activate(previous, SwitchAnnouncement.Silent);
-    }
-
     /// <summary>A program's last instance closed. The loader applies a
     /// deferred update here.</summary>
     public Action<ProgramDefinition>? LastInstanceClosed { get; set; }

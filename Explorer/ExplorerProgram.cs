@@ -51,7 +51,6 @@ public static class ExplorerProgram
         var pane = new DirectoryPane(app, index, StartDirectory(context.Argument, settings),
             shell.Bindings);
 
-        context.Resume = () => pane.CurrentDirectory;
         pane.FileActivated += path => shell.OpenPath(path, isDirectory: false);
         pane.OpenWithRequested += path =>
             OpenWithDialog.Push(app, shell, path, Directory.Exists(path));

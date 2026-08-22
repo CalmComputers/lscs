@@ -48,9 +48,9 @@ Bump `Version` in `Lightspeed.MyProgram.csproj` for a release; the key
   under a headless shell, `Spoken()` returns the utterances since the
   last call, `Input()` pushes a key.
 - A program-defined type never leaves the instance that made it. The
-  launch argument, search results, and the resume token are strings;
-  the settings document crosses a reload as JSON. Lightspeed's guide,
-  section 4.7, says why.
+  launch argument and search results are strings; the settings
+  document crosses a reload as JSON. Lightspeed's guide, section 4.7,
+  says why.
 - The instance may hold the shell and its services directly. It never
   pushes a delegate of its own into them - no subscribing to shell
   events. Shell-owned state it watches is a version counter or a drain

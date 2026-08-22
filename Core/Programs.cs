@@ -171,18 +171,6 @@ public sealed class ProgramContext
     /// format and parse their own.</summary>
     public string? Argument { get; init; }
 
-    /// <summary>How this instance comes back after its program is
-    /// reloaded: the argument a fresh spawn should receive to restore
-    /// it - a document path, a playlist id, a page reference, in the
-    /// same format <see cref="Argument"/> accepts. Return null to say
-    /// the instance cannot be restored without loss (unsaved work);
-    /// the reload then waits until the program's last instance has
-    /// closed. Unset, the instance restarts with its original argument.
-    /// State within the instance (position, cursor) is the program's
-    /// to persist under that id in its settings document, which
-    /// crosses the reload as JSON.</summary>
-    public Func<string?>? Resume { get; set; }
-
     /// <summary>The program's settings document, under its declared
     /// <see cref="ProgramDefinition.SettingsKey"/>. Loaded on first
     /// ask, shared across instances. Mutate it freely - the shell

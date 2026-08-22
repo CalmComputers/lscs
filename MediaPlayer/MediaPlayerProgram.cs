@@ -186,9 +186,6 @@ internal sealed partial class PlayerInstance
         };
 
         CreatedForTest?.Invoke(this);
-        // After a reload the player comes back on what it was playing;
-        // its position is already persisted under that id.
-        context.Resume = () => _playlistId ?? "";
         LoadArgument(context.Argument);
         RefreshTracks();
         RefreshFxList();

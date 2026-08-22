@@ -74,8 +74,8 @@ one of them. A new program needs no registration beyond its line in
   `Lightspeed.slnx`: `<Project Path="Timer/Lightspeed.Timer.csproj" />`.
   That is the whole registration; the next build carries it. The
   template gives an entry point, a definition with a settings document,
-  and an instance that resumes after a reload; tests go in `Tests`
-  against `TimerProgram.Create()` through `ShellTestUi`.
+  and an instance; tests go in `Tests` against `TimerProgram.Create()`
+  through `ShellTestUi`.
 - A program in a repository of its own - the larger ones will be:
   `dotnet new lightspeed-program -n Timer --lightspeed ../../lscs/`
   in the new repository's root, the path being from the program's
@@ -379,9 +379,9 @@ a way that forecloses it. Do not build it before measuring.
 
 ## 4.7 Reload
 
-The goal: a program is updated, its instance restarts, and it comes back
-with its state. Reaching it has two halves, and only one of them is
-hard in the way it first appears.
+The goal: a program is updated, and the next time it is opened it is
+the new version, with the shell never having closed. Reaching it has
+two halves, and only one of them is hard in the way it first appears.
 
 **Teardown is the half that matters.** Closing the instance,
 unsubscribing every event, evicting its settings document, releasing its
@@ -464,12 +464,12 @@ Audio is not the special case it looks like, and it is already built.
 the live channels; a program opens sound through
 `ProgramContext.OpenAudioChannel` and constructs nothing from
 `Srui.Audio` itself. Native callbacks therefore run against shell code,
-never against an assembly being torn down, and a restarting instance
-re-acquires its program's bus rather than rebuilding it. The shell
-reclaims that bus, and any channel an instance forgot to dispose, when
-the program's last instance closes - after that instance's own close
-handlers, which still need the channel alive to read a playback position
-out of it. `SoundEffect` is a pure data record hierarchy with no
+never against an assembly being torn down, and an instance of the new
+generation re-acquires its program's bus rather than rebuilding it.
+The shell reclaims that bus, and any channel an instance forgot to
+dispose, when the program's last instance closes - after that
+instance's own close handlers, which still need the channel alive to
+read a playback position out of it. `SoundEffect` is a pure data record hierarchy with no
 delegates, so an FX chain crosses the boundary as data; this was wanted
 independently, because FX chains are not going to stay
 MediaPlayer-exclusive. The one rule that keeps it true: nothing in
@@ -486,39 +486,39 @@ by accident.
 
 Reload is `ProgramLoader.Reload(key)`, reached from the install flow
 and from a deferred update when a program's last instance closes
-(`Shell.LastInstanceClosed`). The order is what keeps the shell safe:
-the new version is loaded first, so a refusal changes nothing and the
-old keeps running; every instance is asked how it comes back, and one
-that cannot defers the whole update until the program has no instance
-left; only then is the old generation unregistered and unloaded, the
-new one registered (`Shell.Register`), and each instance respawned -
-silently, in host order, with the one the user was in announced as a
-switch (`Shell.CaptureResume`, `Shell.Restore`).
+(`Shell.LastInstanceClosed`). **An update never closes an instance.**
+A program with an instance open is left alone and the update applies
+when its last instance closes - the shape every mainstream updater
+has settled on, and the one a user expects: they close the program,
+and the next open is the new version. Closing instances and reopening
+them on the new assembly is not the plan: to be honest it needs every
+program to serialise its whole instance state into a string, and
+without that an instance comes back visibly not where the user left
+it, with a switch announced that they did not make. Deferring costs a
+program nothing. With no instance open the order is what keeps the
+shell safe: the new version is loaded first, so a refusal changes
+nothing and the old stays; only then is the old generation
+unregistered and unloaded and the new one registered
+(`Shell.Register`).
 
-Two kinds of state cross the reload, and they cross differently.
-Program state - positions keyed by playlist id, last folders - lives in
-the program's settings document, which is flushed and evicted on the
-way out and loaded by the new generation from disk: JSON, so a
-different assembly reads it. Instance identity is the **resume token**,
-`ProgramContext.Resume`: a string in the same format the program's
-launch argument takes (a path, a playlist id, `"Wikipedia:Cat"`), or
-null to say the instance cannot be restored without loss - Editor
-returns null while dirty. Unset, an instance restarts with its original
-argument.
+Program state - positions keyed by playlist id, last folders - lives
+in the program's settings document, which is flushed and evicted on
+the way out and loaded by the new generation from disk: JSON, so a
+different assembly reads it.
 
 The rule this rests on, and the one that makes it hold for programs not
 yet written: **a program-defined type never leaves the instance that
 made it.** What goes to the shell, to another program, or to disk is a
 string or a Core type, and the compiler enforces it where it can -
-`Shell.Spawn`'s argument, `SearchAction.Spawn.Argument`,
-`ProgramContext.Argument`, and the resume token are all `string?`, so
-a search provider cannot hand its own record to a spawn. The corollary
-runs the other way: **what an instance derives from the registry is
-re-derived when the registry changes.** Home rebuilds its search
-session and Settings its screen when `Shell.DefinitionsVersion` moves,
-because a provider or a descriptor from a reloaded program's old
-assembly must not outlive it; a new program enumerating capabilities
-of its own invention does the same.
+`Shell.Spawn`'s argument, `SearchAction.Spawn.Argument`, and
+`ProgramContext.Argument` are all `string?`, so a search provider
+cannot hand its own record to a spawn. The corollary runs the other
+way: **what an instance derives from the registry is re-derived when
+the registry changes.** Home rebuilds its search session and Settings
+its screen when `Shell.DefinitionsVersion` moves, because a provider
+or a descriptor from a reloaded program's old assembly must not
+outlive it; a new program enumerating capabilities of its own
+invention does the same.
 
 ## 4.8 Dropping a program
 
@@ -568,10 +568,10 @@ definition is dead. `Tests` keeps its direct project references, as
    Settings, fallback to the previous version, and the sweep (4.6).
 9. Done. MediaPlayer, Editor, and Explorer converted; the executable
    carries Home and Settings only.
-10. Done. Reload (4.7): an install applies at once when every
-    instance can come back, or when the program's last instance
-    closes; `Tests/ReloadTests.cs` covers both on the real Wikipedia
-    and Editor assemblies.
+10. Done. Reload (4.7): an install applies at once when the program
+    has no instance open, or when its last instance closes;
+    `Tests/ReloadTests.cs` covers both on the real Wikipedia and
+    Editor assemblies.
 
 There is no external user yet, so the installer and the update flow can
 stay crude for a long while; the mechanism is what is being built, not
