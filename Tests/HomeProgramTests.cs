@@ -30,10 +30,11 @@ public sealed class HomeProgramTests
         using var ui = HomeWith(Dummy("Editor"));
         ui.Shell.Spawn("Home");
 
-        // Blank: nothing listed until something is typed.
+        // Blank: nothing listed until something is typed, and "blank"
+        // is the whole of it - no "empty" after it.
         var spoken = ui.Spoken();
         Assert.Contains(spoken, s => s.Contains("Search") && s.Contains("blank"));
-        Assert.DoesNotContain(spoken, s => s.Contains("Editor"));
+        Assert.DoesNotContain(spoken, s => s.Contains("Editor") || s.Contains("empty"));
     }
 
     [Fact]
@@ -46,8 +47,7 @@ public sealed class HomeProgramTests
 
         Assert.True(ui.Input(InputKind.MoveDown));
         var spoken = ui.Spoken();
-        Assert.Contains(spoken, s => s.Contains("empty"));
-        Assert.DoesNotContain(spoken, s => s.Contains("notes.txt") || s.Contains("Editor"));
+        Assert.Equal(new[] { "blank" }, spoken);
     }
 
     [Fact]

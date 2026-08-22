@@ -79,6 +79,16 @@ public class SearchList : FilterListBox<SearchResultItem>
     protected override string StateText =>
         Filter.Length == 0 ? "blank" : $"filter {Filter}";
 
+    /// <summary>"Blank" already says there is nothing here; the
+    /// list's "empty" would only repeat it. Focus reads "Search blank",
+    /// and the arrows answer "blank" rather than "empty".</summary>
+    protected override string ValueText => Filter.Length == 0 ? "" : base.ValueText;
+
+    private static bool IsNavigation(InputKind kind) => kind is InputKind.MoveDown
+        or InputKind.MoveUp or InputKind.MoveRight or InputKind.MoveLeft
+        or InputKind.MoveToDocStart or InputKind.MoveToLineStart
+        or InputKind.MoveToDocEnd or InputKind.MoveToLineEnd;
+
     protected override void OnFilterChanged(string filter)
     {
         _session.SetQuery(filter);
@@ -111,6 +121,11 @@ public class SearchList : FilterListBox<SearchResultItem>
         if (input.Kind == InputKind.Activate && SelectedItem is not null)
         {
             PostActivated();
+            return true;
+        }
+        if (Filter.Length == 0 && IsNavigation(input.Kind))
+        {
+            Announce("blank");
             return true;
         }
         // Only claim Shift+Enter when an owner is listening, so the
