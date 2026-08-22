@@ -2,11 +2,11 @@ using Lightspeed.Core;
 using Srui;
 using Srui.Audio;
 
-namespace Lightspeed.Tests;
+namespace Lightspeed.Testing;
 
 /// <summary>Records the shared accessibility stream and renders it to
 /// utterances, the way SRUI's own behavioral tests assert speech.</summary>
-internal sealed class RecordingReader : IReader
+public sealed class RecordingReader : IReader
 {
     public List<AccessibilityEvent> Events { get; } = new();
 
@@ -15,7 +15,7 @@ internal sealed class RecordingReader : IReader
 
 /// <summary>A headless shell over a temp settings directory: build
 /// programs, spawn, drive input, assert what the shared reader hears.</summary>
-internal sealed class ShellTestUi : IDisposable
+public sealed class ShellTestUi : IDisposable
 {
     public MultiAppHost Host { get; } = MultiAppHost.Headless();
     public Shell Shell { get; }
@@ -85,7 +85,7 @@ internal sealed class ShellTestUi : IDisposable
 
 /// <summary>A single headless app with a recording reader — for
 /// widget-level tests that need no shell.</summary>
-internal sealed class AppTestUi : IDisposable
+public sealed class AppTestUi : IDisposable
 {
     public SruiApp App { get; } = SruiApp.Headless();
     public RecordingReader Reader { get; } = new();
@@ -124,7 +124,7 @@ internal sealed class AppTestUi : IDisposable
 }
 
 /// <summary>An IFileOpener that records every call.</summary>
-internal sealed class FakeOpener : IFileOpener
+public sealed class FakeOpener : IFileOpener
 {
     public List<string> Calls { get; } = new();
 
@@ -158,7 +158,7 @@ internal sealed class FakeOpener : IFileOpener
 /// <summary>An <see cref="IAudioService"/> with no device behind it:
 /// channels record what was asked of them, and tests drive the state a
 /// real one would report (at-end, position).</summary>
-internal sealed class FakeAudioService : IAudioService
+public sealed class FakeAudioService : IAudioService
 {
     public List<FakeAudioChannel> Channels { get; } = new();
 
@@ -196,7 +196,7 @@ internal sealed class FakeAudioService : IAudioService
     }
 }
 
-internal sealed class FakeAudioChannel : IAudioChannel
+public sealed class FakeAudioChannel : IAudioChannel
 {
     public FakeAudioChannel(string owner) => Owner = owner;
 

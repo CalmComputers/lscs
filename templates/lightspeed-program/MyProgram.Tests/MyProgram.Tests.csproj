@@ -1,0 +1,30 @@
+<Project Sdk="Microsoft.NET.Sdk">
+
+  <!-- The program's tests, through Lightspeed's harness: a headless
+       shell, a recording reader, and assertions on what a screen-reader
+       user hears. `dotnet test` from the repository root runs them in
+       about a second; there is no reason not to. -->
+  <PropertyGroup>
+    <TargetFramework>net10.0</TargetFramework>
+    <ImplicitUsings>enable</ImplicitUsings>
+    <Nullable>enable</Nullable>
+    <IsPackable>false</IsPackable>
+    <LightspeedRoot>LIGHTSPEED_ROOT</LightspeedRoot>
+  </PropertyGroup>
+
+  <ItemGroup>
+    <PackageReference Include="Microsoft.NET.Test.Sdk" Version="17.12.0" />
+    <PackageReference Include="xunit" Version="2.9.2" />
+    <PackageReference Include="xunit.runner.visualstudio" Version="2.8.2" />
+  </ItemGroup>
+
+  <ItemGroup>
+    <ProjectReference Include="..\MyProgram\Lightspeed.MyProgram.csproj" />
+    <ProjectReference Include="$(LightspeedRoot)Testing\Lightspeed.Testing.csproj" />
+  </ItemGroup>
+
+  <ItemGroup>
+    <Using Include="Lightspeed.Testing" />
+  </ItemGroup>
+
+</Project>

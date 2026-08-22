@@ -1,0 +1,54 @@
+<Project Sdk="Microsoft.NET.Sdk">
+
+  <!-- A Lightspeed program that ships as a signed assembly (Lightspeed's
+       project guide, section 4). LightspeedRoot is where the Lightspeed
+       checkout is, relative to this folder: "../" when this program
+       lives inside that repository, a sibling path otherwise.
+       Everything shared — Core, Files, the build targets, the packer,
+       the test harness — is reached through it.
+
+       Inside the Lightspeed repository, the shell's project and the
+       test project find this program by convention; the one step left
+       is a line in Lightspeed.slnx:
+
+           <Project Path="MyProgram/Lightspeed.MyProgram.csproj" />
+
+       Either way, `dotnet build` copies the program into Lightspeed's
+       programs-dev\ for the Debug shell, and `dotnet publish` packs a
+       signed .lsi into Lightspeed's artifacts\. -->
+
+  <PropertyGroup>
+    <TargetFramework>net10.0</TargetFramework>
+    <ImplicitUsings>enable</ImplicitUsings>
+    <Nullable>enable</Nullable>
+    <LightspeedRoot>LIGHTSPEED_ROOT</LightspeedRoot>
+  </PropertyGroup>
+
+  <!-- The key is the stable identity and never changes once shipped;
+       the version is what a new release bumps. -->
+  <PropertyGroup>
+    <ProgramKey>myprogram</ProgramKey>
+    <ProgramDisplayName>MyProgram</ProgramDisplayName>
+    <Version>1.0.0</Version>
+    <Description>PROGRAM_DESCRIPTION</Description>
+    <ProgramPublisher>CalmComputers</ProgramPublisher>
+  </PropertyGroup>
+
+  <ItemGroup>
+    <!-- Private=false: shared with the shell, never copied beside the
+         program (project guide, section 4.2). Add Files the same way
+         if the program browses the filesystem. -->
+    <ProjectReference Include="$(LightspeedRoot)Core\Lightspeed.Core.csproj" Private="false" />
+  </ItemGroup>
+
+  <ItemGroup>
+    <!--#if (standalone) -->
+    <InternalsVisibleTo Include="MyProgram.Tests" />
+    <!--#else -->
+    <InternalsVisibleTo Include="Lightspeed.Tests" />
+    <!--#endif -->
+  </ItemGroup>
+
+  <Import Project="$(LightspeedRoot)build\Program.targets" />
+
+</Project>

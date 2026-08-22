@@ -26,6 +26,9 @@ almost entirely product code; the platform layer lives there.
 - `c:\lscs\MediaPlayer` — audio playback, playlists, the FX rack.
 - `c:\lscs\Wikipedia` — the reference reader ("Wick").
 - `c:\lscs\Settings` — indexed folders, the indexing log, audio.
+- `c:\lscs\Testing` — the test harness as a library: `ShellTestUi`,
+  the recording reader, the fakes, the ephemeral signing key. `Tests`
+  uses it, and so does a program in a repository of its own.
 - `c:\lscs\Tests` — the whole suite, xUnit, headless.
 - `c:\lscs\docs` — `indexing.md`, `media-player-spec.md`, and
   `fixlist.md`, the working list of known defects.
@@ -73,6 +76,17 @@ one of them. A new program needs no registration beyond its line in
   template gives an entry point, a definition with a settings document,
   and an instance that resumes after a reload; tests go in `Tests`
   against `TimerProgram.Create()` through `ShellTestUi`.
+- A program in a repository of its own — the larger ones will be:
+  `dotnet new lightspeed-program -n Timer --lightspeed ../../lscs/`
+  in the new repository's root, the path being from the program's
+  folder to this checkout. That makes `Timer\`, `Timer.Tests\`,
+  `Timer.slnx`, a `CLAUDE.md`, and a `.gitignore`. Both project files
+  reach Core, the build targets, the packer, and the test harness
+  through `LightspeedRoot`, so `dotnet build` there still lands in this
+  repository's `programs-dev\` and `dotnet publish` in its `artifacts\`.
+  Core stays a project reference rather than a package for the reason
+  section 3 gives for SRUI: while the contract moves, a project
+  reference fails the build at the right moment.
 
 Debug output is framework-dependent and light. `SelfContained` is gated
 to Release because it applies to build as well as publish.

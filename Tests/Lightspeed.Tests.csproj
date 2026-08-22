@@ -13,6 +13,10 @@
     <PackageReference Include="xunit.runner.visualstudio" Version="2.8.2" />
   </ItemGroup>
 
+  <ItemGroup>
+    <Using Include="Lightspeed.Testing" />
+  </ItemGroup>
+
   <!-- Every Lightspeed project by convention — Core, Files, the
        built-ins, and every program — so a new program's tests can be
        written here the day it is created, with no registration. -->

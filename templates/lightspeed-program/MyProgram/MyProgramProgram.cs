@@ -49,7 +49,10 @@ public static class MyProgramProgram
             settings.Opened++;
 
             _ = new Label(app, $"{ProgramName}, opened {settings.Opened} times");
-            var list = new ListBox(app, "Things", new[] { "First thing", "Second thing" });
+            // activateItems: Enter on an item raises Activated; without
+            // it a list is for choosing, not doing.
+            var list = new ListBox(
+                app, "Things", new[] { "First thing", "Second thing" }, activateItems: true);
             list.Activated += () => app.Announce($"{list.SelectedItem?.Text} activated");
 
             // The launch argument is a string: a path from the router,

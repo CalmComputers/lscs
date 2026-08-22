@@ -48,7 +48,7 @@
        here. What the executable carries is excluded by name. -->
   <ItemGroup>
     <ProgramProject Include="..\*\Lightspeed.*.csproj"
-        Exclude="..\Core\Lightspeed.Core.csproj;..\Files\Lightspeed.Files.csproj;..\Home\Lightspeed.Home.csproj;..\Settings\Lightspeed.Settings.csproj;..\Tests\Lightspeed.Tests.csproj" />
+        Exclude="..\Core\Lightspeed.Core.csproj;..\Files\Lightspeed.Files.csproj;..\Home\Lightspeed.Home.csproj;..\Settings\Lightspeed.Settings.csproj;..\Testing\Lightspeed.Testing.csproj;..\Tests\Lightspeed.Tests.csproj" />
   </ItemGroup>
 
   <!-- Building the shell builds the programs too, so a Debug build

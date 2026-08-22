@@ -7,6 +7,7 @@
   <Project Path="Home/Lightspeed.Home.csproj" />
   <Project Path="MediaPlayer/Lightspeed.MediaPlayer.csproj" />
   <Project Path="Settings/Lightspeed.Settings.csproj" />
+  <Project Path="Testing/Lightspeed.Testing.csproj" />
   <Project Path="Tests/Lightspeed.Tests.csproj" />
   <Project Path="Wikipedia/Lightspeed.Wikipedia.csproj" />
   <Project Path="Tools/Pack/Pack.csproj" />

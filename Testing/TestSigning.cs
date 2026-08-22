@@ -1,13 +1,13 @@
 using System.Security.Cryptography;
 using Lightspeed.Core;
 
-namespace Lightspeed.Tests;
+namespace Lightspeed.Testing;
 
 /// <summary>The suite's signing key: ephemeral, generated once per
 /// run, trusted by the services the tests build. The real key lives in
 /// Windows key storage on the signing machines and is never touched
 /// here.</summary>
-internal static class TestSigning
+public static class TestSigning
 {
     public static ECDsa Key { get; } = ECDsa.Create(ECCurve.NamedCurves.nistP256);
 

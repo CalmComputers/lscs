@@ -1,0 +1,4 @@
+<Solution>
+  <Project Path="MyProgram/Lightspeed.MyProgram.csproj" />
+  <Project Path="MyProgram.Tests/MyProgram.Tests.csproj" />
+</Solution>

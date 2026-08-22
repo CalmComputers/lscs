@@ -5,9 +5,9 @@
   "identity": "Lightspeed.Program",
   "name": "Lightspeed program",
   "shortName": "lightspeed-program",
-  "description": "A Lightspeed program that ships as a signed assembly: an entry point, a definition with a settings document, an instance that resumes after a reload. Run from the repository root with -n <Name>; the shell and test projects find it by convention, so the only step left is one line in Lightspeed.slnx.",
+  "description": "A Lightspeed program that ships as a signed assembly: an entry point, a definition with a settings document, an instance that resumes after a reload. Inside the Lightspeed repository (run from its root with -n <Name>) it is one folder the shell and test projects find by convention; with --lightspeed pointing at a Lightspeed checkout it is a repository of its own, with a test project, a solution, and a CLAUDE.md.",
   "sourceName": "MyProgram",
-  "preferNameDirectory": true,
+  "preferNameDirectory": false,
   "tags": {
     "language": "C#",
     "type": "project"
@@ -28,6 +28,27 @@
       "description": "One line for the launcher and the package manifest.",
       "defaultValue": "What this program does",
       "replaces": "PROGRAM_DESCRIPTION"
+    },
+    "lightspeed": {
+      "type": "parameter",
+      "datatype": "text",
+      "description": "Path to the Lightspeed checkout, relative to the program's folder, with a trailing slash. The default is the program living inside the Lightspeed repository; anything else makes a repository of its own.",
+      "defaultValue": "../",
+      "replaces": "LIGHTSPEED_ROOT"
+    },
+    "standalone": {
+      "type": "computed",
+      "value": "(lightspeed != \"../\")"
     }
-  }
+  },
+  "sources": [
+    {
+      "modifiers": [
+        {
+          "condition": "(!standalone)",
+          "exclude": ["MyProgram.Tests/**", "MyProgram.slnx", "CLAUDE.md", ".gitignore"]
+        }
+      ]
+    }
+  ]
 }

@@ -1,0 +1,19 @@
+<Project Sdk="Microsoft.NET.Sdk">
+
+  <!-- The test harness, as a library: a headless shell over a temp
+       settings directory, a recording reader, fakes for the opener and
+       the audio service, and an ephemeral signing key. Lightspeed's own
+       Tests project uses it, and so does a program in a repository of
+       its own — one harness, so a program's tests read the same
+       whether it lives here or elsewhere. -->
+  <PropertyGroup>
+    <TargetFramework>net10.0</TargetFramework>
+    <ImplicitUsings>enable</ImplicitUsings>
+    <Nullable>enable</Nullable>
+  </PropertyGroup>
+
+  <ItemGroup>
+    <ProjectReference Include="..\Core\Lightspeed.Core.csproj" />
+  </ItemGroup>
+
+</Project>
