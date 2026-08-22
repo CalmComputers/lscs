@@ -414,7 +414,12 @@ public sealed class ProgramLoader : IProgramReloader
             string.Equals(p.Installed.Key, key, StringComparison.OrdinalIgnoreCase));
         var newest = candidates[0];
         var name = newest.Manifest.Name;
-        if (old is not null && old.Installed.Version >= newest.Version)
+        // Newer, or the same version with different bits — a dev build
+        // reinstalled without a bump — is an update; the same bits is
+        // nothing to do.
+        if (old is not null && (old.Installed.Version > newest.Version
+            || (old.Installed.Version == newest.Version
+                && SameFiles(old.Installed.Manifest, newest.Manifest))))
             return new ReloadResult(
                 ReloadOutcome.UpToDate, $"{name} {old.Installed.Version} is already running.");
 
@@ -435,7 +440,7 @@ public sealed class ProgramLoader : IProgramReloader
         LoadedProgram? fresh = null;
         foreach (var candidate in candidates)
         {
-            if (old is not null && candidate.Version <= old.Installed.Version)
+            if (old is not null && candidate.Version < old.Installed.Version)
                 break;
             if (Load(candidate) is { } result)
             {
@@ -484,6 +489,16 @@ public sealed class ProgramLoader : IProgramReloader
         if (result.Outcome != ReloadOutcome.Deferred)
             shell.Announce(result.Message);
     }
+
+    /// <summary>Whether two manifests describe the same bytes: the
+    /// same signed file table. A reinstall of the same version with
+    /// other bits is an update; with these bits it is a no-op.</summary>
+    private static bool SameFiles(ProgramManifest a, ProgramManifest b) =>
+        a.Files.Count == b.Files.Count
+        && a.Files.OrderBy(f => f.Path, StringComparer.Ordinal)
+            .Zip(b.Files.OrderBy(f => f.Path, StringComparer.Ordinal))
+            .All(pair => pair.First.Path == pair.Second.Path
+                && string.Equals(pair.First.Sha256, pair.Second.Sha256, StringComparison.OrdinalIgnoreCase));
 
     private void Forget(LoadedProgram program)
     {

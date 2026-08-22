@@ -249,6 +249,58 @@ public sealed class ReloadTests : IDisposable
         }
     }
 
+    /// <summary>A dev build reinstalled without a version bump: the
+    /// same version, different bits. The running generation is
+    /// unloaded (its files were moved aside by the install) and the
+    /// new one loaded from the same directory.</summary>
+    [Fact]
+    public void TheSameVersionWithDifferentBitsReloads()
+    {
+        Place("wikipedia", "1.0.0", WikipediaAssembly, "Wick");
+        var (ui, loader) = Open(HomeProgram.Create());
+        using (ui)
+        {
+            ui.Shell.Spawn("Home");
+            var before = ui.Shell.Spawn(WikipediaProgram.ProgramName)!;
+            ui.Drain();
+            var oldAssembly = ui.Shell.Definitions
+                .Single(d => d.Name == WikipediaProgram.ProgramName).Build.Method.Module.Assembly;
+
+            // Same version, one more file: a different signed table.
+            var package = Path.Combine(_dir, "rebuilt" + ProgramPackage.Extension);
+            TestSigning.Pack(package, WikipediaAssembly, "wikipedia", "1.0.0", "Wick",
+                extraFiles: new Dictionary<string, byte[]> { ["notes.txt"] = "rebuilt"u8.ToArray() });
+            ProgramPackage.Install(package, _root, TestSigning.Trust);
+
+            var result = loader.Reload("wikipedia");
+            Assert.Equal(ReloadOutcome.Updated, result.Outcome);
+            Assert.True(before.IsClosed);
+            var after = Assert.Single(ui.Shell.InstancesOf(WikipediaProgram.ProgramName));
+            Assert.True(after.IsActive);
+            Assert.NotSame(oldAssembly, ui.Shell.Definitions
+                .Single(d => d.Name == WikipediaProgram.ProgramName).Build.Method.Module.Assembly);
+            Assert.Contains(loader.Loaded.Single().Installed.Manifest.Files, f => f.Path == "notes.txt");
+        }
+    }
+
+    [Fact]
+    public void TheSameVersionWithTheSameBitsIsLeftAlone()
+    {
+        Place("wikipedia", "1.0.0", WikipediaAssembly, "Wick");
+        var (ui, loader) = Open(HomeProgram.Create());
+        using (ui)
+        {
+            ui.Shell.Spawn("Home");
+            var running = ui.Shell.Spawn(WikipediaProgram.ProgramName)!;
+            // The same package again: same table, so nothing to do,
+            // and the instance is not disturbed.
+            Place("wikipedia", "1.0.0", WikipediaAssembly, "Wick");
+
+            Assert.Equal(ReloadOutcome.UpToDate, loader.Reload("wikipedia").Outcome);
+            Assert.False(running.IsClosed);
+        }
+    }
+
     [Fact]
     public void TheRunningVersionIsLeftAloneWhenNothingNewerIsInstalled()
     {

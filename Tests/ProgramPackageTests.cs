@@ -142,6 +142,69 @@ public sealed class ProgramPackageTests : IDisposable
         Assert.Contains("not valid", e.Message);
     }
 
+    /// <summary>The case that bit: the version's assembly is loaded,
+    /// so its file is locked, and the same version is installed again.
+    /// Nothing is deleted in place; the old files are moved aside
+    /// (renaming a mapped file is allowed, deleting it is not), the
+    /// fresh ones land, and the loaded program keeps running off the
+    /// renamed files until it is unloaded.</summary>
+    [Fact]
+    public void ReinstallingAVersionThatIsLoadedMovesTheOldFilesAside()
+    {
+        var package = Pack("wick");
+        var directory = ProgramPackage.Install(package, _root, TestSigning.Trust);
+        var services = Services();
+        var loaded = new ProgramLoader(services).LoadAll(new[] { new ProgramRoot(_root, Signed: true) });
+        Assert.Single(loaded);
+        // Locked: the assembly is mapped by the loaded context.
+        Assert.ThrowsAny<Exception>(() => File.Delete(Path.Combine(directory, "Lightspeed.Wikipedia.dll")));
+
+        ProgramPackage.Install(package, _root, TestSigning.Trust);
+
+        // A clean, verifiable install in place of the old one.
+        var (installed, refused) = ProgramPackage.Scan(_root, TestSigning.Trust);
+        Assert.Empty(refused);
+        Assert.Single(installed);
+        // The old files are in the stale bin, which the scan ignores
+        // and the next launch's sweep removes.
+        var stale = Path.Combine(_root, "wikipedia", ProgramPackage.StaleDirectoryName);
+        Assert.True(Directory.Exists(stale));
+        Assert.Contains(
+            Directory.EnumerateFiles(stale, "*", SearchOption.AllDirectories),
+            f => f.EndsWith("Lightspeed.Wikipedia.dll"));
+        loaded[0].Unload();
+    }
+
+    [Fact]
+    public void TheSweepClearsTheStaleBin()
+    {
+        var package = Pack("wick");
+        ProgramPackage.Install(package, _root, TestSigning.Trust);
+        ProgramPackage.Install(package, _root, TestSigning.Trust);
+        var stale = Path.Combine(_root, "wikipedia", ProgramPackage.StaleDirectoryName);
+        Assert.True(Directory.Exists(stale));
+
+        var removed = ProgramPackage.Sweep(_root, new[] { ("wikipedia", new Version(1, 0, 0)) });
+        Assert.Equal(stale, Assert.Single(removed));
+        Assert.False(Directory.Exists(stale));
+        Assert.Single(ProgramPackage.Scan(_root, TestSigning.Trust).Installed);
+    }
+
+    private ProgramServices Services()
+    {
+        var settings = new SettingsService(new SettingsStore(Path.Combine(_dir, "settings")));
+        var index = new FileIndexService();
+        return new ProgramServices
+        {
+            Index = index,
+            Subscriptions = new IndexSubscriptions(index, settings),
+            IndexLog = new IndexLog(_dir),
+            Settings = settings,
+            ProgramsRoot = _root,
+            Trust = TestSigning.Trust,
+        };
+    }
+
     [Fact]
     public void AVersionDirectoryLeftOverFromAnInterruptedInstallIsIgnored()
     {

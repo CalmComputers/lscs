@@ -319,11 +319,18 @@ and the highest version that loads is the one the shell runs
 refused update falls back to the version below it, with the refusal
 still reported, which is the rollback. `ProgramPackage.Install`
 extracts into a staging directory and moves it into place, so a
-half-extracted version is never what the next launch finds. After
-loading, the entry point sweeps the user's root: the loaded version,
-its rollback, and anything newer stay (a newer version that refused is
-waiting for a shell that can load it, not stale); older versions go.
-`programs-dev\` is never swept.
+half-extracted version is never what the next launch finds. A version
+being replaced is never deleted in place: its directory is moved aside
+into `<key>\.stale\`, file by file if a loaded assembly holds one
+(Windows allows renaming a mapped file, not deleting it), and the old
+generation runs off the renamed files until it is unloaded. The same
+version installed again with different bits — a dev build without a
+bump — is an update like any other; with the same bits (the signed
+file table is compared) it is nothing to do. After loading, the entry
+point sweeps the user's root: the loaded version, its rollback, and
+anything newer stay (a newer version that refused is waiting for a
+shell that can load it, not stale); older versions and the stale bin
+go. `programs-dev\` is never swept.
 
 Installing is the shell's own contract with the user, so a package is
 not routed to a program: `Shell.OpenPath` hands an `.lsi` activated

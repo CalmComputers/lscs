@@ -266,7 +266,7 @@ public static class ProgramPackage
                     throw new InvalidDataException($"{path} does not match its manifest hash");
             }
             if (Directory.Exists(target))
-                Directory.Delete(target, recursive: true);
+                MoveAside(target);
             Directory.Move(staging, target);
         }
         finally
@@ -275,6 +275,39 @@ public static class ProgramPackage
                 Directory.Delete(staging, recursive: true);
         }
         return target;
+    }
+
+    /// <summary>Where replaced versions go until the next launch
+    /// sweeps them: <c>&lt;key&gt;\.stale\&lt;id&gt;\</c>. Never deleted
+    /// in place, because a loaded assembly's file cannot be deleted —
+    /// but it can be renamed, which is how every in-use updater works.
+    /// The old generation keeps running off the renamed files until it
+    /// is unloaded.</summary>
+    public const string StaleDirectoryName = ".stale";
+
+    private static void MoveAside(string target)
+    {
+        var stale = Path.Combine(
+            Path.GetDirectoryName(target)!, StaleDirectoryName, Guid.NewGuid().ToString("N"));
+        Directory.CreateDirectory(Path.GetDirectoryName(stale)!);
+        try
+        {
+            Directory.Move(target, stale);
+            return;
+        }
+        catch (IOException)
+        {
+            // Something inside is open, which blocks renaming the
+            // directory but not its files.
+        }
+        Directory.CreateDirectory(stale);
+        foreach (var file in Directory.EnumerateFiles(target, "*", SearchOption.AllDirectories))
+        {
+            var destination = Path.Combine(stale, Path.GetRelativePath(target, file));
+            Directory.CreateDirectory(Path.GetDirectoryName(destination)!);
+            File.Move(file, destination);
+        }
+        Directory.Delete(target, recursive: true);
     }
 
     public static string VersionDirectory(string programsRoot, string key, string version) =>
@@ -363,7 +396,9 @@ public static class ProgramPackage
             foreach (var versionDirectory in Directory.EnumerateDirectories(keyDirectory))
             {
                 var name = Path.GetFileName(versionDirectory);
-                if (name.EndsWith(".installing", StringComparison.Ordinal))
+                // Staging and the stale bin are the installer's, not
+                // versions.
+                if (name.EndsWith(".installing", StringComparison.Ordinal) || name.StartsWith('.'))
                     continue;
                 if (!System.Version.TryParse(name, out var version))
                 {
@@ -448,7 +483,11 @@ public static class ProgramPackage
             {
                 if (kept.Contains(versionDirectory))
                     continue;
-                if (!System.Version.TryParse(Path.GetFileName(versionDirectory), out _))
+                var name = Path.GetFileName(versionDirectory);
+                // Versions below the rollback, and whatever a replace
+                // moved aside (nothing holds it now; the last launch's
+                // contexts are gone with the process).
+                if (!System.Version.TryParse(name, out _) && name != StaleDirectoryName)
                     continue;
                 try
                 {
