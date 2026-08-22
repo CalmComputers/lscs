@@ -71,6 +71,8 @@ shell.OpenWithChooser = (path, isDirectory) =>
     if (shell.Active is { } active)
         OpenWithDialog.Push(active.App, shell, path, isDirectory);
 };
+shell.PackageOpened = (hosted, path) => ProgramInstallDialog.Push(
+    hosted.App, path, services.ProgramsRoot, services.Trust, services.Programs);
 
 // Index announcements should be heard wherever the user is. Home is
 // the one program whose failure is not survivable — there would be no

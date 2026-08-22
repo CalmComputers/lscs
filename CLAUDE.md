@@ -311,13 +311,18 @@ its rollback, and anything newer stay (a newer version that refused is
 waiting for a shell that can load it, not stale); older versions go.
 `programs-dev\` is never swept.
 
-Installing is Settings' job, by the well-trodden path: it claims
-`.lsi`, so activating a package in Explorer or from Home's search
-spawns it with the path (or messages the running instance), and the
-Programs page also offers "Install a program" through the file-open
-dialog. Either way: read the manifest, ask "Install Wick 1.0.0?",
-extract, and say it takes effect at the next launch — the loader runs
-once, at startup, until reload exists.
+Installing is the shell's own contract with the user, so a package is
+not routed to a program: `Shell.OpenPath` hands an `.lsi` activated
+anywhere — Explorer, Home's search — to `Shell.PackageOpened`, which
+the entry point wires to `ProgramInstallDialog` on the app the user is
+in; Settings' "Install a program" reaches the same dialog through the
+file-open dialog. The dialog is an info box with a choice: one fact
+per line (name and version, description, key, file count, and whether
+it replaces a running version), then Install and Cancel. Install
+extracts and hands the key to the reloader, and the outcome is spoken
+— updated and running, installed, deferred until the program is
+closed, or why it did not load. A package that fails verification
+gets no dialog; the refusal is announced with its reason.
 
 Loading is `ProgramLoader`: one collectible `AssemblyLoadContext` per
 program, whose resolver sends every shared name — `Lightspeed.Core`,

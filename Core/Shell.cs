@@ -612,10 +612,22 @@ public sealed class Shell
     /// <paramref name="isDirectory"/> when the caller already knows;
     /// otherwise the filesystem is asked.
     /// </summary>
+    /// <summary>Takes a program package (<c>.lsi</c>) activated
+    /// anywhere: the install dialog on the app the user is in, wired
+    /// by the host. Installing is the shell's own contract with the
+    /// user, so it is not routed to a program.</summary>
+    public Action<HostedApp, string>? PackageOpened { get; set; }
+
     public void OpenPath(string path, bool? isDirectory = null)
     {
         var isDir = isDirectory ?? Directory.Exists(path);
         Recency.Touch(path, isDir);
+        if (!isDir && PackageOpened is { } install && Active is { } here
+            && Executables.ExtensionOf(path) == ProgramPackage.Extension.TrimStart('.'))
+        {
+            install(here, path);
+            return;
+        }
         switch (Router.Resolve(path, isDir))
         {
             case OpenRoute.Internal(var program):
