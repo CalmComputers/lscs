@@ -352,6 +352,32 @@ updated and running, installed, deferred until the program is
 closed, or why it did not load. A package that fails verification
 gets no dialog; the refusal is announced with its reason.
 
+Packages also come from the server. rmichie.com (its own repository,
+`c:\rmichie`) publishes programs and Lightspeed builds behind an API
+keyed by the user's account (`Authorization: Bearer CCI-...`):
+`/api/v1/programs` lists every published program with its latest
+version, size, SHA-256, and download URL; `/api/v1/shell` the latest
+Lightspeed build; and the two `/download` routes serve the files.
+`Core/ProgramFeed.cs` is the client: `ServerSettings` (the shell's
+`server` document - the address, defaulting to the site, and the
+key), `IProgramFeed` (what tests fake), and `ProgramFeedClient`,
+which reads the document on every call, sends the key only to the
+configured host, streams a download through a `.part` file, and
+checks it against the listing's hash before it lands. Every failure
+is a `ProgramFeedException` in the words the user hears - no key, a
+refused key, an unreachable host, a checksum that did not match.
+Settings' "Get programs" (`Settings/ProgramFeedPage.cs`) says
+"Loading", fetches the listing, then opens one line per program with
+its standing against what is installed - not installed, installed, an
+update from the running version, or older than it - and a Lightspeed
+build last if one is published. Install, the primary, announces the
+download and runs the same `ProgramInstallDialog.Install` a file
+takes, so the outcome is spoken in the same words; the downloaded
+package is deleted once installed. A Lightspeed build is saved to the
+user's Downloads folder instead, since a running shell cannot replace
+itself. The key and the address are the "API key" and "Server"
+descriptors on the same screen.
+
 Loading is `ProgramLoader`: one collectible `AssemblyLoadContext` per
 program, whose resolver sends every shared name - `Lightspeed.Core`,
 `Lightspeed.Files`, `Srui`, `Srui.Audio`, and anything already in the

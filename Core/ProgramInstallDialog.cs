@@ -78,7 +78,11 @@ public static class ProgramInstallDialog
         _ => $"{bytes / (1024.0 * 1024.0):0.#} MB",
     };
 
-    private static string Install(
+    /// <summary>Install a verified package and apply it through the
+    /// reloader, returning the outcome to speak. The half of the flow
+    /// after the user has said yes - the dialog's Install, and what a
+    /// download from the server runs once the file is down.</summary>
+    public static string Install(
         string packagePath, ProgramManifest manifest, string programsRoot, PackageTrust trust,
         ProgramReport programs)
     {

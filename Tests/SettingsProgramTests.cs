@@ -164,7 +164,10 @@ public sealed class SettingsProgramTests : IDisposable
         ui.Input(InputKind.MoveDown); // Announce widget type
         ui.Input(InputKind.MoveDown); // Announce widget shortcut
         ui.Input(InputKind.MoveDown); // Announce other widget information
+        ui.Input(InputKind.MoveDown); // API key
+        ui.Input(InputKind.MoveDown); // Server
         ui.Input(InputKind.MoveDown); // Programs
+        ui.Input(InputKind.MoveDown); // Get programs
         ui.Input(InputKind.MoveDown); // Install a program
         ui.Input(InputKind.MoveDown); // Indexing log
         Assert.True(ui.Input(InputKind.Activate));

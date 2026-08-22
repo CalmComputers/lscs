@@ -36,7 +36,8 @@ public static class SettingsProgram
     /// cover the shell-owned documents no program declares.</summary>
     public static ProgramDefinition Create(
         IndexSubscriptions subscriptions, IndexLog log, ProgramReport? programs = null,
-        string? programsRoot = null, PackageTrust? trust = null) => new()
+        string? programsRoot = null, PackageTrust? trust = null,
+        Func<Shell, IProgramFeed>? feed = null) => new()
     {
         Name = "Settings",
         SingleInstance = true,
@@ -55,6 +56,8 @@ public static class SettingsProgram
                 SpeechSwitch(shell, "Announce other widget information",
                     "Say a widget's description and whether it has help.",
                     get: s => s.Extras, set: (s, on) => s.Extras = on),
+                ApiKey(shell),
+                Server(shell),
             }),
         },
         Build = context => Build(
@@ -63,8 +66,49 @@ public static class SettingsProgram
             log,
             programs ?? new ProgramReport(),
             programsRoot ?? ProgramPackage.DefaultRoot,
-            trust ?? PackageTrust.Default),
+            trust ?? PackageTrust.Default,
+            (feed ?? DefaultFeed)(context.Shell)),
     };
+
+    /// <summary>The real server, reading the shell's server document
+    /// on every call.</summary>
+    private static IProgramFeed DefaultFeed(Shell shell) =>
+        new ProgramFeedClient(ServerSettings.From(shell.Settings));
+
+    /// <summary>The account's key on the server. Blank until the user
+    /// pastes it from the site's Account section.</summary>
+    private static SettingDescriptor ApiKey(Shell shell) =>
+        new SettingDescriptor.Text(
+            "API key",
+            "Your key from the Account section of rmichie.com; needed to get programs.",
+            Get: () => ServerSettings.From(shell.Settings).ApiKey,
+            Set: value =>
+            {
+                ServerSettings.From(shell.Settings).ApiKey = value.Trim();
+                return null;
+            })
+        {
+            Keywords = new[] { "account", "server", "rmichie", "CCI", "sign in" },
+        };
+
+    /// <summary>Where programs come from. The default is the real
+    /// site; a local server for development is the reason it is a
+    /// setting at all.</summary>
+    private static SettingDescriptor Server(Shell shell) =>
+        new SettingDescriptor.Text(
+            "Server",
+            "The address programs are listed and downloaded from.",
+            Get: () => ServerSettings.From(shell.Settings).Url,
+            Set: value =>
+            {
+                var trimmed = value.Trim();
+                ServerSettings.From(shell.Settings).Url =
+                    trimmed.Length > 0 ? trimmed : ServerSettings.DefaultUrl;
+                return null;
+            })
+        {
+            Keywords = new[] { "rmichie", "url", "address", "download" },
+        };
 
     /// <summary>The indexed-folder list: what filesystem search
     /// covers. Add queues a walk (its outcome speaks through the
@@ -218,10 +262,15 @@ public static class SettingsProgram
 
     private static void Build(
         ProgramContext context, FileDialogs dialogs, IndexLog log, ProgramReport programs,
-        string programsRoot, PackageTrust trust)
+        string programsRoot, PackageTrust trust, IProgramFeed feed)
     {
         var app = context.App;
         var shell = context.Shell;
+        // Downloads land beside the programs layout and are deleted
+        // once installed; only an interrupted session leaves one.
+        var page = new ProgramFeedPage(
+            app, feed, programs, programsRoot, trust,
+            Path.Combine(Path.GetDirectoryName(Path.GetFullPath(programsRoot))!, "downloads"));
 
         // The descriptors are delegates into their programs, so the
         // screen is rebuilt from the registry whenever it changes -
@@ -238,6 +287,9 @@ public static class SettingsProgram
             items.Add(new ScreenItem(
                 "Programs", "What is installed, and what did not load.",
                 () => PushPrograms(app, programs)));
+            items.Add(new ScreenItem(
+                "Get programs", "Install and update programs from the server.",
+                page.Open));
             items.Add(new ScreenItem(
                 "Install a program", $"Pick an {ProgramPackage.Extension} package to install.",
                 () => dialogs.PushOpenFile(
