@@ -211,6 +211,13 @@ public sealed class ProgramContext
     /// key the program opened under cannot drift apart.</summary>
     public IAudioChannel OpenAudioChannel() => Shell.Audio.OpenChannel(Definition.Name);
 
+    /// <summary>Play a file once on this program's bus and forget it:
+    /// the shell reaps the voice when it finishes, and any number may
+    /// overlap. For channels the instance keeps and steers, see
+    /// <see cref="OpenAudioChannel"/>.</summary>
+    public void PlayOneShot(string path, float pitch = 1f, float volume = 1f) =>
+        Shell.Audio.PlayOneShot(Definition.Name, path, pitch, volume);
+
     /// <summary>Consulted before the shell closes the instance. Return
     /// true to allow the close; return false after taking over — an
     /// editor with unsaved changes pushes its save/discard/cancel

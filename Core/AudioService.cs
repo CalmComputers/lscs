@@ -27,10 +27,31 @@ public interface IAudioChannel : IDisposable
     /// before anything is loaded, and a load does not reset it.</summary>
     float Volume { get; set; }
 
+    /// <summary>Playback rate, 1 for natural; remembered across loads
+    /// like the volume. Pitch and tempo together — a cheap resample,
+    /// which is what game earcons and music wind-downs want.</summary>
+    float Pitch { get; set; }
+
+    /// <summary>Whether the source repeats at its end; remembered
+    /// across loads like the volume.</summary>
+    bool Looping { get; set; }
+
+    /// <summary>Whether the source is sounding right now: started,
+    /// and neither paused, stopped, nor played out.</summary>
+    bool IsPlaying { get; }
+
+    /// <summary>The loaded file's length in milliseconds; 0 while
+    /// unloaded.</summary>
+    ulong LengthMs { get; }
+
     /// <summary>Load a file: streamed for the formats the engine
-    /// decodes itself, through Media Foundation for the rest. Throws
-    /// <see cref="AudioException"/> when the file will not open.</summary>
-    void Load(string path);
+    /// decodes itself, through Media Foundation for the rest. With
+    /// <paramref name="preload"/>, a native-format file is decoded
+    /// whole into memory instead — for short sounds that must start
+    /// the instant they are asked for (earcons), where a stream's
+    /// first read is latency. Throws <see cref="AudioException"/>
+    /// when the file will not open.</summary>
+    void Load(string path, bool preload = false);
 
     void Play();
     void Pause();
@@ -77,6 +98,14 @@ public interface IAudioService
     /// through <see cref="ProgramContext.OpenAudioChannel"/> rather than
     /// naming themselves here.</summary>
     IAudioChannel OpenChannel(string owner);
+
+    /// <summary>Play a file once on the named program's bus, on a voice
+    /// the service reaps when it finishes — fire and forget, and many
+    /// may overlap, which is what a cascade of the same earcon at
+    /// rising pitches is. Nothing comes back to hold. Programs go
+    /// through <see cref="ProgramContext.PlayOneShot"/>. Throws
+    /// <see cref="AudioException"/> when the file will not open.</summary>
+    void PlayOneShot(string owner, string path, float pitch = 1f, float volume = 1f);
 
     /// <summary>Drop everything the named program holds — its channels
     /// and its bus. The shell calls this when a program's last instance
@@ -138,6 +167,24 @@ public sealed class AudioService : IAudioService
         return channel;
     }
 
+    public void PlayOneShot(string owner, string path, float pitch = 1f, float volume = 1f)
+    {
+        if (!_owners.TryGetValue(owner, out var entry))
+            _owners[owner] = entry = new Owner();
+        var manager = _host.Audio;
+        entry.Bus ??= manager.CreateGroup();
+        // A one-shot voice: the manager disposes it when it finishes,
+        // and the bus going with the owner takes any still sounding.
+        // Decoded rather than streamed — the engine's decode cache
+        // makes a repeat of the same file free, and a stream's first
+        // read is exactly the latency a one-shot cannot afford.
+        var sound = manager.CreateSound(entry.Bus, oneshot: true);
+        sound.Load(path);
+        sound.Pitch = pitch;
+        sound.BaseVolume = volume;
+        sound.Play();
+    }
+
     public void ReleaseOwner(string owner)
     {
         if (!_owners.Remove(owner, out var entry))
@@ -162,6 +209,8 @@ public sealed class AudioService : IAudioService
         private Sound? _sound;
 
         private float _volume = 1f;
+        private float _pitch = 1f;
+        private bool _looping;
         private IReadOnlyList<SoundEffect> _effects = Array.Empty<SoundEffect>();
 
         public SoundChannel(AudioService service, Owner owner)
@@ -213,17 +262,48 @@ public sealed class AudioService : IAudioService
             }
         }
 
-        public void Load(string path)
+        public float Pitch
+        {
+            get => _pitch;
+            set
+            {
+                _pitch = value;
+                if (_sound is { IsLoaded: true } sound)
+                    sound.Pitch = value;
+            }
+        }
+
+        public bool Looping
+        {
+            get => _looping;
+            set
+            {
+                _looping = value;
+                if (_sound is { IsLoaded: true } sound)
+                    sound.Looping = value;
+            }
+        }
+
+        public bool IsPlaying => _sound is { IsLoaded: true, IsPlaying: true };
+
+        public ulong LengthMs => _sound is { IsLoaded: true } sound ? sound.Length : 0;
+
+        public void Load(string path, bool preload = false)
         {
             var extension = Executables.ExtensionOf(path);
-            if (NativeFormats.Contains(extension, StringComparer.OrdinalIgnoreCase))
-                Sound.LoadStreamed(path);
-            else
+            if (!NativeFormats.Contains(extension, StringComparer.OrdinalIgnoreCase))
                 Sound.LoadPull(MediaFoundationAudioSource.Open(path));
-            // Volume and effects belong to the channel, not to the
-            // file: replay them onto the new source so a load never
-            // silently drops what the caller already asked for.
+            else if (preload)
+                Sound.Load(path);
+            else
+                Sound.LoadStreamed(path);
+            // Volume, pitch, looping, and effects belong to the
+            // channel, not to the file: replay them onto the new
+            // source so a load never silently drops what the caller
+            // already asked for.
             Sound.BaseVolume = _volume;
+            Sound.Pitch = _pitch;
+            Sound.Looping = _looping;
             ApplyEffects();
         }
 

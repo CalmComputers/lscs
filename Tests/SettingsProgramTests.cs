@@ -129,6 +129,24 @@ public sealed class SettingsProgramTests : IDisposable
         Assert.Equal(256u, ui.Audio.PeriodFrames);
     }
 
+    /// <summary>The speech switches are the shell's: flipping one
+    /// writes the shell's speech document, which is what the next
+    /// launch applies to the shared reader. (A headless host has no
+    /// reader to watch follow it.)</summary>
+    [Fact]
+    public void TheSpeechSwitchesEditTheShellsSpeechDocument()
+    {
+        using var ui = Open();
+        Type(ui, "verbosity");
+        Assert.Contains(ui.Spoken(), s => s.Contains("Announce widget type: on"));
+        Assert.True(ui.Shell.Speech.Roles);
+
+        Assert.True(ui.Input(InputKind.Activate));
+        ui.Drain();
+        Assert.False(ui.Shell.Speech.Roles);
+        Assert.True(ui.Shell.Speech.Shortcuts);
+    }
+
     [Fact]
     public void TheBufferDefaultsToFiveHundredTwelveFrames()
     {
@@ -143,6 +161,9 @@ public sealed class SettingsProgramTests : IDisposable
         _log.Append("newer entry about a refusal");
         using var ui = Open();
         ui.Input(InputKind.MoveDown); // Buffer size
+        ui.Input(InputKind.MoveDown); // Announce widget type
+        ui.Input(InputKind.MoveDown); // Announce widget shortcut
+        ui.Input(InputKind.MoveDown); // Announce other widget information
         ui.Input(InputKind.MoveDown); // Programs
         ui.Input(InputKind.MoveDown); // Install a program
         ui.Input(InputKind.MoveDown); // Indexing log

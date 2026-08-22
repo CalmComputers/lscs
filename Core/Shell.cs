@@ -106,12 +106,21 @@ public sealed class Shell
 
     /// <summary>Settings-store documents the shell and its services
     /// own; a program declaring one of these is a bug caught at
-    /// startup. "index" belongs to IndexSubscriptions and "audio" to
-    /// the shared device — neither is declared by any program, so
-    /// without listing them here a program could quietly share one
-    /// instead of being refused.</summary>
+    /// startup. "index" belongs to IndexSubscriptions, "audio" to the
+    /// shared device, and "speech" to the shared reader — none is
+    /// declared by any program, so without listing them here a program
+    /// could quietly share one instead of being refused.</summary>
     private static readonly string[] ReservedSettingsKeys =
-        { "recency", "learned", "routing", "bindings", AudioSettings.Key, "index" };
+    {
+        "recency", "learned", "routing", "bindings", AudioSettings.Key, SpeechSettings.Key,
+        "index",
+    };
+
+    /// <summary>The shared speech reader's verbosity switches, applied
+    /// to the host's reader at construction and edited from Settings.
+    /// Mutate the document and re-apply it to <c>Host.Verbosity</c>;
+    /// the shell flushes it like any other.</summary>
+    public SpeechSettings Speech { get; }
 
     public Shell(
         MultiAppHost host,
@@ -140,6 +149,8 @@ public sealed class Shell
         // Constructed here rather than by the entry point so the saved
         // device period is requested before anything can open a device.
         Audio = audio ?? new AudioService(host, settings);
+        Speech = settings.Get(SpeechSettings.Key, SpeechJsonContext.Default.SpeechSettings);
+        Speech.Apply(host.Verbosity);
         Bindings = new CommandBindings(Settings);
         Opener = opener;
         Recency = RecencyService.FromSettings(

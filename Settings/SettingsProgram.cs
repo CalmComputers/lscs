@@ -31,9 +31,9 @@ public static class SettingsProgram
 {
     /// <summary>Settings declares no document of its own: every entry
     /// on its screen edits someone else's — the index's folder list,
-    /// the shell's audio settings, other programs' declarations —
-    /// which is the whole job. Its own two descriptors cover the
-    /// shell-owned documents no program declares.</summary>
+    /// the shell's audio and speech settings, other programs'
+    /// declarations — which is the whole job. Its own descriptors
+    /// cover the shell-owned documents no program declares.</summary>
     public static ProgramDefinition Create(
         IndexSubscriptions subscriptions, IndexLog log, ProgramReport? programs = null,
         string? programsRoot = null, PackageTrust? trust = null) => new()
@@ -46,6 +46,15 @@ public static class SettingsProgram
             {
                 IndexedFolders(subscriptions),
                 BufferSize(shell),
+                SpeechSwitch(shell, "Announce widget type",
+                    "Say a widget's role with its name: \"button\", \"list\".",
+                    get: s => s.Roles, set: (s, on) => s.Roles = on),
+                SpeechSwitch(shell, "Announce widget shortcut",
+                    "Say a widget's key after its name: \"alt h\".",
+                    get: s => s.Shortcuts, set: (s, on) => s.Shortcuts = on),
+                SpeechSwitch(shell, "Announce other widget information",
+                    "Say a widget's description and whether it has help.",
+                    get: s => s.Extras, set: (s, on) => s.Extras = on),
             }),
         },
         Build = context => Build(
@@ -81,6 +90,26 @@ public static class SettingsProgram
             Poll: subscriptions.Pump)
         {
             Keywords = new[] { "index", "search", "folders" },
+        };
+
+    /// <summary>One of the shared speech reader's verbosity switches:
+    /// the shell's speech document is the record, and the host's live
+    /// verbosity follows it on every flip, so the next announcement is
+    /// already trimmed.</summary>
+    private static SettingDescriptor SpeechSwitch(
+        Shell shell, string name, string description,
+        Func<SpeechSettings, bool> get, Action<SpeechSettings, bool> set) =>
+        new SettingDescriptor.Toggle(
+            name, description,
+            Get: () => get(shell.Speech),
+            Set: on =>
+            {
+                set(shell.Speech, on);
+                shell.Speech.Apply(shell.Host.Verbosity);
+                return null;
+            })
+        {
+            Keywords = new[] { "speech", "verbosity", "screen reader" },
         };
 
     /// <summary>The buffer sizes offered, matching what devices

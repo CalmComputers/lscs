@@ -469,7 +469,12 @@ delegates, so an FX chain crosses the boundary as data; this was wanted
 independently, because FX chains are not going to stay
 MediaPlayer-exclusive. The one rule that keeps it true: nothing in
 `IAudioService` takes a delegate, and nothing added to it may, or
-program code is back on the audio thread. Custom effects are not a good
+program code is back on the audio thread. A channel also carries pitch,
+looping, a length, a playing flag, and a preload option (decoded whole
+for earcons that must start on the instant), and the service fires
+fire-and-forget one-shots on a program's bus
+(`ProgramContext.PlayOneShot`) — a game's whole audio vocabulary, still
+as plain values. Custom effects are not a good
 idea in managed code anyway — the GC and the absence of realtime
 guarantees, not raw speed — so this is a footgun we are unlikely to hit
 by accident.

@@ -172,6 +172,9 @@ public sealed class FakeAudioService : IAudioService
 
     public List<string> Released { get; } = new();
 
+    /// <summary>Every one-shot fired, in order.</summary>
+    public List<FakeOneShot> OneShots { get; } = new();
+
     public uint PeriodFrames { get; set; } = AudioSettings.DefaultPeriodFrames;
 
     public uint GrantedPeriodFrames => PeriodFrames;
@@ -188,6 +191,9 @@ public sealed class FakeAudioService : IAudioService
         return channel;
     }
 
+    public void PlayOneShot(string owner, string path, float pitch = 1f, float volume = 1f) =>
+        OneShots.Add(new FakeOneShot(owner, path, pitch, volume));
+
     public void ReleaseOwner(string owner)
     {
         Released.Add(owner);
@@ -195,6 +201,8 @@ public sealed class FakeAudioService : IAudioService
             channel.Dispose();
     }
 }
+
+public sealed record FakeOneShot(string Owner, string Path, float Pitch, float Volume);
 
 public sealed class FakeAudioChannel : IAudioChannel
 {
@@ -206,11 +214,20 @@ public sealed class FakeAudioChannel : IAudioChannel
     public List<IReadOnlyList<SoundEffect>> Chains { get; } = new();
     public bool IsDisposed { get; private set; }
     public float Volume { get; set; } = 1f;
+    public float Pitch { get; set; } = 1f;
+    public bool Looping { get; set; }
     public bool FailNextLoad { get; set; }
+
+    /// <summary>What the channel reports as its length; a test sets it
+    /// for the program that paces itself by it.</summary>
+    public ulong LengthMs { get; set; }
 
     private bool _loaded;
     private bool _atEnd;
+    private bool _playing;
     private ulong _position;
+
+    public bool IsPlaying => IsLoaded && _playing && !_atEnd;
 
     // A disposed channel is a dead channel, as the real one is: its
     // sound is gone, so it reports nothing loaded and no position.
@@ -236,7 +253,7 @@ public sealed class FakeAudioChannel : IAudioChannel
     /// <summary>The volume as the player's slider reads it.</summary>
     public int VolumePercent => (int)Math.Round(Volume * 100);
 
-    public void Load(string path)
+    public void Load(string path, bool preload = false)
     {
         if (FailNextLoad)
         {
@@ -246,14 +263,28 @@ public sealed class FakeAudioChannel : IAudioChannel
         Loaded.Add(path);
         _loaded = true;
         _atEnd = false;
+        _playing = false;
         _position = 0;
     }
 
-    public void Play() => Calls.Add("play");
+    public void Play()
+    {
+        Calls.Add("play");
+        _playing = true;
+    }
 
-    public void Pause() => Calls.Add("pause");
+    public void Pause()
+    {
+        Calls.Add("pause");
+        _playing = false;
+    }
 
-    public void Stop() => Calls.Add("stop");
+    public void Stop()
+    {
+        Calls.Add("stop");
+        _playing = false;
+        _position = 0;
+    }
 
     public void SetEffects(IReadOnlyList<SoundEffect> effects) => Chains.Add(effects.ToList());
 

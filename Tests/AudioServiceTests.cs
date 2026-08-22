@@ -51,6 +51,27 @@ public sealed class AudioServiceTests : IDisposable
     }
 
     [Fact]
+    public void AOneShotFiresUnderItsOwnProgramsName()
+    {
+        var definition = new ProgramDefinition
+        {
+            Name = "Game",
+            Build = context =>
+            {
+                context.PlayOneShot("chips1.ogg", pitch: 1.2f, volume: 0.5f);
+                _ = new ListBox(context.App, "Game", Array.Empty<string>());
+            },
+        };
+        using var ui = new ShellTestUi(definition);
+        ui.Shell.Spawn("Game");
+
+        var shot = Assert.Single(ui.Audio.OneShots);
+        Assert.Equal(new FakeOneShot("Game", "chips1.ogg", 1.2f, 0.5f), shot);
+        // Nothing to hold: a one-shot opens no channel.
+        Assert.Empty(ui.Audio.Channels);
+    }
+
+    [Fact]
     public void AChannelIsOpenedUnderItsOwnProgramsName()
     {
         var opened = new List<IAudioChannel>();
