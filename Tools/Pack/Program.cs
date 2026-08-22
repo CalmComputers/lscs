@@ -7,7 +7,7 @@
 //       -delkey` if it must be replaced.
 //   Pack show [name]
 //       Print the public key and id of the existing key.
-//   Pack pack <publishDir> <key> <version> <assembly> <name> <description> <output> [keyName]
+//   Pack pack <publishDir> <key> <version> <assembly> <name> <description> <publisher> <output> [keyName]
 //       Hash the directory into a manifest, sign it, write the .lsi.
 
 using System.Security.Cryptography;
@@ -21,10 +21,10 @@ try
     {
         ["keygen", ..] => Keygen(args.Length > 1 ? args[1] : DefaultKeyName),
         ["show", ..] => Show(args.Length > 1 ? args[1] : DefaultKeyName),
-        ["pack", var dir, var key, var version, var assembly, var name, var description, var output]
-            => Pack(dir, key, version, assembly, name, description, output, DefaultKeyName),
-        ["pack", var dir, var key, var version, var assembly, var name, var description, var output, var keyName]
-            => Pack(dir, key, version, assembly, name, description, output, keyName),
+        ["pack", var dir, var key, var version, var assembly, var name, var description, var publisher, var output]
+            => Pack(dir, key, version, assembly, name, description, publisher, output, DefaultKeyName),
+        ["pack", var dir, var key, var version, var assembly, var name, var description, var publisher, var output, var keyName]
+            => Pack(dir, key, version, assembly, name, description, publisher, output, keyName),
         _ => Usage(),
     };
 }
@@ -37,7 +37,7 @@ catch (Exception e) when (e is CryptographicException or IOException or InvalidD
 static int Usage()
 {
     Console.Error.WriteLine(
-        "usage: Pack keygen [name] | Pack show [name] | Pack pack <publishDir> <key> <version> <assembly> <name> <description> <output> [keyName]");
+        "usage: Pack keygen [name] | Pack show [name] | Pack pack <publishDir> <key> <version> <assembly> <name> <description> <publisher> <output> [keyName]");
     return 2;
 }
 
@@ -85,7 +85,7 @@ static void Print(ECDsa ecdsa, string keyName)
 
 static int Pack(
     string publishDir, string key, string version, string assembly, string name,
-    string description, string output, string keyName)
+    string description, string publisher, string output, string keyName)
 {
     if (!CngKey.Exists(keyName))
     {
@@ -101,6 +101,7 @@ static int Pack(
         Assembly = assembly,
         Name = name,
         Description = description,
+        Publisher = publisher,
     };
     Directory.CreateDirectory(Path.GetDirectoryName(Path.GetFullPath(output))!);
     ProgramPackage.Pack(publishDir, manifest, ecdsa, output);

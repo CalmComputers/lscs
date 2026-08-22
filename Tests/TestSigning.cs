@@ -40,6 +40,7 @@ internal static class TestSigning
             var manifest = new ProgramManifest
             {
                 Key = key, Version = version, Assembly = Path.GetFileName(assemblyPath), Name = name,
+                Publisher = "CalmComputers",
             };
             ProgramPackage.Pack(staging, manifest, signingKey ?? Key, outputPath);
             return manifest;

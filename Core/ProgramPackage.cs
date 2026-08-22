@@ -13,6 +13,11 @@ public sealed class ManifestFile
 {
     public string Path { get; set; } = "";
     public string Sha256 { get; set; } = "";
+
+    /// <summary>Uncompressed, in bytes. Informational — the hash is
+    /// what verifies — but signed with the rest, so the dialog can
+    /// total it truthfully.</summary>
+    public long Size { get; set; }
 }
 
 /// <summary>
@@ -43,6 +48,11 @@ public sealed class ProgramManifest
     public string Name { get; set; } = "";
 
     public string Description { get; set; } = "";
+
+    /// <summary>Who built it, as the project file says
+    /// (<c>ProgramPublisher</c>). A claim the manifest makes and the
+    /// signature vouches for.</summary>
+    public string Publisher { get; set; } = "";
 
     /// <summary>Every file in the package, with its hash. Complete: a
     /// file in the package or the installed folder that is not listed
@@ -294,6 +304,7 @@ public static class ProgramPackage
             {
                 Path = relative,
                 Sha256 = Convert.ToHexStringLower(SHA256.HashData(stream)),
+                Size = stream.Length,
             });
         }
         Validate(manifest);

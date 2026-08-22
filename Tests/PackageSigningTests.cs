@@ -102,9 +102,10 @@ public sealed class PackageSigningTests : IDisposable
         Assert.Equal(
             new[] { "Lightspeed.Wikipedia.dll", "data/words.txt" }.Order(),
             manifest.Files.Select(f => f.Path).Order());
-        Assert.Equal(
-            Convert.ToHexStringLower(SHA256.HashData("hello"u8)),
-            manifest.Files.Single(f => f.Path == "data/words.txt").Sha256);
+        var words = manifest.Files.Single(f => f.Path == "data/words.txt");
+        Assert.Equal(Convert.ToHexStringLower(SHA256.HashData("hello"u8)), words.Sha256);
+        Assert.Equal(5, words.Size);
+        Assert.Equal("CalmComputers", manifest.Publisher);
     }
 
     [Fact]

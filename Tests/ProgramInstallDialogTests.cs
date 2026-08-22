@@ -68,16 +68,18 @@ public sealed class ProgramInstallDialogTests : IDisposable
         ui.Shell.OpenPath(Package(), isDirectory: false);
         var opened = ui.Spoken();
         // No switch: the dialog is on Explorer, and the first line is
-        // the program and version.
+        // the program and version — no title to hear first.
         Assert.True(explorer.IsActive);
-        Assert.Contains(opened, s => s.Contains("Install a program"));
         Assert.Contains(opened, s => s.Contains("Wick 1.2.3"));
+        Assert.DoesNotContain(opened, s => s.Contains("Install a program"));
 
         // The facts, one per line.
         Assert.True(ui.Input(InputKind.MoveDown));
+        Assert.Contains(ui.Spoken(), s => s.Contains("By CalmComputers"));
+        Assert.True(ui.Input(InputKind.MoveDown));
         Assert.Contains(ui.Spoken(), s => s.Contains("Key wikipedia"));
         Assert.True(ui.Input(InputKind.MoveDown));
-        Assert.Contains(ui.Spoken(), s => s.Contains("1 file"));
+        Assert.Contains(ui.Spoken(), s => s.Contains("1 file, ") && s.Contains(" KB"));
         Assert.True(ui.Input(InputKind.MoveDown));
         Assert.Contains(ui.Spoken(), s => s.Contains("Not installed yet"));
 
@@ -100,10 +102,19 @@ public sealed class ProgramInstallDialogTests : IDisposable
 
         ui.Shell.OpenPath(Package("2.0.0"), isDirectory: false);
         ui.Drain();
-        for (var i = 0; i < 3; i++)
+        for (var i = 0; i < 4; i++)
             ui.Input(InputKind.MoveDown);
         Assert.Contains(ui.Spoken(), s => s.Contains("Replaces Wick 1.0.0"));
     }
+
+    [Theory]
+    [InlineData(0, "0 bytes")]
+    [InlineData(900, "900 bytes")]
+    [InlineData(28_160, "28 KB")]
+    [InlineData(1_500_000, "1.4 MB")]
+    [InlineData(40_000_000, "38.1 MB")]
+    public void SizesAreSpokenAtAHumanPrecision(long bytes, string spoken) =>
+        Assert.Equal(spoken, ProgramInstallDialog.Size(bytes));
 
     [Fact]
     public void CancelInstallsNothing()

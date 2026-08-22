@@ -316,9 +316,11 @@ not routed to a program: `Shell.OpenPath` hands an `.lsi` activated
 anywhere — Explorer, Home's search — to `Shell.PackageOpened`, which
 the entry point wires to `ProgramInstallDialog` on the app the user is
 in; Settings' "Install a program" reaches the same dialog through the
-file-open dialog. The dialog is an info box with a choice: one fact
-per line (name and version, description, key, file count, and whether
-it replaces a running version), then Install and Cancel. Install
+file-open dialog. The dialog is an info box with a choice, no title —
+the list is the explanation: one fact per line (name and version,
+description, publisher from `ProgramPublisher`, key, file count and
+uncompressed size, and whether it replaces a running version), then
+Install and Cancel. Install
 extracts and hands the key to the reloader, and the outcome is spoken
 — updated and running, installed, deferred until the program is
 closed, or why it did not load. A package that fails verification

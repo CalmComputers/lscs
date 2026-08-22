@@ -33,8 +33,7 @@ public static class ProgramInstallDialog
         }
 
         var dialog = app.OpenDialog();
-        _ = new Label(dialog, "Install a program");
-        var details = new ListBox(dialog, "Details", Describe(manifest, programs));
+        var details = new ListBox(dialog, "Install", Describe(manifest, programs));
         var install = new Button(dialog, "Install");
         var cancel = new Button(dialog, "Cancel");
         install.Activated += () =>
@@ -50,15 +49,18 @@ public static class ProgramInstallDialog
     }
 
     /// <summary>The lines: name and version first, then what it is,
-    /// its key, who signed it, how many files, and whether it is an
-    /// update — the facts a user weighs before saying yes.</summary>
+    /// who built it, its key, how many files and how big, and whether
+    /// it is an update — the facts a user weighs before saying yes.</summary>
     private static IReadOnlyList<string> Describe(ProgramManifest manifest, ProgramReport programs)
     {
         var lines = new List<string> { $"{manifest.Name} {manifest.Version}" };
         if (manifest.Description.Length > 0)
             lines.Add(manifest.Description);
+        if (manifest.Publisher.Length > 0)
+            lines.Add($"By {manifest.Publisher}");
         lines.Add($"Key {manifest.Key}");
-        lines.Add($"{manifest.Files.Count} {(manifest.Files.Count == 1 ? "file" : "files")}");
+        var count = manifest.Files.Count;
+        lines.Add($"{count} {(count == 1 ? "file" : "files")}, {Size(manifest.Files.Sum(f => f.Size))}");
         var running = programs.Programs.FirstOrDefault(r =>
             string.Equals(r.Key, manifest.Key, StringComparison.OrdinalIgnoreCase));
         lines.Add(running is null
@@ -66,6 +68,15 @@ public static class ProgramInstallDialog
             : $"Replaces {running.Name} {running.Version}");
         return lines;
     }
+
+    /// <summary>Uncompressed size, spoken at the precision a person
+    /// wants: bytes, whole kilobytes, or megabytes to one place.</summary>
+    internal static string Size(long bytes) => bytes switch
+    {
+        < 1024 => $"{bytes} bytes",
+        < 1024 * 1024 => $"{Math.Round(bytes / 1024.0)} KB",
+        _ => $"{bytes / (1024.0 * 1024.0):0.#} MB",
+    };
 
     private static string Install(
         string packagePath, ProgramManifest manifest, string programsRoot, PackageTrust trust,

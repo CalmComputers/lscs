@@ -25,6 +25,7 @@
     <ProgramDisplayName>MyProgram</ProgramDisplayName>
     <Version>1.0.0</Version>
     <Description>PROGRAM_DESCRIPTION</Description>
+    <ProgramPublisher>CalmComputers</ProgramPublisher>
   </PropertyGroup>
 
   <ItemGroup>

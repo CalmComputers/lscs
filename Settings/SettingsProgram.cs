@@ -240,7 +240,6 @@ public static class SettingsProgram
     private static void PushPrograms(SruiApp app, ProgramReport programs)
     {
         var dialog = app.OpenDialog();
-        _ = new Label(dialog, "Programs");
         var lines = new List<string>();
         foreach (var record in programs.Programs)
             lines.Add(record.Source == ProgramSource.BuiltIn

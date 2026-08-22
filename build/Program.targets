@@ -27,6 +27,8 @@
     <ProgramsDevRoot>$(LightspeedRoot)programs-dev\</ProgramsDevRoot>
     <LsiOutputDir>$(LightspeedRoot)artifacts\</LsiOutputDir>
     <ProgramDisplayName Condition="'$(ProgramDisplayName)' == ''">$(ProgramKey)</ProgramDisplayName>
+    <!-- Who built it, as the install dialog says it. -->
+    <ProgramPublisher Condition="'$(ProgramPublisher)' == ''">CalmComputers</ProgramPublisher>
   </PropertyGroup>
 
   <ItemGroup>
@@ -88,7 +90,7 @@
     <Delete Files="$(PublishDir)manifest.json;$(PublishDir)manifest.sig;@(SharedAssemblyName->'$(PublishDir)%(Identity).dll');@(SharedAssemblyName->'$(PublishDir)%(Identity).pdb');@(SharedAssemblyName->'$(PublishDir)%(Identity).xml')" />
     <MSBuild Projects="$(PackProject)" Targets="Build" Properties="Configuration=$(Configuration)" />
     <MakeDir Directories="$(LsiOutputDir)" />
-    <Exec Command="dotnet &quot;$(PackTool)&quot; pack &quot;$(PublishDir).&quot; &quot;$(ProgramKey)&quot; &quot;$(Version)&quot; &quot;$(TargetFileName)&quot; &quot;$(ProgramDisplayName)&quot; &quot;$(Description)&quot; &quot;$(LsiOutputDir)$(ProgramKey)-$(Version).lsi&quot;" />
+    <Exec Command="dotnet &quot;$(PackTool)&quot; pack &quot;$(PublishDir).&quot; &quot;$(ProgramKey)&quot; &quot;$(Version)&quot; &quot;$(TargetFileName)&quot; &quot;$(ProgramDisplayName)&quot; &quot;$(Description)&quot; &quot;$(ProgramPublisher)&quot; &quot;$(LsiOutputDir)$(ProgramKey)-$(Version).lsi&quot;" />
   </Target>
 
 </Project>
