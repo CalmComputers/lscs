@@ -5,8 +5,8 @@ namespace Lightspeed.Core;
 /// <summary>A synchronous result source: runs on the app thread per
 /// query, so it must be cheap. Providers pre-score their results
 /// (<see cref="SearchScoring"/>); the session only merges and sorts.
-/// Given the empty query, a provider returns what browsing should show
-/// (or nothing).</summary>
+/// The query is never blank: a blank box searches nothing (see
+/// <see cref="SearchSession.SetQuery"/>).</summary>
 public interface ISearchProvider
 {
     IEnumerable<SearchResult> Search(string query);
@@ -73,29 +73,31 @@ public sealed class SearchSession : IDisposable
     public bool Searching => _pendingStreams > 0;
 
     /// <summary>Starts a new search: cancels in-flight streams, gathers
-    /// every sync provider, and kicks off the streaming ones.</summary>
+    /// every sync provider, and kicks off the streaming ones. A blank
+    /// query (nothing, or only whitespace) asks nobody: the pool is
+    /// empty, nothing streams, and there is nothing to arrow through
+    /// until something is typed.</summary>
     public void SetQuery(string query)
     {
         Query = query;
         RetireCancellation();
-        _cancellation = new CancellationTokenSource();
-        var generation = ++_generation;
+        ++_generation;
         _results.Clear();
         _keys.Clear();
+        _pendingStreams = 0;
+        if (string.IsNullOrWhiteSpace(query))
+            return;
 
+        _cancellation = new CancellationTokenSource();
         foreach (var provider in _providers)
             Add(provider.Search(query));
         Sort();
 
         _pendingStreams = _streaming.Count;
         foreach (var provider in _streaming)
-            StartStream(provider, query, generation, _cancellation.Token);
+            StartStream(provider, query, _generation, _cancellation.Token);
     }
 
-    /// <summary>Drains arrived batches into the pool. True when the
-    /// results (or <see cref="Searching"/>) changed - the caller's
-    /// signal to refresh what the user sees. Call it from a ticker
-    /// while <see cref="Searching"/>.</summary>
     /// <summary>Cancel the current streams' source and park it for
     /// disposal: the workers still hold its token, and disposing under
     /// them turns clean cancellation into ObjectDisposedException.
@@ -128,6 +130,10 @@ public sealed class SearchSession : IDisposable
         entry.Source.Dispose();
     }
 
+    /// <summary>Drains arrived batches into the pool. True when the
+    /// results (or <see cref="Searching"/>) changed - the caller's
+    /// signal to refresh what the user sees. Call it from a ticker
+    /// while <see cref="Searching"/>.</summary>
     public bool Poll()
     {
         var changed = false;

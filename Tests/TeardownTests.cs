@@ -78,8 +78,8 @@ public sealed class TeardownTests : IDisposable
     }
 
     /// <summary>Collects until the probe is dead, or gives up. A
-    /// worker an instance started (Home's browse-mode search runs on
-    /// the pool from the moment it builds) may hold what it captured
+    /// worker an instance started (a search the test typed runs on the
+    /// pool) may hold what it captured
     /// until it finishes - a transient, which the wait absorbs; a
     /// reference the shell or host kept never clears, so a real leak
     /// still fails, only later. Workers are written to capture as

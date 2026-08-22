@@ -75,8 +75,8 @@ public static class SearchScoring
 
     /// <summary>Scores a candidate against a query: a tier plus small
     /// position and word-boundary bonuses. Null is no match; an empty
-    /// query matches everything at zero (browse mode - providers
-    /// decide what browsing shows).</summary>
+    /// query matches everything at zero, which is how an unfiltered
+    /// list (the Settings screen) lists everything.</summary>
     public static int? MatchScore(string query, string candidate)
     {
         if (query.Length == 0)

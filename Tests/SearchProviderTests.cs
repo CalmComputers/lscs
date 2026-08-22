@@ -13,7 +13,7 @@ public sealed class SearchProviderTests
     };
 
     [Fact]
-    public void ProgramsBrowseOnEmptyQueryAndHideInvisibleOnes()
+    public void ProgramsHideInvisibleOnes()
     {
         var provider = new ProgramProvider(new[]
         {
@@ -21,7 +21,7 @@ public sealed class SearchProviderTests
             Program("Home", userVisible: false),
         });
 
-        Assert.Equal("Editor", Assert.Single(provider.Search("")).Title);
+        Assert.Equal("Editor", Assert.Single(provider.Search("e")).Title);
     }
 
     [Fact]
@@ -37,32 +37,23 @@ public sealed class SearchProviderTests
     }
 
     [Fact]
-    public void RecentsBrowseNewestFirstWithinTheLimit()
+    public void RecentsMatchByDisplayNameNewestFirst()
     {
         var recency = new RecencyService(() => 1);
         recency.Touch(@"C:\old.txt", false);
         recency.Touch(@"C:\docs", true);
-        var provider = new RecentProvider(recency, browseLimit: 1);
+        recency.Touch(@"C:\new.txt", false);
+        var provider = new RecentProvider(recency);
 
-        var result = Assert.Single(provider.Search(""));
-        Assert.Equal("docs", result.Title);
-        Assert.Equal("recent folder", result.Category);
+        var results = provider.Search("txt").ToList();
+        Assert.Equal(new[] { "new.txt", "old.txt" }, results.Select(r => r.Title));
+        Assert.Equal("recent file", results[0].Category);
+        Assert.Equal("docs", Assert.Single(provider.Search("docs")).Title);
+        Assert.Equal("recent folder", Assert.Single(provider.Search("docs")).Category);
     }
 
     [Fact]
-    public void RecentsMatchByDisplayNameBeyondTheBrowseLimit()
-    {
-        var recency = new RecencyService(() => 1);
-        recency.Touch(@"C:\wanted.txt", false);
-        recency.Touch(@"C:\other.txt", false);
-        var provider = new RecentProvider(recency, browseLimit: 1);
-
-        var result = Assert.Single(provider.Search("wanted"));
-        Assert.Equal("wanted.txt", result.Title);
-    }
-
-    [Fact]
-    public void FrequentsScoreByFrecencyAndSkipBrowsing()
+    public void FrequentsScoreByFrecency()
     {
         var recency = new RecencyService(() => 1);
         recency.Touch(@"C:\a.txt", false);
@@ -70,7 +61,6 @@ public sealed class SearchProviderTests
         recency.Touch(@"C:\b.txt", false);
         var provider = new FrequentProvider(recency);
 
-        Assert.Empty(provider.Search(""));
         var results = provider.Search("txt").ToList();
         Assert.Equal(2, results.Count);
         var a = results.First(r => r.Title == "a.txt");

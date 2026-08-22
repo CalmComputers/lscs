@@ -68,8 +68,10 @@ public class SearchList : FilterListBox<SearchResultItem>
     public bool Searching => _session.Searching;
 
     /// <summary>While async sources still stream, an empty pool is not
-    /// a verdict - stay silent; completion speaks the count.</summary>
-    protected override bool ReportEmptyResults => !_session.Searching;
+    /// a verdict - stay silent; completion speaks the count. A blank
+    /// box has no results by definition, and says "blank" for itself
+    /// (<see cref="OnFilterChanged"/>) rather than "no results".</summary>
+    protected override bool ReportEmptyResults => Filter.Length > 0 && !_session.Searching;
 
     /// <summary>A search box with nothing typed is "blank" - "no
     /// filter" is for lists that happen to be filterable, not for a
@@ -81,6 +83,8 @@ public class SearchList : FilterListBox<SearchResultItem>
     {
         _session.SetQuery(filter);
         SetItemsSilently(Rebuild());
+        if (filter.Length == 0)
+            Announce("blank");
         // The base resets the selection to 0 and reports these results
         // itself; baseline the speech diff to match, so polling speaks
         // only what streaming changes afterward.
@@ -90,10 +94,10 @@ public class SearchList : FilterListBox<SearchResultItem>
         _prevCursorKey = results.Count == 0 ? null : results[0].Result.Key;
     }
 
-    /// <summary>Back to browse mode: the empty query's results, filter
-    /// cleared. Silent - the reset runs when the user's attention is
-    /// elsewhere (Home clears its hub once focus leaves it), so
-    /// speaking would land over whatever took over.</summary>
+    /// <summary>Back to blank: no results, filter cleared. Silent -
+    /// the reset runs when the user's attention is elsewhere (Home
+    /// clears its hub once focus leaves it), so speaking would land
+    /// over whatever took over.</summary>
     public void Reset()
     {
         _session.SetQuery("");

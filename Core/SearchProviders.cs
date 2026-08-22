@@ -47,8 +47,7 @@ public sealed class LearnedProvider : ISearchProvider
     }
 }
 
-/// <summary>Launchable programs. Browsing (empty query) lists them
-/// all; a query matches their names.</summary>
+/// <summary>Launchable programs, matched by name or tagline.</summary>
 public sealed class ProgramProvider : ISearchProvider
 {
     private readonly IReadOnlyList<ProgramDefinition> _programs;
@@ -84,28 +83,20 @@ public sealed class ProgramProvider : ISearchProvider
     }
 }
 
-/// <summary>Recently opened paths, matched by their display names.
-/// Browsing shows the newest few in order.</summary>
+/// <summary>Recently opened paths, matched by their display names,
+/// newest first among equal matches.</summary>
 public sealed class RecentProvider : ISearchProvider
 {
     private readonly RecencyService _recency;
-    private readonly int _browseLimit;
 
-    public RecentProvider(RecencyService recency, int browseLimit = 20)
-    {
-        _recency = recency;
-        _browseLimit = browseLimit;
-    }
+    public RecentProvider(RecencyService recency) => _recency = recency;
 
     public IEnumerable<SearchResult> Search(string query)
     {
-        var browsing = query.Length == 0;
         var index = -1;
         foreach (var recent in _recency.RecentPaths)
         {
             index++;
-            if (browsing && index >= _browseLimit)
-                yield break;
             var title = DisplayName(recent.Path);
             if (SearchScoring.MatchScore(query, title) is not { } match)
                 continue;
@@ -126,8 +117,7 @@ public sealed class RecentProvider : ISearchProvider
     }
 }
 
-/// <summary>Frequently used paths, weighted by frecency. Query-only:
-/// browsing is the recent list's job.</summary>
+/// <summary>Frequently used paths, weighted by frecency.</summary>
 public sealed class FrequentProvider : ISearchProvider
 {
     private readonly RecencyService _recency;
@@ -136,8 +126,6 @@ public sealed class FrequentProvider : ISearchProvider
 
     public IEnumerable<SearchResult> Search(string query)
     {
-        if (query.Length == 0)
-            yield break;
         foreach (var frequent in _recency.FrequentPaths())
         {
             var title = RecentProvider.DisplayName(frequent.Path);

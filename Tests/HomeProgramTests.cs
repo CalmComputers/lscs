@@ -25,17 +25,19 @@ public sealed class HomeProgramTests
     }
 
     [Fact]
-    public void HomeFocusLandsOnTheSearchHub()
+    public void HomeFocusLandsOnTheBlankSearchHub()
     {
         using var ui = HomeWith(Dummy("Editor"));
         ui.Shell.Spawn("Home");
 
-        // Browse mode: the hub's first result is the Editor program.
-        Assert.Contains(ui.Spoken(), s => s.Contains("Search") && s.Contains("Editor, program"));
+        // Blank: nothing listed until something is typed.
+        var spoken = ui.Spoken();
+        Assert.Contains(spoken, s => s.Contains("Search") && s.Contains("blank"));
+        Assert.DoesNotContain(spoken, s => s.Contains("Editor"));
     }
 
     [Fact]
-    public void BrowseModeShowsRecentsBehindPrograms()
+    public void ABlankHubHasNothingToArrowThrough()
     {
         using var ui = HomeWith(Dummy("Editor"));
         ui.Shell.Recency.Touch(@"C:\notes.txt", false);
@@ -43,7 +45,24 @@ public sealed class HomeProgramTests
         ui.Drain();
 
         Assert.True(ui.Input(InputKind.MoveDown));
-        Assert.Contains(ui.Spoken(), s => s.Contains("notes.txt, recent file"));
+        var spoken = ui.Spoken();
+        Assert.Contains(spoken, s => s.Contains("empty"));
+        Assert.DoesNotContain(spoken, s => s.Contains("notes.txt") || s.Contains("Editor"));
+    }
+
+    [Fact]
+    public void ClearingTheQuerySaysBlankNotNoResults()
+    {
+        using var ui = HomeWith(Dummy("Editor"));
+        ui.Shell.Spawn("Home");
+        ui.Drain();
+        ui.Host.HandleInput(InputEvent.TypeChar('e'));
+        ui.Drain();
+
+        Assert.True(ui.Input(InputKind.DeleteBackward));
+        var spoken = ui.Spoken();
+        Assert.Contains(spoken, s => s.Contains("blank"));
+        Assert.DoesNotContain(spoken, s => s.Contains("no results") || s.Contains("Editor"));
     }
 
     [Fact]
@@ -71,7 +90,7 @@ public sealed class HomeProgramTests
         Assert.True(ui.Shell.InstancesOf("Editor").Single().IsActive);
         Assert.Equal("Editor", Assert.Single(ui.Shell.Learned.For("e")).Title);
 
-        // Back home, the hub is in browse mode again.
+        // Back home, the hub is blank again.
         ui.Host.Activate(home);
         ui.Drain();
         ui.Input(InputKind.SpeakFocus);
@@ -129,8 +148,9 @@ public sealed class HomeProgramTests
         ui.Shell.Spawn("Home");
         ui.Drain();
 
-        // Move past the Editor program onto the recent file.
-        Assert.True(ui.Input(InputKind.MoveDown));
+        // "notes" puts the recent file under the cursor.
+        foreach (var ch in "notes")
+            ui.Host.HandleInput(InputEvent.TypeChar(ch));
         Assert.Contains(ui.Spoken(), s => s.Contains("notes.txt, recent file"));
 
         Assert.True(ui.Input(InputKind.SecondaryActivate));
@@ -155,8 +175,10 @@ public sealed class HomeProgramTests
             ui.Shell.Spawn("Home");
             ui.Drain();
 
-            // Move past the Editor program onto the recent folder.
-            Assert.True(ui.Input(InputKind.MoveDown));
+            // "lightspeed" puts the recent folder under the cursor.
+            foreach (var ch in "lightspeed")
+                ui.Host.HandleInput(InputEvent.TypeChar(ch));
+            ui.Drain();
             Assert.True(ui.Input(InputKind.SecondaryActivate));
             ui.Drain();
             Assert.Equal(folder, chosen);
@@ -241,7 +263,9 @@ public sealed class HomeProgramTests
         ui.Shell.Spawn("Home");
         ui.Drain();
 
-        // Browse mode's first result is the Editor program.
+        // "e" puts the Editor program under the cursor.
+        ui.Host.HandleInput(InputEvent.TypeChar('e'));
+        ui.Drain();
         Assert.True(ui.Input(InputKind.SecondaryActivate));
         Assert.Contains(ui.Spoken(), s => s.Contains("Programs do not have"));
         Assert.Equal(0, chooserCalls);
@@ -321,9 +345,8 @@ public sealed class HomeProgramTests
     }
 
     /// <summary>Gated fake filesystem: like the real provider it
-    /// ignores short queries (including the hub's browse-mode empty
-    /// query), so exactly one worker ever reaches the gate. Each
-    /// batch waits for its own <see cref="Release"/>.</summary>
+    /// ignores short queries, so exactly one worker ever reaches the
+    /// gate. Each batch waits for its own <see cref="Release"/>.</summary>
     private sealed class GatedStreamer : IStreamingSearchProvider
     {
         private readonly SemaphoreSlim _gate = new(0);
