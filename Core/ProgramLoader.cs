@@ -440,7 +440,11 @@ public sealed class ProgramLoader : IProgramReloader
         LoadedProgram? fresh = null;
         foreach (var candidate in candidates)
         {
-            if (old is not null && candidate.Version < old.Installed.Version)
+            // Nothing at or below the running version is an update —
+            // except the same version with other bits (see above).
+            if (old is not null && (candidate.Version < old.Installed.Version
+                || (candidate.Version == old.Installed.Version
+                    && SameFiles(old.Installed.Manifest, candidate.Manifest))))
                 break;
             if (Load(candidate) is { } result)
             {
