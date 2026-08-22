@@ -182,6 +182,7 @@ public sealed class SettingsProgramTests : IDisposable
     {
         public bool Dark;
         public string Greeting = "";
+        public string Library = "";
     }
 
     private static ProgramDefinition Declaring(FakeState state) => new()
@@ -202,6 +203,10 @@ public sealed class SettingsProgramTests : IDisposable
                     "Greeting", "What the fake program says on start.",
                     Get: () => state.Greeting,
                     Set: value => { state.Greeting = value; return null; }),
+                new SettingDescriptor.Path(
+                    "Library folder", "Where the fake program keeps its things.",
+                    Get: () => state.Library,
+                    Set: value => { state.Library = value; return $"Library at {value}"; }),
             }),
         },
         Build = _ => { },
@@ -242,6 +247,29 @@ public sealed class SettingsProgramTests : IDisposable
         ui.Drain(); // dispatch runs the posted activation
 
         Assert.Equal("hello", state.Greeting);
+    }
+
+    /// <summary>A path setting edits like text — typed, then Save —
+    /// with a Browse beside it into the folder picker, and the line
+    /// shows the folder it holds.</summary>
+    [Fact]
+    public void APathSettingEditsThroughItsDialogAndShowsItsValue()
+    {
+        var state = new FakeState();
+        using var ui = Open(Declaring(state));
+
+        Type(ui, "library");
+        ui.Drain();
+        Assert.True(ui.Input(InputKind.Activate));
+        Assert.Contains(ui.Spoken(), s => s.Contains("Library folder"));
+        Type(ui, @"C:\Things");
+        Assert.True(ui.Input(InputKind.Activate)); // the dialog primary, Save
+        var spoken = ui.Spoken();
+
+        Assert.Equal(@"C:\Things", state.Library);
+        Assert.Contains(spoken, s => s.Contains(@"Library at C:\Things"));
+        ui.Input(InputKind.SpeakFocus);
+        Assert.Contains(ui.Spoken(), s => s.Contains(@"Library folder: C:\Things"));
     }
 
     [Fact]

@@ -205,7 +205,8 @@ device through the host.
 The kinds are a closed set, switched over exhaustively by the renderer:
 `Toggle` (flips in place, no dialog), `Choice` (options produced at
 editor open, so labels may depend on live state the listing must not
-touch), `WholeNumber` (a slider), `Text`, and `PathList` — the shape of
+touch), `WholeNumber` (a slider), `Text`, `Path` (one folder, typed or
+browsed into through the folder picker), and `PathList` — the shape of
 settings that are memberships with consequences rather than values,
 which is what the indexed-folder list is; its add and remove return
 outcomes to speak, and an optional poll runs while its editor is open.

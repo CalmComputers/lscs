@@ -51,6 +51,15 @@ public abstract record SettingDescriptor(string Name, string Description)
         string Name, string Description,
         Func<string> Get, Func<string, string?> Set) : SettingDescriptor(Name, Description);
 
+    /// <summary>One folder path — where a program's data, library, or
+    /// source lives. Edited in a dialog with a Browse into the folder
+    /// picker beside the typed path, applied on save; blank clears
+    /// it. What the path must hold is the program's to judge in Set,
+    /// which returns what it found, or null.</summary>
+    public sealed record Path(
+        string Name, string Description,
+        Func<string> Get, Func<string, string?> Set) : SettingDescriptor(Name, Description);
+
     /// <summary>A list of folder paths with add and remove — the shape
     /// of settings that are memberships rather than values, where
     /// changing the list has consequences the program must carry out

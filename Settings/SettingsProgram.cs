@@ -184,6 +184,8 @@ public static class SettingsProgram
             SettingDescriptor.WholeNumber n => $"{_name}: {n.Get()}",
             SettingDescriptor.Text t when t.Get() is { Length: > 0 } value =>
                 $"{_name}: {value}",
+            SettingDescriptor.Path p when p.Get() is { Length: > 0 } value =>
+                $"{_name}: {value}",
             SettingDescriptor.PathList p => $"{_name}: {p.Get().Count}",
             _ => _name,
         };
@@ -303,6 +305,9 @@ public static class SettingsProgram
             case SettingDescriptor.Text text:
                 PushText(app, text);
                 break;
+            case SettingDescriptor.Path path:
+                PushPath(app, dialogs, path);
+                break;
             case SettingDescriptor.PathList paths:
                 PushPathList(app, dialogs, paths);
                 break;
@@ -352,6 +357,36 @@ public static class SettingsProgram
             if (outcome is not null)
                 app.Announce(outcome);
         };
+        app.SetPrimary(save);
+        box.Focus();
+        dialog.AnnounceOpened();
+    }
+
+    /// <summary>One folder: the path as typed, Browse into the picker
+    /// beside it, Save applies. The same shape as adding to a path
+    /// list, minus the list.</summary>
+    private static void PushPath(SruiApp app, FileDialogs dialogs, SettingDescriptor.Path path)
+    {
+        var dialog = app.OpenDialog();
+        var box = new EditBox(dialog, path.Name) { Text = path.Get() };
+        var browse = new Button(dialog, "Browse");
+        var save = new Button(dialog, "Save");
+
+        browse.Activated += () => dialogs.PushPickFolder(
+            StartDirectory(box.Text),
+            chosen =>
+            {
+                if (chosen is not null)
+                    box.Text = chosen;
+            });
+        save.Activated += () =>
+        {
+            var outcome = path.Set(box.Text.Trim());
+            dialog.Close();
+            if (outcome is not null)
+                app.Announce(outcome);
+        };
+
         app.SetPrimary(save);
         box.Focus();
         dialog.AnnounceOpened();
