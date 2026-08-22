@@ -37,6 +37,14 @@ almost entirely product code; the platform layer lives there.
 - `c:\lscs\Tools\Pack` — the packer and signer: `keygen` makes the
   signing key, `pack` hashes a publish directory into a signed manifest
   and writes the `.lsi`. See 4.6.
+- `c:\lscs\templates\lightspeed-program` — the `dotnet new` template
+  for a program. See section 2.
+
+Programs are found by convention, not listed: `Lightspeed.csproj` packs
+and publishes every `<Folder>\Lightspeed.<Folder>.csproj` that is not
+Core, Files, Home, Settings, or Tests, and `Tests` references every
+one of them. A new program needs no registration beyond its line in
+`Lightspeed.slnx`.
 
 # 2. Build, Test, Publish
 
@@ -56,7 +64,15 @@ almost entirely product code; the platform layer lives there.
   dev loop for an external program: building the shell builds the
   programs, a Debug build of a program lands in `programs-dev\`, and
   the Debug shell loads from there ahead of the user's installed
-  programs.
+  programs. `dotnet build Wikipedia` refreshes one program alone.
+- A new program: `dotnet new install ./templates/lightspeed-program`
+  once, then from the repository root `dotnet new lightspeed-program
+  -n Timer --description "Countdowns and alarms"`, then one line in
+  `Lightspeed.slnx`: `<Project Path="Timer/Lightspeed.Timer.csproj" />`.
+  That is the whole registration; the next build carries it. The
+  template gives an entry point, a definition with a settings document,
+  and an instance that resumes after a reload; tests go in `Tests`
+  against `TimerProgram.Create()` through `ShellTestUi`.
 
 Debug output is framework-dependent and light. `SelfContained` is gated
 to Release because it applies to build as well as publish.

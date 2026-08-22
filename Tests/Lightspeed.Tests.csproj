@@ -13,15 +13,11 @@
     <PackageReference Include="xunit.runner.visualstudio" Version="2.8.2" />
   </ItemGroup>
 
+  <!-- Every Lightspeed project by convention — Core, Files, the
+       built-ins, and every program — so a new program's tests can be
+       written here the day it is created, with no registration. -->
   <ItemGroup>
-    <ProjectReference Include="..\Core\Lightspeed.Core.csproj" />
-    <ProjectReference Include="..\Editor\Lightspeed.Editor.csproj" />
-    <ProjectReference Include="..\Explorer\Lightspeed.Explorer.csproj" />
-    <ProjectReference Include="..\Files\Lightspeed.Files.csproj" />
-    <ProjectReference Include="..\Home\Lightspeed.Home.csproj" />
-    <ProjectReference Include="..\MediaPlayer\Lightspeed.MediaPlayer.csproj" />
-    <ProjectReference Include="..\Settings\Lightspeed.Settings.csproj" />
-    <ProjectReference Include="..\Wikipedia\Lightspeed.Wikipedia.csproj" />
+    <ProjectReference Include="..\*\Lightspeed.*.csproj" Exclude="..\Tests\Lightspeed.Tests.csproj" />
   </ItemGroup>
 
 </Project>

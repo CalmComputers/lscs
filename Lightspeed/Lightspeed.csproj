@@ -42,11 +42,13 @@
     <ProjectReference Include="..\..\srui\Srui\Srui.csproj" />
   </ItemGroup>
 
+  <!-- Programs are found by convention — <Folder>\Lightspeed.<Folder>.csproj
+       importing build\Program.targets — rather than listed, so a new
+       program (`dotnet new lightspeed-program`) cannot be forgotten
+       here. What the executable carries is excluded by name. -->
   <ItemGroup>
-    <ProgramProject Include="..\Editor\Lightspeed.Editor.csproj" />
-    <ProgramProject Include="..\Explorer\Lightspeed.Explorer.csproj" />
-    <ProgramProject Include="..\MediaPlayer\Lightspeed.MediaPlayer.csproj" />
-    <ProgramProject Include="..\Wikipedia\Lightspeed.Wikipedia.csproj" />
+    <ProgramProject Include="..\*\Lightspeed.*.csproj"
+        Exclude="..\Core\Lightspeed.Core.csproj;..\Files\Lightspeed.Files.csproj;..\Home\Lightspeed.Home.csproj;..\Settings\Lightspeed.Settings.csproj;..\Tests\Lightspeed.Tests.csproj" />
   </ItemGroup>
 
   <!-- Building the shell builds the programs too, so a Debug build

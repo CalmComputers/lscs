@@ -1,0 +1,33 @@
+{
+  "$schema": "http://json.schemastore.org/template",
+  "author": "CalmComputers",
+  "classifications": ["Lightspeed", "Accessibility"],
+  "identity": "Lightspeed.Program",
+  "name": "Lightspeed program",
+  "shortName": "lightspeed-program",
+  "description": "A Lightspeed program that ships as a signed assembly: an entry point, a definition with a settings document, an instance that resumes after a reload. Run from the repository root with -n <Name>; the shell and test projects find it by convention, so the only step left is one line in Lightspeed.slnx.",
+  "sourceName": "MyProgram",
+  "preferNameDirectory": true,
+  "tags": {
+    "language": "C#",
+    "type": "project"
+  },
+  "symbols": {
+    "key": {
+      "type": "generated",
+      "generator": "casing",
+      "parameters": {
+        "source": "name",
+        "toLower": true
+      },
+      "replaces": "myprogram"
+    },
+    "description": {
+      "type": "parameter",
+      "datatype": "text",
+      "description": "One line for the launcher and the package manifest.",
+      "defaultValue": "What this program does",
+      "replaces": "PROGRAM_DESCRIPTION"
+    }
+  }
+}
