@@ -22,7 +22,7 @@ public sealed class SettingsStore
     /// <summary>Raised with a human-readable message when a load or
     /// save goes wrong. Loads and saves never throw for I/O or data
     /// problems; this is the observable trail.</summary>
-    public event Action<string>? Warning;
+    internal event Action<string>? Warning;
 
     public SettingsStore(string directory) => _directory = directory;
 
@@ -183,7 +183,7 @@ public sealed class SettingsService
     /// serialization, or write goes wrong — the store's warnings plus
     /// this layer's own. Nothing here ever throws for I/O or data
     /// problems. Subscribing replays anything raised beforehand.</summary>
-    public event Action<string> Warning
+    internal event Action<string> Warning
     {
         add
         {
@@ -233,6 +233,24 @@ public sealed class SettingsService
             entry.Document = value;
         else
             _documents[name] = new Entry(value, type, lastSaved: null);
+    }
+
+    /// <summary>Whether a document is in the cache — loaded by someone
+    /// and not evicted since.</summary>
+    public bool IsCached(string name) => _documents.ContainsKey(name);
+
+    /// <summary>Drop a document from the cache after persisting it: the
+    /// teardown half of a program going away. The cached object and
+    /// its <see cref="JsonTypeInfo"/> are the shell's two references
+    /// into a program's assembly, and the next <see cref="Get"/> of the
+    /// same name loads the file afresh. Flushing first means nothing a
+    /// program set is lost to the eviction.</summary>
+    public void Evict(string name)
+    {
+        if (!_documents.ContainsKey(name))
+            return;
+        Flush();
+        _documents.Remove(name);
     }
 
     /// <summary>Persist every cached document whose serialized form

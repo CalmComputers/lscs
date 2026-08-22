@@ -29,6 +29,14 @@ almost entirely product code; the platform layer lives there.
 - `c:\lscs\Tests` — the whole suite, xUnit, headless.
 - `c:\lscs\docs` — `indexing.md`, `media-player-spec.md`, and
   `fixlist.md`, the working list of known defects.
+- `c:\lscs\build\Program.targets` — imported by every program that
+  ships as an assembly: writes its manifest, copies a Debug build into
+  `c:\lscs\programs-dev\` (gitignored; the Debug shell scans it first),
+  and has `Tools\Pack` pack a publish into
+  `c:\lscs\artifacts\<key>-<version>.lsi`.
+- `c:\lscs\Tools\Pack` — the packer and signer: `keygen` makes the
+  signing key, `pack` hashes a publish directory into a signed manifest
+  and writes the `.lsi`. See 4.6.
 
 # 2. Build, Test, Publish
 
@@ -38,7 +46,17 @@ almost entirely product code; the platform layer lives there.
   no reason not to run it.
 - `dotnet publish Lightspeed` — self-contained, ReadyToRun, win-x64,
   never trimmed. Needs no arguments; see the comment in
-  `Lightspeed/Lightspeed.csproj` for why each property is set.
+  `Lightspeed/Lightspeed.csproj` for why each property is set. It then
+  publishes every `ProgramProject` listed there, each of which packs
+  itself into `artifacts\` as a signed `.lsi`; `dotnet publish
+  Wikipedia` packs one program alone. Packing needs the machine's
+  signing key (`dotnet run --project Tools/Pack -- keygen`, once) and
+  fails without it, because a shell would refuse the result anyway.
+- `dotnet build` then `dotnet run --project Lightspeed` is the whole
+  dev loop for an external program: building the shell builds the
+  programs, a Debug build of a program lands in `programs-dev\`, and
+  the Debug shell loads from there ahead of the user's installed
+  programs.
 
 Debug output is framework-dependent and light. `SelfContained` is gated
 to Release because it applies to build as well as publish.
@@ -59,16 +77,16 @@ deletes on the day the reference changes.
 
 # 4. Programs Become Assemblies
 
-The plan, not the present state.
+Built; 4.9 records the order it was built in.
 
 ## 4.1 The target
 
 Home and Settings stay inside the executable. Explorer, Editor,
-MediaPlayer, and Wikipedia each become an assembly installed into a
-folder under the user's local application data and loaded at startup, so
-one can be replaced without rebuilding the others. This is why Native
-AOT was dropped: an AOT image has no JIT and cannot load a managed
-assembly at run time.
+MediaPlayer, and Wikipedia are each an assembly installed into a folder
+under the user's local application data and loaded at startup, so one
+can be replaced without rebuilding the others. This is why Native AOT
+was dropped: an AOT image has no JIT and cannot load a managed assembly
+at run time.
 
 The line is not "these two are special" but: **is this the shell's own
 contract with the user, or a program that happens to ship with
@@ -116,7 +134,7 @@ for. A dependency one program owns — Wikipedia's `IWikiApi`, and
 whatever the next program invents — stays in that program's own factory
 and never appears here; a shell-wide type with a slot per program is the
 shape to avoid. Tests reach factories directly rather than through
-discovery, which is also why the loader needs a test of its own (4.8):
+discovery, which is also why the loader has a test of its own (4.8):
 it keeps a program's tests independent of whether that program is
 currently internal or external, so converting one churns no tests.
 
@@ -213,8 +231,52 @@ Three places metadata lives, and they do not overlap:
   assembly for inspection only and never executes it.
 - **The package manifest** stamps what the installer needs to install.
   Read without extracting or loading anything.
-- **The installed-state record**, written by the installer and read by
-  the shell at startup. The `.lsi` is never opened at launch.
+- **The installed layout**, which is the installed-state record: the
+  manifest, extracted beside the assembly, is what the shell reads at
+  startup (`ProgramPackage.Scan`). There is no second file to keep in
+  step with the tree, and the `.lsi` is never opened at launch.
+
+The manifest is written by the packer, not by hand (`Tools\Pack`,
+driven by `build/Program.targets` from `ProgramKey`, `Version`,
+`ProgramDisplayName`, and `Description` in the program's project
+file). The contract stamp is checked by loading the assembly into its
+collectible context and reading the attribute — a refusal resolves
+nothing of the program's — rather than by `MetadataLoadContext`, which
+would earn its place only in an installer inspecting a package before
+extracting it.
+
+**Packages are signed, and a shell loads only CalmComputers' ones.**
+The claim is origin, not safety: a program got in because it was
+packed with one of the keys in `PackageTrust.CalmComputersKeys`. What
+is signed is the manifest's exact bytes, and the manifest carries a
+table of every file with its SHA-256, so the signature covers the code
+and not the description of it (`Core/PackageSigning.cs`,
+`Core/ProgramPackage.cs`). The check is the same at both ends and
+every failure is a refusal that names its reason: a trusted key's
+signature over the manifest; every entry in the table (an unlisted DLL
+is what the resolver would load); every listed file present and
+matching; safe relative paths. At install, files are hashed as they
+are extracted and a mismatch lands nothing. At load, `Scan` verifies
+the installed folder the same way, which makes a damaged or tampered
+install a named refusal rather than a crash; against an attacker who
+can already write to the user's profile it is defence in depth, not a
+boundary — that attacker can replace the shell. The one unsigned root
+is `programs-dev\`, the build's own output, scanned by a Debug shell
+only.
+
+ECDSA over P-256 with SHA-256, in the BCL. The algorithm is not where
+the security is; the key is. Each signing machine's private key is
+created by `Pack keygen` in Windows key storage, non-exportable: the
+material never leaves the OS, and signing asks the OS. Two machines
+are two keys in the trusted list; rotation is adding one and shipping
+a shell, revocation the reverse. The signature names its algorithm
+and key id, so a hardware-backed key can join the list without the
+format changing. Tests sign with an ephemeral key and trust only that,
+so the suite never touches a real one. What the layout already gave
+us and signing relies on: a signed-but-old version cannot be
+reinstalled over a newer one, because the highest version loads; and
+an install lands where the signed manifest says, so a package cannot
+be relocated under another key.
 
 Installation extracts to
 `%LOCALAPPDATA%\Lightspeed\programs\<key>\<version>\`. The version in
@@ -222,8 +284,36 @@ the path is load-bearing, not tidiness: **a loaded assembly's file is
 locked on Windows and cannot be overwritten**, so an in-place updater
 would be fighting the lock. Versioned directories mean the new version
 loads from a path nobody holds, the old file stays locked and unused,
-and stale versions are swept at next launch when nothing is loaded.
-Rollback and side-by-side come free with it.
+and the highest version that loads is the one the shell runs
+(`System.Version` order; prerelease tags are not a need yet) — a
+refused update falls back to the version below it, with the refusal
+still reported, which is the rollback. `ProgramPackage.Install`
+extracts into a staging directory and moves it into place, so a
+half-extracted version is never what the next launch finds. After
+loading, the entry point sweeps the user's root: the loaded version,
+its rollback, and anything newer stay (a newer version that refused is
+waiting for a shell that can load it, not stale); older versions go.
+`programs-dev\` is never swept.
+
+Installing is Settings' job, by the well-trodden path: it claims
+`.lsi`, so activating a package in Explorer or from Home's search
+spawns it with the path (or messages the running instance), and the
+Programs page also offers "Install a program" through the file-open
+dialog. Either way: read the manifest, ask "Install Wick 1.0.0?",
+extract, and say it takes effect at the next launch — the loader runs
+once, at startup, until reload exists.
+
+Loading is `ProgramLoader`: one collectible `AssemblyLoadContext` per
+program, whose resolver sends every shared name — `Lightspeed.Core`,
+`Lightspeed.Files`, `Srui`, `Srui.Audio`, and anything already in the
+default context — back to the default context whatever the program's
+folder holds, and resolves the rest from that folder through its
+`.deps.json`. Roots are scanned in precedence order and the first to
+claim a key wins; a Debug shell puts `programs-dev\` first. Refusals go
+to `ProgramReport`, which the launch dialog reads once and Settings'
+Programs page reads on demand. Name and settings-key collisions are
+refusals here, built-ins first, so the `Shell` constructor's throw
+stays a backstop for programmer error.
 
 The stable key is also the identity fixlist item 5 wants. Binding
 owners, learned keys, routing overrides, and Go Here all persist the
@@ -277,20 +367,48 @@ already. The split's real payoff is listing a program without loading
 it, which is the lazy-loading escape hatch in 4.6 — deferred until
 startup is measured, and not to be foreclosed.
 
-The subtlety worth stating plainly: a program reading shell state is
-free, but a program *subscribing* to shell state is not. `Warning +=`
-reads in the source as a reference from the program to the shell, and is
-a reference from the shell to the program at run time. Therefore
-subscriptions are best avoided in factory code — prefer tick-style
-methods, or requests for static methods that run outside the context of
-an instance, such as notifications and search providers.
+The rule, stated in the direction that matters: **a program never
+pushes anything of its own into the shell.** What pins an assembly is a
+reference from outside it to inside it. A factory or an instance holding
+the shell is inside → outside and pins nothing; the shell holding a
+program's delegate is the hazard, and the only such reference allowed
+is the registration itself, which teardown drops.
+`host.AppsChanged += handler` reads in the source as program → shell
+and is shell → program at run time; that is the shape to avoid. Pulling
+is free; pushing is the sin. It cannot be enforced by the type system,
+so it is stated here and backed three ways.
 
-The exception is a subscription to something that outlives the instance:
-the host, the index, `IndexSubscriptions`. Unhook it on a definite
-close. `Settings`' indexed-folders dialog is the pattern — subscribe,
-and drop it in `dialog.Closed` — and `context.Hosted.Closed` is the
-instance-level hook. Tickers need no such care: `App.StartTicker` is
-app-owned, so a ticker and its handlers die with the app.
+Core's program-facing surface has no public events. Shell-owned state
+that programs watch is exposed as a version counter
+(`MultiAppHost.AppsVersion`) or a drain queue
+(`FileIndexService.DrainAnnouncements`), never as a snapshot to diff — a
+counter sees two changes that cancel within one poll, a diff does not —
+and an instance reads it from its own `App.StartTicker`, which is
+app-owned and dies with the app. Home's task list is the example.
+
+Every delegate the shell holds for a program takes the shell as a
+parameter instead of capturing it: `ContributesSearch`,
+`DeclaresSettings`, and `Ticks`, whose `Action<Shell>` the shell calls
+once per host iteration whether or not an instance is running — a
+program's background work, a timer firing with no window open. It is
+program-level; an instance wanting a pulse starts its own ticker. A tick
+that throws is announced and never called again for that program. The
+call is every iteration, so throttling is the program's own.
+
+`Tests/TeardownTests.cs` asserts the rule: after an instance closes, a
+weak reference to its `SruiApp` is dead under a full collection. That is
+object reachability, which is deterministic, not `AssemblyLoadContext`
+collection, which is not. Its negative control proves the probe catches
+a leaked host subscription. One consequence it found: a pool thread can
+keep its last work item referenced until it runs the next one, so a
+worker an instance starts must capture as little as it can —
+`SearchSession.StartStream` takes the channel writer, not the session,
+because the session reaches the app through `Warning`.
+
+Subscriptions within an instance's own object graph — widget events, a
+session it created, its own `context.Hosted.Closed` and `.Activated` —
+are unrestricted; they die with it. `Closed` is where close-time work
+goes: Home disposes its search session, MediaPlayer saves its position.
 
 Audio is not the special case it looks like, and it is already built.
 `Core/AudioService.cs` owns the shared device, one bus per program, and
@@ -312,28 +430,71 @@ idea in managed code anyway — the GC and the absence of realtime
 guarantees, not raw speed — so this is a footgun we are unlikely to hit
 by accident.
 
-Most of the goal needs no unload at all. "The player restarts with its
-playlist and FX" is instance restart plus session restore, and
-MediaPlayer already persists playlists, positions, and FX chains. Build
-that first; it is crash recovery on its own merits. Genuine reload adds
-only that the new assembly takes effect without a process restart.
+Reload is `ProgramLoader.Reload(key)`, reached from the install flow
+and from a deferred update when a program's last instance closes
+(`Shell.LastInstanceClosed`). The order is what keeps the shell safe:
+the new version is loaded first, so a refusal changes nothing and the
+old keeps running; every instance is asked how it comes back, and one
+that cannot defers the whole update until the program has no instance
+left; only then is the old generation unregistered and unloaded, the
+new one registered (`Shell.Register`), and each instance respawned —
+silently, in host order, with the one the user was in announced as a
+switch (`Shell.CaptureResume`, `Shell.Restore`).
 
-## 4.8 Known blockers
+Two kinds of state cross the reload, and they cross differently.
+Program state — positions keyed by playlist id, last folders — lives in
+the program's settings document, which is flushed and evicted on the
+way out and loaded by the new generation from disk: JSON, so a
+different assembly reads it. Instance identity is the **resume token**,
+`ProgramContext.Resume`: a string in the same format the program's
+launch argument takes (a path, a playlist id, `"Wikipedia:Cat"`), or
+null to say the instance cannot be restored without loss — Editor
+returns null while dirty. Unset, an instance restarts with its original
+argument.
 
-**`SettingsService` pins program types.** `Entry` holds `object
-Document` — a live instance of a program-defined settings class — and
-`JsonTypeInfo Type`, which points into that program's static
-source-generated context. Both are shell-owned references into the
-assembly, and both must be evicted on teardown.
+The rule this rests on, and the one that makes it hold for programs not
+yet written: **a program-defined type never leaves the instance that
+made it.** What goes to the shell, to another program, or to disk is a
+string or a Core type, and the compiler enforces it where it can —
+`Shell.Spawn`'s argument, `SearchAction.Spawn.Argument`,
+`ProgramContext.Argument`, and the resume token are all `string?`, so
+a search provider cannot hand its own record to a spawn. The corollary
+runs the other way: **what an instance derives from the registry is
+re-derived when the registry changes.** Home rebuilds its search
+session and Settings its screen when `Shell.DefinitionsVersion` moves,
+because a provider or a descriptor from a reloaded program's old
+assembly must not outlive it; a new program enumerating capabilities
+of its own invention does the same.
 
-**The loader needs a test.** `Tests` references the program projects
-directly, which is fine and should stay — but at least one test must
-drive the real discovery path, or the one genuinely new mechanism is the
-one nothing covers.
+## 4.8 Dropping a program
+
+`Shell.Unregister(definition)` is the shell's half of teardown: it
+closes the program's instances (no close guard — this is teardown, not
+a user's close), removes the definition from the registry the router
+shares, drops its Go Here and its tick, reclaims its audio, and evicts
+its settings document. `SettingsService.Evict` matters because `Entry`
+holds the live document object and its `JsonTypeInfo`, the shell's two
+references into a program's static source-generated context; eviction
+flushes first, so nothing the program set is lost. `LoadedProgram.Unload`
+then requests the context's collection, which is never asserted on.
+
+`Shell.DefinitionsVersion` advances on every registry change, and
+Home's programs list polls it on its pulse — a list still naming a
+dropped program would keep its definition, and so its assembly, alive.
+
+`Tests/ProgramLoaderTests.cs` drives the real discovery path against a
+temp layout — Wikipedia copied from the test run's own output for the
+happy path, and assemblies emitted at test time with
+`PersistedAssemblyBuilder` for the refusals (stale stamp, no stamp, no
+parameterless constructor, throwing entry, empty entry, not an
+assembly). Its last test is the definition-level counterpart of
+`TeardownTests`: spawn, unregister, unload, and a weak reference to the
+definition is dead. `Tests` keeps its direct project references, as
+4.3 says; the loader test copies from them.
 
 ## 4.9 Order
 
-1. Done. Move the audio settings document into `Lightspeed.Core` (4.8).
+1. Done. Move the audio settings document into `Lightspeed.Core` (4.7).
 2. Done. Per-program failure containment (4.5), while everything is
    still compiled in and the behaviour is easy to test.
 3. Done. The services object and the entry-point interface (4.3) —
@@ -343,14 +504,20 @@ one nothing covers.
    everything compiled in.
 5. Done. The shell-owned audio service (4.7), which MediaPlayer moves
    onto.
-6. Per-instance subscription scopes and exact teardown (4.7).
-7. The loader, the version stamp, and the installed-state record.
-   Wikipedia first — the most self-contained program, and it takes no
-   index.
-8. The `.lsi` format and the installer (4.6).
-9. The rest, one at a time. MediaPlayer first; it is the largest, so it
-   catches contract problems while only one program has been converted.
-10. Reload on top, once the boundary is already reference-clean.
+6. Done. Exact teardown (4.7): the push-nothing rule, an event-free
+   Core surface, the program-level tick, and the reachability test.
+7. Done. The loader, the version stamp, the installed layout, the
+   refusal dialog and Programs page, and `Shell.Unregister` with
+   settings eviction and the definition-level reachability test (4.8).
+   Wikipedia is the first external program.
+8. Done. The `.lsi` format, packing on publish, installing through
+   Settings, fallback to the previous version, and the sweep (4.6).
+9. Done. MediaPlayer, Editor, and Explorer converted; the executable
+   carries Home and Settings only.
+10. Done. Reload (4.7): an install applies at once when every
+    instance can come back, or when the program's last instance
+    closes; `Tests/ReloadTests.cs` covers both on the real Wikipedia
+    and Editor assemblies.
 
 There is no external user yet, so the installer and the update flow can
 stay crude for a long while; the mechanism is what is being built, not

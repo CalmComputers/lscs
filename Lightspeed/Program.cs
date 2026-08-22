@@ -1,14 +1,11 @@
 // Lightspeed's entry point: services, the program registry, and one
 // MultiAppHost with Home as the shell root.
 
+using System.Reflection;
 using Lightspeed.Core;
-using Lightspeed.Editor;
-using Lightspeed.Explorer;
 using Lightspeed.Files;
 using Lightspeed.Home;
-using Lightspeed.MediaPlayer;
 using Lightspeed.Settings;
-using Lightspeed.Wikipedia;
 using Srui;
 
 var store = SettingsStore.ForUser();
@@ -34,9 +31,8 @@ using var host = new MultiAppHost("Lightspeed");
 #endif
 
 // What every program may ask the shell for. Compiled-in programs come
-// through the same entry points loaded ones will, so there is one path
-// rather than two, and step 7 replaces this list with discovery without
-// touching a program.
+// through the same entry points loaded ones do, so there is one path
+// rather than two.
 var services = new ProgramServices
 {
     Index = index,
@@ -44,21 +40,31 @@ var services = new ProgramServices
     IndexLog = log,
     Settings = settings,
 };
-IProgramEntry[] entries =
+IProgramEntry[] builtIn =
 {
     new HomeEntry(),
-    new ExplorerEntry(),
-    new EditorEntry(),
-    new MediaPlayerEntry(),
     new SettingsEntry(),
-    new WikipediaEntry(),
 };
+var definitions = builtIn.SelectMany(entry => entry.Programs(services)).ToList();
 
-var shell = new Shell(
-    host,
-    entries.SelectMany(entry => entry.Programs(services)).ToList(),
-    settings,
-    new WindowsFileOpener());
+// Installed programs: every root in order, first to claim a key wins.
+// A program that fails to load is refused and reported, and the shell
+// starts without it — it must start, reach Home, and be usable with
+// an empty or damaged programs folder.
+var loader = new ProgramLoader(services);
+loader.AddBuiltIn(definitions);
+var loaded = loader.LoadAll(ProgramRoots());
+foreach (var program in loaded)
+    definitions.AddRange(program.Definitions);
+// Stale versions go now, while nothing but the loaded ones is held.
+// Only the user's root: programs-dev\ is the build's to manage.
+ProgramPackage.Sweep(
+    services.ProgramsRoot, loader.VersionsToKeep(services.ProgramsRoot, loaded));
+
+var shell = new Shell(host, definitions, settings, new WindowsFileOpener());
+// Reloads go through the loader; it hears when a program's last
+// instance closes, which is when a deferred update applies.
+loader.Attach(shell);
 shell.HomeProgram = "Home";
 shell.OpenWithChooser = (path, isDirectory) =>
 {
@@ -74,9 +80,28 @@ if (shell.Spawn("Home") is not { } home)
     throw new InvalidOperationException("Home failed to start; there is no shell without it.");
 home.AnnouncesInBackground = true;
 
+// An announcement is heard once; a refusal needs somewhere to be read.
+// The same list is on Settings' Programs page afterwards.
+if (services.Programs.Refused.Count > 0)
+    home.App.ShowMessage(
+        "Did not load: " + string.Join(" ", services.Programs.Refused.Select(r => r + ".")));
+
 host.Run();
 // The guarded quit already flushed while the apps were alive. This
 // catches the paths that bypass it — a killed window, a host that
 // stops for its own reasons — where a silent failure is the best
 // available outcome because there is no longer anywhere to speak.
 shell.SaveState();
+
+/// <summary>Where programs are looked for, in precedence order: the
+/// repository's programs-dev\ when this is a Debug build (stamped into
+/// the assembly by the project file; the build's own output, so not
+/// signed), then the user's installed programs, which must be.</summary>
+static IEnumerable<ProgramRoot> ProgramRoots()
+{
+    foreach (var metadata in typeof(Lightspeed.BuildInfo).Assembly
+        .GetCustomAttributes<AssemblyMetadataAttribute>())
+        if (metadata.Key == "DevProgramsRoot" && metadata.Value is { Length: > 0 } dev)
+            yield return new ProgramRoot(Path.GetFullPath(dev), Signed: false);
+    yield return new ProgramRoot(ProgramPackage.DefaultRoot, Signed: true);
+}

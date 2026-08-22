@@ -8,7 +8,26 @@ namespace Lightspeed.Wikipedia;
 /// <summary>A launch argument naming a page: which wiki, which title.
 /// Search results carry one; a bare spawn starts at the lookup
 /// field instead.</summary>
-public sealed record WikiPageRef(WikiSite Site, string Title);
+/// <summary>A page on one site. Crosses program boundaries — search
+/// results, spawn arguments, resume tokens — as the string
+/// <see cref="Format"/> produces ("Wikipedia:Cat"), since only data
+/// crosses them; <see cref="TryParse"/> reads it back.</summary>
+public sealed record WikiPageRef(WikiSite Site, string Title)
+{
+    public string Format() => $"{Site}:{Title}";
+
+    public static WikiPageRef? TryParse(string? text)
+    {
+        if (text is null)
+            return null;
+        var colon = text.IndexOf(':');
+        if (colon <= 0 || colon == text.Length - 1)
+            return null;
+        return Enum.TryParse<WikiSite>(text[..colon], ignoreCase: true, out var site)
+            ? new WikiPageRef(site, text[(colon + 1)..])
+            : null;
+    }
+}
 
 /// <summary>The article surface: a read-only document loaded
 /// programmatically, cursor at the top so a fresh page reads from the
@@ -110,7 +129,7 @@ public static class WikipediaProgram
                 _cancel = null;
             };
 
-            if (context.Argument is WikiPageRef page)
+            if (WikiPageRef.TryParse(context.Argument) is { } page)
             {
                 // The lookup field stays blank — prefilling it would
                 // make the spawn's focus announcement read the title
@@ -119,10 +138,15 @@ public static class WikipediaProgram
                 _site.SelectedIndex = (int)page.Site;
                 StartFetch(page.Site, page.Title);
             }
+            // After a reload: the page being read, or a blank reader.
+            context.Resume = () => _current?.Format() ?? "";
         }
+
+        private WikiPageRef? _current;
 
         private void StartFetch(WikiSite site, string title)
         {
+            _current = new WikiPageRef(site, title);
             if (title.Length == 0)
             {
                 App.Announce("Nothing to look up");

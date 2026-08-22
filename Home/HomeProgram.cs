@@ -54,33 +54,46 @@ public static class HomeProgram
         var shell = context.Shell;
         var app = context.App;
 
-        // Provider order is dedup precedence (the first claimant of a
-        // key owns it): the SearchPrecedence ladder, highest first,
-        // stable within a rung.
-        var ranked = new List<(int Precedence, ISearchProvider Provider)>
+        // The session is built from the registry, so it is rebuilt
+        // when the registry changes (RefreshPrograms, below): a
+        // provider from a reloaded program's old assembly must not
+        // outlive it.
+        SearchSession BuildSession()
         {
-            (SearchPrecedence.Learned, new LearnedProvider(shell.Learned, shell.Definitions)),
-            (SearchPrecedence.Programs, new ProgramProvider(shell.Definitions)),
-            (SearchPrecedence.Recents, new RecentProvider(shell.Recency)),
-            (SearchPrecedence.Recents, new FrequentProvider(shell.Recency)),
-        };
-        foreach (var definition in shell.Definitions)
-            foreach (var contributed in definition.Capabilities
-                .OfType<Capability.ContributesSearch>())
-                ranked.Add((contributed.Precedence, contributed.Factory(shell)));
-        var providers = ranked
-            .OrderByDescending(entry => entry.Precedence)
-            .Select(entry => entry.Provider)
-            .ToList();
+            // Provider order is dedup precedence (the first claimant of
+            // a key owns it): the SearchPrecedence ladder, highest
+            // first, stable within a rung.
+            var ranked = new List<(int Precedence, ISearchProvider Provider)>
+            {
+                (SearchPrecedence.Learned, new LearnedProvider(shell.Learned, shell.Definitions)),
+                (SearchPrecedence.Programs, new ProgramProvider(shell.Definitions)),
+                (SearchPrecedence.Recents, new RecentProvider(shell.Recency)),
+                (SearchPrecedence.Recents, new FrequentProvider(shell.Recency)),
+            };
+            foreach (var definition in shell.Definitions)
+                foreach (var contributed in definition.Capabilities
+                    .OfType<Capability.ContributesSearch>())
+                    ranked.Add((contributed.Precedence, contributed.Factory(shell)));
+            var providers = ranked
+                .OrderByDescending(entry => entry.Precedence)
+                .Select(entry => entry.Provider)
+                .ToList();
 
-        var streamers = new List<IStreamingSearchProvider>(streaming);
-        foreach (var definition in shell.Definitions)
-            foreach (var contributed in definition.Capabilities
-                .OfType<Capability.ContributesStreamingSearch>())
-                streamers.Add(contributed.Factory(shell));
-        var session = new SearchSession(providers, streamers);
-        session.Warning += app.Announce;
-        var hub = new SearchList(app, "Search", session);
+            var streamers = new List<IStreamingSearchProvider>(streaming);
+            foreach (var definition in shell.Definitions)
+                foreach (var contributed in definition.Capabilities
+                    .OfType<Capability.ContributesStreamingSearch>())
+                    streamers.Add(contributed.Factory(shell));
+            var built = new SearchSession(providers, streamers);
+            built.Warning += app.Announce;
+            return built;
+        }
+
+        var hub = new SearchList(app, "Search", BuildSession());
+        // Cancels any stream still out, which is what lets a worker
+        // release the instance. Home does not close in practice; it
+        // closes clean all the same.
+        context.Hosted.Closed += () => hub.Session.Dispose();
         hub.Activated += () =>
         {
             if (hub.SelectedResult is not { } result)
@@ -121,12 +134,24 @@ public static class HomeProgram
         };
 
         var programs = new ListBox<ProgramItem>(
-            app, "Programs",
-            shell.Definitions
-                .Where(definition => definition.UserVisible)
-                .Select(definition => new ProgramItem(definition))
-                .ToList(),
-            activateItems: true);
+            app, "Programs", Array.Empty<ProgramItem>(), activateItems: true);
+        // Polled like the task list: the registry changes when a
+        // program is dropped, and a list still naming it would keep
+        // its definition — and so its assembly — alive.
+        IReadOnlyList<ProgramItem> ProgramItems() => shell.Definitions
+            .Where(definition => definition.UserVisible)
+            .Select(definition => new ProgramItem(definition))
+            .ToList();
+        programs.Items = ProgramItems();
+        var seenDefinitions = shell.DefinitionsVersion;
+        void RefreshPrograms()
+        {
+            if (seenDefinitions == shell.DefinitionsVersion)
+                return;
+            seenDefinitions = shell.DefinitionsVersion;
+            programs.Items = ProgramItems();
+            hub.ReplaceSession(BuildSession());
+        }
         programs.Activated += () =>
         {
             if (programs.SelectedItem is { } item)
@@ -142,27 +167,37 @@ public static class HomeProgram
         };
 
         // Names render live through IListItem.Text, so only membership
-        // changes need a refresh.
-        void RefreshTasks() => tasks.Items = shell.Host.Apps
-            .Where(hosted => !ReferenceEquals(hosted, context.Hosted))
-            .Select(hosted => new TaskItem(hosted))
-            .ToList();
-        shell.Host.AppsChanged += RefreshTasks;
+        // changes need a refresh — read off the host's version rather
+        // than subscribed to: the host outlives every instance, and a
+        // handler left in it would keep this one alive (section 4.7).
+        // Polled on the pulse below for closes that happen while Home
+        // is in front, and on activation so a switch back to Home
+        // never shows a list the pulse has not caught up with yet.
+        var seenApps = -1L;
+        void RefreshTasks()
+        {
+            if (seenApps == shell.Host.AppsVersion)
+                return;
+            seenApps = shell.Host.AppsVersion;
+            tasks.Items = shell.Host.Apps
+                .Where(hosted => !ReferenceEquals(hosted, context.Hosted))
+                .Select(hosted => new TaskItem(hosted))
+                .ToList();
+        }
         RefreshTasks();
-        // The host outlives every instance, so its subscribers keep
-        // whatever they close over alive. Home never closes, but this
-        // is the tree's one example of subscribing to something
-        // process-lifetime, and an example is what gets copied.
-        context.Hosted.Closed += () => shell.Host.AppsChanged -= RefreshTasks;
+        context.Hosted.Activated += RefreshTasks;
 
-        // The pulse: drain index announcements, and while a search is
-        // streaming, feed arrived batches to the hub.
+        // The pulse: drain index announcements, keep the task list
+        // current, and while a search is streaming, feed arrived
+        // batches to the hub.
         var ticker = app.StartTicker(100);
         ticker.Tick += () =>
         {
             if (index is not null)
                 foreach (var message in index.DrainAnnouncements())
                     app.Announce(message);
+            RefreshTasks();
+            RefreshPrograms();
             if (hub.Searching)
                 hub.PollAndRefresh();
         };

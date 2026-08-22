@@ -49,10 +49,10 @@ public sealed class IndexSubscriptions
 
     public FileIndexService Index => _index;
 
-    /// <summary>The list changed — an add, a remove, or a reaped
-    /// refusal. The folders page refreshes from here.</summary>
-    public event Action? Changed;
-
+    /// <summary>The current list, as a copy. There is no change event:
+    /// the folders page polls this from its own ticker (the shell's
+    /// services expose state, not subscriptions — see the project
+    /// guide, section 4.7).</summary>
     public IReadOnlyList<string> Folders => _document.Folders.ToList();
 
     /// <summary>Queue the startup walks: the coverage-maximal folders
@@ -85,7 +85,6 @@ public sealed class IndexSubscriptions
             return SubscriptionChange.AlreadyListed;
         _document.Folders.Add(normalized);
         _pendingAdds.Add((normalized, _index.EnsureIndexed(normalized)));
-        Changed?.Invoke();
         return SubscriptionChange.Added;
     }
 
@@ -107,7 +106,6 @@ public sealed class IndexSubscriptions
                 if (IsInside(survivor, normalized) && !_index.IsCovered(survivor))
                     _index.EnsureIndexed(survivor);
         }
-        Changed?.Invoke();
         return SubscriptionChange.Removed;
     }
 
@@ -130,7 +128,6 @@ public sealed class IndexSubscriptions
             if (found < 0)
                 continue;
             _document.Folders.RemoveAt(found);
-            Changed?.Invoke();
         }
     }
 

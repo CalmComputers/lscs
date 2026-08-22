@@ -76,6 +76,17 @@ public abstract record Capability
     /// settings document.</summary>
     public sealed record DeclaresSettings(
         Func<Shell, IReadOnlyList<SettingDescriptor>> Factory) : Capability;
+
+    /// <summary>I have background work: the shell calls
+    /// <paramref name="Tick"/> once per host loop iteration, whether
+    /// or not any instance of me is running, and passes itself so the
+    /// work reaches every service without the program holding the
+    /// shell. Program-level, not instance-level — an instance that
+    /// wants a pulse starts its own app ticker. Throttling is the
+    /// program's own (compare against <c>Environment.TickCount64</c>);
+    /// the call itself must be cheap. A tick that throws is announced
+    /// and never called again for this program.</summary>
+    public sealed record Ticks(Action<Shell> Tick) : Capability;
 }
 
 /// <summary>
@@ -151,7 +162,26 @@ public sealed class ProgramContext
     public required Shell Shell { get; init; }
     public required ProgramDefinition Definition { get; init; }
     public required HostedApp Hosted { get; init; }
-    public object? Argument { get; init; }
+
+    /// <summary>The launch argument — a path for file-opening spawns,
+    /// or whatever a program-specific action carried (a playlist name,
+    /// a page reference). Always a string: it may have come from
+    /// another assembly, or from a previous generation of this one
+    /// after a reload, and only data crosses those lines. Programs
+    /// format and parse their own.</summary>
+    public string? Argument { get; init; }
+
+    /// <summary>How this instance comes back after its program is
+    /// reloaded: the argument a fresh spawn should receive to restore
+    /// it — a document path, a playlist id, a page reference, in the
+    /// same format <see cref="Argument"/> accepts. Return null to say
+    /// the instance cannot be restored without loss (unsaved work);
+    /// the reload then waits until the program's last instance has
+    /// closed. Unset, the instance restarts with its original argument.
+    /// State within the instance (position, cursor) is the program's
+    /// to persist under that id in its settings document, which
+    /// crosses the reload as JSON.</summary>
+    public Func<string?>? Resume { get; set; }
 
     /// <summary>The program's settings document, under its declared
     /// <see cref="ProgramDefinition.SettingsKey"/>. Loaded on first

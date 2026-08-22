@@ -1,3 +1,4 @@
+using System.IO.Compression;
 using Lightspeed.Core;
 using Lightspeed.Files;
 using Lightspeed.Settings;
@@ -37,10 +38,12 @@ public sealed class SettingsProgramTests : IDisposable
             Directory.Delete(_settingsDir, recursive: true);
     }
 
-    private ShellTestUi Open(params ProgramDefinition[] others)
+    private ShellTestUi Open(params ProgramDefinition[] others) => Open(null, others);
+
+    private ShellTestUi Open(ProgramReport? programs, params ProgramDefinition[] others)
     {
         var definitions = new List<ProgramDefinition>
-            { SettingsProgram.Create(_subscriptions, _log) };
+            { SettingsProgram.Create(_subscriptions, _log, programs) };
         definitions.AddRange(others);
         var ui = new ShellTestUi(definitions.ToArray());
         ui.Shell.Spawn("Settings");
@@ -141,6 +144,8 @@ public sealed class SettingsProgramTests : IDisposable
         _log.Append("newer entry about a refusal");
         using var ui = Open();
         ui.Input(InputKind.MoveDown); // Buffer size
+        ui.Input(InputKind.MoveDown); // Programs
+        ui.Input(InputKind.MoveDown); // Install a program
         ui.Input(InputKind.MoveDown); // Indexing log
         Assert.True(ui.Input(InputKind.Activate));
 
@@ -217,5 +222,72 @@ public sealed class SettingsProgramTests : IDisposable
         ui.Drain(); // dispatch runs the posted activation
 
         Assert.Equal("hello", state.Greeting);
+    }
+
+    [Fact]
+    public void TheProgramsPageListsWhatLoadedAndWhatDidNot()
+    {
+        var report = new ProgramReport();
+        report.Add(new ProgramRecord("Editor", ProgramSource.BuiltIn, null, null, null));
+        report.Add(new ProgramRecord("Wick", ProgramSource.Installed, "wikipedia", "1.2.0", @"C:\x"));
+        report.Refuse(new ProgramRefusal("stale", "0.9.0", "built for contract version 0"));
+        using var ui = Open(report);
+
+        Type(ui, "programs");
+        Assert.True(ui.Input(InputKind.Activate));
+        var heard = ui.Spoken();
+        Assert.Contains(heard, s => s.Contains("Editor, built in"));
+
+        Assert.True(ui.Input(InputKind.MoveDown));
+        Assert.Contains(ui.Spoken(), s => s.Contains("Wick 1.2.0, installed"));
+        Assert.True(ui.Input(InputKind.MoveDown));
+        Assert.Contains(ui.Spoken(),
+            s => s.Contains("Did not load: stale 0.9.0: built for contract version 0"));
+    }
+
+    /// <summary>The install flow, from a package routed in as the
+    /// launch argument: the manifest is read, the question names the
+    /// program and version, Yes extracts into the layout, and the
+    /// announcement says it takes effect at the next launch.</summary>
+    [Fact]
+    public void ActivatingAPackageInstallsItAfterConfirming()
+    {
+        var programsRoot = Path.Combine(_settingsDir, "programs");
+        var package = Path.Combine(_settingsDir, "wick" + ProgramPackage.Extension);
+        Directory.CreateDirectory(_settingsDir);
+        TestSigning.Pack(
+            package, typeof(Lightspeed.Wikipedia.WikipediaEntry).Assembly.Location,
+            "wikipedia", "1.2.3", "Wick");
+
+        var definitions = new[]
+        {
+            SettingsProgram.Create(_subscriptions, _log, null, programsRoot, TestSigning.Trust),
+        };
+        using var ui = new ShellTestUi(definitions);
+        // The router's path: Settings claims .lsi, so opening the
+        // package spawns it with the path.
+        ui.Shell.OpenPath(package, isDirectory: false);
+        Assert.Contains(ui.Spoken(), s => s.Contains("Install Wick 1.2.3?"));
+
+        Assert.True(ui.Input(InputKind.Activate)); // Yes
+        Assert.Contains(ui.Spoken(),
+            s => s.Contains("Installed Wick 1.2.3. Restart Lightspeed to use it."));
+        Assert.True(File.Exists(Path.Combine(
+            programsRoot, "wikipedia", "1.2.3", ProgramPackage.ManifestFileName)));
+    }
+
+    [Fact]
+    public void APackageThatIsNotOneIsRefusedAloud()
+    {
+        var programsRoot = Path.Combine(_settingsDir, "programs");
+        var package = Path.Combine(_settingsDir, "junk" + ProgramPackage.Extension);
+        Directory.CreateDirectory(_settingsDir);
+        File.WriteAllText(package, "not a zip");
+
+        var definitions = new[] { SettingsProgram.Create(_subscriptions, _log, null, programsRoot) };
+        using var ui = new ShellTestUi(definitions);
+        ui.Shell.OpenPath(package, isDirectory: false);
+        Assert.Contains(ui.Spoken(), s => s.Contains("Could not read junk.lsi"));
+        Assert.False(Directory.Exists(programsRoot));
     }
 }

@@ -495,4 +495,25 @@ public sealed class HomeProgramTests
         Assert.True(ui.Input(InputKind.NavigateNext));
         Assert.Contains(ui.Spoken(), s => s.Contains("Tasks") && s.Contains("empty"));
     }
+
+    /// <summary>A background app closing while Home is in front gives
+    /// Home no activation to refresh on; the task list follows from
+    /// Home's own pulse, polling the host's version.</summary>
+    [Fact]
+    public void TasksListFollowsACloseWhileHomeIsInFront()
+    {
+        using var ui = HomeWith(Dummy("Editor"));
+        var home = ui.Shell.Spawn("Home")!;
+        var editor = ui.Shell.Spawn("Editor")!;
+        ui.Host.Activate(home);
+        ui.Drain();
+
+        editor.Close();
+        home.App.SetNow(home.App.Now + 200);
+        ui.Drain();
+
+        ui.Input(InputKind.NavigateNext);
+        Assert.True(ui.Input(InputKind.NavigateNext));
+        Assert.Contains(ui.Spoken(), s => s.Contains("Tasks") && s.Contains("empty"));
+    }
 }

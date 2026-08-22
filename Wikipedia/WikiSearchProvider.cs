@@ -40,7 +40,7 @@ public sealed class WikiSearchProvider : IStreamingSearchProvider
                     Key(site, hit.Title), hit.Title, site.Category(),
                     SearchScoring.MatchScore(trimmed, hit.Title) ?? 0,
                     new SearchAction.Spawn(
-                        WikipediaProgram.ProgramName, new WikiPageRef(site, hit.Title))))
+                        WikipediaProgram.ProgramName, new WikiPageRef(site, hit.Title).Format())))
                 .ToList();
         }
     }

@@ -173,6 +173,12 @@ public sealed class SearchSession : IDisposable
     private void StartStream(
         IStreamingSearchProvider provider, string query, long generation, CancellationToken token)
     {
+        // The worker holds the writer, not the session: a session
+        // reaches its owner's app through Warning, and a pool thread
+        // can keep its last work item referenced until it runs the
+        // next one — so a worker that captured `this` would keep a
+        // closed instance alive for an unbounded while.
+        var writer = _incoming.Writer;
         Task.Run(() =>
         {
             string? error = null;
@@ -183,7 +189,7 @@ public sealed class SearchSession : IDisposable
                     if (token.IsCancellationRequested)
                         break;
                     if (batch.Count > 0)
-                        _incoming.Writer.TryWrite(new Message(generation, batch, null));
+                        writer.TryWrite(new Message(generation, batch, null));
                 }
             }
             catch (OperationCanceledException)
@@ -193,7 +199,7 @@ public sealed class SearchSession : IDisposable
             {
                 error = $"Search source failed: {e.Message}";
             }
-            _incoming.Writer.TryWrite(new Message(generation, null, error));
+            writer.TryWrite(new Message(generation, null, error));
         }, CancellationToken.None);
     }
 

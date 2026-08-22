@@ -27,7 +27,7 @@ public sealed class SearchResultItem : IListItem
 /// <see cref="PollAndRefresh"/>.</summary>
 public class SearchList : FilterListBox<SearchResultItem>
 {
-    private readonly SearchSession _session;
+    private SearchSession _session;
 
     public SearchList(IWidgetContainer parent, string name, SearchSession session)
         : base(parent, name, Array.Empty<SearchResultItem>())
@@ -39,6 +39,24 @@ public class SearchList : FilterListBox<SearchResultItem>
 
     /// <summary>The engine result under the cursor.</summary>
     public SearchResult? SelectedResult => SelectedItem?.Result;
+
+    /// <summary>The session behind the list; the owner disposes it.</summary>
+    public SearchSession Session => _session;
+
+    /// <summary>Swap in a session built over fresh providers — what an
+    /// owner does when the program registry changes, since a provider
+    /// from a reloaded program's old assembly must not be kept. The
+    /// old session is disposed; the current query re-runs on the new
+    /// one, silently: a registry change is not something the user
+    /// typed.</summary>
+    public void ReplaceSession(SearchSession session)
+    {
+        _session.Dispose();
+        _session = session;
+        session.SetQuery(Filter);
+        SetItemsSilently(Rebuild());
+        CommitSpeechBaseline();
+    }
 
     /// <summary>Shift+Enter on the selection: the owner's opt-in "Open
     /// With" request, carrying the cursor's result at drain time. Home

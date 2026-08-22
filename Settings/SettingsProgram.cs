@@ -19,7 +19,12 @@ public sealed class SettingsEntry : IProgramEntry
 {
     /// <inheritdoc/>
     public IEnumerable<ProgramDefinition> Programs(ProgramServices services) =>
-        new[] { SettingsProgram.Create(services.Subscriptions, services.IndexLog) };
+        new[]
+        {
+            SettingsProgram.Create(
+                services.Subscriptions, services.IndexLog, services.Programs,
+                services.ProgramsRoot, services.Trust),
+        };
 }
 
 public static class SettingsProgram
@@ -29,7 +34,9 @@ public static class SettingsProgram
     /// the shell's audio settings, other programs' declarations —
     /// which is the whole job. Its own two descriptors cover the
     /// shell-owned documents no program declares.</summary>
-    public static ProgramDefinition Create(IndexSubscriptions subscriptions, IndexLog log) => new()
+    public static ProgramDefinition Create(
+        IndexSubscriptions subscriptions, IndexLog log, ProgramReport? programs = null,
+        string? programsRoot = null, PackageTrust? trust = null) => new()
     {
         Name = "Settings",
         SingleInstance = true,
@@ -40,11 +47,18 @@ public static class SettingsProgram
                 IndexedFolders(subscriptions),
                 BufferSize(shell),
             }),
+            // A package activated anywhere — Explorer, Home's search —
+            // arrives here as the launch argument, or as a message when
+            // Settings is already open.
+            new Capability.OpensFiles(ProgramPackage.Extension.TrimStart('.')),
         },
         Build = context => Build(
             context,
             new FileDialogs(context.App, subscriptions.Index, context.Shell.Bindings),
-            log),
+            log,
+            programs ?? new ProgramReport(),
+            programsRoot ?? ProgramPackage.DefaultRoot,
+            trust ?? PackageTrust.Default),
     };
 
     /// <summary>The indexed-folder list: what filesystem search
@@ -175,23 +189,136 @@ public static class SettingsProgram
         }
     }
 
-    private static void Build(ProgramContext context, FileDialogs dialogs, IndexLog log)
+    private static void Build(
+        ProgramContext context, FileDialogs dialogs, IndexLog log, ProgramReport programs,
+        string programsRoot, PackageTrust trust)
     {
         var app = context.App;
         var shell = context.Shell;
 
-        var items = new List<ScreenItem>();
-        foreach (var definition in shell.Definitions)
-            foreach (var declared in definition.Capabilities
-                .OfType<Capability.DeclaresSettings>())
-                foreach (var descriptor in declared.Factory(shell))
-                    items.Add(new ScreenItem(
-                        descriptor, () => Push(app, dialogs, descriptor)));
-        items.Add(new ScreenItem(
-            "Indexing log", "What the index did and why.", () => PushLog(app, log)));
+        // The descriptors are delegates into their programs, so the
+        // screen is rebuilt from the registry whenever it changes —
+        // a reloaded program's old descriptors must not be kept.
+        List<ScreenItem> Items()
+        {
+            var items = new List<ScreenItem>();
+            foreach (var definition in shell.Definitions)
+                foreach (var declared in definition.Capabilities
+                    .OfType<Capability.DeclaresSettings>())
+                    foreach (var descriptor in declared.Factory(shell))
+                        items.Add(new ScreenItem(
+                            descriptor, () => Push(app, dialogs, descriptor)));
+            items.Add(new ScreenItem(
+                "Programs", "What is installed, and what did not load.",
+                () => PushPrograms(app, programs)));
+            items.Add(new ScreenItem(
+                "Install a program", $"Pick an {ProgramPackage.Extension} package to install.",
+                () => dialogs.PushOpenFile(
+                    Environment.GetFolderPath(Environment.SpecialFolder.UserProfile),
+                    path =>
+                    {
+                        if (path is not null)
+                            PushInstall(app, path, programsRoot, programs, trust);
+                    })));
+            items.Add(new ScreenItem(
+                "Indexing log", "What the index did and why.", () => PushLog(app, log)));
+            return items;
+        }
 
-        var list = new SettingsList(app, items);
+        var list = new SettingsList(app, Items());
         list.Activated += () => list.SelectedItem?.Open();
+        var seenDefinitions = shell.DefinitionsVersion;
+        app.StartTicker(200).Tick += () =>
+        {
+            if (seenDefinitions == shell.DefinitionsVersion)
+                return;
+            seenDefinitions = shell.DefinitionsVersion;
+            list.Items = Items();
+        };
+
+        // A package routed here: at spawn as the argument, or while
+        // already open as a message. The subscription is to the
+        // instance's own hosted app, which dies with it.
+        if (context.Argument is { } package)
+            PushInstall(app, package, programsRoot, programs, trust);
+        context.Hosted.MessageReceived += message =>
+        {
+            if (message is string path)
+                PushInstall(app, path, programsRoot, programs, trust);
+        };
+    }
+
+    /// <summary>The install flow: read the manifest, ask, extract, and
+    /// hand the key to the reloader, which applies it now, defers it
+    /// until the program is closed, or says why it did not load. The
+    /// outcome is spoken. Without a reloader (tests), what is
+    /// installed takes effect at the next launch, and the
+    /// announcement says so.</summary>
+    private static void PushInstall(
+        SruiApp app, string packagePath, string programsRoot, ProgramReport programs,
+        PackageTrust trust)
+    {
+        ProgramManifest manifest;
+        try
+        {
+            manifest = ProgramPackage.ReadManifest(packagePath, trust);
+        }
+        catch (Exception e) when (e is InvalidDataException or IOException
+            or UnauthorizedAccessException)
+        {
+            app.Announce($"Could not read {Path.GetFileName(packagePath)}: {e.Message}");
+            return;
+        }
+        app.Confirm($"Install {manifest.Name} {manifest.Version}?", onYes: () =>
+        {
+            try
+            {
+                ProgramPackage.Install(packagePath, programsRoot, trust);
+            }
+            catch (Exception e) when (e is InvalidDataException or IOException
+                or UnauthorizedAccessException)
+            {
+                app.Announce($"Could not install {manifest.Name}: {e.Message}");
+                return;
+            }
+            if (programs.Reloader is not { } reloader)
+            {
+                app.Announce(
+                    $"Installed {manifest.Name} {manifest.Version}. Restart Lightspeed to use it.");
+                return;
+            }
+            var result = reloader.Reload(manifest.Key);
+            app.Announce(result.Outcome switch
+            {
+                ReloadOutcome.Deferred =>
+                    $"Installed {manifest.Name} {manifest.Version}; {result.Message}",
+                ReloadOutcome.Refused =>
+                    $"Installed {manifest.Name} {manifest.Version}, but {result.Message}",
+                _ => result.Message,
+            });
+        });
+    }
+
+    /// <summary>The Programs page: every program the shell runs, with
+    /// its version and where it came from, then every refusal with its
+    /// reason — the on-demand reading of the launch dialog (section
+    /// 4.5). Read live, so a page opened after a drop is current.</summary>
+    private static void PushPrograms(SruiApp app, ProgramReport programs)
+    {
+        var dialog = app.OpenDialog();
+        _ = new Label(dialog, "Programs");
+        var lines = new List<string>();
+        foreach (var record in programs.Programs)
+            lines.Add(record.Source == ProgramSource.BuiltIn
+                ? $"{record.Name}, built in"
+                : $"{record.Name} {record.Version}, installed");
+        foreach (var refusal in programs.Refused)
+            lines.Add($"Did not load: {refusal}");
+        if (lines.Count == 0)
+            lines.Add("No programs");
+        var list = new ListBox(dialog, "Programs", lines);
+        list.Focus();
+        dialog.AnnounceOpened();
     }
 
     /// <summary>Route one activated descriptor to its editor. Toggle

@@ -118,15 +118,12 @@ public sealed class IndexSubscriptionsTests : IDisposable
     public void ARefusedAddLeavesTheListWhenPumped()
     {
         var missing = Path.Combine(_root, "no-such-folder");
-        var changes = 0;
-        _subscriptions.Changed += () => changes++;
         Assert.Equal(SubscriptionChange.Added, _subscriptions.Add(missing));
         Assert.Contains(missing, _subscriptions.Folders);
         DrainWalks(_root);
 
         _subscriptions.Pump();
         Assert.DoesNotContain(missing, _subscriptions.Folders);
-        Assert.Equal(2, changes); // the add, then the reap
         Assert.Contains(_index.DrainAnnouncements(), a => a.Contains("was not indexed"));
     }
 

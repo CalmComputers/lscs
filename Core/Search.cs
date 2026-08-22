@@ -4,7 +4,7 @@ namespace Lightspeed.Core;
 /// result as data so activation needs no per-category dispatch.</summary>
 public abstract record SearchAction
 {
-    public sealed record Spawn(string Program, object? Argument = null) : SearchAction;
+    public sealed record Spawn(string Program, string? Argument = null) : SearchAction;
     public sealed record OpenPath(string Path) : SearchAction;
 }
 

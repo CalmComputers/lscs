@@ -12,7 +12,33 @@ namespace Lightspeed.Core;
 public sealed class Shell
 {
     public MultiAppHost Host { get; }
-    public IReadOnlyList<ProgramDefinition> Definitions { get; }
+
+    /// <summary>The registry: what <see cref="Spawn"/> can start and
+    /// the router can route to. The one list, shared with the router,
+    /// so <see cref="Unregister"/> is one removal.</summary>
+    private readonly List<ProgramDefinition> _definitions;
+
+    public IReadOnlyList<ProgramDefinition> Definitions => _definitions;
+
+    /// <summary>Advances when the registry changes — a program
+    /// unregistered, and later, loaded at run time. Home's programs
+    /// list polls it (section 4.7).</summary>
+    public long DefinitionsVersion { get; private set; }
+
+    /// <summary>Why a definition's settings key cannot be accepted
+    /// beside the keys already declared, or null when it can — in
+    /// which case the key is added to the set. Shared by the
+    /// constructor (which throws) and the loader (which refuses).</summary>
+    public static string? SettingsKeyConflict(ProgramDefinition definition, ISet<string> declared)
+    {
+        if (definition.SettingsKey is not { } key)
+            return null;
+        if (ReservedSettingsKeys.Contains(key, StringComparer.OrdinalIgnoreCase))
+            return $"settings key \"{key}\" is reserved for the shell";
+        if (!declared.Add(key))
+            return $"settings key \"{key}\" is already declared by another program";
+        return null;
+    }
 
     /// <summary>The shared settings layer: one cached document per
     /// name, mutated in place by everyone, saved whole. The one
@@ -94,21 +120,16 @@ public sealed class Shell
         IFileOpener opener,
         IAudioService? audio = null)
     {
+        // The backstop for programmer error: loaded programs are
+        // checked by the loader, which refuses the one program rather
+        // than throwing, so what reaches here is compiled in.
         var declaredKeys = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
         foreach (var definition in definitions)
-        {
-            if (definition.SettingsKey is not { } key)
-                continue;
-            if (ReservedSettingsKeys.Contains(key, StringComparer.OrdinalIgnoreCase))
-                throw new ArgumentException(
-                    $"{definition.Name}: settings key \"{key}\" is reserved for the shell");
-            if (!declaredKeys.Add(key))
-                throw new ArgumentException(
-                    $"{definition.Name}: settings key \"{key}\" is already declared by another program");
-        }
+            if (SettingsKeyConflict(definition, declaredKeys) is { } conflict)
+                throw new ArgumentException($"{definition.Name}: {conflict}");
 
         Host = host;
-        Definitions = definitions;
+        _definitions = definitions.ToList();
         Settings = settings;
         // Settings trouble (a corrupt file, a failed write) should be
         // heard, not swallowed — data loss here is unrecoverable. The
@@ -125,25 +146,139 @@ public sealed class Shell
             settings.Get("recency", RecencyJsonContext.Default.RecencySettings));
         Learned = LearnedChoices.FromSettings(
             settings.Get("learned", LearnedJsonContext.Default.LearnedSettings));
-        Router = new FileRouter(definitions);
+        Router = new FileRouter(_definitions);
         Router.LoadSettings(settings.Get("routing", RoutingJsonContext.Default.RoutingSettings));
         Host.UnhandledInput = HandleHostInput;
         Host.AltTap = OpenPalette;
         Host.QuitRequested = OnQuitRequested;
         Host.FocusLost = SaveState;
+        Host.Ticked = TickPrograms;
         foreach (var definition in definitions)
+            Wire(definition);
+    }
+
+    /// <summary>What a registration owns beyond its place in the list:
+    /// its Go Here and its tick.</summary>
+    private void Wire(ProgramDefinition definition)
+    {
+        foreach (var ticks in definition.Capabilities.OfType<Capability.Ticks>())
+            _ticking.Add((definition, ticks));
+        var set = new CommandSet(Bindings, definition.Name);
+        var command = set.Add(new Command
         {
-            var set = new CommandSet(Bindings, definition.Name);
-            var command = set.Add(new Command
+            Name = GoHereName,
+            Category = "Navigation",
+            Description = $"Switch to {definition.Name}",
+            Scope = CommandScope.Global,
+            Execute = () => GoTo(definition.Name),
+        });
+        _goHere[definition.Name] = (set, command);
+    }
+
+    /// <summary>Add a program at run time — a reloaded one's new
+    /// generation, or one just installed. Throws on a name or settings
+    /// key already taken; the loader checks first, so reaching the
+    /// throw is programmer error, as in the constructor.</summary>
+    public void Register(ProgramDefinition definition)
+    {
+        if (_definitions.Any(d => string.Equals(d.Name, definition.Name, StringComparison.Ordinal)))
+            throw new ArgumentException($"a program named {definition.Name} is already registered");
+        var declared = _definitions
+            .Where(d => d.SettingsKey is not null)
+            .Select(d => d.SettingsKey!)
+            .ToHashSet(StringComparer.OrdinalIgnoreCase);
+        if (SettingsKeyConflict(definition, declared) is { } conflict)
+            throw new ArgumentException($"{definition.Name}: {conflict}");
+        _definitions.Add(definition);
+        DefinitionsVersion++;
+        Wire(definition);
+    }
+
+    /// <summary>One running instance as a reload will recreate it: the
+    /// program, the argument to spawn it with, and whether the user
+    /// was in it.</summary>
+    public sealed record ResumePoint(string Program, string Argument, bool WasActive);
+
+    /// <summary>Ask every instance of the given programs how it comes
+    /// back (<see cref="ProgramContext.Resume"/>), in host order so
+    /// the task list and the switching cycle are rebuilt as they
+    /// were. Null when any instance says it cannot be restored without
+    /// loss — the caller waits.</summary>
+    public IReadOnlyList<ResumePoint>? CaptureResume(IEnumerable<ProgramDefinition> definitions)
+    {
+        var set = definitions.ToHashSet();
+        var points = new List<ResumePoint>();
+        foreach (var hosted in Host.Apps)
+        {
+            if (!_instances.TryGetValue(hosted, out var instance) || !set.Contains(instance.Definition))
+                continue;
+            var context = instance.Context;
+            string? argument;
+            if (context.Resume is { } resume)
             {
-                Name = GoHereName,
-                Category = "Navigation",
-                Description = $"Switch to {definition.Name}",
-                Scope = CommandScope.Global,
-                Execute = () => GoTo(definition.Name),
-            });
-            _goHere[definition.Name] = (set, command);
+                argument = resume();
+                if (argument is null)
+                    return null;
+            }
+            else
+            {
+                argument = context.Argument ?? "";
+            }
+            points.Add(new ResumePoint(instance.Definition.Name, argument, hosted.IsActive));
         }
+        return points;
+    }
+
+    /// <summary>Recreate captured instances, silently, in order, then
+    /// put the user back where they were: in the restored instance
+    /// they were in, announced as a switch, or — if they were
+    /// elsewhere — where they already are, with nothing said. A spawn
+    /// that fails is announced by <see cref="Spawn"/> and skipped.</summary>
+    public void Restore(IReadOnlyList<ResumePoint> points)
+    {
+        var previous = Active;
+        HostedApp? activate = null;
+        foreach (var point in points)
+        {
+            var spawned = Spawn(point.Program, point.Argument, SwitchAnnouncement.Silent);
+            if (point.WasActive)
+                activate = spawned;
+        }
+        if (activate is not null)
+            Host.Activate(activate);
+        else if (previous is { IsClosed: false })
+            Host.Activate(previous, SwitchAnnouncement.Silent);
+    }
+
+    /// <summary>A program's last instance closed. The loader applies a
+    /// deferred update here.</summary>
+    public Action<ProgramDefinition>? LastInstanceClosed { get; set; }
+
+    /// <summary>The programs with background work, ticked once per host
+    /// iteration. A program's entry leaves the moment its tick throws:
+    /// a tick that fails once would fail every few milliseconds, and
+    /// the refusal is one program's, not the shell's.</summary>
+    private readonly List<(ProgramDefinition Definition, Capability.Ticks Ticks)> _ticking =
+        new();
+
+    private void TickPrograms()
+    {
+        // By index and tolerant of removal: a tick may spawn or close
+        // apps, and a failing one removes itself.
+        for (var i = 0; i < _ticking.Count; i++)
+        {
+            var (definition, ticks) = _ticking[i];
+            try
+            {
+                ticks.Tick(this);
+            }
+            catch (Exception e)
+            {
+                _ticking.RemoveAt(i--);
+                Announce($"{definition.Name} stopped its background work: {e.Message}");
+            }
+        }
+        DrainAnnouncements();
     }
 
     /// <summary>Messages raised before any app existed to speak them.
@@ -361,7 +496,7 @@ public sealed class Shell
     /// </summary>
     public HostedApp? Spawn(
         string name,
-        object? argument = null,
+        string? argument = null,
         SwitchAnnouncement announcement = SwitchAnnouncement.NameAndFocus)
     {
         var definition = Definitions.FirstOrDefault(d =>
@@ -423,10 +558,38 @@ public sealed class Shell
         // Registered after Build, so it runs after the instance's own
         // close handlers: those still need their channel alive to read
         // a playback position out of it.
-        hosted.Closed += () => ReleaseAudioIfLast(definition);
+        hosted.Closed += () =>
+        {
+            ReleaseAudioIfLast(definition);
+            if (!InstancesOf(definition.Name).Any())
+                LastInstanceClosed?.Invoke(definition);
+        };
         Host.Activate(hosted, announcement);
         DrainAnnouncements();
         return hosted;
+    }
+
+    /// <summary>Drop a program: close its instances (no close guard —
+    /// this is teardown, not a user's close), remove it from the
+    /// registry the router shares, drop its Go Here and its tick,
+    /// reclaim its audio, and evict its settings document. After this
+    /// the shell holds nothing of the program, which is what lets its
+    /// assembly go (section 4.7) — and it is the ordinary close made
+    /// exact, so it is tested on compiled-in programs too. False when
+    /// the definition was not registered.</summary>
+    public bool Unregister(ProgramDefinition definition)
+    {
+        if (!_definitions.Remove(definition))
+            return false;
+        DefinitionsVersion++;
+        foreach (var hosted in InstancesOf(definition.Name).ToList())
+            hosted.Close();
+        _goHere.Remove(definition.Name);
+        _ticking.RemoveAll(entry => ReferenceEquals(entry.Definition, definition));
+        Audio.ReleaseOwner(definition.Name);
+        if (definition.SettingsKey is { } key)
+            Settings.Evict(key);
+        return true;
     }
 
     /// <summary>A program's bus, and any channel an instance forgot to

@@ -15,6 +15,19 @@ public sealed class ProgramServices
     public required IndexSubscriptions Subscriptions { get; init; }
     public required IndexLog IndexLog { get; init; }
     public required SettingsService Settings { get; init; }
+
+    /// <summary>What loaded and what was refused, filled in as the
+    /// entry point proceeds. Read by Settings' Programs page, which is
+    /// why it is a service rather than a return value.</summary>
+    public ProgramReport Programs { get; init; } = new();
+
+    /// <summary>Where a package installs to: the user's programs
+    /// layout. Tests point it at a temp directory.</summary>
+    public string ProgramsRoot { get; init; } = ProgramPackage.DefaultRoot;
+
+    /// <summary>Whose packages are accepted: CalmComputers' keys. Tests
+    /// trust an ephemeral key of their own.</summary>
+    public PackageTrust Trust { get; init; } = PackageTrust.Default;
 }
 
 /// <summary>

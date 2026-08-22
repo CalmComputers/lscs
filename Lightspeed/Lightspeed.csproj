@@ -30,16 +30,40 @@
     <PublishTrimmed>false</PublishTrimmed>
   </PropertyGroup>
 
+  <!-- What the executable carries. Programs that ship as assemblies
+       (section 4 of the project guide) are not referenced here: they
+       are found at startup in the programs layout, and listed below as
+       ProgramProject so publishing the shell publishes them too. -->
   <ItemGroup>
     <ProjectReference Include="..\Core\Lightspeed.Core.csproj" />
-    <ProjectReference Include="..\Editor\Lightspeed.Editor.csproj" />
-    <ProjectReference Include="..\Explorer\Lightspeed.Explorer.csproj" />
     <ProjectReference Include="..\Files\Lightspeed.Files.csproj" />
     <ProjectReference Include="..\Home\Lightspeed.Home.csproj" />
-    <ProjectReference Include="..\MediaPlayer\Lightspeed.MediaPlayer.csproj" />
     <ProjectReference Include="..\Settings\Lightspeed.Settings.csproj" />
-    <ProjectReference Include="..\Wikipedia\Lightspeed.Wikipedia.csproj" />
     <ProjectReference Include="..\..\srui\Srui\Srui.csproj" />
+  </ItemGroup>
+
+  <ItemGroup>
+    <ProgramProject Include="..\Editor\Lightspeed.Editor.csproj" />
+    <ProgramProject Include="..\Explorer\Lightspeed.Explorer.csproj" />
+    <ProgramProject Include="..\MediaPlayer\Lightspeed.MediaPlayer.csproj" />
+    <ProgramProject Include="..\Wikipedia\Lightspeed.Wikipedia.csproj" />
+  </ItemGroup>
+
+  <!-- Building the shell builds the programs too, so a Debug build
+       refreshes programs-dev\ and `dotnet run` sees current code; a
+       publish packs each one into artifacts\ as an .lsi. -->
+  <Target Name="BuildPrograms" AfterTargets="Build">
+    <MSBuild Projects="@(ProgramProject)" Targets="Build" Properties="Configuration=$(Configuration)" />
+  </Target>
+  <Target Name="PublishPrograms" AfterTargets="Publish">
+    <MSBuild Projects="@(ProgramProject)" Targets="Publish" Properties="Configuration=$(Configuration)" />
+  </Target>
+
+  <!-- A Debug shell scans the repository's programs-dev\ ahead of the
+       user's installed programs; the path travels as assembly
+       metadata so the entry point needs no configuration. -->
+  <ItemGroup Condition="'$(Configuration)' == 'Debug'">
+    <AssemblyMetadata Include="DevProgramsRoot" Value="$(MSBuildProjectDirectory)\..\programs-dev" />
   </ItemGroup>
 
   <!-- The local build counter: bumped on every Debug build (the
