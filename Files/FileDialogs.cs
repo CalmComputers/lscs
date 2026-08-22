@@ -67,7 +67,7 @@ public sealed class FileDialogs
         dialog.AnnounceOpened();
     }
 
-    /// <summary>Count-aware confirmation. Focus lands on No — a
+    /// <summary>Count-aware confirmation. Focus lands on No - a
     /// destructive default must never be the accept.</summary>
     public static void PushDeleteConfirm(DirectoryPane pane, bool permanent)
     {
@@ -99,7 +99,7 @@ public sealed class FileDialogs
     }
 
     /// <summary>One pickable drive: its root path and its spoken line
-    /// ("C:, Windows" — the letter, then the volume label if any).</summary>
+    /// ("C:, Windows" - the letter, then the volume label if any).</summary>
     public sealed record DriveEntry(string Root, string Label);
 
     /// <summary>Test seam: substitute the machine's drive listing.
@@ -133,7 +133,7 @@ public sealed class FileDialogs
 
     /// <summary>The drive picker: ready drives with their volume
     /// labels, the pane's current drive preselected. Enter jumps to
-    /// the chosen root — the closing focus restore then reads the
+    /// the chosen root - the closing focus restore then reads the
     /// pane's new listing. An unreadable drive speaks its refusal and
     /// keeps the picker open for another choice.</summary>
     public static void PushGoToDrive(DirectoryPane pane)
@@ -165,9 +165,9 @@ public sealed class FileDialogs
 
     /// <summary>The in-folder search overlay: a live results list over
     /// the pane's current subtree. A subtree outside full coverage is
-    /// indexed first — a transient root for the session, announced and
-    /// cancelled with the overlay — and the pending query re-runs when
-    /// it lands. Picking a result reveals it in the pane — the closing
+    /// indexed first - a transient root for the session, announced and
+    /// cancelled with the overlay - and the pending query re-runs when
+    /// it lands. Picking a result reveals it in the pane - the closing
     /// focus restore then reads the revealed selection, so the reveal
     /// itself needs no words.</summary>
     public static void PushFindInFolder(DirectoryPane pane)
@@ -200,8 +200,8 @@ public sealed class FileDialogs
         ticker.Tick += () =>
         {
             // The walk completes on the builder thread; the ticker
-            // moves its outcome — and the re-run of whatever the user
-            // has typed meanwhile — onto the app thread.
+            // moves its outcome - and the re-run of whatever the user
+            // has typed meanwhile - onto the app thread.
             if (indexing is { IsCompleted: true } done)
             {
                 indexing = null;

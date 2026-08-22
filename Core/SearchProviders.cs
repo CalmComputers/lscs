@@ -61,7 +61,7 @@ public sealed class ProgramProvider : ISearchProvider
         {
             if (!program.UserVisible)
                 continue;
-            // The tagline matches too, so "wikipedia" finds Wick —
+            // The tagline matches too, so "wikipedia" finds Wick -
             // but a name match scores as itself, never worse.
             var byName = SearchScoring.MatchScore(query, program.Name);
             var byTagline = program.Tagline is { } tagline

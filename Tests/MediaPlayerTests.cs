@@ -45,7 +45,7 @@ public sealed class MediaPlayerTests : IDisposable
     }
 
     /// <summary>Build the shell UI, starting the index over whatever
-    /// the test has put in the sandbox by now — production ordering
+    /// the test has put in the sandbox by now - production ordering
     /// (roots have their content before indexing starts); starting it
     /// in the constructor put MakeTrack's files into the walk-to-
     /// watcher gap, where they were sometimes never seen.</summary>
@@ -62,7 +62,7 @@ public sealed class MediaPlayerTests : IDisposable
     /// service, or null when it never opened one.</summary>
     private FakeAudioChannel? Audio => _ui?.Audio.Channel;
 
-    // ── Loading ──
+    // -- Loading --
 
     [Fact]
     public void FolderLoadsSortedWithProbedDurations()
@@ -104,7 +104,7 @@ public sealed class MediaPlayerTests : IDisposable
         ui.Drain();
 
         Assert.Equal(real, Audio!.Loaded.Single());
-        // The playlist id is the file stem — a name, not a path, so it
+        // The playlist id is the file stem - a name, not a path, so it
         // persists in the playlist store.
         Player.SavePosition();
         Assert.True(Player.Settings.PlaylistPositions.ContainsKey("list"));
@@ -119,7 +119,7 @@ public sealed class MediaPlayerTests : IDisposable
         Assert.Contains(heard, s => s.Contains("No saved playlist named no such playlist"));
     }
 
-    // ── Transport ──
+    // -- Transport --
 
     [Fact]
     public void PlayPauseCycleSpeaksTheSpecStrings()
@@ -197,7 +197,7 @@ public sealed class MediaPlayerTests : IDisposable
         Assert.Equal(100, Audio.VolumePercent);
     }
 
-    // ── Auto-advance ──
+    // -- Auto-advance --
 
     [Fact]
     public void AutoAdvanceAnnouncesAndStopsAtPlaylistEnd()
@@ -286,7 +286,7 @@ public sealed class MediaPlayerTests : IDisposable
         Assert.Single(Audio.Loaded); // no advance: hold-at-end
     }
 
-    // ── The merged timeline ──
+    // -- The merged timeline --
 
     [Fact]
     public void TimeSeekSpeaksGlobalPosition()
@@ -382,7 +382,7 @@ public sealed class MediaPlayerTests : IDisposable
         Assert.Contains("10 seconds", ui.Spoken());
     }
 
-    // ── Persistence ──
+    // -- Persistence --
 
     [Fact]
     public void FilePositionsHonorTheThreshold()
@@ -484,7 +484,7 @@ public sealed class MediaPlayerTests : IDisposable
             result.Action);
     }
 
-    // ── FX ──
+    // -- FX --
 
     [Fact]
     public void AddEffectAppendsTheTransparentBandAndApplies()
@@ -527,7 +527,7 @@ public sealed class MediaPlayerTests : IDisposable
         ui.Drain();
         Assert.Single(Player.FxChain);
 
-        // Back on it, Delete removes — no "Removed" announcement; the
+        // Back on it, Delete removes - no "Removed" announcement; the
         // list swap speaks the landing, here the now-empty chain.
         ui.Input(InputKind.NavigateNext);
         ui.Drain();
@@ -585,7 +585,7 @@ public sealed class MediaPlayerTests : IDisposable
         Assert.True(ui.Combo(KeyCombo.WithAlt(Key.Char('p'))));
         Assert.Contains(ui.Spoken(), s => s.Contains("Pause"));
 
-        // The list jumps: seek step (still resting-named — no tick has
+        // The list jumps: seek step (still resting-named - no tick has
         // relabeled it with the position), playlist, and effects.
         Assert.True(ui.Combo(KeyCombo.WithAlt(Key.Char('t'))));
         Assert.Contains(ui.Spoken(), s => s.Contains("Seek Step"));
@@ -801,7 +801,7 @@ public sealed class MediaPlayerTests : IDisposable
         Assert.Equal(albums, Player.Settings.LastFolder);
     }
 
-    // ── Helpers ──
+    // -- Helpers --
 
     /// <summary>Walk focus onto the effects list.</summary>
     private static void FocusEffectsList(ShellTestUi ui)

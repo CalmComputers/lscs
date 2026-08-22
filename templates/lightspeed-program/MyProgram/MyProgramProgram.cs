@@ -8,7 +8,7 @@ using Srui;
 namespace Lightspeed.MyProgram;
 
 /// <summary>
-/// MyProgram — PROGRAM_DESCRIPTION
+/// MyProgram - PROGRAM_DESCRIPTION
 /// </summary>
 public sealed class MyProgramEntry : IProgramEntry
 {

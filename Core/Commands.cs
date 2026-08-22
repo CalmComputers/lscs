@@ -16,7 +16,7 @@ public enum CommandScope
 /// What names a command for binding purposes: scope, the owning set's
 /// namespace, and the command name. The owner is a widget family
 /// ("Files" for every directory pane, wherever it is hosted) or a
-/// program name for app commands — so a rebind follows the widget
+/// program name for app commands - so a rebind follows the widget
 /// across hosts while "Play" in one program stays distinct from
 /// "Play" in another.
 /// </summary>
@@ -25,7 +25,7 @@ public readonly record struct CommandIdentity(CommandScope Scope, string Owner, 
 /// <summary>
 /// A user-invokable action: a name, a palette category, key bindings,
 /// and what it does. Commands are the unit the palette lists and the
-/// bind flow rebinds. Ownership is by containment — a command in a
+/// bind flow rebinds. Ownership is by containment - a command in a
 /// widget's set is that widget's (it dies with the widget's
 /// reachability); a command in an app's set is the app's. Disabled
 /// commands stay listed but refuse their key.
@@ -39,11 +39,11 @@ public sealed class Command
 
     public string? Description { get; init; }
 
-    /// <summary>Global commands must live in an app-owned set — a
+    /// <summary>Global commands must live in an app-owned set - a
     /// widget's reachability cannot gate an anywhere-command.</summary>
     public CommandScope Scope { get; init; } = CommandScope.Local;
 
-    /// <summary>The code-default binding — what the command ships with
+    /// <summary>The code-default binding - what the command ships with
     /// and what Reset restores.</summary>
     public KeyCombo? Binding { get; init; }
 
@@ -85,7 +85,7 @@ public sealed class Command
 }
 
 /// <summary>Implemented by widgets that carry commands. The palette
-/// gathers from the focused widget through this — a widget's commands
+/// gathers from the focused widget through this - a widget's commands
 /// are visible exactly while the widget is reachable.</summary>
 public interface ICommandOwner
 {
@@ -102,7 +102,7 @@ public sealed class CommandSet
     private readonly List<Command> _commands = new();
     private readonly CommandBindings? _bindings;
 
-    /// <summary>The identity namespace for commands in this set — a
+    /// <summary>The identity namespace for commands in this set - a
     /// widget family ("Files") or a program name.</summary>
     public string Owner { get; }
 
@@ -131,7 +131,7 @@ public sealed class CommandSet
         return command;
     }
 
-    /// <summary>Drop every command — for owners whose set has a
+    /// <summary>Drop every command - for owners whose set has a
     /// dynamic tail (one command per saved playlist) and rebuilds.</summary>
     public void Clear() => _commands.Clear();
 
@@ -152,7 +152,7 @@ public sealed class CommandSet
     }
 
     /// <summary>Runs the first enabled global command bound to the
-    /// input — the cross-app dispatch path, which must not trip over
+    /// input - the cross-app dispatch path, which must not trip over
     /// the owner's local commands.</summary>
     public bool TryHandleGlobal(in InputEvent input)
     {

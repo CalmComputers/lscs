@@ -26,7 +26,7 @@ public abstract record OpenRoute
 public interface IFileOpener
 {
     /// <summary>Launch the file with the executable. False when the
-    /// process could not start — callers announce the failure; a bad
+    /// process could not start - callers announce the failure; a bad
     /// handler must never take the shell down.</summary>
     bool OpenWithExe(string path, string exe);
 
@@ -74,7 +74,7 @@ public sealed class NullFileOpener : IFileOpener
 
 /// <summary>Extensions whose content is the program: activating one
 /// runs it rather than opening it in something. PowerShell scripts are
-/// deliberately absent — stock Windows does not run them on
+/// deliberately absent - stock Windows does not run them on
 /// activation, and neither do we.</summary>
 public static class Executables
 {
@@ -99,7 +99,7 @@ public static class Executables
 /// Resolves how a path opens. The ladder for a file: the user's
 /// remembered per-extension choice, then the program registry by
 /// extension, then the executable rule; a folder goes to the first
-/// folder-opening program. Null means unresolved — the caller shows
+/// folder-opening program. Null means unresolved - the caller shows
 /// the Open With chooser. Extension keys are lowercase and dotless
 /// throughout.
 /// </summary>

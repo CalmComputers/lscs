@@ -4,7 +4,7 @@ namespace Lightspeed.Core;
 
 /// <summary>
 /// The command palette: filter lists over what the user can do right
-/// now — the focused widget's commands (if it carries any), the
+/// now - the focused widget's commands (if it carries any), the
 /// active app's commands, and every other app's global commands,
 /// labeled with their source. Ownership is the visibility rule: a
 /// dialog covering a widget hides that widget's commands with it,
@@ -12,7 +12,7 @@ namespace Lightspeed.Core;
 /// first; each category is its own list after it, in the shared
 /// category order, and every list carries a dialog-mnemonic Alt+letter
 /// jump (first free letter of its name). Lines read "name,
-/// unavailable, bindings, from app, description" — identity first,
+/// unavailable, bindings, from app, description" - identity first,
 /// prose last, so a listening user can tune out early. Opens on a
 /// clean Alt tap or the shell's palette combo.
 /// </summary>
@@ -31,7 +31,7 @@ public static class CommandPalette
         public required Command Command { get; init; }
 
         /// <summary>The app the command executes in when it is not the
-        /// one the palette opened on — the "from X" entries.</summary>
+        /// one the palette opened on - the "from X" entries.</summary>
         public HostedApp? OtherApp { get; init; }
 
         public string Text
@@ -99,7 +99,7 @@ public static class CommandPalette
             items.AddRange(commands.Commands
                 .Where(command => command.Scope == CommandScope.Global)
                 .Select(command => new CommandItem { Command = command, OtherApp = hosted }));
-        // One Go Here per other running task — the palette as a fuzzy
+        // One Go Here per other running task - the palette as a fuzzy
         // task switcher. The command is the program's shell-owned one
         // (that is what a rebind binds); activation targets the entry's
         // exact instance rather than the command's MRU jump.
@@ -114,7 +114,7 @@ public static class CommandPalette
         }
 
         // No title label: the opening announcement reads the All list
-        // directly — the palette is self-evident.
+        // directly - the palette is self-evident.
         var dialog = app.OpenDialog();
 
         void Activate(CommandItem item)
@@ -181,7 +181,7 @@ public static class CommandPalette
             .ThenBy(category => category, StringComparer.Ordinal);
 
     /// <summary>
-    /// The bind dialog: press a combo and it lands instantly — added
+    /// The bind dialog: press a combo and it lands instantly - added
     /// to the command's bindings, or removed if it was already there
     /// (the toggle is how one of several bindings comes off). Reserved
     /// combos are refused aloud and the dialog stays for another try.
@@ -242,7 +242,7 @@ public static class CommandPalette
             }
             if (conflict.OtherApp is { } otherApp)
             {
-                // Another app's global: both can hold the combo — the
+                // Another app's global: both can hold the combo - the
                 // active app's own commands win while the user is in it.
                 app.Confirm(
                     $"{captured.DisplayName()} is also bound to {conflict.Command.Name} " +
@@ -254,7 +254,7 @@ public static class CommandPalette
             if (!conflict.Command.Bindings.Contains(captured))
             {
                 // The clash is with a fixed extra binding (a media
-                // key) — it cannot move, so binding means sharing.
+                // key) - it cannot move, so binding means sharing.
                 app.Confirm(
                     $"{captured.DisplayName()} is also bound to {conflict.Command.Name}. " +
                     "Bind anyway?",

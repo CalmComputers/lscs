@@ -19,7 +19,7 @@ public sealed partial class ExplorerJsonContext : JsonSerializerContext
 }
 
 /// <summary>
-/// Explorer — the file browser: one directory pane plus the shared
+/// Explorer - the file browser: one directory pane plus the shared
 /// file vocabulary it carries. Activating a file routes through the
 /// shell (recency, overrides, registry, chooser); Shift+Enter forces
 /// the chooser. The last folder persists, and a launch argument naming

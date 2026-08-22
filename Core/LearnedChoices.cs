@@ -36,13 +36,13 @@ public sealed class LearnedChoices
     public LearnedChoices(Func<int>? today = null) =>
         _today = today ?? RecencyService.TodayDayNumber;
 
-    /// <summary>Lowercased, trimmed, inner whitespace collapsed — the
+    /// <summary>Lowercased, trimmed, inner whitespace collapsed - the
     /// form queries are compared in.</summary>
     public static string Normalize(string query) => string.Join(' ',
         query.ToLowerInvariant().Split((char[]?)null, StringSplitOptions.RemoveEmptyEntries));
 
     /// <summary>Records that the query led to the pick. Results whose
-    /// key is neither a path nor a program are ignored — they could
+    /// key is neither a path nor a program are ignored - they could
     /// not be rebuilt at recall time.</summary>
     public void Learn(string query, SearchResult picked)
     {

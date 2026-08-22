@@ -4,9 +4,9 @@ namespace Lightspeed.Core;
 /// The shell services every program may ask for, handed to a program
 /// assembly's entry point. What belongs here is what the shell owns and
 /// keeps for the process: the index, the user's subscription to it, its
-/// log, and the settings layer. A dependency one program owns — the
+/// log, and the settings layer. A dependency one program owns - the
 /// Wikipedia reader's API client, and whatever the next program invents
-/// — stays in that program's own factory; a shell-wide type with a slot
+/// - stays in that program's own factory; a shell-wide type with a slot
 /// per program is the shape to avoid.
 /// </summary>
 public sealed class ProgramServices
@@ -38,7 +38,7 @@ public sealed class ProgramServices
 /// Programs compiled into the executable implement this too. One path,
 /// or the path only loaded programs take will rot.
 ///
-/// Tests do not come through here — they build a
+/// Tests do not come through here - they build a
 /// <see cref="ProgramDefinition"/> from a program's own factory and hand
 /// it to the harness, which keeps a program's tests independent of
 /// whether that program is currently internal or loaded. The discovery

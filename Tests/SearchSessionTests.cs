@@ -96,7 +96,7 @@ public sealed class SearchSessionTests
     }
 
     /// <summary>Blocks on the token itself, so it wakes exactly when
-    /// cancellation is signaled — and records whether the token was
+    /// cancellation is signaled - and records whether the token was
     /// still safely usable at that moment.</summary>
     private sealed class TokenWatchingStreamer : IStreamingSearchProvider
     {

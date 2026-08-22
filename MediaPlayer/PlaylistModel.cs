@@ -4,7 +4,7 @@ using Srui.Audio;
 
 namespace Lightspeed.MediaPlayer;
 
-/// <summary>One playlist entry — a whole file (StartMs 0, title = file
+/// <summary>One playlist entry - a whole file (StartMs 0, title = file
 /// name) or a chapter within one. Persisted whole in saved playlists so
 /// reopening needs no rescan, chapter extraction, or duration probe.</summary>
 public sealed record PlaylistEntry(string Path, string Title, ulong StartMs, ulong DurationMs);
@@ -173,7 +173,7 @@ public sealed record FxDef
 public static class PlayerFormat
 {
     /// <summary>"1 hour 1 minute 1 second" / "5 minutes 0 seconds" /
-    /// "5 seconds" — the spec's spoken duration.</summary>
+    /// "5 seconds" - the spec's spoken duration.</summary>
     public static string Duration(ulong ms)
     {
         var totalSeconds = ms / 1000;

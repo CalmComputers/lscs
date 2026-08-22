@@ -17,7 +17,7 @@ public sealed class FileEntry : IListItem
     public bool IsDirectory { get; }
     public bool Marked { get; internal set; }
 
-    // Folders read as their bare name — no role suffix; the browsing
+    // Folders read as their bare name - no role suffix; the browsing
     // context carries it.
     public string Text => Name + (Marked ? ", marked" : "");
 }
@@ -32,7 +32,7 @@ public enum SortKey
 
 /// <summary>
 /// The directory pane: a list over one directory with the shared file
-/// vocabulary — descend/ascend navigation, marks, the file clipboard,
+/// vocabulary - descend/ascend navigation, marks, the file clipboard,
 /// delete/rename/new-folder, sorting, refresh. Listings come from the
 /// index, which pulls in any directory it does not know the moment
 /// browsing asks; every mutation writes through to the index so
@@ -86,7 +86,7 @@ public class DirectoryPane : ListBox<FileEntry>, ICommandOwner
     internal FileIndexService Index => _index;
 
     /// <summary>The marked paths, or the selected entry when nothing
-    /// is marked — the operand of every multi-file verb.</summary>
+    /// is marked - the operand of every multi-file verb.</summary>
     public IReadOnlyList<string> MarkedPaths()
     {
         var marked = Items.Where(e => e.Marked).Select(FullPathOf).ToList();
@@ -95,7 +95,7 @@ public class DirectoryPane : ListBox<FileEntry>, ICommandOwner
         return marked;
     }
 
-    // ── Input ──
+    // -- Input --
 
     protected override bool OnInput(in InputEvent input)
     {
@@ -138,7 +138,7 @@ public class DirectoryPane : ListBox<FileEntry>, ICommandOwner
         return Commands.Reserves(combo) || base.ReservesKey(combo);
     }
 
-    // ── Navigation ──
+    // -- Navigation --
 
     private void Descend(FileEntry entry)
     {
@@ -146,7 +146,7 @@ public class DirectoryPane : ListBox<FileEntry>, ICommandOwner
         CurrentDirectory = destination;
         Reload(rememberName: null);
         Post(() => DirectoryChanged?.Invoke(destination));
-        // The user just chose the folder — say what's in it, not its name.
+        // The user just chose the folder - say what's in it, not its name.
         AnnounceSelection();
     }
 
@@ -168,7 +168,7 @@ public class DirectoryPane : ListBox<FileEntry>, ICommandOwner
         AnnounceSelection();
     }
 
-    /// <summary>Jump to a path's directory and select its entry — the
+    /// <summary>Jump to a path's directory and select its entry - the
     /// reveal used by search picks and save-dialog prefills. The caller
     /// speaks.</summary>
     public bool RevealPath(string path)
@@ -189,7 +189,7 @@ public class DirectoryPane : ListBox<FileEntry>, ICommandOwner
         return true;
     }
 
-    /// <summary>Jump straight into a directory — a drive root, a
+    /// <summary>Jump straight into a directory - a drive root, a
     /// breadcrumb. Silent like <see cref="RevealPath"/>: the caller
     /// (or its closing focus restore) speaks. An unreadable target
     /// announces itself and leaves the pane where it was.</summary>
@@ -211,7 +211,7 @@ public class DirectoryPane : ListBox<FileEntry>, ICommandOwner
         return true;
     }
 
-    // ── Marks ──
+    // -- Marks --
 
     public void ToggleMark()
     {
@@ -260,7 +260,7 @@ public class DirectoryPane : ListBox<FileEntry>, ICommandOwner
         PostChanged();
     }
 
-    // ── File operations ──
+    // -- File operations --
 
     public void CopySelection()
     {
@@ -343,7 +343,7 @@ public class DirectoryPane : ListBox<FileEntry>, ICommandOwner
         PostChanged();
     }
 
-    /// <summary>Deletes the marked paths — recycle bin by default,
+    /// <summary>Deletes the marked paths - recycle bin by default,
     /// permanent on request. The confirm dialog is the caller
     /// (<see cref="FileDialogs"/>); this is the committed act.</summary>
     public void DeleteMarked(bool permanent)
@@ -494,7 +494,7 @@ public class DirectoryPane : ListBox<FileEntry>, ICommandOwner
         PostChanged();
     }
 
-    // ── Loading and sorting ──
+    // -- Loading and sorting --
 
     private bool Reload(string? rememberName)
     {
@@ -596,7 +596,7 @@ public class DirectoryPane : ListBox<FileEntry>, ICommandOwner
         return name.Length == 0 ? path : name;
     }
 
-    // ── Commands ──
+    // -- Commands --
 
     private void BuildCommands()
     {

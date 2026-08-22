@@ -160,9 +160,9 @@ public sealed class ProgramPackageTests : IDisposable
 
     /// <summary>The case that bit: the version's assembly is loaded,
     /// and the same version is installed again with other bits. The
-    /// old directory is not touched — its file is locked, and the
+    /// old directory is not touched - its file is locked, and the
     /// runtime would hand a second load from that path the old image
-    /// anyway — so the new bits land as the next generation, and the
+    /// anyway - so the new bits land as the next generation, and the
     /// scan ranks it first.</summary>
     [Fact]
     public void ReinstallingAVersionThatIsLoadedLandsTheNextGeneration()

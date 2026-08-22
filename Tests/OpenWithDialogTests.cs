@@ -164,7 +164,7 @@ public sealed class OpenWithDialogTests
         Assert.Equal("AppX-photos-registration", saved.Exe);
 
         // The override now routes future opens straight to the store
-        // app — no chooser.
+        // app - no chooser.
         opener.Calls.Clear();
         ui.Shell.OpenPath(@"C:\notes.txt", isDirectory: false);
         Assert.Equal(

@@ -97,7 +97,7 @@ public sealed class ProgramLoaderTests : IDisposable
         Assert.Equal(ProgramSource.Installed, record.Source);
         Assert.Equal("wikipedia", record.Key);
         Assert.Equal("1.2.3", record.Version);
-        // A separate copy of the assembly, as in production — not the
+        // A separate copy of the assembly, as in production - not the
         // one this test project references.
         Assert.NotSame(typeof(WikipediaEntry).Assembly, definition.Build.Method.Module.Assembly);
     }
@@ -156,7 +156,7 @@ public sealed class ProgramLoaderTests : IDisposable
         var remaining = Directory.GetDirectories(Path.Combine(_root, "wikipedia"))
             .Select(Path.GetFileName).Order().ToArray();
         // 2.0.0 is loaded, 1.5.0 is the rollback, 3.0.0 was refused but
-        // is newer — it waits for a shell that can load it — and 1.0.0
+        // is newer - it waits for a shell that can load it - and 1.0.0
         // is stale and goes; what is not a version is not the sweep's
         // to judge.
         Assert.Equal(new[] { "1.5.0", "2.0.0", "3.0.0", "not-a-version" }, remaining);
@@ -265,13 +265,13 @@ public sealed class ProgramLoaderTests : IDisposable
         Assert.Empty(_services.Programs.Refused);
     }
 
-    // ── Dropping a program ──
+    // -- Dropping a program --
 
     /// <summary>The definition-level counterpart of
     /// <see cref="TeardownTests"/>: once a loaded program is
     /// unregistered and its context unloaded, nothing the shell or
     /// Home holds reaches its definition. Object reachability, not
-    /// context collection — the latter is never asserted on.</summary>
+    /// context collection - the latter is never asserted on.</summary>
     [Fact]
     public void AnUnregisteredProgramsDefinitionIsUnreachable()
     {
@@ -287,7 +287,7 @@ public sealed class ProgramLoaderTests : IDisposable
 
     private LoadedProgram? _loaded;
 
-    /// <summary>Load, build the shell, spawn Home — in a frame of its
+    /// <summary>Load, build the shell, spawn Home - in a frame of its
     /// own, so the definitions array handed to the shell is not a
     /// temporary a Debug-built test method keeps alive on its
     /// stack.</summary>

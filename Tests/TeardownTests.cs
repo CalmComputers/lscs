@@ -15,7 +15,7 @@ namespace Lightspeed.Tests;
 /// The teardown rule of the project guide, section 4.7, as a test: a
 /// closed instance is unreachable from anything that outlives it. The
 /// shell, the host, and the services hold nothing of an instance once
-/// it has closed — no delegate in a host event, no entry in a shell
+/// it has closed - no delegate in a host event, no entry in a shell
 /// table, no channel in the audio service. Asserted as object
 /// reachability under a full collection, which is deterministic; it
 /// is <c>AssemblyLoadContext</c> unload that must never be asserted
@@ -80,7 +80,7 @@ public sealed class TeardownTests : IDisposable
     /// <summary>Collects until the probe is dead, or gives up. A
     /// worker an instance started (Home's browse-mode search runs on
     /// the pool from the moment it builds) may hold what it captured
-    /// until it finishes — a transient, which the wait absorbs; a
+    /// until it finishes - a transient, which the wait absorbs; a
     /// reference the shell or host kept never clears, so a real leak
     /// still fails, only later. Workers are written to capture as
     /// little as they can (see SearchSession.StartStream), so in

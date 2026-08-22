@@ -49,14 +49,14 @@ public interface IWikiApi
 }
 
 /// <summary>The MediaWiki API over HTTPS: opensearch for titles,
-/// prop=extracts for plain-text pages. Parsed with JsonDocument — no
+/// prop=extracts for plain-text pages. Parsed with JsonDocument - no
 /// reflection, AOT-clean.
 ///
 /// The Wikimedia APIs rate-limit aggressively, so this boundary owns
 /// the etiquette: all requests serialize through one gate with a
 /// minimum spacing between them, and a 429 opens a cooldown during
 /// which title searches return empty instead of hammering on (a page
-/// fetch — a deliberate user action — still surfaces the error).</summary>
+/// fetch - a deliberate user action - still surfaces the error).</summary>
 public sealed class WikiHttpApi : IWikiApi
 {
     private const int MinRequestSpacingMs = 1_000;
@@ -105,7 +105,7 @@ public sealed class WikiHttpApi : IWikiApi
     }
 
     /// <summary>Answered title searches, so retyping or backspacing
-    /// through a query never re-asks. Flushed wholesale at the cap —
+    /// through a query never re-asks. Flushed wholesale at the cap -
     /// a session's worth of queries fits comfortably.</summary>
     private static readonly Dictionary<string, IReadOnlyList<WikiHit>> SearchCache =
         new(StringComparer.Ordinal);

@@ -112,7 +112,7 @@ public sealed class SettingsProgramTests : IDisposable
     }
 
     /// <summary>The editor labels its sizes in milliseconds at the live
-    /// sample rate, and picking one goes to the shell's audio service —
+    /// sample rate, and picking one goes to the shell's audio service -
     /// Settings itself neither holds the device nor writes the
     /// document.</summary>
     [Fact]
@@ -249,7 +249,7 @@ public sealed class SettingsProgramTests : IDisposable
         Assert.Equal("hello", state.Greeting);
     }
 
-    /// <summary>A path setting edits like text — typed, then Save —
+    /// <summary>A path setting edits like text - typed, then Save -
     /// with a Browse beside it into the folder picker, and the line
     /// shows the folder it holds.</summary>
     [Fact]

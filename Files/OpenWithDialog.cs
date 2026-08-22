@@ -7,7 +7,7 @@ namespace Lightspeed.Files;
 /// The Open With chooser. For a file: run-it first when the path is
 /// itself executable, then internal programs claiming the extension,
 /// then the shell's recommended handlers, then the system dialog as
-/// the catch-all — with an "always use this" checkbox that writes the
+/// the catch-all - with an "always use this" checkbox that writes the
 /// router override. For a folder: only the folder-opening programs.
 /// The dialog closes before dispatching, so a spawn's app switch never
 /// fights the layer pop.

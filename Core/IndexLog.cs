@@ -2,7 +2,7 @@ namespace Lightspeed.Core;
 
 /// <summary>
 /// The indexing log: a capped append file recording what the index
-/// did and why — walks with their counts, refusals, drops, watcher
+/// did and why - walks with their counts, refusals, drops, watcher
 /// trouble. The index reports lines through its log callback; this
 /// sink stamps and persists them, and the settings app reads them
 /// back newest first. Errors writing the log are swallowed: the log
@@ -46,7 +46,7 @@ public sealed class IndexLog
         }
     }
 
-    /// <summary>The logged lines, newest first — the settings page's
+    /// <summary>The logged lines, newest first - the settings page's
     /// view. Empty when there is no log yet.</summary>
     public IReadOnlyList<string> Read()
     {

@@ -6,8 +6,8 @@ namespace Lightspeed.Tests;
 
 /// <summary>The shell-owned audio service: who owns the device period,
 /// and who reclaims a program's sound. The channel implementation over
-/// a real device is not exercised here — a headless suite has no device
-/// — so these pin the ownership rules, which are the point.</summary>
+/// a real device is not exercised here - a headless suite has no device
+/// - so these pin the ownership rules, which are the point.</summary>
 public sealed class AudioServiceTests : IDisposable
 {
     private readonly string _settingsDir = Path.Combine(
@@ -44,8 +44,8 @@ public sealed class AudioServiceTests : IDisposable
         service.PeriodFrames = 256;
         settings.Flush();
 
-        // A fresh service over the same store — what the next launch
-        // sees — comes up at the saved size.
+        // A fresh service over the same store - what the next launch
+        // sees - comes up at the saved size.
         using var next = MultiAppHost.Headless();
         Assert.Equal(256u, new AudioService(next, Settings()).PeriodFrames);
     }

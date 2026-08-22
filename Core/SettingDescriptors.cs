@@ -4,7 +4,7 @@ namespace Lightspeed.Core;
 
 /// <summary>
 /// One user-facing setting, declared by a program for the Settings
-/// screen to render — name, description, search keywords, and typed
+/// screen to render - name, description, search keywords, and typed
 /// accessors bound to the program's own settings document. The kinds
 /// are a closed set: the renderer switches over them exhaustively, and
 /// a new kind is a change here plus a renderer arm, not something a
@@ -15,11 +15,11 @@ namespace Lightspeed.Core;
 /// Descriptors are how the screen edits settings of programs that are
 /// not running: the factory that produces them (see
 /// <see cref="Capability.DeclaresSettings"/>) takes the shell and no
-/// instance. Keep the getters cheap — the list renders them live.
+/// instance. Keep the getters cheap - the list renders them live.
 /// </summary>
 public abstract record SettingDescriptor(string Name, string Description)
 {
-    /// <summary>Extra search terms beyond the name and description —
+    /// <summary>Extra search terms beyond the name and description -
     /// the words a user might reach for that the prose does not
     /// contain ("latency" for a buffer size).</summary>
     public IReadOnlyList<string> Keywords { get; init; } = Array.Empty<string>();
@@ -51,7 +51,7 @@ public abstract record SettingDescriptor(string Name, string Description)
         string Name, string Description,
         Func<string> Get, Func<string, string?> Set) : SettingDescriptor(Name, Description);
 
-    /// <summary>One folder path — where a program's data, library, or
+    /// <summary>One folder path - where a program's data, library, or
     /// source lives. Edited in a dialog with a Browse into the folder
     /// picker beside the typed path, applied on save; blank clears
     /// it. What the path must hold is the program's to judge in Set,
@@ -60,12 +60,12 @@ public abstract record SettingDescriptor(string Name, string Description)
         string Name, string Description,
         Func<string> Get, Func<string, string?> Set) : SettingDescriptor(Name, Description);
 
-    /// <summary>A list of folder paths with add and remove — the shape
+    /// <summary>A list of folder paths with add and remove - the shape
     /// of settings that are memberships rather than values, where
     /// changing the list has consequences the program must carry out
     /// (the indexed-folder list queues walks). Add reports whether the
-    /// path was accepted — the editor closes its prompt on acceptance
-    /// and stays open for correction otherwise — and both verbs return
+    /// path was accepted - the editor closes its prompt on acceptance
+    /// and stays open for correction otherwise - and both verbs return
     /// the announcement to speak. <paramref name="Poll"/>, when
     /// present, runs on a ticker while the editor is open, for lists
     /// that settle in the background (a refused add un-listing

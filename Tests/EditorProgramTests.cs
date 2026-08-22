@@ -54,14 +54,14 @@ public sealed class EditorProgramTests : IDisposable
     {
         // Regression: command Executes used to defer their dialog
         // pushes (a Rust habit the retained model does not need), so
-        // the palette's closing focus restore read the editor box —
-        // its current line — before the dialog opened over it.
+        // the palette's closing focus restore read the editor box -
+        // its current line - before the dialog opened over it.
         using var ui = Ui();
         SpawnWith(ui, "notes.txt");
 
         ui.Combo(KeyCombo.CtrlShift(Key.Char('p')));
         ui.Drain();
-        // Typing the exact name selects "Find" itself — the shorter
+        // Typing the exact name selects "Find" itself - the shorter
         // line outranks "Find Next" on the tied fuzzy score.
         foreach (var c in "find")
             ui.Host.HandleInput(InputEvent.TypeChar(c));
@@ -77,7 +77,7 @@ public sealed class EditorProgramTests : IDisposable
     public void OpeningAFileThroughTheDialogSpeaksNoDocumentText()
     {
         // Regression: Load ended with a plain CursorPosition set, whose
-        // setter speaks like a user cursor move — so the focused editor
+        // setter speaks like a user cursor move - so the focused editor
         // read a piece of the file as though the user had typed it.
         using var ui = Ui();
         ui.Shell.Settings.Replace("editor",

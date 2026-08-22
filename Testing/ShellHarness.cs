@@ -78,12 +78,12 @@ public sealed class ShellTestUi : IDisposable
         return Host.HandleInput(InputEvent.RawKey(key, mods));
     }
 
-    /// <summary>One host iteration — what folds a hosted app's Quit
+    /// <summary>One host iteration - what folds a hosted app's Quit
     /// into Close.</summary>
     public void Tick() => Host.Tick();
 }
 
-/// <summary>A single headless app with a recording reader — for
+/// <summary>A single headless app with a recording reader - for
 /// widget-level tests that need no shell.</summary>
 public sealed class AppTestUi : IDisposable
 {
@@ -162,7 +162,7 @@ public sealed class FakeAudioService : IAudioService
 {
     public List<FakeAudioChannel> Channels { get; } = new();
 
-    /// <summary>The most recently opened channel — what a test that
+    /// <summary>The most recently opened channel - what a test that
     /// runs one program means by "the audio".</summary>
     public FakeAudioChannel? Channel => Channels.Count > 0 ? Channels[^1] : null;
 

@@ -17,7 +17,7 @@ public sealed class PackageSignature
     public string KeyId { get; set; } = "";
 
     /// <summary>Base64 of the signature bytes, in the fixed-width
-    /// (IEEE P1363) form — no DER, so no encoding ambiguity.</summary>
+    /// (IEEE P1363) form - no DER, so no encoding ambiguity.</summary>
     public string Signature { get; set; } = "";
 }
 
@@ -122,7 +122,7 @@ public sealed class PackageTrust
         return true;
     }
 
-    /// <summary>Sign manifest bytes with a private key — the packer's
+    /// <summary>Sign manifest bytes with a private key - the packer's
     /// half. The key is whatever <see cref="ECDsa"/> the caller holds:
     /// an ephemeral one in tests, a Windows key-storage handle in the
     /// signing tool.</summary>

@@ -68,7 +68,7 @@ public sealed class ProgramInstallDialogTests : IDisposable
         ui.Shell.OpenPath(Package(), isDirectory: false);
         var opened = ui.Spoken();
         // No switch: the dialog is on Explorer, and the first line is
-        // the program and version — no title to hear first.
+        // the program and version - no title to hear first.
         Assert.True(explorer.IsActive);
         Assert.Contains(opened, s => s.Contains("Wick 1.2.3"));
         Assert.DoesNotContain(opened, s => s.Contains("Install a program"));

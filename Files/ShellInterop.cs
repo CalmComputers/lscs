@@ -28,7 +28,7 @@ public sealed partial class WindowsFileOpener : IFileOpener
     public bool OpenWithSystemDefault(string path)
     {
         // ShellExecute semantics: documents open in their default
-        // handler, executables run — from their own directory, so
+        // handler, executables run - from their own directory, so
         // relative resource loading works.
         var info = new ProcessStartInfo(path)
         {
@@ -100,7 +100,7 @@ public sealed partial class WindowsFileOpener : IFileOpener
 
     /// <summary>Launch a store-app handler: re-enumerate the
     /// extension's handlers, find the one whose registration id
-    /// matches, and hand it the file as a shell data object — the
+    /// matches, and hand it the file as a shell data object - the
     /// association API's own launch path, since there is no
     /// executable to start.</summary>
     public bool OpenWithHandler(string path, string handlerId)
@@ -240,12 +240,12 @@ public sealed partial class WindowsFileOpener : IFileOpener
 }
 
 /// <summary>Deletion through the shell: to the recycle bin by default.
-/// SHFileOperationW rather than IFileOperation — a flat import, no COM
+/// SHFileOperationW rather than IFileOperation - a flat import, no COM
 /// object model, same bin.</summary>
 public static partial class ShellFileOps
 {
     /// <summary>Moves the paths to the recycle bin. False when the
-    /// shell refused or the user's policy blocked it — callers fall
+    /// shell refused or the user's policy blocked it - callers fall
     /// back to asking about permanent deletion, never silently doing
     /// it.</summary>
     public static unsafe bool MoveToRecycleBin(IReadOnlyList<string> paths)

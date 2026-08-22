@@ -20,13 +20,13 @@ public sealed class Shell
 
     public IReadOnlyList<ProgramDefinition> Definitions => _definitions;
 
-    /// <summary>Advances when the registry changes — a program
+    /// <summary>Advances when the registry changes - a program
     /// unregistered, and later, loaded at run time. Home's programs
     /// list polls it (section 4.7).</summary>
     public long DefinitionsVersion { get; private set; }
 
     /// <summary>Why a definition's settings key cannot be accepted
-    /// beside the keys already declared, or null when it can — in
+    /// beside the keys already declared, or null when it can - in
     /// which case the key is added to the set. Shared by the
     /// constructor (which throws) and the loader (which refuses).</summary>
     public static string? SettingsKeyConflict(ProgramDefinition definition, ISet<string> declared)
@@ -42,7 +42,7 @@ public sealed class Shell
 
     /// <summary>The shared settings layer: one cached document per
     /// name, mutated in place by everyone, saved whole. The one
-    /// service for the whole process — the entry point constructs it
+    /// service for the whole process - the entry point constructs it
     /// and every consumer, shell-owned or program-owned, goes through
     /// it, so no document is ever cached twice.</summary>
     public SettingsService Settings { get; }
@@ -57,7 +57,7 @@ public sealed class Shell
     public FileRouter Router { get; }
     public IFileOpener Opener { get; }
 
-    /// <summary>User key bindings over the commands' code defaults —
+    /// <summary>User key bindings over the commands' code defaults -
     /// the palette's bind dialog writes here.</summary>
     public CommandBindings Bindings { get; }
 
@@ -73,7 +73,7 @@ public sealed class Shell
     public string? HomeProgram { get; set; }
 
     /// <summary>Takes over when <see cref="OpenPath"/> resolves
-    /// nothing — the Open With chooser, wired by the host. Without
+    /// nothing - the Open With chooser, wired by the host. Without
     /// one, the failure is announced on the active app.</summary>
     public Action<string, bool>? OpenWithChooser { get; set; }
 
@@ -89,13 +89,13 @@ public sealed class Shell
 
     private readonly Dictionary<HostedApp, Instance> _instances = new();
 
-    /// <summary>Shell-spawned apps, most recently active first — the
+    /// <summary>Shell-spawned apps, most recently active first - the
     /// order cross-app dispatch and the palette walk other apps in.</summary>
     private readonly List<HostedApp> _recentApps = new();
 
     /// <summary>The reserved task-jump command name. One shell-owned
-    /// "Go Here" per registered program — identity (Global, program,
-    /// "Go Here") — so a bound combo jumps to that program's most
+    /// "Go Here" per registered program - identity (Global, program,
+    /// "Go Here") - so a bound combo jumps to that program's most
     /// recent instance, spawning one when none runs, from anywhere.
     /// The palette lists one entry per running task instead and
     /// switches to that exact instance.</summary>
@@ -107,7 +107,7 @@ public sealed class Shell
     /// <summary>Settings-store documents the shell and its services
     /// own; a program declaring one of these is a bug caught at
     /// startup. "index" belongs to IndexSubscriptions, "audio" to the
-    /// shared device, and "speech" to the shared reader — none is
+    /// shared device, and "speech" to the shared reader - none is
     /// declared by any program, so without listing them here a program
     /// could quietly share one instead of being refused.</summary>
     private static readonly string[] ReservedSettingsKeys =
@@ -141,7 +141,7 @@ public sealed class Shell
         _definitions = definitions.ToList();
         Settings = settings;
         // Settings trouble (a corrupt file, a failed write) should be
-        // heard, not swallowed — data loss here is unrecoverable. The
+        // heard, not swallowed - data loss here is unrecoverable. The
         // service replays whatever it raised before this subscription,
         // and Announce needs somewhere to land, so anything arriving
         // before the first app waits for it.
@@ -186,7 +186,7 @@ public sealed class Shell
         _goHere[definition.Name] = (set, command);
     }
 
-    /// <summary>Add a program at run time — a reloaded one's new
+    /// <summary>Add a program at run time - a reloaded one's new
     /// generation, or one just installed. Throws on a name or settings
     /// key already taken; the loader checks first, so reaching the
     /// throw is programmer error, as in the constructor.</summary>
@@ -214,7 +214,7 @@ public sealed class Shell
     /// back (<see cref="ProgramContext.Resume"/>), in host order so
     /// the task list and the switching cycle are rebuilt as they
     /// were. Null when any instance says it cannot be restored without
-    /// loss — the caller waits.</summary>
+    /// loss - the caller waits.</summary>
     public IReadOnlyList<ResumePoint>? CaptureResume(IEnumerable<ProgramDefinition> definitions)
     {
         var set = definitions.ToHashSet();
@@ -242,8 +242,8 @@ public sealed class Shell
 
     /// <summary>Recreate captured instances, silently, in order, then
     /// put the user back where they were: in the restored instance
-    /// they were in, announced as a switch, or — if they were
-    /// elsewhere — where they already are, with nothing said. A spawn
+    /// they were in, announced as a switch, or - if they were
+    /// elsewhere - where they already are, with nothing said. A spawn
     /// that fails is announced by <see cref="Spawn"/> and skipped.</summary>
     public void Restore(IReadOnlyList<ResumePoint> points)
     {
@@ -337,8 +337,8 @@ public sealed class Shell
 
     /// <summary>The guarded quit walk: closing the window asks every
     /// instance's close guard first. A refusal aborts the quit and
-    /// activates the refusing app — its guard has put up whatever the
-    /// user must resolve (an unsaved-changes dialog) — and quitting is
+    /// activates the refusing app - its guard has put up whatever the
+    /// user must resolve (an unsaved-changes dialog) - and quitting is
     /// a fresh request once they have. On consent every app is closed
     /// before the loop stops, so close-time state flushes (playback
     /// positions, last folders) run exactly as they do for Ctrl+W.</summary>
@@ -445,7 +445,7 @@ public sealed class Shell
         _instances.TryGetValue(hosted, out var instance) ? instance.AppCommands : null;
 
     /// <summary>The non-active shell-spawned apps, most recently
-    /// active first — the palette's Go Here entries.</summary>
+    /// active first - the palette's Go Here entries.</summary>
     internal IEnumerable<HostedApp> RecentInstances()
     {
         foreach (var hosted in _recentApps)
@@ -478,7 +478,7 @@ public sealed class Shell
         {
             action();
             // Announcements queue and the forwarder filters at
-            // dispatch time — flush while the opt-in still holds.
+            // dispatch time - flush while the opt-in still holds.
             hosted.App.DispatchEvents();
         }
         finally
@@ -580,12 +580,12 @@ public sealed class Shell
         return hosted;
     }
 
-    /// <summary>Drop a program: close its instances (no close guard —
+    /// <summary>Drop a program: close its instances (no close guard -
     /// this is teardown, not a user's close), remove it from the
     /// registry the router shares, drop its Go Here and its tick,
     /// reclaim its audio, and evict its settings document. After this
     /// the shell holds nothing of the program, which is what lets its
-    /// assembly go (section 4.7) — and it is the ordinary close made
+    /// assembly go (section 4.7) - and it is the ordinary close made
     /// exact, so it is tested on compiled-in programs too. False when
     /// the definition was not registered.</summary>
     public bool Unregister(ProgramDefinition definition)
@@ -616,7 +616,7 @@ public sealed class Shell
     /// <summary>
     /// Opens a path the way activating it anywhere in Lightspeed should:
     /// recency is touched, the router resolves the ladder, and the route
-    /// dispatches — an internal program spawns with the path as its
+    /// dispatches - an internal program spawns with the path as its
     /// argument, external routes go through the OS opener. An unresolved
     /// path announces the failure on the active app (the Open With
     /// chooser will take this over when it exists). Pass
@@ -692,7 +692,7 @@ public sealed class Shell
 
     /// <summary>Snapshots the shell-owned state (recency, learned,
     /// routing) into its settings documents and flushes every changed
-    /// document — programs' included. Runs periodically, on window
+    /// document - programs' included. Runs periodically, on window
     /// focus loss, and at exit; unchanged documents cost a comparison,
     /// not a write.</summary>
     public void SaveState()

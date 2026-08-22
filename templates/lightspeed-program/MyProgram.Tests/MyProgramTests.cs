@@ -27,7 +27,7 @@ public sealed class MyProgramTests
         ui.Shell.Spawn(MyProgramProgram.ProgramName);
         ui.Drain();
 
-        // Focus lands on the list — the first focusable widget — so
+        // Focus lands on the list - the first focusable widget - so
         // Enter activates its first thing.
         Assert.True(ui.Input(InputKind.Activate));
         Assert.Contains(ui.Spoken(), s => s.Contains("First thing activated"));

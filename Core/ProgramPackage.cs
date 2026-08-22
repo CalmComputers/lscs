@@ -14,8 +14,8 @@ public sealed class ManifestFile
     public string Path { get; set; } = "";
     public string Sha256 { get; set; } = "";
 
-    /// <summary>Uncompressed, in bytes. Informational — the hash is
-    /// what verifies — but signed with the rest, so the dialog can
+    /// <summary>Uncompressed, in bytes. Informational - the hash is
+    /// what verifies - but signed with the rest, so the dialog can
     /// total it truthfully.</summary>
     public long Size { get; set; }
 }
@@ -42,7 +42,7 @@ public sealed class ProgramManifest
     /// <see cref="ProgramAssemblyAttribute"/>.</summary>
     public string Assembly { get; set; } = "";
 
-    /// <summary>What the Programs page calls it before it is loaded —
+    /// <summary>What the Programs page calls it before it is loaded -
     /// the display name of its main program, or the package's own name
     /// when it carries several.</summary>
     public string Name { get; set; } = "";
@@ -70,7 +70,7 @@ public sealed partial class ProgramManifestJsonContext : JsonSerializerContext
 /// <summary>
 /// The <c>.lsi</c> container and the installed layout. An <c>.lsi</c>
 /// is a zip with <c>manifest.json</c> and <c>manifest.sig</c> at its
-/// root and the program's files beside them — nupkg, vsix, and crx are
+/// root and the program's files beside them - nupkg, vsix, and crx are
 /// all this, and <c>System.IO.Compression</c> is in the BCL, so there is
 /// nothing to invent. Installation extracts it to
 /// <c>&lt;root&gt;\&lt;key&gt;\&lt;version&gt;\</c>: the version in the
@@ -86,7 +86,7 @@ public sealed partial class ProgramManifestJsonContext : JsonSerializerContext
 /// over the files on disk, at every launch. A failure names its reason
 /// and refuses; nothing is extracted or loaded past it. The developer
 /// layout (<c>programs-dev\</c>) is read with no trust and is not
-/// checked — it is the build's own output, and only a Debug shell
+/// checked - it is the build's own output, and only a Debug shell
 /// scans it.
 /// </summary>
 public static class ProgramPackage
@@ -100,11 +100,11 @@ public static class ProgramPackage
         Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData),
         "Lightspeed", "programs");
 
-    // ── Reading ──
+    // -- Reading --
 
     /// <summary>Read and verify a package's manifest without extracting
     /// anything. Throws <see cref="InvalidDataException"/> for a
-    /// package that is not one, or not a trusted one — no manifest, no
+    /// package that is not one, or not a trusted one - no manifest, no
     /// signature, an untrusted key, a field missing, a version that
     /// does not parse, an entry not in the table, a listed file not in
     /// the zip. Hashes are checked at <see cref="Install"/>, as the
@@ -219,7 +219,7 @@ public static class ProgramPackage
             && segment.IndexOfAny(Path.GetInvalidFileNameChars()) < 0);
     }
 
-    // ── Installing ──
+    // -- Installing --
 
     /// <summary>Extract a verified package into the layout, returning
     /// the directory it now occupies. Every file is hashed as it comes
@@ -294,7 +294,7 @@ public static class ProgramPackage
 
     /// <summary>The directories under a key holding one version, with
     /// the manifest of each that verifies as an installed folder does
-    /// at launch — null for one that does not, so a damaged copy of
+    /// at launch - null for one that does not, so a damaged copy of
     /// the same bits is never the answer to an install, only a taken
     /// generation number.</summary>
     private static IEnumerable<(string Directory, int Generation, ProgramManifest? Manifest)>
@@ -330,7 +330,7 @@ public static class ProgramPackage
     /// <summary>Where a generation of a version lives. The first is
     /// the bare version; every reinstall of the same version with
     /// other bits is the next generation, <c>&lt;version&gt;-&lt;n&gt;</c>,
-    /// so no two installs ever share a path — the runtime caches a
+    /// so no two installs ever share a path - the runtime caches a
     /// loaded image by path for as long as anything holds it, and a
     /// second load from the same path would get the old bytes.</summary>
     public static string InstallDirectory(string programsRoot, string key, string version, int generation) =>
@@ -354,7 +354,7 @@ public static class ProgramPackage
             && generation >= 2;
     }
 
-    // ── Packing ──
+    // -- Packing --
 
     /// <summary>Build a package from a directory: every file under it
     /// goes in, hashed into the manifest, which is then signed and
@@ -404,11 +404,11 @@ public static class ProgramPackage
         stream.Write(bytes);
     }
 
-    // ── The layout ──
+    // -- The layout --
 
     /// <summary>One installed program: a generation of a version
     /// present under its key, with the manifest it carries. Ordered by
-    /// version, then generation — the order the loader tries them in,
+    /// version, then generation - the order the loader tries them in,
     /// highest first.</summary>
     public sealed record Installed(
         string Key, Version Version, int Generation, string Directory, ProgramManifest Manifest)
@@ -424,14 +424,14 @@ public static class ProgramPackage
     }
 
     /// <summary>Walk one root: every key directory, every parseable
-    /// version under it, highest first within a key — the loader takes
+    /// version under it, highest first within a key - the loader takes
     /// the first that loads, so a broken update falls back to the
     /// version before it. With trust, every version is verified as a
     /// package is (signature, table, hashes, no strays); with null,
-    /// nothing is checked — the developer layout. Directories that are
+    /// nothing is checked - the developer layout. Directories that are
     /// not a version, or fail verification, are reported rather than
     /// skipped, so a damaged install is heard. A root that does not
-    /// exist is simply empty — the recovery position.</summary>
+    /// exist is simply empty - the recovery position.</summary>
     public static (IReadOnlyList<Installed> Installed, IReadOnlyList<ProgramRefusal> Refused)
         Scan(string programsRoot, PackageTrust? trust)
     {

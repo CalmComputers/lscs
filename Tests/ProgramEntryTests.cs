@@ -94,7 +94,7 @@ public sealed class ProgramEntryTests : IDisposable
     {
         // The whole registry, assembled the way the entry point does it:
         // no duplicate settings keys, none reserved, and every name
-        // distinct — the conditions Shell refuses to start without.
+        // distinct - the conditions Shell refuses to start without.
         var services = Services();
         var definitions = ProgramAssemblies
             .Select(a => a.GetCustomAttribute<ProgramAssemblyAttribute>()!)

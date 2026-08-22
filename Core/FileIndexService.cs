@@ -3,7 +3,7 @@ using System.Collections.Concurrent;
 namespace Lightspeed.Core;
 
 /// <summary>What the index knows about a path. Unknown means the index
-/// cannot answer (the path is outside enumerated coverage) —
+/// cannot answer (the path is outside enumerated coverage) -
 /// deliberately distinct from Missing, which is a verdict.</summary>
 public enum PathState
 {
@@ -35,10 +35,10 @@ public enum IndexOutcome
 
 /// <summary>
 /// The in-RAM name index behind filesystem search and the directory
-/// pane. Coverage comes in two grades: full subtrees — configured or
+/// pane. Coverage comes in two grades: full subtrees - configured or
 /// find-triggered roots, walked recursively on one serial builder
 /// thread, announced ("C:\music indexed, 41 thousand files.") and
-/// watched as each lands — and shallow entries, single directories
+/// watched as each lands - and shallow entries, single directories
 /// pulled in because browsing listed them. Only content under a full
 /// root is search-eligible; shallow entries serve listings and path
 /// lookups. Every directory node knows whether its children are fully
@@ -49,7 +49,7 @@ public enum IndexOutcome
 /// dropped when it was already indexed); anything less is kept and
 /// logged. Watchers keep full roots live, file operations write
 /// through synchronously, and a watcher error silently rebuilds its
-/// root — a root that stopped existing announces itself dropped but
+/// root - a root that stopped existing announces itself dropped but
 /// stays configured, since a drive or share may be back next launch.
 ///
 /// Paths are derived by walking parents, so a directory rename is a
@@ -58,7 +58,7 @@ public enum IndexOutcome
 ///
 /// Thread model: queries take a read lock and are safe from any
 /// thread; mutations take the write lock. Root-level work (ensure,
-/// recover) runs serially on the builder thread — one busy volume at
+/// recover) runs serially on the builder thread - one busy volume at
 /// a time. Announcements queue up for the app thread to drain.
 /// </summary>
 public sealed class FileIndexService : IDisposable
@@ -72,7 +72,7 @@ public sealed class FileIndexService : IDisposable
         public bool Deleted;
         /// <summary>Directory only: children fully listed. Unset for
         /// shallow-filled children, unreadable directories, and
-        /// reparse points — anything below reads Unknown.</summary>
+        /// reparse points - anything below reads Unknown.</summary>
         public bool Enumerated;
     }
 
@@ -97,11 +97,11 @@ public sealed class FileIndexService : IDisposable
     private volatile bool _ready;
     private bool _disposed;
 
-    // ── The name cache ──
+    // -- The name cache --
     // Search runs over a contiguous lowercase buffer of every live
     // name ('\0'-separated) instead of per-node strings: the substring
     // pass becomes one vectorized IndexOf sweep, the fuzzy pass plain
-    // char compares — the flat-buffer design the Rust index used
+    // char compares - the flat-buffer design the Rust index used
     // (memmem over a lowercase byte arena). Rebuilt lazily when the
     // version (bumped by every mutation) moves.
     private readonly object _nameCacheLock = new();
@@ -109,7 +109,7 @@ public sealed class FileIndexService : IDisposable
     private long _nameCacheVersion = -1;
     private char[] _nameChars = Array.Empty<char>();
     private int _nameCharsLength;
-    /// <summary>Entry start offsets, plus a final sentinel — entry e's
+    /// <summary>Entry start offsets, plus a final sentinel - entry e's
     /// text is [_nameStarts[e], _nameStarts[e+1] - 1).</summary>
     private int[] _nameStarts = Array.Empty<int>();
     private int[] _nameNodes = Array.Empty<int>();
@@ -119,8 +119,8 @@ public sealed class FileIndexService : IDisposable
     private void InvalidateNameCache() => _namesVersion++;
 
     /// <summary>An index over the given startup roots (none by
-    /// default), reporting noteworthy events — walks, refusals, drops
-    /// — to <paramref name="log"/> one line at a time.</summary>
+    /// default), reporting noteworthy events - walks, refusals, drops
+    /// - to <paramref name="log"/> one line at a time.</summary>
     public FileIndexService(IReadOnlyList<string>? roots = null, Action<string>? log = null)
     {
         _roots = roots ?? Array.Empty<string>();
@@ -148,7 +148,7 @@ public sealed class FileIndexService : IDisposable
         }
     }
 
-    /// <summary>Whether the path sits inside (or is) a full root —
+    /// <summary>Whether the path sits inside (or is) a full root -
     /// search-eligible, recursively enumerated coverage.</summary>
     public bool IsCovered(string path)
     {
@@ -229,7 +229,7 @@ public sealed class FileIndexService : IDisposable
         return true;
     }
 
-    /// <summary>Queued speech for the app thread — per-root
+    /// <summary>Queued speech for the app thread - per-root
     /// completions, refusals, dropped roots, watcher trouble. Drain
     /// from a ticker and announce.</summary>
     public IReadOnlyList<string> DrainAnnouncements()
@@ -242,11 +242,11 @@ public sealed class FileIndexService : IDisposable
         return drained;
     }
 
-    // ── Queries ──
+    // -- Queries --
 
     /// <summary>Name search over full-coverage content: a substring
     /// pass first, a fuzzy pass only when substring finds nothing.
-    /// Returns up to <paramref name="cap"/> raw hits in index order —
+    /// Returns up to <paramref name="cap"/> raw hits in index order -
     /// ranking is the caller's. With <paramref name="underDirectory"/>,
     /// only hits inside that directory (recursively) count, so the cap
     /// is spent inside the scope. Shallow entries never match. Safe
@@ -356,7 +356,7 @@ public sealed class FileIndexService : IDisposable
         }
     }
 
-    /// <summary>Subsequence pass over the buffer — every query char in
+    /// <summary>Subsequence pass over the buffer - every query char in
     /// order within one name. Runs only when substring found
     /// nothing.</summary>
     private void FuzzyScan(List<IndexHit> hits, int cap, CancellationToken cancellation,
@@ -415,7 +415,7 @@ public sealed class FileIndexService : IDisposable
     }
 
     /// <summary>Whether the node sits strictly inside the scope (when
-    /// given) and inside some full root — one parent walk answers
+    /// given) and inside some full root - one parent walk answers
     /// both.</summary>
     private bool Eligible(int index, int? scope, HashSet<int> eligibleRoots)
     {
@@ -433,7 +433,7 @@ public sealed class FileIndexService : IDisposable
 
     /// <summary>The directory's entries in index order. A directory
     /// the index does not know (or knows only shallowly-unlisted) is
-    /// walked one level right here, synchronously, and cached — the
+    /// walked one level right here, synchronously, and cached - the
     /// caller cannot tell a fill from a hit. Null only when the
     /// directory cannot be read.</summary>
     public IReadOnlyList<IndexHit>? ListChildren(string directory)
@@ -453,7 +453,7 @@ public sealed class FileIndexService : IDisposable
     }
 
     /// <summary>Force one directory's shallow entry back in line with
-    /// the disk — the refresh command's path for anything a watcher
+    /// the disk - the refresh command's path for anything a watcher
     /// does not cover. Directories inside a full root are already
     /// live and are left alone. Clears any sub-crumbs below it: a
     /// refresh means "trust nothing cached here". False when the
@@ -510,7 +510,7 @@ public sealed class FileIndexService : IDisposable
         }
     }
 
-    // ── Write-through (also the watcher's application path) ──
+    // -- Write-through (also the watcher's application path) --
 
     public void ApplyCreate(string path, bool isDirectory)
     {
@@ -553,7 +553,7 @@ public sealed class FileIndexService : IDisposable
                 return;
             if (!string.Equals(oldParent, newParent, StringComparison.OrdinalIgnoreCase))
             {
-                // A move: too much changed to patch — re-derive both ends.
+                // A move: too much changed to patch - re-derive both ends.
                 RemoveSubtree(index, PathOf(index)!);
                 AddPath(newPath, _nodes[index].IsDirectory);
                 return;
@@ -587,7 +587,7 @@ public sealed class FileIndexService : IDisposable
         // and an ObjectDisposedException there would kill the process.
     }
 
-    // ── The builder thread ──
+    // -- The builder thread --
 
     private void BuilderLoop()
     {
@@ -643,7 +643,7 @@ public sealed class FileIndexService : IDisposable
         {
             DisposeWatcher(item.Root);
             _log?.Invoke(
-                $"refused {DisplayRoot(item.Root)} — {Counted(walk.Errors, "error")} against " +
+                $"refused {DisplayRoot(item.Root)} - {Counted(walk.Errors, "error")} against " +
                 $"{Counted(walk.Files, "file")}: {string.Join(" | ", walk.ErrorSamples)}");
             if (item.Announce)
                 _announcements.Enqueue(
@@ -676,7 +676,7 @@ public sealed class FileIndexService : IDisposable
     }
 
     /// <summary>Test seam: runs on the builder thread after a root's
-    /// walk enumerated but before its forest lands — the window whose
+    /// walk enumerated but before its forest lands - the window whose
     /// changes the pre-armed watcher must not lose. Null in
     /// production.</summary>
     internal Action<string>? WalkLandedForTest;
@@ -721,7 +721,7 @@ public sealed class FileIndexService : IDisposable
             {
                 DisposeWatcher(root);
                 _log?.Invoke(
-                    $"dropped {DisplayRoot(root)} — unreadable after a watcher error: " +
+                    $"dropped {DisplayRoot(root)} - unreadable after a watcher error: " +
                     string.Join(" | ", walk.ErrorSamples));
                 if (hadOld)
                     _announcements.Enqueue($"{DisplayRoot(root)} was dropped.");
@@ -741,8 +741,8 @@ public sealed class FileIndexService : IDisposable
         }
     }
 
-    /// <summary>The triage rule: a walk drowning in errors — at least
-    /// ten for every file it managed to index — is presumed broken and
+    /// <summary>The triage rule: a walk drowning in errors - at least
+    /// ten for every file it managed to index - is presumed broken and
     /// is not worth keeping. A clean empty folder passes.</summary>
     private static bool Refusable(WalkResult walk) =>
         walk.Errors > 0 && walk.Errors >= 10L * walk.Files;
@@ -784,15 +784,15 @@ public sealed class FileIndexService : IDisposable
         RunRecovery(root);
     }
 
-    // ── Walking ──
+    // -- Walking --
 
     private sealed record WalkResult(
         List<Node> Nodes, Dictionary<string, int> Directories,
         int Files, int Errors, IReadOnlyList<string> ErrorSamples);
 
     /// <summary>Enumerate one root recursively into a fresh forest.
-    /// Directories fan out across a small worker pool — metadata reads
-    /// on one volume parallelize well — but each directory's children
+    /// Directories fan out across a small worker pool - metadata reads
+    /// on one volume parallelize well - but each directory's children
     /// land in one locked stretch, so sibling order stays enumeration
     /// order. Roots themselves stay serial: one busy volume at a
     /// time.</summary>
@@ -896,9 +896,9 @@ public sealed class FileIndexService : IDisposable
         return new WalkResult(nodes, directories, files, errors, samples.ToList());
     }
 
-    // ── Shallow fill (browsing's cache) ──
+    // -- Shallow fill (browsing's cache) --
 
-    /// <summary>Walk one directory — not recursively — into the index
+    /// <summary>Walk one directory - not recursively - into the index
     /// and return its listing. Null when it cannot be read. The
     /// enumeration happens outside the lock; the splice re-checks, so
     /// concurrent fills of the same directory stay consistent.</summary>
@@ -977,7 +977,7 @@ public sealed class FileIndexService : IDisposable
         }
     }
 
-    // ── Splicing and coverage bookkeeping ──
+    // -- Splicing and coverage bookkeeping --
 
     /// <summary>Append a freshly built forest: its nodes rebase past
     /// the existing ones, and its directory map re-keys to match.
@@ -998,8 +998,8 @@ public sealed class FileIndexService : IDisposable
             _directories[path] = index + offset;
     }
 
-    /// <summary>Remove forests the incoming root covers — narrower
-    /// full roots and free-standing shallow fragments — so its splice
+    /// <summary>Remove forests the incoming root covers - narrower
+    /// full roots and free-standing shallow fragments - so its splice
     /// cannot duplicate them, and compact the debris away. Returns the
     /// absorbed full roots so their watchers can be dropped outside
     /// the lock. (A shallow child node of a surviving fragment at the
@@ -1042,7 +1042,7 @@ public sealed class FileIndexService : IDisposable
         }
     }
 
-    // ── Messages ──
+    // -- Messages --
 
     /// <summary>The per-root completion message: "C: indexed,
     /// 1.5 million files." Error detail lives in the log, not in
@@ -1055,7 +1055,7 @@ public sealed class FileIndexService : IDisposable
 
     private string LogLine(string verb, string root, WalkResult walk)
     {
-        var line = $"{verb} {DisplayRoot(root)} — {Counted(walk.Files, "file")}, "
+        var line = $"{verb} {DisplayRoot(root)} - {Counted(walk.Files, "file")}, "
             + Counted(walk.Errors, "error");
         if (walk.Errors > 0)
             line += ": " + string.Join(" | ", walk.ErrorSamples);
@@ -1079,11 +1079,11 @@ public sealed class FileIndexService : IDisposable
         _ => count.ToString(),
     };
 
-    // ── Watchers ──
+    // -- Watchers --
 
     /// <summary>The holding pen between arming a root's watcher and its
     /// forest landing. The watcher starts before the walk, so a change
-    /// in that window cannot slip by unseen — but it also cannot apply
+    /// in that window cannot slip by unseen - but it also cannot apply
     /// yet, because the splice would replace whatever it touched. So
     /// events buffer here, and <see cref="Deliver"/> replays the
     /// backlog in arrival order once the forest is in, then switches
@@ -1135,11 +1135,11 @@ public sealed class FileIndexService : IDisposable
     }
 
     /// <summary>Arm a root's watcher with its events held in a
-    /// <see cref="PendingEvents"/> pen — call before the walk, and
+    /// <see cref="PendingEvents"/> pen - call before the walk, and
     /// <see cref="PendingEvents.Deliver"/> once the forest is spliced
     /// in. Null when watching is unavailable, with the trouble message
     /// in <paramref name="trouble"/> (logged here; the caller
-    /// announces it only if the root actually lands — a refused root's
+    /// announces it only if the root actually lands - a refused root's
     /// refusal is the whole story).</summary>
     private PendingEvents? Watch(string root, out string? trouble)
     {
@@ -1202,7 +1202,7 @@ public sealed class FileIndexService : IDisposable
         }
     }
 
-    // ── Internals (call under the appropriate lock) ──
+    // -- Internals (call under the appropriate lock) --
 
     private static string NormalizeDir(string path) =>
         Path.TrimEndingDirectorySeparator(path);
@@ -1365,7 +1365,7 @@ public sealed class FileIndexService : IDisposable
 
     /// <summary>Rebuild the node list without tombstones, remapping
     /// every index. Worth its O(n) only when a whole root was removed
-    /// — a drive's worth of dead weight, not a session's trickle.
+    /// - a drive's worth of dead weight, not a session's trickle.
     /// Survivor invariants: a survivor's parent survives (subtrees die
     /// whole), and survivors' child lists only reference survivors
     /// (removal unlinks from the parent).</summary>

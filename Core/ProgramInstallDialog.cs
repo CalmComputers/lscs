@@ -9,7 +9,7 @@ namespace Lightspeed.Core;
 /// here, not to a program) and from Settings' "Install a program".
 /// The outcome is spoken: installed and running, updated, deferred
 /// until the program is closed, or why it did not load. A package
-/// that fails verification never gets a dialog — the refusal is
+/// that fails verification never gets a dialog - the refusal is
 /// announced with its reason, and nothing is extracted.
 /// </summary>
 public static class ProgramInstallDialog
@@ -50,7 +50,7 @@ public static class ProgramInstallDialog
 
     /// <summary>The lines: name and version first, then what it is,
     /// who built it, its key, how many files and how big, and whether
-    /// it is an update — the facts a user weighs before saying yes.</summary>
+    /// it is an update - the facts a user weighs before saying yes.</summary>
     private static IReadOnlyList<string> Describe(ProgramManifest manifest, ProgramReport programs)
     {
         var lines = new List<string> { $"{manifest.Name} {manifest.Version}" };

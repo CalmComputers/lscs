@@ -2,7 +2,7 @@
 
   <!-- Imported by every program that ships as an assembly rather than
        inside the executable. The csproj sets ProgramKey (the stable
-       identity — lowercase, never changes once shipped), Version,
+       identity - lowercase, never changes once shipped), Version,
        ProgramDisplayName, and Description; everything below follows.
 
        Three things happen:
@@ -11,7 +11,7 @@
           <key>\<version>\, which a Debug shell scans first, so
           `dotnet build` then `dotnet run` is the whole dev loop.
        3. Publish zips the publish directory into
-          <repo>\artifacts\<key>-<version>.lsi — the package the
+          <repo>\artifacts\<key>-<version>.lsi - the package the
           installer takes. `dotnet publish Lightspeed` publishes every
           program this way after itself.
 
@@ -79,7 +79,7 @@
 
   <!-- Packing is signing: Tools/Pack hashes the publish directory into
        the manifest, signs it with the machine's key in Windows key
-       storage, and writes the .lsi. No key, no package — a Release
+       storage, and writes the .lsi. No key, no package - a Release
        shell would refuse an unsigned one anyway. -->
   <PropertyGroup>
     <PackProject>$(LightspeedRoot)Tools\Pack\Pack.csproj</PackProject>

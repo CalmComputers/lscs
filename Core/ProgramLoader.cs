@@ -3,7 +3,7 @@ using System.Runtime.Loader;
 
 namespace Lightspeed.Core;
 
-/// <summary>One program that did not load, and why — in the words the
+/// <summary>One program that did not load, and why - in the words the
 /// refusal dialog and the Programs page speak.</summary>
 public sealed record ProgramRefusal(string Key, string? Version, string Reason)
 {
@@ -120,9 +120,9 @@ public sealed class LoadedProgram
 
 /// <summary>
 /// The collectible context one program assembly loads into. Resolution
-/// has one rule: anything the shell shares — <c>Lightspeed.Core</c>,
+/// has one rule: anything the shell shares - <c>Lightspeed.Core</c>,
 /// <c>Lightspeed.Files</c>, <c>Srui</c>, <c>Srui.Audio</c>, and every
-/// framework assembly — resolves in the default context, whatever the
+/// framework assembly - resolves in the default context, whatever the
 /// program's folder holds, because a second copy of Core would mean a
 /// second <c>ProgramDefinition</c> type the shell does not accept.
 /// Everything else resolves from the program's own folder through its
@@ -171,8 +171,8 @@ internal sealed class ProgramLoadContext : AssemblyLoadContext
 /// entry built and asked for definitions, and every way that can go
 /// wrong turned into a <see cref="ProgramRefusal"/> for that one
 /// program while the shell carries on. Definitions are also checked
-/// against each other here — a settings key or a name a built-in or an
-/// earlier program already owns refuses the later one — so the
+/// against each other here - a settings key or a name a built-in or an
+/// earlier program already owns refuses the later one - so the
 /// <see cref="Shell"/> constructor's throw stays a backstop for
 /// programmer error rather than something a stale install can reach.
 /// </summary>
@@ -221,8 +221,8 @@ public sealed class ProgramLoader : IProgramReloader
     }
 
     /// <summary>Scan every root and load what each holds: per key, the
-    /// highest version that loads — a refused update falls back to the
-    /// version below it, with the refusal still reported — and the
+    /// highest version that loads - a refused update falls back to the
+    /// version below it, with the refusal still reported - and the
     /// first root to claim a key wins. A signed root is verified
     /// against the services' trust; the developer layout is not. What
     /// loaded is returned and its definitions are in
@@ -255,7 +255,7 @@ public sealed class ProgramLoader : IProgramReloader
     /// <summary>What a sweep of a root must leave standing: for each
     /// loaded program, the install it runs from, the one below it (the
     /// rollback: an older version, or an older generation of the same
-    /// one), and anything above it — a newer version that refused to
+    /// one), and anything above it - a newer version that refused to
     /// load is not stale, it is waiting for the shell that can load it,
     /// and deleting it would make the user install it again.</summary>
     public IEnumerable<string> DirectoriesToKeep(string root, IEnumerable<LoadedProgram> loaded)
@@ -386,7 +386,7 @@ public sealed class ProgramLoader : IProgramReloader
         return definitions;
     }
 
-    // ── Reload ──
+    // -- Reload --
 
     /// <summary>Apply the newest installed version of a program at run
     /// time. The order is what keeps the shell safe: the new version
@@ -396,9 +396,9 @@ public sealed class ProgramLoader : IProgramReloader
     /// instance closes; only then is the old generation unregistered
     /// and unloaded, the new one registered, and each instance
     /// respawned with its resume argument, the one the user was in
-    /// announced as a switch. State crosses as data — settings
+    /// announced as a switch. State crosses as data - settings
     /// documents are flushed and evicted on the way out and reloaded
-    /// by the new generation, arguments are strings — which is why a
+    /// by the new generation, arguments are strings - which is why a
     /// different assembly can pick it up.</summary>
     public ReloadResult Reload(string key)
     {
@@ -414,7 +414,7 @@ public sealed class ProgramLoader : IProgramReloader
             string.Equals(p.Installed.Key, key, StringComparison.OrdinalIgnoreCase));
         var newest = candidates[0];
         var name = newest.Manifest.Name;
-        // Anything ranked above the loaded install is an update — a
+        // Anything ranked above the loaded install is an update - a
         // newer version, or a later generation of the same one, which
         // is what a dev build reinstalled without a bump lands as; the
         // same bits again landed nothing, so the newest is the loaded

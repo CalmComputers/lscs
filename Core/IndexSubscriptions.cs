@@ -25,8 +25,8 @@ public enum SubscriptionChange
 
 /// <summary>
 /// The user's indexed-folder list: the persisted intent behind the
-/// index's full roots. The list is declarative — every entry means
-/// "keep this indexed" — while the index only ever walks the
+/// index's full roots. The list is declarative - every entry means
+/// "keep this indexed" - while the index only ever walks the
 /// coverage-maximal members; a narrower entry rides along inside a
 /// broader one and steps back up to a root of its own if the broad one
 /// is removed. An interactively added folder that fails triage is
@@ -51,13 +51,13 @@ public sealed class IndexSubscriptions
 
     /// <summary>The current list, as a copy. There is no change event:
     /// the folders page polls this from its own ticker (the shell's
-    /// services expose state, not subscriptions — see the project
+    /// services expose state, not subscriptions - see the project
     /// guide, section 4.7).</summary>
     public IReadOnlyList<string> Folders => _document.Folders.ToList();
 
     /// <summary>Queue the startup walks: the coverage-maximal folders
     /// index (and announce) in list order; entries inside them are
-    /// records only. Failures stay listed — see the class note.</summary>
+    /// records only. Failures stay listed - see the class note.</summary>
     public void Startup()
     {
         foreach (var folder in _document.Folders)
@@ -131,7 +131,7 @@ public sealed class IndexSubscriptions
         }
     }
 
-    /// <summary>Strictly inside — a folder does not cover itself.</summary>
+    /// <summary>Strictly inside - a folder does not cover itself.</summary>
     private static bool IsInside(string path, string root)
     {
         var prefix = root.EndsWith(Path.DirectorySeparatorChar)

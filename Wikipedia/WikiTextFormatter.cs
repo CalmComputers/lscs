@@ -5,7 +5,7 @@ namespace Lightspeed.Wikipedia;
 
 /// <summary>Reshapes a plain-text extract for line-by-line reading:
 /// blank lines go away, and MediaWiki's "== Heading ==" markers become
-/// hierarchical numbers ("2 History", "2.1 Antiquity") — searchable
+/// hierarchical numbers ("2 History", "2.1 Antiquity") - searchable
 /// and speakable, where a run of equals signs is neither.</summary>
 internal static partial class WikiTextFormatter
 {

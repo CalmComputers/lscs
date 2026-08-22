@@ -7,12 +7,12 @@ using Srui;
 namespace Lightspeed.Settings;
 
 /// <summary>
-/// Settings — one searchable list over every program's declared
+/// Settings - one searchable list over every program's declared
 /// configuration (see <see cref="Capability.DeclaresSettings"/>), the
 /// way an editor's unified settings page works: type to filter across
 /// names, descriptions, and keywords, activate to edit. Editors open
 /// as dialogs, so Escape always walks back out. Toggles flip in place.
-/// The indexing log rides along as a page item — not a setting, but
+/// The indexing log rides along as a page item - not a setting, but
 /// findable the same way.
 /// </summary>
 public sealed class SettingsEntry : IProgramEntry
@@ -30,9 +30,9 @@ public sealed class SettingsEntry : IProgramEntry
 public static class SettingsProgram
 {
     /// <summary>Settings declares no document of its own: every entry
-    /// on its screen edits someone else's — the index's folder list,
+    /// on its screen edits someone else's - the index's folder list,
     /// the shell's audio and speech settings, other programs'
-    /// declarations — which is the whole job. Its own descriptors
+    /// declarations - which is the whole job. Its own descriptors
     /// cover the shell-owned documents no program declares.</summary>
     public static ProgramDefinition Create(
         IndexSubscriptions subscriptions, IndexLog log, ProgramReport? programs = null,
@@ -68,7 +68,7 @@ public static class SettingsProgram
 
     /// <summary>The indexed-folder list: what filesystem search
     /// covers. Add queues a walk (its outcome speaks through the
-    /// index's announcements); Remove honors coverage — an entry
+    /// index's announcements); Remove honors coverage - an entry
     /// inside a broader one is list-only either way. Pump reaps
     /// refused adds while the editor is open to see it happen.</summary>
     private static SettingDescriptor IndexedFolders(IndexSubscriptions subscriptions) =>
@@ -117,8 +117,8 @@ public static class SettingsProgram
     private static readonly uint[] Periods = { 8, 16, 32, 64, 128, 256, 512, 1024 };
 
     /// <summary>The shared device's buffer size. The audio service
-    /// applies it live — the device rebuilds in place with every open
-    /// sound surviving — and persists it in the shell's audio
+    /// applies it live - the device rebuilds in place with every open
+    /// sound surviving - and persists it in the shell's audio
     /// document; Settings only names the offered sizes. Options render
     /// at editor open, because the millisecond labels need the live
     /// sample rate and the listing must not touch the device.</summary>
@@ -196,7 +196,7 @@ public static class SettingsProgram
     }
 
     /// <summary>The screen's list: a filter list whose Enter opens the
-    /// selection — the same claim <c>SearchList</c> makes, which the
+    /// selection - the same claim <c>SearchList</c> makes, which the
     /// base deliberately does not.</summary>
     private sealed class SettingsList : FilterListBox<ScreenItem>
     {
@@ -224,7 +224,7 @@ public static class SettingsProgram
         var shell = context.Shell;
 
         // The descriptors are delegates into their programs, so the
-        // screen is rebuilt from the registry whenever it changes —
+        // screen is rebuilt from the registry whenever it changes -
         // a reloaded program's old descriptors must not be kept.
         List<ScreenItem> Items()
         {
@@ -266,7 +266,7 @@ public static class SettingsProgram
 
     /// <summary>The Programs page: every program the shell runs, with
     /// its version and where it came from, then every refusal with its
-    /// reason — the on-demand reading of the launch dialog (section
+    /// reason - the on-demand reading of the launch dialog (section
     /// 4.5). Read live, so a page opened after a drop is current.</summary>
     private static void PushPrograms(SruiApp app, ProgramReport programs)
     {
@@ -476,7 +476,7 @@ public static class SettingsProgram
         return documents.Length > 0 && Directory.Exists(documents) ? documents : @"C:\";
     }
 
-    /// <summary>The indexing log, newest first — a read-only snapshot
+    /// <summary>The indexing log, newest first - a read-only snapshot
     /// of the log file at open.</summary>
     private static void PushLog(SruiApp app, IndexLog log)
     {

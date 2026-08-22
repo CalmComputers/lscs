@@ -1,7 +1,7 @@
 namespace Lightspeed.Files;
 
 /// <summary>The file clipboard: which paths are staged and whether the
-/// paste moves them. One per process (<see cref="Shared"/>) — copying
+/// paste moves them. One per process (<see cref="Shared"/>) - copying
 /// in one pane and pasting in another is the whole point. Not yet
 /// bridged to the OS clipboard.</summary>
 public sealed class FileClipboard

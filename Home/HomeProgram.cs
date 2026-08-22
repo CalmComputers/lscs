@@ -7,10 +7,10 @@ using Srui;
 namespace Lightspeed.Home;
 
 /// <summary>
-/// Home — the shell root: the launcher and task switcher. It is never
+/// Home - the shell root: the launcher and task switcher. It is never
 /// listed (it is where listing happens) and never closes. The search
 /// hub fronts everything (programs, recent and frequent paths, taught
-/// picks — the filesystem when the index arrives); picking a result
+/// picks - the filesystem when the index arrives); picking a result
 /// teaches the query so the same ask surfaces it first next time. The
 /// programs and tasks lists behind it are the browsable fallbacks.
 /// </summary>
@@ -106,14 +106,14 @@ public static class HomeProgram
             shell.Learned.Learn(hub.Filter, result);
             Dispatch(shell, result.Action);
         };
-        // The hub resets when focus truly leaves Home — an in-shell
+        // The hub resets when focus truly leaves Home - an in-shell
         // switch backgrounds it, an external launch takes the OS
-        // window's focus — so a successful activation (Enter, or a
+        // window's focus - so a successful activation (Enter, or a
         // pick in the Open With chooser) comes back to a blank box,
         // while one that opened nothing (an activation that failed, a
         // canceled chooser) keeps the query for correction.
         app.FocusLost = hub.Reset;
-        // Shift+Enter offers Open With — but only for path-backed
+        // Shift+Enter offers Open With - but only for path-backed
         // results (folders included, so folder-capable programs are
         // listed). A program has no such menu, and an unavailable pick
         // has no target; both say so rather than doing nothing.
@@ -137,7 +137,7 @@ public static class HomeProgram
             app, "Programs", Array.Empty<ProgramItem>(), activateItems: true);
         // Polled like the task list: the registry changes when a
         // program is dropped, and a list still naming it would keep
-        // its definition — and so its assembly — alive.
+        // its definition - and so its assembly - alive.
         IReadOnlyList<ProgramItem> ProgramItems() => shell.Definitions
             .Where(definition => definition.UserVisible)
             .Select(definition => new ProgramItem(definition))
@@ -167,7 +167,7 @@ public static class HomeProgram
         };
 
         // Names render live through IListItem.Text, so only membership
-        // changes need a refresh — read off the host's version rather
+        // changes need a refresh - read off the host's version rather
         // than subscribed to: the host outlives every instance, and a
         // handler left in it would keep this one alive (section 4.7).
         // Polled on the pulse below for closes that happen while Home

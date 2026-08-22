@@ -4,13 +4,13 @@ using Srui;
 namespace Lightspeed.Core;
 
 /// <summary>The search-provider ladder, highest first. A provider's
-/// precedence decides its place in the session's provider order —
+/// precedence decides its place in the session's provider order -
 /// which is dedup precedence: the first provider to claim a result
 /// key owns it. Contributed providers may pick any value; these are
 /// the built-ins' rungs.</summary>
 public static class SearchPrecedence
 {
-    /// <summary>Taught picks — a learned choice outranks everything.</summary>
+    /// <summary>Taught picks - a learned choice outranks everything.</summary>
     public const int Learned = 100;
 
     /// <summary>The program registry.</summary>
@@ -28,7 +28,7 @@ public static class SearchPrecedence
 /// rest of Lightspeed discovers programs: the router asks who can open
 /// an extension or a folder, and future capability kinds (contributing
 /// search providers, handling media, answering global commands) slot in
-/// as new derived records — programs may define their own. A program's
+/// as new derived records - programs may define their own. A program's
 /// capabilities are data, fixed at registration.
 /// </summary>
 public abstract record Capability
@@ -61,14 +61,14 @@ public abstract record Capability
         int Precedence = SearchPrecedence.Contributed) : Capability;
 
     /// <summary>I contribute a streaming provider to the launcher's
-    /// search — for sources that answer on their own time (network,
+    /// search - for sources that answer on their own time (network,
     /// slow stores). Batches merge through the session's keyed pool
     /// like any other streamed results.</summary>
     public sealed record ContributesStreamingSearch(
         Func<Shell, IStreamingSearchProvider> Factory) : Capability;
 
     /// <summary>I have user-facing configuration, declared as
-    /// descriptors for the Settings screen to list, search, and edit —
+    /// descriptors for the Settings screen to list, search, and edit -
     /// with no instance of me running. The factory runs when the
     /// screen builds; it takes the shell because applying a setting
     /// may reach shell state (the audio page resizes the shared
@@ -81,7 +81,7 @@ public abstract record Capability
     /// <paramref name="Tick"/> once per host loop iteration, whether
     /// or not any instance of me is running, and passes itself so the
     /// work reaches every service without the program holding the
-    /// shell. Program-level, not instance-level — an instance that
+    /// shell. Program-level, not instance-level - an instance that
     /// wants a pulse starts its own app ticker. Throttling is the
     /// program's own (compare against <c>Environment.TickCount64</c>);
     /// the call itself must be cheap. A tick that throws is announced
@@ -93,7 +93,7 @@ public abstract record Capability
 /// A program's registration: identity, launcher visibility, lifecycle
 /// flags, declared capabilities, and the factory that builds its widget
 /// tree into a freshly hosted app. One definition, any number of
-/// running instances — unless <see cref="SingleInstance"/>, in which
+/// running instances - unless <see cref="SingleInstance"/>, in which
 /// case a second spawn activates the existing instance and delivers the
 /// launch argument to its mailbox instead.
 /// </summary>
@@ -102,7 +102,7 @@ public sealed class ProgramDefinition
     public required string Name { get; init; }
 
     /// <summary>A short elaboration for programs whose name alone
-    /// does not say what they do — the launcher's programs list shows
+    /// does not say what they do - the launcher's programs list shows
     /// "Name (tagline)", and the search hub matches queries against it
     /// (typing "wikipedia" finds Wick). Null for self-evident names.</summary>
     public string? Tagline { get; init; }
@@ -153,7 +153,7 @@ public sealed class ProgramDefinition
 
 /// <summary>What a program factory receives: its hosted app, the shell
 /// (services, other programs, spawning and opening), and the launch
-/// argument, if any — a path for file-opening spawns, or whatever a
+/// argument, if any - a path for file-opening spawns, or whatever a
 /// program-specific action carried (a playlist name). Arguments sent to
 /// an already-running single instance arrive through
 /// <see cref="HostedApp.MessageReceived"/> instead.</summary>
@@ -163,7 +163,7 @@ public sealed class ProgramContext
     public required ProgramDefinition Definition { get; init; }
     public required HostedApp Hosted { get; init; }
 
-    /// <summary>The launch argument — a path for file-opening spawns,
+    /// <summary>The launch argument - a path for file-opening spawns,
     /// or whatever a program-specific action carried (a playlist name,
     /// a page reference). Always a string: it may have come from
     /// another assembly, or from a previous generation of this one
@@ -173,7 +173,7 @@ public sealed class ProgramContext
 
     /// <summary>How this instance comes back after its program is
     /// reloaded: the argument a fresh spawn should receive to restore
-    /// it — a document path, a playlist id, a page reference, in the
+    /// it - a document path, a playlist id, a page reference, in the
     /// same format <see cref="Argument"/> accepts. Return null to say
     /// the instance cannot be restored without loss (unsaved work);
     /// the reload then waits until the program's last instance has
@@ -185,9 +185,9 @@ public sealed class ProgramContext
 
     /// <summary>The program's settings document, under its declared
     /// <see cref="ProgramDefinition.SettingsKey"/>. Loaded on first
-    /// ask, shared across instances. Mutate it freely — the shell
+    /// ask, shared across instances. Mutate it freely - the shell
     /// flushes changed documents automatically; there is nothing to
-    /// call after a change. Throws when the program declared no key —
+    /// call after a change. Throws when the program declared no key -
     /// declare one rather than inventing a name at the call
     /// site.</summary>
     public T Settings<T>(JsonTypeInfo<T> type) where T : class, new() =>
@@ -206,7 +206,7 @@ public sealed class ProgramContext
     /// <summary>A live sound on this program's bus, from the shell's
     /// audio service. Dispose it when the instance closes; the shell
     /// reclaims whatever is left when the program's last instance
-    /// goes. Programs do not name themselves to the service — the
+    /// goes. Programs do not name themselves to the service - the
     /// owner is the definition, so the key the shell releases and the
     /// key the program opened under cannot drift apart.</summary>
     public IAudioChannel OpenAudioChannel() => Shell.Audio.OpenChannel(Definition.Name);
@@ -219,7 +219,7 @@ public sealed class ProgramContext
         Shell.Audio.PlayOneShot(Definition.Name, path, pitch, volume);
 
     /// <summary>Consulted before the shell closes the instance. Return
-    /// true to allow the close; return false after taking over — an
+    /// true to allow the close; return false after taking over - an
     /// editor with unsaved changes pushes its save/discard/cancel
     /// dialog here and closes itself from the dialog's choices.</summary>
     public Func<bool>? CloseGuard { get; set; }

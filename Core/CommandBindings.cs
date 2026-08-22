@@ -6,8 +6,8 @@ namespace Lightspeed.Core;
 /// <summary>
 /// User key bindings over the commands' code defaults, keyed by
 /// command identity (scope, owner, name). An override is the whole
-/// combo list — several combos multibind, an empty list is an
-/// explicit unbinding — and removing the override restores the code
+/// combo list - several combos multibind, an empty list is an
+/// explicit unbinding - and removing the override restores the code
 /// default. Overrides apply as commands are added to any attached
 /// CommandSet and re-apply to every live set when a binding changes,
 /// so a rebind lands in all running instances at once. Persists
@@ -100,7 +100,7 @@ public sealed class CommandBindings
     }
 }
 
-/// <summary>The persisted shape of the overrides — the whole combo
+/// <summary>The persisted shape of the overrides - the whole combo
 /// list per command identity; an empty list is an explicit unbinding.</summary>
 public sealed class BindingSettings
 {

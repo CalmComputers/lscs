@@ -5,9 +5,9 @@ namespace Lightspeed.Core;
 
 /// <summary>The shared speech reader's verbosity, as a settings
 /// document. Shell state rather than a program's: there is one speech
-/// stream for the whole window, so the switches that trim it — widget
+/// stream for the whole window, so the switches that trim it - widget
 /// roles ("button", "list"), shortcut suffixes ("alt h"), and the
-/// extras (descriptions, "with help") — are the shell's, applied to the
+/// extras (descriptions, "with help") - are the shell's, applied to the
 /// host's reader at startup and edited from Settings. A program that
 /// wants quieter widgets asks the user to turn these down, not its own
 /// copy of them.</summary>

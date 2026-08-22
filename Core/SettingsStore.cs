@@ -31,7 +31,7 @@ public sealed class SettingsStore
         Environment.GetFolderPath(Environment.SpecialFolder.ApplicationData),
         "Lightspeed"));
 
-    /// <summary>Where the store keeps its files — for siblings like
+    /// <summary>Where the store keeps its files - for siblings like
     /// the indexing log that live beside the settings.</summary>
     public string DirectoryPath => _directory;
 
@@ -90,7 +90,7 @@ public sealed class SettingsStore
         return SaveSerialized(name, json);
     }
 
-    /// <summary>Writes already-serialized settings — the disk half of
+    /// <summary>Writes already-serialized settings - the disk half of
     /// <see cref="Save{T}"/>, for callers that serialize themselves
     /// (the service's change detection).</summary>
     internal bool SaveSerialized(string name, string json)
@@ -128,11 +128,11 @@ public sealed class SettingsStore
 
 /// <summary>
 /// The shared settings layer every app reads and writes: each named
-/// document is loaded once and cached, so all consumers — every
-/// instance of every program — hold the same object and see each
+/// document is loaded once and cached, so all consumers - every
+/// instance of every program - hold the same object and see each
 /// other's changes. Persistence is write-behind: nobody saves, they
-/// just mutate the shared document, and <see cref="Flush"/> — driven
-/// by the shell periodically, on focus loss, and at exit — compares
+/// just mutate the shared document, and <see cref="Flush"/> - driven
+/// by the shell periodically, on focus loss, and at exit - compares
 /// each document against its last-written form and persists the ones
 /// that changed. Everything here runs on the one app thread, like the
 /// rest of the shell.
@@ -157,7 +157,7 @@ public sealed class SettingsService
         /// null forces the next flush to write.</summary>
         public string? LastSaved { get; set; }
 
-        /// <summary>The serialized form of the last failed write —
+        /// <summary>The serialized form of the last failed write -
         /// retried only when the document changes again, so a bad
         /// disk warns once per state instead of every flush.</summary>
         public string? LastAttempted { get; set; }
@@ -180,7 +180,7 @@ public sealed class SettingsService
     private readonly List<string> _backlog = new();
 
     /// <summary>Raised with a human-readable message when a load,
-    /// serialization, or write goes wrong — the store's warnings plus
+    /// serialization, or write goes wrong - the store's warnings plus
     /// this layer's own. Nothing here ever throws for I/O or data
     /// problems. Subscribing replays anything raised beforehand.</summary>
     internal event Action<string> Warning
@@ -212,7 +212,7 @@ public sealed class SettingsService
     }
 
     /// <summary>The shared document, loaded on first ask. Mutate it
-    /// freely — in place, collections included — and the next flush
+    /// freely - in place, collections included - and the next flush
     /// persists it; there is nothing to call after a change.</summary>
     public T Get<T>(string name, JsonTypeInfo<T> type) where T : class, new()
     {
@@ -223,7 +223,7 @@ public sealed class SettingsService
         return loaded;
     }
 
-    /// <summary>Replace the shared document — seeding, or snapshot
+    /// <summary>Replace the shared document - seeding, or snapshot
     /// producers like the shell's recency conversion. Everyone holding
     /// the old object keeps it; prefer mutating the shared document in
     /// place. The next flush persists it if it differs from disk.</summary>
@@ -235,7 +235,7 @@ public sealed class SettingsService
             _documents[name] = new Entry(value, type, lastSaved: null);
     }
 
-    /// <summary>Whether a document is in the cache — loaded by someone
+    /// <summary>Whether a document is in the cache - loaded by someone
     /// and not evicted since.</summary>
     public bool IsCached(string name) => _documents.ContainsKey(name);
 

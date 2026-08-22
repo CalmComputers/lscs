@@ -5,7 +5,7 @@ namespace Lightspeed.Files;
 /// <summary>The index-backed streaming search source: scan the name
 /// index on the worker, rank the raw hits (match quality plus a
 /// shallow-path preference), and hand the session one trimmed batch.
-/// Queries under two characters return nothing — one letter matches
+/// Queries under two characters return nothing - one letter matches
 /// half the disk.</summary>
 public sealed class FilesystemSearchProvider : IStreamingSearchProvider
 {
@@ -17,7 +17,7 @@ public sealed class FilesystemSearchProvider : IStreamingSearchProvider
     private readonly string? _underDirectory;
 
     /// <summary>Unscoped, the whole index; with
-    /// <paramref name="underDirectory"/>, only that folder's subtree —
+    /// <paramref name="underDirectory"/>, only that folder's subtree -
     /// the in-folder search overlay's form.</summary>
     public FilesystemSearchProvider(FileIndexService index, string? underDirectory = null)
     {

@@ -11,9 +11,9 @@ namespace Lightspeed.Tests;
 /// <summary>
 /// Reload: a program is updated, its instances restart, and they come
 /// back with their state. The shell half (capture, restore, register)
-/// is tested on compiled-in dummies; the whole path — new assembly in,
+/// is tested on compiled-in dummies; the whole path - new assembly in,
 /// old assembly out, instances respawned, deferral until the last
-/// instance closes — on the real Wikipedia and Editor assemblies
+/// instance closes - on the real Wikipedia and Editor assemblies
 /// copied into a temp layout.
 /// </summary>
 public sealed class ReloadTests : IDisposable
@@ -63,7 +63,7 @@ public sealed class ReloadTests : IDisposable
     private static string WikipediaAssembly => typeof(WikipediaEntry).Assembly.Location;
     private static string EditorAssembly => typeof(EditorEntry).Assembly.Location;
 
-    // ── The shell half ──
+    // -- The shell half --
 
     /// <summary>A program whose instances resume as their argument
     /// with a mark appended, or decline when the argument says so.</summary>
@@ -188,7 +188,7 @@ public sealed class ReloadTests : IDisposable
         Assert.Throws<ArgumentException>(() => ui.Shell.Register(Plain("Late")));
     }
 
-    // ── The whole path ──
+    // -- The whole path --
 
     private (ShellTestUi Ui, ProgramLoader Loader) Open(params ProgramDefinition[] builtIn)
     {
@@ -253,7 +253,7 @@ public sealed class ReloadTests : IDisposable
     /// same version, different bits, and the program must answer with
     /// the new bits. Two emitted assemblies that differ only by a tag,
     /// because two contexts loading the same file would each have an
-    /// <c>Assembly</c> of their own and prove nothing — the runtime
+    /// <c>Assembly</c> of their own and prove nothing - the runtime
     /// hands a second load from a path it already holds the old image,
     /// which is what the next generation's directory exists to
     /// avoid.</summary>

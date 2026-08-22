@@ -49,7 +49,7 @@ var definitions = builtIn.SelectMany(entry => entry.Programs(services)).ToList()
 
 // Installed programs: every root in order, first to claim a key wins.
 // A program that fails to load is refused and reported, and the shell
-// starts without it — it must start, reach Home, and be usable with
+// starts without it - it must start, reach Home, and be usable with
 // an empty or damaged programs folder.
 var loader = new ProgramLoader(services);
 loader.AddBuiltIn(definitions);
@@ -75,8 +75,8 @@ shell.PackageOpened = (hosted, path) => ProgramInstallDialog.Push(
     hosted.App, path, services.ProgramsRoot, services.Trust, services.Programs);
 
 // Index announcements should be heard wherever the user is. Home is
-// the one program whose failure is not survivable — there would be no
-// shell root to fall back to and nowhere to say so — so it is the one
+// the one program whose failure is not survivable - there would be no
+// shell root to fall back to and nowhere to say so - so it is the one
 // spawn that refuses to carry on.
 if (shell.Spawn("Home") is not { } home)
     throw new InvalidOperationException("Home failed to start; there is no shell without it.");
@@ -90,8 +90,8 @@ if (services.Programs.Refused.Count > 0)
 
 host.Run();
 // The guarded quit already flushed while the apps were alive. This
-// catches the paths that bypass it — a killed window, a host that
-// stops for its own reasons — where a silent failure is the best
+// catches the paths that bypass it - a killed window, a host that
+// stops for its own reasons - where a silent failure is the best
 // available outcome because there is no longer anywhere to speak.
 shell.SaveState();
 

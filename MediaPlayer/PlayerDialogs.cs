@@ -90,7 +90,7 @@ internal sealed partial class PlayerInstance
         dialog.AnnounceOpened();
     }
 
-    // ── The effect editor ──
+    // -- The effect editor --
 
     private static readonly string[] TypeNames =
     {
@@ -108,7 +108,7 @@ internal sealed partial class PlayerInstance
     };
 
     /// <summary>A button whose label follows state (the IR picker
-    /// shows the chosen file), renamed silently — the pick's own
+    /// shows the chosen file), renamed silently - the pick's own
     /// announcement does the speaking.</summary>
     private sealed class RelabelButton : Button
     {
@@ -128,7 +128,7 @@ internal sealed partial class PlayerInstance
 
     /// <summary>Every parameter any kind can carry gets a field,
     /// seeded once; type swaps hide and show fields but keep their
-    /// values (Lowpass→LowShelf→Lowpass restores the user's slope) —
+    /// values (Lowpass→LowShelf→Lowpass restores the user's slope) -
     /// except swapping into Disperser, whose ranges are so unlike the
     /// filters that its sweet-spot defaults reseed. Every change
     /// applies to the live chain and persists.</summary>
@@ -184,7 +184,7 @@ internal sealed partial class PlayerInstance
         var midQ = Seeded("Mid Q", N(def.MidQ));
 
         // Alt+letter jumps straight to a parameter. Letters recur
-        // across kinds that never show their fields together — a
+        // across kinds that never show their fields together - a
         // hidden widget's shortcuts are inert, so only the visible
         // claimant fires.
         void Jump(Widget widget, char letter) =>

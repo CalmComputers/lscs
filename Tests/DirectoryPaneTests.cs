@@ -123,7 +123,7 @@ public sealed class DirectoryPaneTests : IDisposable
         ui.Drain();
 
         ui.Input(InputKind.Activate);
-        Assert.Null(activated); // not yet — drain-time
+        Assert.Null(activated); // not yet - drain-time
         ui.Drain();
         Assert.Equal(Path.Combine(_root, "apple.txt"), activated);
     }
@@ -134,7 +134,7 @@ public sealed class DirectoryPaneTests : IDisposable
         using var fixture = new DisposableTuple(Open());
         var (ui, pane) = fixture.Value;
 
-        // Type toward docs, enter it, and type again at once — the new
+        // Type toward docs, enter it, and type again at once - the new
         // keystroke must start a fresh prefix search, not extend "do"
         // within the 400 ms typeahead window (host time is frozen here,
         // so without the reset the old buffer always lingers).

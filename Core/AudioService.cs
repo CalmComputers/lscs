@@ -6,7 +6,7 @@ namespace Lightspeed.Core;
 /// <summary>
 /// One live sound: load a file, transport it, seek it, and hang an
 /// ordered effect chain on it. Opened from <see cref="IAudioService"/>
-/// and owned by it — the native objects behind the handle belong to
+/// and owned by it - the native objects behind the handle belong to
 /// the shell, so the device callback never runs against a program.
 /// Disposing the channel releases them.
 /// </summary>
@@ -23,12 +23,12 @@ public interface IAudioChannel : IDisposable
     /// loaded file. Reads 0 and ignores writes while unloaded.</summary>
     ulong PositionMs { get; set; }
 
-    /// <summary>0 to 1, remembered across loads — so it may be set
+    /// <summary>0 to 1, remembered across loads - so it may be set
     /// before anything is loaded, and a load does not reset it.</summary>
     float Volume { get; set; }
 
     /// <summary>Playback rate, 1 for natural; remembered across loads
-    /// like the volume. Pitch and tempo together — a cheap resample,
+    /// like the volume. Pitch and tempo together - a cheap resample,
     /// which is what game earcons and music wind-downs want.</summary>
     float Pitch { get; set; }
 
@@ -47,7 +47,7 @@ public interface IAudioChannel : IDisposable
     /// <summary>Load a file: streamed for the formats the engine
     /// decodes itself, through Media Foundation for the rest. With
     /// <paramref name="preload"/>, a native-format file is decoded
-    /// whole into memory instead — for short sounds that must start
+    /// whole into memory instead - for short sounds that must start
     /// the instant they are asked for (earcons), where a stream's
     /// first read is latency. Throws <see cref="AudioException"/>
     /// when the file will not open.</summary>
@@ -57,8 +57,8 @@ public interface IAudioChannel : IDisposable
     void Pause();
     void Stop();
 
-    /// <summary>Replace the effect chain — ordered, kinds repeatable,
-    /// empty for none — remembered across loads like the volume. The
+    /// <summary>Replace the effect chain - ordered, kinds repeatable,
+    /// empty for none - remembered across loads like the volume. The
     /// chain is data (<see cref="SoundEffect"/> is a record hierarchy
     /// with no delegates), which is what keeps program code off the
     /// audio thread.</summary>
@@ -67,7 +67,7 @@ public interface IAudioChannel : IDisposable
 
 /// <summary>
 /// The shell's audio: the shared device, one bus per program, and the
-/// live channels. Programs never construct anything from Srui.Audio —
+/// live channels. Programs never construct anything from Srui.Audio -
 /// they ask here, and what they get back is shell-owned, which is what
 /// makes an instance's teardown exact and leaves nothing of a torn-down
 /// program on the audio thread. Nothing in this interface takes a
@@ -100,14 +100,14 @@ public interface IAudioService
     IAudioChannel OpenChannel(string owner);
 
     /// <summary>Play a file once on the named program's bus, on a voice
-    /// the service reaps when it finishes — fire and forget, and many
+    /// the service reaps when it finishes - fire and forget, and many
     /// may overlap, which is what a cascade of the same earcon at
     /// rising pitches is. Nothing comes back to hold. Programs go
     /// through <see cref="ProgramContext.PlayOneShot"/>. Throws
     /// <see cref="AudioException"/> when the file will not open.</summary>
     void PlayOneShot(string owner, string path, float pitch = 1f, float volume = 1f);
 
-    /// <summary>Drop everything the named program holds — its channels
+    /// <summary>Drop everything the named program holds - its channels
     /// and its bus. The shell calls this when a program's last instance
     /// closes, so a channel an instance forgot to dispose is still
     /// reclaimed.</summary>
@@ -175,7 +175,7 @@ public sealed class AudioService : IAudioService
         entry.Bus ??= manager.CreateGroup();
         // A one-shot voice: the manager disposes it when it finishes,
         // and the bus going with the owner takes any still sounding.
-        // Decoded rather than streamed — the engine's decode cache
+        // Decoded rather than streamed - the engine's decode cache
         // makes a repeat of the same file free, and a stream's first
         // read is exactly the latency a one-shot cannot afford.
         var sound = manager.CreateSound(entry.Bus, oneshot: true);
@@ -221,7 +221,7 @@ public sealed class AudioService : IAudioService
 
         /// <summary>The device, the bus, and the sound all come into
         /// being here, on the first thing that actually needs to make
-        /// noise — a program that opens a channel and never loads
+        /// noise - a program that opens a channel and never loads
         /// anything costs nothing.</summary>
         private Sound Sound
         {

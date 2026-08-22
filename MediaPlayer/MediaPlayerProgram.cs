@@ -8,7 +8,7 @@ using Srui.Audio;
 namespace Lightspeed.MediaPlayer;
 
 /// <summary>
-/// Media Player — playlists over one merged timeline. Behavior is
+/// Media Player - playlists over one merged timeline. Behavior is
 /// specified by docs/media-player-spec.md (transcribed from the Rust
 /// implementation); announcement strings there are exact.
 /// </summary>
@@ -23,7 +23,7 @@ public static class MediaPlayerProgram
 {
     public const string ProgramName = "Media Player";
 
-    /// <summary>The settings document — shared with
+    /// <summary>The settings document - shared with
     /// <see cref="PlaylistSearchProvider"/>, which reads it outside a
     /// program context.</summary>
     internal const string SettingsDocument = "media-player";
@@ -61,7 +61,7 @@ internal sealed class StepList : ListBox
 }
 
 /// <summary>Play/Pause button whose name follows playback state
-/// silently — the transport announcements carry the news.</summary>
+/// silently - the transport announcements carry the news.</summary>
 internal sealed class TransportButton : Button
 {
     public TransportButton(IWidgetContainer parent) : base(parent, "Play")
@@ -195,7 +195,7 @@ internal sealed partial class PlayerInstance
         UpdateTaskName();
     }
 
-    // ── Argument loading ──
+    // -- Argument loading --
 
     private void LoadArgument(string? argument)
     {
@@ -231,7 +231,7 @@ internal sealed partial class PlayerInstance
         ApplyRestoredPosition();
     }
 
-    // ── Playlist loading ──
+    // -- Playlist loading --
 
     private void LoadPath(string path)
     {
@@ -387,7 +387,7 @@ internal sealed partial class PlayerInstance
         _entries.Count > 1 && _entries.All(e =>
             string.Equals(e.Path, _entries[0].Path, StringComparison.OrdinalIgnoreCase));
 
-    // ── Audio plumbing ──
+    // -- Audio plumbing --
 
     private IAudioChannel EnsureAudio() => _audio ??= _context.OpenAudioChannel();
 
@@ -447,7 +447,7 @@ internal sealed partial class PlayerInstance
     internal string CurrentTrackName =>
         _currentTrack < _entries.Count ? _entries[_currentTrack].Title : "unknown";
 
-    // ── Transport ──
+    // -- Transport --
 
     internal void TogglePlayPause()
     {
@@ -541,7 +541,7 @@ internal sealed partial class PlayerInstance
         Speak($"{_volume}%");
     }
 
-    // ── The merged timeline ──
+    // -- The merged timeline --
 
     private ulong TotalDurationMs => _entries.Aggregate(0UL, (sum, e) => sum + e.DurationMs);
 
@@ -556,7 +556,7 @@ internal sealed partial class PlayerInstance
         var entryStart = entry?.StartMs ?? 0;
         var entryDuration = entry?.DurationMs ?? 0;
         // At end, the backend's report is unreliable; the entry's known
-        // duration stands in — this is what lets "seek back from the
+        // duration stands in - this is what lets "seek back from the
         // end" compute a sensible target.
         var withinEntry = audio.AtEnd
             ? entryDuration
@@ -658,7 +658,7 @@ internal sealed partial class PlayerInstance
         Speak($"{PlayerFormat.Duration(GlobalPositionMs())} of {PlayerFormat.Duration(TotalDurationMs)}");
     }
 
-    // ── Position persistence ──
+    // -- Position persistence --
 
     internal static readonly string[] FilePositionOptions =
     {
@@ -745,7 +745,7 @@ internal sealed partial class PlayerInstance
         }
     }
 
-    // ── FX ──
+    // -- FX --
 
     internal IReadOnlyList<FxDef> FxChain => _fxChain;
     internal MediaPlayerSettings Settings => _settings;
@@ -768,7 +768,7 @@ internal sealed partial class PlayerInstance
 
     internal void AddEffect()
     {
-        // The transparent default band: 20 Hz, 0 dB — inaudible
+        // The transparent default band: 20 Hz, 0 dB - inaudible
         // whatever Q later does to it.
         var fresh = new FxDef { Kind = FxKind.Band, Frequency = 20, GainDb = 0, Q = 1 };
         _fxChain.Add(fresh);
@@ -848,7 +848,7 @@ internal sealed partial class PlayerInstance
         Speak($"Saved {name}");
     }
 
-    // ── Files ──
+    // -- Files --
 
     internal void AddFiles()
     {
@@ -891,7 +891,7 @@ internal sealed partial class PlayerInstance
         return music.Length > 0 && Directory.Exists(music) ? music : @"C:\";
     }
 
-    // ── UI upkeep ──
+    // -- UI upkeep --
 
     internal void OnTick()
     {
@@ -935,7 +935,7 @@ internal sealed partial class PlayerInstance
     internal void RefreshFxList()
     {
         // Only ask the audio stack when a phonon effect is actually in
-        // the chain — creating the device just to label a list is rude.
+        // the chain - creating the device just to label a list is rude.
         var phonon = !_fxChain.Any(fx => fx.NeedsPhonon) || Shell.Audio.IsHrtfAvailable;
         _fxList.Items = _fxChain
             .Select((_, i) => new FxItem(this, i, phonon))
@@ -963,7 +963,7 @@ internal sealed partial class PlayerInstance
             {
                 // The list engine reads the outgoing selection's line
                 // for its spoken delta after the backing list already
-                // shrank — a slipped index reads as nothing.
+                // shrank - a slipped index reads as nothing.
                 if (Index >= _player._entries.Count)
                     return "";
                 var entry = _player._entries[Index];
@@ -1003,7 +1003,7 @@ internal sealed partial class PlayerInstance
         }
     }
 
-    // ── Commands ──
+    // -- Commands --
 
     private void BuildCommands() => RefreshCommands();
 
@@ -1161,7 +1161,7 @@ internal sealed partial class PlayerInstance
         RefreshFxCommands();
     }
 
-    /// <summary>The chain's commands, on the list itself — visible in
+    /// <summary>The chain's commands, on the list itself - visible in
     /// the palette exactly while it is focused, so no gate messages.</summary>
     private void RefreshFxCommands()
     {

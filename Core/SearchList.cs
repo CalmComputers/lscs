@@ -17,7 +17,7 @@ public sealed class SearchResultItem : IListItem
     public int? FilterScore(string query) => Result.Score;
 }
 
-/// <summary>A filter list over a live SearchSession — the launcher's
+/// <summary>A filter list over a live SearchSession - the launcher's
 /// hub and the in-folder overlay are both this widget. Every filter
 /// change re-queries the session and swaps the items before the
 /// results are reported, so what is spoken is what the engine ranked.
@@ -43,7 +43,7 @@ public class SearchList : FilterListBox<SearchResultItem>
     /// <summary>The session behind the list; the owner disposes it.</summary>
     public SearchSession Session => _session;
 
-    /// <summary>Swap in a session built over fresh providers — what an
+    /// <summary>Swap in a session built over fresh providers - what an
     /// owner does when the program registry changes, since a provider
     /// from a reloaded program's old assembly must not be kept. The
     /// old session is disposed; the current query re-runs on the new
@@ -68,10 +68,10 @@ public class SearchList : FilterListBox<SearchResultItem>
     public bool Searching => _session.Searching;
 
     /// <summary>While async sources still stream, an empty pool is not
-    /// a verdict — stay silent; completion speaks the count.</summary>
+    /// a verdict - stay silent; completion speaks the count.</summary>
     protected override bool ReportEmptyResults => !_session.Searching;
 
-    /// <summary>A search box with nothing typed is "blank" — "no
+    /// <summary>A search box with nothing typed is "blank" - "no
     /// filter" is for lists that happen to be filterable, not for a
     /// widget whose whole point is the query.</summary>
     protected override string StateText =>
@@ -91,7 +91,7 @@ public class SearchList : FilterListBox<SearchResultItem>
     }
 
     /// <summary>Back to browse mode: the empty query's results, filter
-    /// cleared. Silent — the reset runs when the user's attention is
+    /// cleared. Silent - the reset runs when the user's attention is
     /// elsewhere (Home clears its hub once focus leaves it), so
     /// speaking would land over whatever took over.</summary>
     public void Reset()
@@ -142,7 +142,7 @@ public class SearchList : FilterListBox<SearchResultItem>
     /// announcement: the first results landing in an empty pool read
     /// in full ("item, 3 of 20"), a cursor displaced by a resort says
     /// "3 of 20", a grown total alone says "of 20", and the tick that
-    /// finishes streaming appends ", complete" — or says a bare
+    /// finishes streaming appends ", complete" - or says a bare
     /// "complete" when nothing else changed. An empty pool is spoken
     /// ("no results") only once streaming is done. Driven by the
     /// owner's ticker while the session is searching.</summary>

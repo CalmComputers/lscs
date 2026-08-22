@@ -1,8 +1,8 @@
 # Lightspeed
 
 A Windows productivity suite for screen-reader users: a launcher shell
-hosting a set of programs — file browsing, text editing, media playback,
-reference lookup — in one window, under one focus model and one speech
+hosting a set of programs - file browsing, text editing, media playback,
+reference lookup - in one window, under one focus model and one speech
 stream.
 
 It is built on SRUI (`c:\srui`), which provides the accessible widget
@@ -11,36 +11,36 @@ almost entirely product code; the platform layer lives there.
 
 # 1. Layout
 
-- `c:\lscs\Lightspeed` — the entry point. Services, the program
+- `c:\lscs\Lightspeed` - the entry point. Services, the program
   registry, one `MultiAppHost`.
-- `c:\lscs\Core` — the shell and its services: the program contract,
+- `c:\lscs\Core` - the shell and its services: the program contract,
   commands and bindings, the palette, search, settings, audio, file
   routing, and the index with its subscriptions and log.
-- `c:\lscs\Files` — the filesystem UI above the shell: `DirectoryPane`,
+- `c:\lscs\Files` - the filesystem UI above the shell: `DirectoryPane`,
   the file dialogs, Open With, the clipboard, shell interop, and the
   filesystem search provider. A library, not a program.
-- `c:\lscs\Home` — the launcher and task switcher. The shell root.
-- `c:\lscs\Explorer` — the file browser. A thin wrapper over
+- `c:\lscs\Home` - the launcher and task switcher. The shell root.
+- `c:\lscs\Explorer` - the file browser. A thin wrapper over
   `DirectoryPane`.
-- `c:\lscs\Editor` — the text editor.
-- `c:\lscs\MediaPlayer` — audio playback, playlists, the FX rack.
-- `c:\lscs\Wikipedia` — the reference reader ("Wick").
-- `c:\lscs\Settings` — indexed folders, the indexing log, audio.
-- `c:\lscs\Testing` — the test harness as a library: `ShellTestUi`,
+- `c:\lscs\Editor` - the text editor.
+- `c:\lscs\MediaPlayer` - audio playback, playlists, the FX rack.
+- `c:\lscs\Wikipedia` - the reference reader ("Wick").
+- `c:\lscs\Settings` - indexed folders, the indexing log, audio.
+- `c:\lscs\Testing` - the test harness as a library: `ShellTestUi`,
   the recording reader, the fakes, the ephemeral signing key. `Tests`
   uses it, and so does a program in a repository of its own.
-- `c:\lscs\Tests` — the whole suite, xUnit, headless.
-- `c:\lscs\docs` — `indexing.md`, `media-player-spec.md`, and
+- `c:\lscs\Tests` - the whole suite, xUnit, headless.
+- `c:\lscs\docs` - `indexing.md`, `media-player-spec.md`, and
   `fixlist.md`, the working list of known defects.
-- `c:\lscs\build\Program.targets` — imported by every program that
+- `c:\lscs\build\Program.targets` - imported by every program that
   ships as an assembly: writes its manifest, copies a Debug build into
   `c:\lscs\programs-dev\` (gitignored; the Debug shell scans it first),
   and has `Tools\Pack` pack a publish into
   `c:\lscs\artifacts\<key>-<version>.lsi`.
-- `c:\lscs\Tools\Pack` — the packer and signer: `keygen` makes the
+- `c:\lscs\Tools\Pack` - the packer and signer: `keygen` makes the
   signing key, `pack` hashes a publish directory into a signed manifest
   and writes the `.lsi`. See 4.6.
-- `c:\lscs\templates\lightspeed-program` — the `dotnet new` template
+- `c:\lscs\templates\lightspeed-program` - the `dotnet new` template
   for a program. See section 2.
 
 Programs are found by convention, not listed: `Lightspeed.csproj` packs
@@ -52,10 +52,10 @@ one of them. A new program needs no registration beyond its line in
 # 2. Build, Test, Publish
 
 - `dotnet build Lightspeed.slnx`
-- `dotnet test Lightspeed.slnx` — the whole suite, headless, no window
+- `dotnet test Lightspeed.slnx` - the whole suite, headless, no window
   and no native binaries involved. Runs in about two seconds; there is
   no reason not to run it.
-- `dotnet publish Lightspeed` — self-contained, ReadyToRun, win-x64,
+- `dotnet publish Lightspeed` - self-contained, ReadyToRun, win-x64,
   never trimmed. Needs no arguments; see the comment in
   `Lightspeed/Lightspeed.csproj` for why each property is set. It then
   publishes every `ProgramProject` listed there, each of which packs
@@ -76,7 +76,7 @@ one of them. A new program needs no registration beyond its line in
   template gives an entry point, a definition with a settings document,
   and an instance that resumes after a reload; tests go in `Tests`
   against `TimerProgram.Create()` through `ShellTestUi`.
-- A program in a repository of its own — the larger ones will be:
+- A program in a repository of its own - the larger ones will be:
   `dotnet new lightspeed-program -n Timer --lightspeed ../../lscs/`
   in the new repository's root, the path being from the program's
   folder to this checkout. That makes `Timer\`, `Timer.Tests\`,
@@ -102,7 +102,7 @@ SRUI and Lightspeed are effectively coded in lockstep.
 
 `Lightspeed/Lightspeed.csproj` copies four native DLLs out of
 `c:\srui\native\out`. Under a package reference those copies would be
-unnecessary — the packages carry their own natives — so that item group
+unnecessary - the packages carry their own natives - so that item group
 deletes on the day the reference changes.
 
 # 4. Programs Become Assemblies
@@ -126,7 +126,7 @@ fifty without being re-argued.
 
 Both internal programs are also the recovery position. **The shell must
 start, reach Home, and be usable with an empty or damaged programs
-folder**, and Settings must be able to say why a program is missing —
+folder**, and Settings must be able to say why a program is missing -
 see 4.5. Home's search hub still reaches recent paths and the filesystem
 in that state, so a user there can still find and open files.
 
@@ -153,15 +153,15 @@ process: `FileIndexService`, `IndexSubscriptions`, `IndexLog`, and
 because the loader builds it.
 
 The attribute also carries `ContractVersion`, defaulting to the constant
-the assembly compiled against — the answer that stays correct without
+the assembly compiled against - the answer that stays correct without
 being maintained.
 
 Home and Settings go through the same interface. One path, or the path
 only external programs take will rot.
 
 The services object carries what the shell owns and any program may ask
-for. A dependency one program owns — Wikipedia's `IWikiApi`, and
-whatever the next program invents — stays in that program's own factory
+for. A dependency one program owns - Wikipedia's `IWikiApi`, and
+whatever the next program invents - stays in that program's own factory
 and never appears here; a shell-wide type with a slot per program is the
 shape to avoid. Tests reach factories directly rather than through
 discovery, which is also why the loader has a test of its own (4.8):
@@ -169,7 +169,7 @@ it keeps a program's tests independent of whether that program is
 currently internal or external, so converting one churns no tests.
 
 Programs are all first-party, so `Lightspeed.Core` does not need a
-carefully evolved binary contract — everything is rebuilt together when
+carefully evolved binary contract - everything is rebuilt together when
 it changes. It does need a cheap version stamp checked at load, because
 the whole point of the feature is that a user can end up with one stale
 assembly beside five current ones.
@@ -178,8 +178,8 @@ assembly beside five current ones.
 
 Settings is a unified, searchable screen over every installed program's
 configuration, including programs that are not running. A program
-declares its settings as a list of descriptors — name, description,
-keywords, and a typed getter and setter pair — not as a schema:
+declares its settings as a list of descriptors - name, description,
+keywords, and a typed getter and setter pair - not as a schema:
 
     new SettingDescriptor.Int("Buffer size", "Frames per audio callback.",
         get: () => s.PeriodFrames, set: v => s.PeriodFrames = v,
@@ -190,23 +190,23 @@ context intact, and require no reflection, which a schema-driven UI
 editing fields by name would. Reading and writing user data stays
 reflection-free: no `GetType()` on a settings document, no serializer
 that discovers properties at run time. Discovery is the one place
-reflection is correct — the loader reads an assembly attribute and
-constructs one entry type per assembly — and it is bounded to that,
+reflection is correct - the loader reads an assembly attribute and
+constructs one entry type per assembly - and it is bounded to that,
 touching no user data.
 
-The declaration hangs off the definition, not the instance —
+The declaration hangs off the definition, not the instance -
 `Capability.DeclaresSettings(Func<Shell, IReadOnlyList<SettingDescriptor>>)`,
 so the program pulls its own typed document and returns descriptors
 bound to it with no UI and no running instance. The factory takes the
 shell rather than just the settings service because applying a setting
-may reach shell state — the buffer-size setter resizes the shared
+may reach shell state - the buffer-size setter resizes the shared
 device through the host.
 
 The kinds are a closed set, switched over exhaustively by the renderer:
 `Toggle` (flips in place, no dialog), `Choice` (options produced at
 editor open, so labels may depend on live state the listing must not
 touch), `WholeNumber` (a slider), `Text`, `Path` (one folder, typed or
-browsed into through the folder picker), and `PathList` — the shape of
+browsed into through the folder picker), and `PathList` - the shape of
 settings that are memberships with consequences rather than values,
 which is what the indexed-folder list is; its add and remove return
 outcomes to speak, and an optional poll runs while its editor is open.
@@ -224,15 +224,15 @@ than a list; Settings may display bindings but does not own them.
 Today `Core/Shell.cs` throws `ArgumentException` from its constructor on
 a duplicate or reserved settings key. That is right for compiled-in
 programs and wrong for loaded ones: a stale assembly would kill the
-window before it drew. Every per-program failure — a bad version stamp,
+window before it drew. Every per-program failure - a bad version stamp,
 a settings-key collision, a factory that throws, an assembly that will
-not load — becomes a refusal of that one program, announced, with the
+not load - becomes a refusal of that one program, announced, with the
 shell carrying on. This is the rule the router already states: a bad
 handler must never take the shell down.
 
 An announcement is heard once. The refusals also need somewhere to be
 read later, so a startup that refused anything opens a dialog listing
-what did not load and why — an info box to begin with, growing the
+what did not load and why - an info box to begin with, growing the
 actions a refused program needs (uninstall, roll back to the previous
 version) as the installer arrives. That is the second reason Settings is
 internal: its Programs section is where the same list is read on demand
@@ -256,7 +256,7 @@ container worth inventing.
 
 Three places metadata lives, and they do not overlap:
 
-- **The assembly attribute** stamps what the code needs to run —
+- **The assembly attribute** stamps what the code needs to run -
   contract version, entry type. Inseparable from the code, and read
   without committing to a load via `MetadataLoadContext`, which opens an
   assembly for inspection only and never executes it.
@@ -271,8 +271,8 @@ The manifest is written by the packer, not by hand (`Tools\Pack`,
 driven by `build/Program.targets` from `ProgramKey`, `Version`,
 `ProgramDisplayName`, and `Description` in the program's project
 file). The contract stamp is checked by loading the assembly into its
-collectible context and reading the attribute — a refusal resolves
-nothing of the program's — rather than by `MetadataLoadContext`, which
+collectible context and reading the attribute - a refusal resolves
+nothing of the program's - rather than by `MetadataLoadContext`, which
 would earn its place only in an installer inspecting a package before
 extracting it.
 
@@ -291,7 +291,7 @@ are extracted and a mismatch lands nothing. At load, `Scan` verifies
 the installed folder the same way, which makes a damaged or tampered
 install a named refusal rather than a crash; against an attacker who
 can already write to the user's profile it is defence in depth, not a
-boundary — that attacker can replace the shell. The one unsigned root
+boundary - that attacker can replace the shell. The one unsigned root
 is `programs-dev\`, the build's own output, scanned by a Debug shell
 only.
 
@@ -317,17 +317,17 @@ in-place updater would be fighting the lock. And **the runtime caches a
 loaded image by its path for as long as any context holds it**
 (CoreCLR's `PEImage` table): a second `LoadFromAssemblyPath` of a path
 the old generation still occupies returns the old bytes, whatever is
-on disk by then — renaming the old file aside does not help, because
+on disk by then - renaming the old file aside does not help, because
 the cache is keyed by the path string, not the file. So **no two
 installs ever share a path.** The first install of a version is the
-bare directory; the same version installed again with other bits — a
-dev build without a bump — lands as the next generation,
+bare directory; the same version installed again with other bits - a
+dev build without a bump - lands as the next generation,
 `<key>\<version>-2\`, `-3`, and so on, and a generation number is
 never reused even after the directory it named has been swept. With
 the same bits (the signed file table is compared) nothing lands, and
 the existing directory is the answer. The highest install that loads
 is the one the shell runs (`System.Version` order, then generation;
-prerelease tags are not a need yet) — a refused update falls back to
+prerelease tags are not a need yet) - a refused update falls back to
 the install below it, with the refusal still reported, which is the
 rollback. `ProgramPackage.Install` extracts into a staging directory
 and moves it into place, so a half-extracted install is never what the
@@ -339,23 +339,23 @@ versions and older generations go. `programs-dev\` is never swept.
 
 Installing is the shell's own contract with the user, so a package is
 not routed to a program: `Shell.OpenPath` hands an `.lsi` activated
-anywhere — Explorer, Home's search — to `Shell.PackageOpened`, which
+anywhere - Explorer, Home's search - to `Shell.PackageOpened`, which
 the entry point wires to `ProgramInstallDialog` on the app the user is
 in; Settings' "Install a program" reaches the same dialog through the
-file-open dialog. The dialog is an info box with a choice, no title —
+file-open dialog. The dialog is an info box with a choice, no title -
 the list is the explanation: one fact per line (name and version,
 description, publisher from `ProgramPublisher`, key, file count and
 uncompressed size, and whether it replaces a running version), then
 Install and Cancel. Install
-extracts and hands the key to the reloader, and the outcome is spoken
-— updated and running, installed, deferred until the program is
+extracts and hands the key to the reloader, and the outcome is spoken -
+updated and running, installed, deferred until the program is
 closed, or why it did not load. A package that fails verification
 gets no dialog; the refusal is announced with its reason.
 
 Loading is `ProgramLoader`: one collectible `AssemblyLoadContext` per
-program, whose resolver sends every shared name — `Lightspeed.Core`,
+program, whose resolver sends every shared name - `Lightspeed.Core`,
 `Lightspeed.Files`, `Srui`, `Srui.Audio`, and anything already in the
-default context — back to the default context whatever the program's
+default context - back to the default context whatever the program's
 folder holds, and resolves the rest from that folder through its
 `.deps.json`. Roots are scanned in precedence order and the first to
 claim a key wins; a Debug shell puts `programs-dev\` first. Refusals go
@@ -374,7 +374,7 @@ Every program is loaded at launch, because settings descriptors need
 live delegates and the router needs capabilities before it can answer.
 If fifty programs ever make startup sag, the escape hatch is that
 capabilities are static data and could be cached in the installed-state
-record with the assembly loaded lazily — so do not design that record in
+record with the assembly loaded lazily - so do not design that record in
 a way that forecloses it. Do not build it before measuring.
 
 ## 4.7 Reload
@@ -395,13 +395,13 @@ into it is gone, and when one is missed there is no exception, only a
 leak found with a memory dump. Treat collection as an optimisation and
 never assert on it. A leaked generation is a few megabytes of metadata,
 which nobody notices. The hazard people fear here is memory, and memory
-is the part that does not matter — what matters is two live versions of
+is the part that does not matter - what matters is two live versions of
 a program running at once, and that is prevented by the teardown, not by
 the unload.
 
 **The factory holds nothing; the instance holds whatever it likes.** An
 instance is created, lives, and dies, and everything it referenced is
-garbage the moment it is torn down — so it may reference the shell and
+garbage the moment it is torn down - so it may reference the shell and
 its services directly, and should, rather than reaching through handles
 and identifiers to satisfy a constraint that does not apply to it. The
 factory is what the shell holds for the process's whole life, so it is
@@ -413,7 +413,7 @@ hold something that can produce its `Build`, and that something lives in
 the assembly, so the assembly is pinned during normal operation either
 way; what unpins it is dropping the registration, which teardown does
 already. The split's real payoff is listing a program without loading
-it, which is the lazy-loading escape hatch in 4.6 — deferred until
+it, which is the lazy-loading escape hatch in 4.6 - deferred until
 startup is measured, and not to be foreclosed.
 
 The rule, stated in the direction that matters: **a program never
@@ -430,15 +430,15 @@ so it is stated here and backed three ways.
 Core's program-facing surface has no public events. Shell-owned state
 that programs watch is exposed as a version counter
 (`MultiAppHost.AppsVersion`) or a drain queue
-(`FileIndexService.DrainAnnouncements`), never as a snapshot to diff — a
-counter sees two changes that cancel within one poll, a diff does not —
+(`FileIndexService.DrainAnnouncements`), never as a snapshot to diff - a
+counter sees two changes that cancel within one poll, a diff does not -
 and an instance reads it from its own `App.StartTicker`, which is
 app-owned and dies with the app. Home's task list is the example.
 
 Every delegate the shell holds for a program takes the shell as a
 parameter instead of capturing it: `ContributesSearch`,
 `DeclaresSettings`, and `Ticks`, whose `Action<Shell>` the shell calls
-once per host iteration whether or not an instance is running — a
+once per host iteration whether or not an instance is running - a
 program's background work, a timer firing with no window open. It is
 program-level; an instance wanting a pulse starts its own ticker. A tick
 that throws is announced and never called again for that program. The
@@ -450,12 +450,12 @@ object reachability, which is deterministic, not `AssemblyLoadContext`
 collection, which is not. Its negative control proves the probe catches
 a leaked host subscription. One consequence it found: a pool thread can
 keep its last work item referenced until it runs the next one, so a
-worker an instance starts must capture as little as it can —
+worker an instance starts must capture as little as it can -
 `SearchSession.StartStream` takes the channel writer, not the session,
 because the session reaches the app through `Warning`.
 
-Subscriptions within an instance's own object graph — widget events, a
-session it created, its own `context.Hosted.Closed` and `.Activated` —
+Subscriptions within an instance's own object graph - widget events, a
+session it created, its own `context.Hosted.Closed` and `.Activated` -
 are unrestricted; they die with it. `Closed` is where close-time work
 goes: Home disposes its search session, MediaPlayer saves its position.
 
@@ -467,7 +467,7 @@ the live channels; a program opens sound through
 never against an assembly being torn down, and a restarting instance
 re-acquires its program's bus rather than rebuilding it. The shell
 reclaims that bus, and any channel an instance forgot to dispose, when
-the program's last instance closes — after that instance's own close
+the program's last instance closes - after that instance's own close
 handlers, which still need the channel alive to read a playback position
 out of it. `SoundEffect` is a pure data record hierarchy with no
 delegates, so an FX chain crosses the boundary as data; this was wanted
@@ -478,10 +478,10 @@ program code is back on the audio thread. A channel also carries pitch,
 looping, a length, a playing flag, and a preload option (decoded whole
 for earcons that must start on the instant), and the service fires
 fire-and-forget one-shots on a program's bus
-(`ProgramContext.PlayOneShot`) — a game's whole audio vocabulary, still
+(`ProgramContext.PlayOneShot`) - a game's whole audio vocabulary, still
 as plain values. Custom effects are not a good
-idea in managed code anyway — the GC and the absence of realtime
-guarantees, not raw speed — so this is a footgun we are unlikely to hit
+idea in managed code anyway - the GC and the absence of realtime
+guarantees, not raw speed - so this is a footgun we are unlikely to hit
 by accident.
 
 Reload is `ProgramLoader.Reload(key)`, reached from the install flow
@@ -491,25 +491,25 @@ the new version is loaded first, so a refusal changes nothing and the
 old keeps running; every instance is asked how it comes back, and one
 that cannot defers the whole update until the program has no instance
 left; only then is the old generation unregistered and unloaded, the
-new one registered (`Shell.Register`), and each instance respawned —
+new one registered (`Shell.Register`), and each instance respawned -
 silently, in host order, with the one the user was in announced as a
 switch (`Shell.CaptureResume`, `Shell.Restore`).
 
 Two kinds of state cross the reload, and they cross differently.
-Program state — positions keyed by playlist id, last folders — lives in
+Program state - positions keyed by playlist id, last folders - lives in
 the program's settings document, which is flushed and evicted on the
 way out and loaded by the new generation from disk: JSON, so a
 different assembly reads it. Instance identity is the **resume token**,
 `ProgramContext.Resume`: a string in the same format the program's
 launch argument takes (a path, a playlist id, `"Wikipedia:Cat"`), or
-null to say the instance cannot be restored without loss — Editor
+null to say the instance cannot be restored without loss - Editor
 returns null while dirty. Unset, an instance restarts with its original
 argument.
 
 The rule this rests on, and the one that makes it hold for programs not
 yet written: **a program-defined type never leaves the instance that
 made it.** What goes to the shell, to another program, or to disk is a
-string or a Core type, and the compiler enforces it where it can —
+string or a Core type, and the compiler enforces it where it can -
 `Shell.Spawn`'s argument, `SearchAction.Spawn.Argument`,
 `ProgramContext.Argument`, and the resume token are all `string?`, so
 a search provider cannot hand its own record to a spawn. The corollary
@@ -523,7 +523,7 @@ of its own invention does the same.
 ## 4.8 Dropping a program
 
 `Shell.Unregister(definition)` is the shell's half of teardown: it
-closes the program's instances (no close guard — this is teardown, not
+closes the program's instances (no close guard - this is teardown, not
 a user's close), removes the definition from the registry the router
 shares, drops its Go Here and its tick, reclaims its audio, and evicts
 its settings document. `SettingsService.Evict` matters because `Entry`
@@ -533,11 +533,11 @@ flushes first, so nothing the program set is lost. `LoadedProgram.Unload`
 then requests the context's collection, which is never asserted on.
 
 `Shell.DefinitionsVersion` advances on every registry change, and
-Home's programs list polls it on its pulse — a list still naming a
+Home's programs list polls it on its pulse - a list still naming a
 dropped program would keep its definition, and so its assembly, alive.
 
 `Tests/ProgramLoaderTests.cs` drives the real discovery path against a
-temp layout — Wikipedia copied from the test run's own output for the
+temp layout - Wikipedia copied from the test run's own output for the
 happy path, and assemblies emitted at test time with
 `PersistedAssemblyBuilder` for the refusals (stale stamp, no stamp, no
 parameterless constructor, throwing entry, empty entry, not an
@@ -551,7 +551,7 @@ definition is dead. `Tests` keeps its direct project references, as
 1. Done. Move the audio settings document into `Lightspeed.Core` (4.7).
 2. Done. Per-program failure containment (4.5), while everything is
    still compiled in and the behaviour is easy to test.
-3. Done. The services object and the entry-point interface (4.3) —
+3. Done. The services object and the entry-point interface (4.3) -
    every program moved onto it, not just Home and Settings, so step 9
    is purely moving assemblies.
 4. Done. Settings descriptors and the unified screen (4.4), still with
@@ -590,7 +590,7 @@ shell is.
 
 WASM was considered on the same ground. Its boundary is in-process and
 cheap enough that a remote widget protocol would actually be viable on
-latency, unlike naive IPC — but it would mean every program written
+latency, unlike naive IPC - but it would mean every program written
 against a foreign ABI instead of against SRUI, which buys sandboxing of
 untrusted code when every program is first-party.
 
@@ -609,4 +609,4 @@ can be added to any one program at any time.
   generators are faster than the reflection serializer and mean the
   loader will never need reflection-based serialization either.
 - `docs/fixlist.md` is a working document. Items are deleted when fixed
-  — the commit message is the record.
+  - the commit message is the record.

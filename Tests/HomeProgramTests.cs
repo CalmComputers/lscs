@@ -225,7 +225,7 @@ public sealed class HomeProgramTests
         // surfaces that as the active app's FocusLost.
         home.App.FocusLost?.Invoke();
         // Home is still the active app, so a spoken reset would land
-        // over the program that just opened — it must say nothing.
+        // over the program that just opened - it must say nothing.
         Assert.Empty(ui.Spoken());
 
         ui.Input(InputKind.SpeakFocus);
@@ -380,7 +380,7 @@ public sealed class HomeProgramTests
         ui.Host.HandleInput(InputEvent.TypeChar('z'));
         ui.Drain();
 
-        // The first results landing in an empty pool read in full —
+        // The first results landing in an empty pool read in full -
         // not held back until completion.
         streamer.Release();
         var heard = TickUntilHeard(
@@ -431,7 +431,7 @@ public sealed class HomeProgramTests
 
         // The second batch sorts below the cursor's item: the total
         // grew but nothing under the cursor changed, so only "of 2"
-        // is spoken — no re-read of the item.
+        // is spoken - no re-read of the item.
         var after = new List<string>();
         streamer.Release();
         TickUntilHeard(ui, after, s => s.Contains("of 2"));
@@ -459,7 +459,7 @@ public sealed class HomeProgramTests
         ui.Host.HandleInput(InputEvent.TypeChar('z'));
         ui.Host.HandleInput(InputEvent.TypeChar('z'));
         // Nothing matches "zz" synchronously, but the stream is still
-        // out — no verdict may be spoken yet.
+        // out - no verdict may be spoken yet.
         var premature = ui.Spoken();
         for (var i = 0; i < 30; i++)
         {

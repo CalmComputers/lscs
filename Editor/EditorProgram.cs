@@ -19,7 +19,7 @@ public sealed partial class EditorJsonContext : JsonSerializerContext
 }
 
 /// <summary>The document surface: SRUI's multiline EditBox plus the
-/// editor's commands — which are ontologically this widget's, so a
+/// editor's commands - which are ontologically this widget's, so a
 /// file dialog layered over it hides them along with the text.</summary>
 internal sealed class EditorBox : EditBox, ICommandOwner
 {
@@ -32,7 +32,7 @@ internal sealed class EditorBox : EditBox, ICommandOwner
         Commands = new CommandSet(bindings, "Editor");
     }
 
-    /// <summary>Replace the document programmatically — silent, cursor
+    /// <summary>Replace the document programmatically - silent, cursor
     /// at the start (a freshly opened file reads from the top).</summary>
     public void LoadText(string text)
     {
@@ -48,7 +48,7 @@ internal sealed class EditorBox : EditBox, ICommandOwner
 }
 
 /// <summary>
-/// Editor — a text editor over one document. Save/Save As/Open ride
+/// Editor - a text editor over one document. Save/Save As/Open ride
 /// the shared file dialogs; find keeps its query across the bar's
 /// openings and wraps with a spoken position; unsaved changes block
 /// the close behind a save/discard/cancel dialog. The task renames
@@ -122,7 +122,7 @@ public static class EditorProgram
                 Load(path);
         }
 
-        // ── Naming and dirt ──
+        // -- Naming and dirt --
 
         private string DocumentName => _path is null ? "Untitled" : Path.GetFileName(_path);
 
@@ -137,7 +137,7 @@ public static class EditorProgram
             UpdateTaskName();
         }
 
-        // ── Loading and saving ──
+        // -- Loading and saving --
 
         private void Load(string path)
         {
@@ -238,7 +238,7 @@ public static class EditorProgram
                 PushDialog();
         }
 
-        // ── Find ──
+        // -- Find --
 
         private List<int> FindMatches() => _findQuery.Length == 0
             ? new List<int>()
@@ -336,7 +336,7 @@ public static class EditorProgram
             App.Announce($"{prefix}{index + 1} of {matches.Count}, {line}");
         }
 
-        // ── Commands ──
+        // -- Commands --
 
         private void BuildCommands()
         {
@@ -387,7 +387,7 @@ public static class EditorProgram
             });
         }
 
-        // ── Closing ──
+        // -- Closing --
 
         private bool OnCloseRequested()
         {

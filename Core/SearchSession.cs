@@ -25,8 +25,8 @@ public interface IStreamingSearchProvider
 /// result pool. Sync providers fill the pool inside
 /// <see cref="SetQuery"/>; streaming providers run on worker threads
 /// and their batches arrive through <see cref="Poll"/>. Results are
-/// deduplicated by key — the first provider to claim a key wins, so
-/// provider order is precedence — and sorted by score. Stale batches
+/// deduplicated by key - the first provider to claim a key wins, so
+/// provider order is precedence - and sorted by score. Stale batches
 /// from a superseded query are dropped by generation stamp. Everything
 /// public here runs on the app thread.
 /// </summary>
@@ -93,7 +93,7 @@ public sealed class SearchSession : IDisposable
     }
 
     /// <summary>Drains arrived batches into the pool. True when the
-    /// results (or <see cref="Searching"/>) changed — the caller's
+    /// results (or <see cref="Searching"/>) changed - the caller's
     /// signal to refresh what the user sees. Call it from a ticker
     /// while <see cref="Searching"/>.</summary>
     /// <summary>Cancel the current streams' source and park it for
@@ -176,7 +176,7 @@ public sealed class SearchSession : IDisposable
         // The worker holds the writer, not the session: a session
         // reaches its owner's app through Warning, and a pool thread
         // can keep its last work item referenced until it runs the
-        // next one — so a worker that captured `this` would keep a
+        // next one - so a worker that captured `this` would keep a
         // closed instance alive for an unbounded while.
         var writer = _incoming.Writer;
         Task.Run(() =>

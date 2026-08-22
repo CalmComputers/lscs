@@ -11,7 +11,7 @@ public abstract record SearchAction
 /// <summary>One search result: a stable identity key (results with the
 /// same key are the same thing, whichever provider surfaced them), a
 /// display title, a spoken category, a precomputed score, and the
-/// activation. A null action is announce-only — a learned pick whose
+/// activation. A null action is announce-only - a learned pick whose
 /// target no longer exists.</summary>
 public sealed record SearchResult(
     string Key, string Title, string Category, int Score, SearchAction? Action);
@@ -52,7 +52,7 @@ public static class SearchKeys
 /// <summary>
 /// Scoring. One rule matters: match quality dominates. Tiers are far
 /// apart, bonuses are small, so a substring match always outranks a
-/// fuzzy one and history can only reorder within a tier — never
+/// fuzzy one and history can only reorder within a tier - never
 /// promote a bad match above a good one.
 /// </summary>
 public static class SearchScoring
@@ -75,7 +75,7 @@ public static class SearchScoring
 
     /// <summary>Scores a candidate against a query: a tier plus small
     /// position and word-boundary bonuses. Null is no match; an empty
-    /// query matches everything at zero (browse mode — providers
+    /// query matches everything at zero (browse mode - providers
     /// decide what browsing shows).</summary>
     public static int? MatchScore(string query, string candidate)
     {

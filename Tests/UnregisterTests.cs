@@ -16,7 +16,7 @@ public sealed class UnregisterTests
     };
 
     /// <summary>A program with a settings document (the index's
-    /// document type stands in — any source-generated type will do),
+    /// document type stands in - any source-generated type will do),
     /// a Go Here, and a background tick.</summary>
     private static ProgramDefinition Notes(Action? tick = null) => new()
     {

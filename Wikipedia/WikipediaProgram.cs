@@ -8,8 +8,8 @@ namespace Lightspeed.Wikipedia;
 /// <summary>A launch argument naming a page: which wiki, which title.
 /// Search results carry one; a bare spawn starts at the lookup
 /// field instead.</summary>
-/// <summary>A page on one site. Crosses program boundaries — search
-/// results, spawn arguments, resume tokens — as the string
+/// <summary>A page on one site. Crosses program boundaries - search
+/// results, spawn arguments, resume tokens - as the string
 /// <see cref="Format"/> produces ("Wikipedia:Cat"), since only data
 /// crosses them; <see cref="TryParse"/> reads it back.</summary>
 public sealed record WikiPageRef(WikiSite Site, string Title)
@@ -31,7 +31,7 @@ public sealed record WikiPageRef(WikiSite Site, string Title)
 
 /// <summary>The article surface: a read-only document loaded
 /// programmatically, cursor at the top so a fresh page reads from the
-/// start. Nameless — the content is self-evident — and hidden until
+/// start. Nameless - the content is self-evident - and hidden until
 /// something is loaded, so an empty reader is just the lookup
 /// controls.</summary>
 internal sealed class ArticleBox : EditBox
@@ -52,7 +52,7 @@ internal sealed class ArticleBox : EditBox
 }
 
 /// <summary>
-/// Wikipedia — a reader over the MediaWiki APIs. One instance is one
+/// Wikipedia - a reader over the MediaWiki APIs. One instance is one
 /// page view: a lookup field and site list on top, the article text
 /// (plain-text extract) below. Home's search streams title matches
 /// from Wikipedia and Wiktionary; activating one spawns a reader on
@@ -131,7 +131,7 @@ public static class WikipediaProgram
 
             if (WikiPageRef.TryParse(context.Argument) is { } page)
             {
-                // The lookup field stays blank — prefilling it would
+                // The lookup field stays blank - prefilling it would
                 // make the spawn's focus announcement read the title
                 // back as edit-box content, on top of the loading
                 // announcement.
@@ -161,8 +161,8 @@ public static class WikipediaProgram
             SetBusy(true);
         }
 
-        /// <summary>Busy: the lookup controls leave — nothing to edit
-        /// or re-fire mid-fetch (a hidden primary is inert) — and the
+        /// <summary>Busy: the lookup controls leave - nothing to edit
+        /// or re-fire mid-fetch (a hidden primary is inert) - and the
         /// placeholder takes focus. Idle: they return; whoever holds
         /// focus by then keeps it, and when that was the placeholder
         /// (a failed fetch) hiding it recovers onto the lookup field.

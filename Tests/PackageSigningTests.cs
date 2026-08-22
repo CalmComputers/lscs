@@ -8,8 +8,8 @@ namespace Lightspeed.Tests;
 
 /// <summary>
 /// What the signature covers and what it refuses. Every case is the
-/// same check at both ends — the package before install, the installed
-/// folder at load — so each tamper is tried against both.
+/// same check at both ends - the package before install, the installed
+/// folder at load - so each tamper is tried against both.
 /// </summary>
 public sealed class PackageSigningTests : IDisposable
 {
@@ -48,7 +48,7 @@ public sealed class PackageSigningTests : IDisposable
     }
 
     /// <summary>Rewrite a package with one entry replaced, added, or
-    /// removed — what an attacker does to a signed file.</summary>
+    /// removed - what an attacker does to a signed file.</summary>
     private string Tampered(string package, string entry, byte[]? bytes)
     {
         var path = Path.Combine(_dir, Guid.NewGuid().ToString("N") + ProgramPackage.Extension);

@@ -4,8 +4,8 @@
        project guide, section 4). LightspeedRoot is where the Lightspeed
        checkout is, relative to this folder: "../" when this program
        lives inside that repository, a sibling path otherwise.
-       Everything shared — Core, Files, the build targets, the packer,
-       the test harness — is reached through it.
+       Everything shared - Core, Files, the build targets, the packer,
+       the test harness - is reached through it.
 
        Inside the Lightspeed repository, the shell's project and the
        test project find this program by convention; the one step left

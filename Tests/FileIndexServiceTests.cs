@@ -34,7 +34,7 @@ public sealed class FileIndexServiceTests : IDisposable
     public void AFileBornBetweenWalkAndSpliceIsStillSeen()
     {
         // Regression: the watcher used to arm only after the walk
-        // landed, so a file created in that window was never indexed —
+        // landed, so a file created in that window was never indexed -
         // and the enumerated root then served the stale listing
         // forever. The watcher now arms first and buffers across the
         // splice, so the create replays; the seam below runs exactly
@@ -213,7 +213,7 @@ public sealed class FileIndexServiceTests : IDisposable
         using var index = BuiltIndex();
         index.DrainAnnouncements();
         // Break watching, then change the tree behind the index's
-        // back — the situation a watcher error leaves us in.
+        // back - the situation a watcher error leaves us in.
         index.DisposeWatcher(_root);
         File.WriteAllText(Path.Combine(_root, "music", "appeared.txt"), "x");
         File.Delete(Path.Combine(_root, "docs", "notes.txt"));
@@ -223,7 +223,7 @@ public sealed class FileIndexServiceTests : IDisposable
 
         Assert.Single(index.Search("appeared", 10, CancellationToken.None));
         Assert.Empty(index.Search("notes", 10, CancellationToken.None));
-        // Exactly one hit — the old forest is gone, not shadowed.
+        // Exactly one hit - the old forest is gone, not shadowed.
         Assert.Single(index.Search("song", 10, CancellationToken.None));
         Assert.Empty(index.DrainAnnouncements());
     }
@@ -254,7 +254,7 @@ public sealed class FileIndexServiceTests : IDisposable
         Assert.Empty(index.DrainAnnouncements());
     }
 
-    // ── The subscription model: shallow fill, coverage, triage ──
+    // -- The subscription model: shallow fill, coverage, triage --
 
     private FileIndexService EmptyIndex(Action<string>? log = null)
     {

@@ -6,7 +6,7 @@ namespace Lightspeed.Tests;
 
 /// <summary>A program's background tick (<see cref="Capability.Ticks"/>):
 /// runs once per host iteration with the shell in hand, needs no
-/// instance, and is cut off — announced, not fatal — the first time
+/// instance, and is cut off - announced, not fatal - the first time
 /// it throws.</summary>
 public sealed class ProgramTickTests
 {
