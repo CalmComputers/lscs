@@ -46,9 +46,11 @@ public sealed class PackageTrust
     /// SubjectPublicKeyInfo. Add the line <c>Pack keygen</c> prints.</summary>
     public static readonly string[] CalmComputersKeys =
     {
-        // fbf2eef1ccc13f44
+        // fbf2eef1ccc13f44, workstation key
         "MFkwEwYHKoZIzj0CAQYIKoZIzj0DAQcDQgAEpkVKAL+rmLrXaE+l0UVzAwrOt5vuQ4iSzSj+jouej1pfWMs9nYpZSponP3xD3lV2BWppojQatnQw2J3m2JJLNw==",
-    };
+        // 21cf4e9dbb325664, laptop key
+        "MFkwEwYHKoZIzj0CAQYIKoZIzj0DAQcDQgAEMTXHKscvRKgEyaeHWWtelNRnr/gfsJDYQeqAsKoeqbCyry0gnOvNQc0xtDLNryG11O7oZ80xkHBil4Qv2ojtgQ==",
+};
 
     /// <summary>The shell's trust: CalmComputers' keys.</summary>
     public static PackageTrust Default { get; } = FromPublicKeys(
