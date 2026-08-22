@@ -222,20 +222,28 @@ public static class ProgramPackage
     // ── Installing ──
 
     /// <summary>Extract a verified package into the layout, returning
-    /// the version directory it now occupies. Every file is hashed as
-    /// it comes out and compared to the manifest; a mismatch aborts
-    /// and nothing lands. A version already present is replaced when
-    /// nothing holds it; when its assembly is loaded (the file is
-    /// locked), the replacement fails and the caller is told, because
-    /// the answer is a higher version, not a fight with the lock.
-    /// Throws <see cref="InvalidDataException"/> for a bad or untrusted
-    /// package and <see cref="IOException"/> for the lock.</summary>
+    /// the directory it now occupies. Every file is hashed as it comes
+    /// out and compared to the manifest; a mismatch aborts and nothing
+    /// lands. A directory already holding this version is never
+    /// written into: the same bits (the signed file table is compared)
+    /// is nothing to do, and that directory is returned; other bits
+    /// land as the next generation of the version, in a path nothing
+    /// in the process has ever loaded from. Throws
+    /// <see cref="InvalidDataException"/> for a bad or untrusted
+    /// package.</summary>
     public static string Install(string packagePath, string programsRoot, PackageTrust trust)
     {
         using var archive = ZipFile.OpenRead(packagePath);
         var manifest = ReadManifest(archive, trust);
         var table = FileTable(manifest);
-        var target = VersionDirectory(programsRoot, manifest.Key, manifest.Version);
+        var generation = 1;
+        foreach (var existing in Generations(programsRoot, manifest.Key, manifest.Version, trust))
+        {
+            if (existing.Manifest is { } present && SameFiles(present, manifest))
+                return existing.Directory;
+            generation = Math.Max(generation, existing.Generation + 1);
+        }
+        var target = InstallDirectory(programsRoot, manifest.Key, manifest.Version, generation);
         // Extract beside, then move in: a half-extracted directory is
         // never what the next launch finds.
         var staging = target + ".installing";
@@ -265,8 +273,6 @@ public static class ProgramPackage
                 if (Convert.ToHexStringLower(hash.GetHashAndReset()) != expected)
                     throw new InvalidDataException($"{path} does not match its manifest hash");
             }
-            if (Directory.Exists(target))
-                MoveAside(target);
             Directory.Move(staging, target);
         }
         finally
@@ -277,41 +283,76 @@ public static class ProgramPackage
         return target;
     }
 
-    /// <summary>Where replaced versions go until the next launch
-    /// sweeps them: <c>&lt;key&gt;\.stale\&lt;id&gt;\</c>. Never deleted
-    /// in place, because a loaded assembly's file cannot be deleted —
-    /// but it can be renamed, which is how every in-use updater works.
-    /// The old generation keeps running off the renamed files until it
-    /// is unloaded.</summary>
-    public const string StaleDirectoryName = ".stale";
+    /// <summary>Whether two manifests describe the same bytes: the
+    /// same signed file table.</summary>
+    public static bool SameFiles(ProgramManifest a, ProgramManifest b) =>
+        a.Files.Count == b.Files.Count
+        && a.Files.OrderBy(f => f.Path, StringComparer.Ordinal)
+            .Zip(b.Files.OrderBy(f => f.Path, StringComparer.Ordinal))
+            .All(pair => pair.First.Path == pair.Second.Path
+                && string.Equals(pair.First.Sha256, pair.Second.Sha256, StringComparison.OrdinalIgnoreCase));
 
-    private static void MoveAside(string target)
+    /// <summary>The directories under a key holding one version, with
+    /// the manifest of each that verifies as an installed folder does
+    /// at launch — null for one that does not, so a damaged copy of
+    /// the same bits is never the answer to an install, only a taken
+    /// generation number.</summary>
+    private static IEnumerable<(string Directory, int Generation, ProgramManifest? Manifest)>
+        Generations(string programsRoot, string key, string version, PackageTrust trust)
     {
-        var stale = Path.Combine(
-            Path.GetDirectoryName(target)!, StaleDirectoryName, Guid.NewGuid().ToString("N"));
-        Directory.CreateDirectory(Path.GetDirectoryName(stale)!);
-        try
+        var keyDirectory = Path.Combine(programsRoot, key);
+        if (!Directory.Exists(keyDirectory))
+            yield break;
+        var wanted = System.Version.Parse(version);
+        foreach (var directory in Directory.EnumerateDirectories(keyDirectory))
         {
-            Directory.Move(target, stale);
-            return;
+            if (!TryParseDirectoryName(Path.GetFileName(directory), out var parsed, out var generation)
+                || parsed != wanted)
+                continue;
+            ProgramManifest? manifest;
+            try
+            {
+                manifest = ReadInstalledManifest(directory, trust);
+            }
+            catch (Exception e) when (e is IOException or InvalidDataException
+                or JsonException or UnauthorizedAccessException)
+            {
+                manifest = null;
+            }
+            yield return (directory, generation, manifest);
         }
-        catch (IOException)
-        {
-            // Something inside is open, which blocks renaming the
-            // directory but not its files.
-        }
-        Directory.CreateDirectory(stale);
-        foreach (var file in Directory.EnumerateFiles(target, "*", SearchOption.AllDirectories))
-        {
-            var destination = Path.Combine(stale, Path.GetRelativePath(target, file));
-            Directory.CreateDirectory(Path.GetDirectoryName(destination)!);
-            File.Move(file, destination);
-        }
-        Directory.Delete(target, recursive: true);
     }
 
+    /// <summary>The first install of a version: <c>&lt;key&gt;\&lt;version&gt;\</c>.</summary>
     public static string VersionDirectory(string programsRoot, string key, string version) =>
-        Path.Combine(programsRoot, key, version);
+        InstallDirectory(programsRoot, key, version, generation: 1);
+
+    /// <summary>Where a generation of a version lives. The first is
+    /// the bare version; every reinstall of the same version with
+    /// other bits is the next generation, <c>&lt;version&gt;-&lt;n&gt;</c>,
+    /// so no two installs ever share a path — the runtime caches a
+    /// loaded image by path for as long as anything holds it, and a
+    /// second load from the same path would get the old bytes.</summary>
+    public static string InstallDirectory(string programsRoot, string key, string version, int generation) =>
+        Path.Combine(programsRoot, key, DirectoryName(System.Version.Parse(version), generation));
+
+    public static string DirectoryName(Version version, int generation) =>
+        generation <= 1 ? version.ToString() : $"{version}-{generation}";
+
+    /// <summary>Read a directory name back: a version, optionally
+    /// followed by <c>-</c> and a generation of two or more.</summary>
+    public static bool TryParseDirectoryName(string name, out Version version, out int generation)
+    {
+        version = null!;
+        generation = 1;
+        var dash = name.IndexOf('-');
+        if (dash < 0)
+            return System.Version.TryParse(name, out version!);
+        return System.Version.TryParse(name[..dash], out version!)
+            && int.TryParse(name[(dash + 1)..], System.Globalization.NumberStyles.None,
+                System.Globalization.CultureInfo.InvariantCulture, out generation)
+            && generation >= 2;
+    }
 
     // ── Packing ──
 
@@ -365,12 +406,21 @@ public static class ProgramPackage
 
     // ── The layout ──
 
-    /// <summary>One installed program: a version present under its
-    /// key, with the manifest that version carries.</summary>
+    /// <summary>One installed program: a generation of a version
+    /// present under its key, with the manifest it carries. Ordered by
+    /// version, then generation — the order the loader tries them in,
+    /// highest first.</summary>
     public sealed record Installed(
-        string Key, Version Version, string Directory, ProgramManifest Manifest)
+        string Key, Version Version, int Generation, string Directory, ProgramManifest Manifest)
+        : IComparable<Installed>
     {
         public string AssemblyPath => Path.Combine(Directory, Manifest.Assembly);
+
+        public int CompareTo(Installed? other) => other is null
+            ? 1
+            : Version.CompareTo(other.Version) is var byVersion && byVersion != 0
+                ? byVersion
+                : Generation.CompareTo(other.Generation);
     }
 
     /// <summary>Walk one root: every key directory, every parseable
@@ -400,7 +450,7 @@ public static class ProgramPackage
                 // versions.
                 if (name.EndsWith(".installing", StringComparison.Ordinal) || name.StartsWith('.'))
                     continue;
-                if (!System.Version.TryParse(name, out var version))
+                if (!TryParseDirectoryName(name, out var version, out var generation))
                 {
                     refused.Add(new ProgramRefusal(key, name, "the version directory is not a version"));
                     continue;
@@ -416,9 +466,9 @@ public static class ProgramPackage
                     refused.Add(new ProgramRefusal(key, name, e.Message));
                     continue;
                 }
-                versions.Add(new Installed(key, version, versionDirectory, manifest));
+                versions.Add(new Installed(key, version, generation, versionDirectory, manifest));
             }
-            installed.AddRange(versions.OrderByDescending(v => v.Version));
+            installed.AddRange(versions.OrderDescending());
         }
         return (installed, refused);
     }
@@ -465,29 +515,23 @@ public static class ProgramPackage
     }
 
     /// <summary>Delete every version directory under a root except the
-    /// ones named (<c>ProgramLoader.VersionsToKeep</c> decides: the
-    /// loaded version, its rollback, and anything newer) and anything
-    /// that is not a version directory. Runs after loading, so nothing
-    /// it deletes is locked; a directory that refuses to go is left
-    /// for next time. Returns what it removed.</summary>
-    public static IReadOnlyList<string> Sweep(
-        string programsRoot, IEnumerable<(string Key, Version Version)> keep)
+    /// ones named (<c>ProgramLoader.DirectoriesToKeep</c> decides: the
+    /// loaded install, the one below it, and anything newer) and
+    /// anything that is not a version directory. Runs after loading,
+    /// so nothing it deletes is locked; a directory that refuses to go
+    /// is left for next time. Returns what it removed.</summary>
+    public static IReadOnlyList<string> Sweep(string programsRoot, IEnumerable<string> keep)
     {
         var removed = new List<string>();
         if (!Directory.Exists(programsRoot))
             return removed;
-        var kept = keep.Select(k => VersionDirectory(programsRoot, k.Key, k.Version.ToString()))
-            .ToHashSet(StringComparer.OrdinalIgnoreCase);
+        var kept = keep.Select(Path.GetFullPath).ToHashSet(StringComparer.OrdinalIgnoreCase);
         foreach (var keyDirectory in Directory.EnumerateDirectories(programsRoot))
             foreach (var versionDirectory in Directory.EnumerateDirectories(keyDirectory))
             {
-                if (kept.Contains(versionDirectory))
+                if (kept.Contains(Path.GetFullPath(versionDirectory)))
                     continue;
-                var name = Path.GetFileName(versionDirectory);
-                // Versions below the rollback, and whatever a replace
-                // moved aside (nothing holds it now; the last launch's
-                // contexts are gone with the process).
-                if (!System.Version.TryParse(name, out _) && name != StaleDirectoryName)
+                if (!TryParseDirectoryName(Path.GetFileName(versionDirectory), out _, out _))
                     continue;
                 try
                 {

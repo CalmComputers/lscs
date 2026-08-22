@@ -253,28 +253,28 @@ public sealed class ProgramLoader : IProgramReloader
     }
 
     /// <summary>What a sweep of a root must leave standing: for each
-    /// loaded program, its version, the one installed below it (the
-    /// rollback), and anything above it — a newer version that refused
-    /// to load is not stale, it is waiting for the shell that can load
-    /// it, and deleting it would make the user install it again.</summary>
-    public IEnumerable<(string Key, Version Version)> VersionsToKeep(
-        string root, IEnumerable<LoadedProgram> loaded)
+    /// loaded program, the install it runs from, the one below it (the
+    /// rollback: an older version, or an older generation of the same
+    /// one), and anything above it — a newer version that refused to
+    /// load is not stale, it is waiting for the shell that can load it,
+    /// and deleting it would make the user install it again.</summary>
+    public IEnumerable<string> DirectoriesToKeep(string root, IEnumerable<LoadedProgram> loaded)
     {
         var (installed, _) = ProgramPackage.Scan(root, _services.Trust);
         foreach (var program in loaded)
         {
             var key = program.Installed.Key;
-            var versions = installed
+            // Highest first, as the scan orders them.
+            var installs = installed
                 .Where(p => string.Equals(p.Key, key, StringComparison.OrdinalIgnoreCase))
-                .Select(p => p.Version)
                 .ToList();
-            var rollback = versions
-                .Where(v => v < program.Installed.Version)
-                .DefaultIfEmpty(program.Installed.Version)
-                .Max();
-            foreach (var version in versions)
-                if (version >= rollback)
-                    yield return (key, version);
+            var running = installs.FindIndex(p => string.Equals(
+                p.Directory, program.Installed.Directory, StringComparison.OrdinalIgnoreCase));
+            // Loaded from elsewhere (another root): nothing here is its
+            // rollback, so nothing here is stale either.
+            var last = running < 0 ? installs.Count - 1 : running + 1;
+            for (var i = 0; i <= last && i < installs.Count; i++)
+                yield return installs[i].Directory;
         }
     }
 
@@ -414,14 +414,15 @@ public sealed class ProgramLoader : IProgramReloader
             string.Equals(p.Installed.Key, key, StringComparison.OrdinalIgnoreCase));
         var newest = candidates[0];
         var name = newest.Manifest.Name;
-        // Newer, or the same version with different bits — a dev build
-        // reinstalled without a bump — is an update; the same bits is
-        // nothing to do.
-        if (old is not null && (old.Installed.Version > newest.Version
-            || (old.Installed.Version == newest.Version
-                && SameFiles(old.Installed.Manifest, newest.Manifest))))
+        // Anything ranked above the loaded install is an update — a
+        // newer version, or a later generation of the same one, which
+        // is what a dev build reinstalled without a bump lands as; the
+        // same bits again landed nothing, so the newest is the loaded
+        // one. "Installed", not "running": every program is loaded
+        // whether or not an instance is open.
+        if (old is not null && newest.CompareTo(old.Installed) <= 0)
             return new ReloadResult(
-                ReloadOutcome.UpToDate, $"{name} {old.Installed.Version} is already running.");
+                ReloadOutcome.UpToDate, $"{name} {old.Installed.Version} is already installed.");
 
         IReadOnlyList<Shell.ResumePoint> points = Array.Empty<Shell.ResumePoint>();
         if (old is not null)
@@ -440,11 +441,8 @@ public sealed class ProgramLoader : IProgramReloader
         LoadedProgram? fresh = null;
         foreach (var candidate in candidates)
         {
-            // Nothing at or below the running version is an update —
-            // except the same version with other bits (see above).
-            if (old is not null && (candidate.Version < old.Installed.Version
-                || (candidate.Version == old.Installed.Version
-                    && SameFiles(old.Installed.Manifest, candidate.Manifest))))
+            // Nothing at or below the loaded install is an update.
+            if (old is not null && candidate.CompareTo(old.Installed) <= 0)
                 break;
             if (Load(candidate) is { } result)
             {
@@ -493,16 +491,6 @@ public sealed class ProgramLoader : IProgramReloader
         if (result.Outcome != ReloadOutcome.Deferred)
             shell.Announce(result.Message);
     }
-
-    /// <summary>Whether two manifests describe the same bytes: the
-    /// same signed file table. A reinstall of the same version with
-    /// other bits is an update; with these bits it is a no-op.</summary>
-    private static bool SameFiles(ProgramManifest a, ProgramManifest b) =>
-        a.Files.Count == b.Files.Count
-        && a.Files.OrderBy(f => f.Path, StringComparer.Ordinal)
-            .Zip(b.Files.OrderBy(f => f.Path, StringComparer.Ordinal))
-            .All(pair => pair.First.Path == pair.Second.Path
-                && string.Equals(pair.First.Sha256, pair.Second.Sha256, StringComparison.OrdinalIgnoreCase));
 
     private void Forget(LoadedProgram program)
     {

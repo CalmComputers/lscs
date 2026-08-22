@@ -71,16 +71,22 @@ public sealed class ProgramPackageTests : IDisposable
         Assert.True(File.Exists(program.AssemblyPath));
     }
 
+    /// <summary>The same bits over a directory that no longer
+    /// verifies is a repair, and lands as the next generation; the
+    /// damaged one is refused by the scan as before and goes with the
+    /// next sweep.</summary>
     [Fact]
-    public void ReinstallingAVersionNobodyHoldsReplacesIt()
+    public void ReinstallingOverADamagedDirectoryLandsTheNextGeneration()
     {
         var package = Pack("wick");
         var directory = ProgramPackage.Install(package, _root, TestSigning.Trust);
         File.WriteAllText(Path.Combine(directory, "stray.txt"), "old");
 
-        ProgramPackage.Install(package, _root, TestSigning.Trust);
-        Assert.False(File.Exists(Path.Combine(directory, "stray.txt")));
-        Assert.Single(ProgramPackage.Scan(_root, TestSigning.Trust).Installed);
+        var repaired = ProgramPackage.Install(package, _root, TestSigning.Trust);
+        Assert.Equal(Path.Combine(_root, "wikipedia", "1.0.0-2"), repaired);
+        var (installed, refused) = ProgramPackage.Scan(_root, TestSigning.Trust);
+        Assert.Equal(repaired, Assert.Single(installed).Directory);
+        Assert.Equal("stray.txt is not in the manifest", Assert.Single(refused).Reason);
     }
 
     [Fact]
@@ -142,52 +148,88 @@ public sealed class ProgramPackageTests : IDisposable
         Assert.Contains("not valid", e.Message);
     }
 
-    /// <summary>The case that bit: the version's assembly is loaded,
-    /// so its file is locked, and the same version is installed again.
-    /// Nothing is deleted in place; the old files are moved aside
-    /// (renaming a mapped file is allowed, deleting it is not), the
-    /// fresh ones land, and the loaded program keeps running off the
-    /// renamed files until it is unloaded.</summary>
-    [Fact]
-    public void ReinstallingAVersionThatIsLoadedMovesTheOldFilesAside()
+    /// <summary>Same version, other bits, with a package like the
+    /// one the build emits: a rebuilt dependency beside the assembly.</summary>
+    private string Rebuilt(string name, string version = "1.0.0")
     {
-        var package = Pack("wick");
-        var directory = ProgramPackage.Install(package, _root, TestSigning.Trust);
+        var path = Path.Combine(_dir, name + ProgramPackage.Extension);
+        TestSigning.Pack(path, WikipediaAssembly, "wikipedia", version, "Wick",
+            extraFiles: new Dictionary<string, byte[]> { ["notes.txt"] = name.Select(c => (byte)c).ToArray() });
+        return path;
+    }
+
+    /// <summary>The case that bit: the version's assembly is loaded,
+    /// and the same version is installed again with other bits. The
+    /// old directory is not touched — its file is locked, and the
+    /// runtime would hand a second load from that path the old image
+    /// anyway — so the new bits land as the next generation, and the
+    /// scan ranks it first.</summary>
+    [Fact]
+    public void ReinstallingAVersionThatIsLoadedLandsTheNextGeneration()
+    {
+        var first = ProgramPackage.Install(Pack("wick"), _root, TestSigning.Trust);
         var services = Services();
         var loaded = new ProgramLoader(services).LoadAll(new[] { new ProgramRoot(_root, Signed: true) });
         Assert.Single(loaded);
         // Locked: the assembly is mapped by the loaded context.
-        Assert.ThrowsAny<Exception>(() => File.Delete(Path.Combine(directory, "Lightspeed.Wikipedia.dll")));
+        Assert.ThrowsAny<Exception>(() => File.Delete(Path.Combine(first, "Lightspeed.Wikipedia.dll")));
 
-        ProgramPackage.Install(package, _root, TestSigning.Trust);
+        var second = ProgramPackage.Install(Rebuilt("rebuilt"), _root, TestSigning.Trust);
+        var third = ProgramPackage.Install(Rebuilt("rebuilt-again"), _root, TestSigning.Trust);
 
-        // A clean, verifiable install in place of the old one.
+        Assert.Equal(Path.Combine(_root, "wikipedia", "1.0.0-2"), second);
+        Assert.Equal(Path.Combine(_root, "wikipedia", "1.0.0-3"), third);
+        Assert.True(File.Exists(Path.Combine(first, "Lightspeed.Wikipedia.dll")));
         var (installed, refused) = ProgramPackage.Scan(_root, TestSigning.Trust);
         Assert.Empty(refused);
-        Assert.Single(installed);
-        // The old files are in the stale bin, which the scan ignores
-        // and the next launch's sweep removes.
-        var stale = Path.Combine(_root, "wikipedia", ProgramPackage.StaleDirectoryName);
-        Assert.True(Directory.Exists(stale));
-        Assert.Contains(
-            Directory.EnumerateFiles(stale, "*", SearchOption.AllDirectories),
-            f => f.EndsWith("Lightspeed.Wikipedia.dll"));
+        Assert.Equal(new[] { third, second, first }, installed.Select(p => p.Directory));
+        Assert.Equal(new[] { 3, 2, 1 }, installed.Select(p => p.Generation));
+        Assert.All(installed, p => Assert.Equal(new Version(1, 0, 0), p.Version));
         loaded[0].Unload();
     }
 
     [Fact]
-    public void TheSweepClearsTheStaleBin()
+    public void InstallingTheSameBitsAgainLandsNothing()
     {
         var package = Pack("wick");
-        ProgramPackage.Install(package, _root, TestSigning.Trust);
-        ProgramPackage.Install(package, _root, TestSigning.Trust);
-        var stale = Path.Combine(_root, "wikipedia", ProgramPackage.StaleDirectoryName);
-        Assert.True(Directory.Exists(stale));
+        var first = ProgramPackage.Install(package, _root, TestSigning.Trust);
+        ProgramPackage.Install(Rebuilt("rebuilt"), _root, TestSigning.Trust);
 
-        var removed = ProgramPackage.Sweep(_root, new[] { ("wikipedia", new Version(1, 0, 0)) });
-        Assert.Equal(stale, Assert.Single(removed));
-        Assert.False(Directory.Exists(stale));
-        Assert.Single(ProgramPackage.Scan(_root, TestSigning.Trust).Installed);
+        // The same table as generation 1: that directory is the answer.
+        Assert.Equal(first, ProgramPackage.Install(package, _root, TestSigning.Trust));
+        Assert.Equal(
+            new[] { "1.0.0", "1.0.0-2" },
+            Directory.GetDirectories(Path.Combine(_root, "wikipedia")).Select(Path.GetFileName).Order());
+    }
+
+    [Fact]
+    public void AGenerationIsNeverReusedOnceItHasBeenSwept()
+    {
+        var first = ProgramPackage.Install(Pack("wick"), _root, TestSigning.Trust);
+        var second = ProgramPackage.Install(Rebuilt("rebuilt"), _root, TestSigning.Trust);
+
+        // Generation 1 goes, as a sweep keeping only the loaded
+        // generation would take it; the next install must still rank
+        // above generation 2, so it cannot fall back to the bare name.
+        Assert.Equal(first, Assert.Single(ProgramPackage.Sweep(_root, new[] { second })));
+        var third = ProgramPackage.Install(Rebuilt("rebuilt-again"), _root, TestSigning.Trust);
+        Assert.Equal(Path.Combine(_root, "wikipedia", "1.0.0-3"), third);
+        Assert.Equal(third, ProgramPackage.Scan(_root, TestSigning.Trust).Installed[0].Directory);
+    }
+
+    [Fact]
+    public void DirectoryNamesRoundTrip()
+    {
+        Assert.Equal("1.2.3", ProgramPackage.DirectoryName(new Version(1, 2, 3), 1));
+        Assert.Equal("1.2.3-2", ProgramPackage.DirectoryName(new Version(1, 2, 3), 2));
+        Assert.True(ProgramPackage.TryParseDirectoryName("1.2.3", out var version, out var generation));
+        Assert.Equal((new Version(1, 2, 3), 1), (version, generation));
+        Assert.True(ProgramPackage.TryParseDirectoryName("1.2.3-7", out version, out generation));
+        Assert.Equal((new Version(1, 2, 3), 7), (version, generation));
+        Assert.False(ProgramPackage.TryParseDirectoryName("1.2.3-1", out _, out _));
+        Assert.False(ProgramPackage.TryParseDirectoryName("1.2.3-", out _, out _));
+        Assert.False(ProgramPackage.TryParseDirectoryName("1.2.3-beta", out _, out _));
+        Assert.False(ProgramPackage.TryParseDirectoryName("not-a-version", out _, out _));
     }
 
     private ProgramServices Services()

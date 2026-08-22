@@ -59,7 +59,7 @@ foreach (var program in loaded)
 // Stale versions go now, while nothing but the loaded ones is held.
 // Only the user's root: programs-dev\ is the build's to manage.
 ProgramPackage.Sweep(
-    services.ProgramsRoot, loader.VersionsToKeep(services.ProgramsRoot, loaded));
+    services.ProgramsRoot, loader.DirectoriesToKeep(services.ProgramsRoot, loaded));
 
 var shell = new Shell(host, definitions, settings, new WindowsFileOpener());
 // Reloads go through the loader; it hears when a program's last

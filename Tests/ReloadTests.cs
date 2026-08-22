@@ -57,7 +57,7 @@ public sealed class ReloadTests : IDisposable
         }
     }
 
-    private void Place(string key, string version, string assemblyPath, string name) =>
+    private string Place(string key, string version, string assemblyPath, string name) =>
         TestSigning.Place(_root, key, version, assemblyPath, name);
 
     private static string WikipediaAssembly => typeof(WikipediaEntry).Assembly.Location;
@@ -250,36 +250,43 @@ public sealed class ReloadTests : IDisposable
     }
 
     /// <summary>A dev build reinstalled without a version bump: the
-    /// same version, different bits. The running generation is
-    /// unloaded (its files were moved aside by the install) and the
-    /// new one loaded from the same directory.</summary>
+    /// same version, different bits, and the program must answer with
+    /// the new bits. Two emitted assemblies that differ only by a tag,
+    /// because two contexts loading the same file would each have an
+    /// <c>Assembly</c> of their own and prove nothing — the runtime
+    /// hands a second load from a path it already holds the old image,
+    /// which is what the next generation's directory exists to
+    /// avoid.</summary>
     [Fact]
-    public void TheSameVersionWithDifferentBitsReloads()
+    public void TheSameVersionWithDifferentBitsReloadsAndRunsTheNewBits()
     {
-        Place("wikipedia", "1.0.0", WikipediaAssembly, "Wick");
+        Place("fixture", "1.0.0",
+            EmittedPrograms.Emit(_dir, "Fixture", shape: EntryShape.Tagged, tag: "first"), "Fixture");
         var (ui, loader) = Open(HomeProgram.Create());
         using (ui)
         {
             ui.Shell.Spawn("Home");
-            var before = ui.Shell.Spawn(WikipediaProgram.ProgramName)!;
+            var before = ui.Shell.Spawn(FixturePrograms.Name)!;
             ui.Drain();
-            var oldAssembly = ui.Shell.Definitions
-                .Single(d => d.Name == WikipediaProgram.ProgramName).Build.Method.Module.Assembly;
+            Assert.Equal("first", ui.Shell.Definitions.Single(d => d.Name == FixturePrograms.Name).Tagline);
 
-            // Same version, one more file: a different signed table.
-            var package = Path.Combine(_dir, "rebuilt" + ProgramPackage.Extension);
-            TestSigning.Pack(package, WikipediaAssembly, "wikipedia", "1.0.0", "Wick",
-                extraFiles: new Dictionary<string, byte[]> { ["notes.txt"] = "rebuilt"u8.ToArray() });
-            ProgramPackage.Install(package, _root, TestSigning.Trust);
+            var second = Place("fixture", "1.0.0",
+                EmittedPrograms.Emit(_dir, "Fixture", shape: EntryShape.Tagged, tag: "second"), "Fixture");
+            Assert.Equal("1.0.0-2", Path.GetFileName(second));
 
-            var result = loader.Reload("wikipedia");
+            var result = loader.Reload("fixture");
             Assert.Equal(ReloadOutcome.Updated, result.Outcome);
+            Assert.Equal("Updated Fixture to 1.0.0.", result.Message);
             Assert.True(before.IsClosed);
-            var after = Assert.Single(ui.Shell.InstancesOf(WikipediaProgram.ProgramName));
+            var after = Assert.Single(ui.Shell.InstancesOf(FixturePrograms.Name));
             Assert.True(after.IsActive);
-            Assert.NotSame(oldAssembly, ui.Shell.Definitions
-                .Single(d => d.Name == WikipediaProgram.ProgramName).Build.Method.Module.Assembly);
-            Assert.Contains(loader.Loaded.Single().Installed.Manifest.Files, f => f.Path == "notes.txt");
+            Assert.Equal("second", ui.Shell.Definitions.Single(d => d.Name == FixturePrograms.Name).Tagline);
+            var running = Assert.Single(loader.Loaded).Installed;
+            Assert.Equal(second, running.Directory);
+            Assert.Equal(2, running.Generation);
+            // Same bits again: nothing to do, and said as what it is.
+            Assert.Equal(ReloadOutcome.UpToDate, loader.Reload("fixture").Outcome);
+            Assert.Equal("Fixture 1.0.0 is already installed.", loader.Reload("fixture").Message);
         }
     }
 

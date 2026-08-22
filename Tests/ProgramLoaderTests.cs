@@ -1,5 +1,4 @@
 using System.Reflection;
-using System.Reflection.Emit;
 using System.Runtime.CompilerServices;
 using System.Text.Json;
 using Lightspeed.Core;
@@ -14,9 +13,8 @@ namespace Lightspeed.Tests;
 /// The discovery path, driven for real: a layout on disk, the loader,
 /// and the shell. Wikipedia is the happy path, copied from this test
 /// run's own output into a temp layout. The refusals need assemblies
-/// that are wrong in specific ways, which <see cref="Emit"/> produces
-/// at test time with <see cref="PersistedAssemblyBuilder"/> rather than
-/// as test-only projects.
+/// that are wrong in specific ways, which <see cref="EmittedPrograms"/>
+/// produces at test time rather than as test-only projects.
 /// </summary>
 public sealed class ProgramLoaderTests : IDisposable
 {
@@ -68,73 +66,11 @@ public sealed class ProgramLoaderTests : IDisposable
     private string Place(string key, string version, string assemblyPath) =>
         TestSigning.Place(_root, key, version, assemblyPath, key);
 
-    private enum EntryShape
-    {
-        Empty,
-        NoDefaultConstructor,
-        Throws,
-    }
-
-    /// <summary>An assembly carrying an <see cref="IProgramEntry"/> of
-    /// the given shape, stamped (or not) with the given contract
-    /// version (null: the attribute's default).</summary>
+    /// <summary><see cref="EmittedPrograms.Emit"/>, into this test's
+    /// directory.</summary>
     private string Emit(string name, bool stamped = true, int? contractVersion = null,
-        EntryShape shape = EntryShape.Empty)
-    {
-        var builder = new PersistedAssemblyBuilder(new AssemblyName(name), typeof(object).Assembly);
-        var module = builder.DefineDynamicModule(name);
-        var entry = module.DefineType(
-            "Fixture.Entry", TypeAttributes.Public | TypeAttributes.Class,
-            typeof(object), new[] { typeof(IProgramEntry) });
-        if (shape == EntryShape.NoDefaultConstructor)
-        {
-            var ctor = entry.DefineConstructor(
-                MethodAttributes.Public, CallingConventions.Standard, new[] { typeof(int) });
-            var il = ctor.GetILGenerator();
-            il.Emit(OpCodes.Ldarg_0);
-            il.Emit(OpCodes.Call, typeof(object).GetConstructor(Type.EmptyTypes)!);
-            il.Emit(OpCodes.Ret);
-        }
-        else
-        {
-            entry.DefineDefaultConstructor(MethodAttributes.Public);
-        }
-        var programs = entry.DefineMethod(
-            nameof(IProgramEntry.Programs),
-            MethodAttributes.Public | MethodAttributes.Virtual | MethodAttributes.HideBySig
-                | MethodAttributes.NewSlot | MethodAttributes.Final,
-            typeof(IEnumerable<ProgramDefinition>), new[] { typeof(ProgramServices) });
-        var body = programs.GetILGenerator();
-        if (shape == EntryShape.Throws)
-        {
-            body.Emit(OpCodes.Ldstr, "fixture refused");
-            body.Emit(OpCodes.Newobj,
-                typeof(InvalidOperationException).GetConstructor(new[] { typeof(string) })!);
-            body.Emit(OpCodes.Throw);
-        }
-        else
-        {
-            body.Emit(OpCodes.Call,
-                typeof(Array).GetMethod(nameof(Array.Empty))!.MakeGenericMethod(typeof(ProgramDefinition)));
-            body.Emit(OpCodes.Ret);
-        }
-        entry.DefineMethodOverride(programs, typeof(IProgramEntry).GetMethod(nameof(IProgramEntry.Programs))!);
-        var entryType = entry.CreateType();
-        if (stamped)
-        {
-            var attributeCtor = typeof(ProgramAssemblyAttribute).GetConstructor(new[] { typeof(Type) })!;
-            var versionProperty = typeof(ProgramAssemblyAttribute)
-                .GetProperty(nameof(ProgramAssemblyAttribute.ContractVersion))!;
-            builder.SetCustomAttribute(contractVersion is { } version
-                ? new CustomAttributeBuilder(
-                    attributeCtor, new object[] { entryType },
-                    new[] { versionProperty }, new object[] { version })
-                : new CustomAttributeBuilder(attributeCtor, new object[] { entryType }));
-        }
-        var path = Path.Combine(_dir, name + ".dll");
-        builder.Save(path);
-        return path;
-    }
+        EntryShape shape = EntryShape.Empty) =>
+        EmittedPrograms.Emit(_dir, name, stamped, contractVersion, shape);
 
     private string LoadOneAndReadRefusal(string key, string assemblyPath)
     {
@@ -215,7 +151,7 @@ public sealed class ProgramLoaderTests : IDisposable
         var loaded = new ProgramLoader(_services).LoadAll(new[] { new ProgramRoot(_root, Signed: true) });
         Assert.Equal(new Version(2, 0, 0), Assert.Single(loaded).Installed.Version);
 
-        var removed = ProgramPackage.Sweep(_root, new ProgramLoader(_services).VersionsToKeep(_root, loaded));
+        var removed = ProgramPackage.Sweep(_root, new ProgramLoader(_services).DirectoriesToKeep(_root, loaded));
 
         var remaining = Directory.GetDirectories(Path.Combine(_root, "wikipedia"))
             .Select(Path.GetFileName).Order().ToArray();

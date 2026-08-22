@@ -311,27 +311,31 @@ be relocated under another key.
 
 Installation extracts to
 `%LOCALAPPDATA%\Lightspeed\programs\<key>\<version>\`. The version in
-the path is load-bearing, not tidiness: **a loaded assembly's file is
-locked on Windows and cannot be overwritten**, so an in-place updater
-would be fighting the lock. Versioned directories mean the new version
-loads from a path nobody holds, the old file stays locked and unused,
-and the highest version that loads is the one the shell runs
-(`System.Version` order; prerelease tags are not a need yet) — a
-refused update falls back to the version below it, with the refusal
-still reported, which is the rollback. `ProgramPackage.Install`
-extracts into a staging directory and moves it into place, so a
-half-extracted version is never what the next launch finds. A version
-being replaced is never deleted in place: its directory is moved aside
-into `<key>\.stale\`, file by file if a loaded assembly holds one
-(Windows allows renaming a mapped file, not deleting it), and the old
-generation runs off the renamed files until it is unloaded. The same
-version installed again with different bits — a dev build without a
-bump — is an update like any other; with the same bits (the signed
-file table is compared) it is nothing to do. After loading, the entry
-point sweeps the user's root: the loaded version, its rollback, and
-anything newer stay (a newer version that refused is waiting for a
-shell that can load it, not stale); older versions and the stale bin
-go. `programs-dev\` is never swept.
+the path is load-bearing, not tidiness, for two reasons. **A loaded
+assembly's file is locked on Windows and cannot be overwritten**, so an
+in-place updater would be fighting the lock. And **the runtime caches a
+loaded image by its path for as long as any context holds it**
+(CoreCLR's `PEImage` table): a second `LoadFromAssemblyPath` of a path
+the old generation still occupies returns the old bytes, whatever is
+on disk by then — renaming the old file aside does not help, because
+the cache is keyed by the path string, not the file. So **no two
+installs ever share a path.** The first install of a version is the
+bare directory; the same version installed again with other bits — a
+dev build without a bump — lands as the next generation,
+`<key>\<version>-2\`, `-3`, and so on, and a generation number is
+never reused even after the directory it named has been swept. With
+the same bits (the signed file table is compared) nothing lands, and
+the existing directory is the answer. The highest install that loads
+is the one the shell runs (`System.Version` order, then generation;
+prerelease tags are not a need yet) — a refused update falls back to
+the install below it, with the refusal still reported, which is the
+rollback. `ProgramPackage.Install` extracts into a staging directory
+and moves it into place, so a half-extracted install is never what the
+next launch finds, and it never writes into a directory that exists.
+After loading, the entry point sweeps the user's root: the loaded
+install, its rollback, and anything newer stay (a newer version that
+refused is waiting for a shell that can load it, not stale); older
+versions and older generations go. `programs-dev\` is never swept.
 
 Installing is the shell's own contract with the user, so a package is
 not routed to a program: `Shell.OpenPath` hands an `.lsi` activated
