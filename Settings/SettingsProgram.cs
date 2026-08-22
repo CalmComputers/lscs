@@ -283,7 +283,6 @@ public static class SettingsProgram
     private static void PushChoice(SruiApp app, SettingDescriptor.Choice choice)
     {
         var dialog = app.OpenDialog();
-        _ = new Label(dialog, choice.Name);
         var options = choice.Options();
         var box = new ListBox(dialog, choice.Name, options);
         var current = choice.Get();
@@ -301,7 +300,6 @@ public static class SettingsProgram
     private static void PushNumber(SruiApp app, SettingDescriptor.WholeNumber number)
     {
         var dialog = app.OpenDialog();
-        _ = new Label(dialog, number.Name);
         var slider = new Slider(
             dialog, number.Name, number.Get(), number.Min, number.Max);
         slider.Changed += () =>
@@ -316,7 +314,6 @@ public static class SettingsProgram
     private static void PushText(SruiApp app, SettingDescriptor.Text text)
     {
         var dialog = app.OpenDialog();
-        _ = new Label(dialog, text.Name);
         var box = new EditBox(dialog, text.Name) { Text = text.Get() };
         var save = new Button(dialog, "Save");
         save.Activated += () =>
@@ -335,7 +332,6 @@ public static class SettingsProgram
         SruiApp app, FileDialogs dialogs, SettingDescriptor.PathList paths)
     {
         var dialog = app.OpenDialog();
-        _ = new Label(dialog, paths.Name);
         var list = new ListBox(dialog, paths.Name, paths.Get());
         var add = new Button(dialog, "Add folder");
         var remove = new Button(dialog, "Remove folder");
@@ -380,8 +376,7 @@ public static class SettingsProgram
         SruiApp app, FileDialogs dialogs, SettingDescriptor.PathList paths, Action refresh)
     {
         var dialog = app.OpenDialog();
-        _ = new Label(dialog, $"Add folder to {paths.Name}");
-        var path = new EditBox(dialog, "Folder path");
+        var path = new EditBox(dialog, "Folder to add");
         var browse = new Button(dialog, "Browse");
         var ok = new Button(dialog, "Add");
 
@@ -422,10 +417,9 @@ public static class SettingsProgram
     private static void PushLog(SruiApp app, IndexLog log)
     {
         var dialog = app.OpenDialog();
-        _ = new Label(dialog, "Indexing log");
         var lines = log.Read();
         var list = new ListBox(
-            dialog, "Log",
+            dialog, "Indexing log",
             lines.Count > 0 ? lines : new[] { "The log is empty" });
         list.Focus();
         dialog.AnnounceOpened();

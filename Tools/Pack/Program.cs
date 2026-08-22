@@ -10,8 +10,12 @@
 //   Pack pack <publishDir> <key> <version> <assembly> <name> <description> <publisher> <output> [keyName]
 //       Hash the directory into a manifest, sign it, write the .lsi.
 
+using System.Runtime.Versioning;
 using System.Security.Cryptography;
 using Lightspeed.Core;
+
+// Windows key storage is the whole point; the tool is not for elsewhere.
+[assembly: SupportedOSPlatform("windows")]
 
 const string DefaultKeyName = "Lightspeed Signing";
 
