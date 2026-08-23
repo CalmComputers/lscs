@@ -86,8 +86,10 @@ public sealed class ProgramAssemblyAttribute : Attribute
     /// <summary>The current contract shape. Bump it when a change to
     /// the program-facing surface would break an assembly compiled
     /// against the previous one. 2: <c>Shell.OpenPath</c> returns
-    /// bool.</summary>
-    public const int CurrentContractVersion = 2;
+    /// bool. 3: <c>ProgramContext.Resume</c> removed with the resume
+    /// path; scoring moved from <c>SearchScoring.MatchScore</c> to
+    /// SRUI's <c>Fuzzy</c>.</summary>
+    public const int CurrentContractVersion = 3;
 
     public ProgramAssemblyAttribute(Type entry) => Entry = entry;
 

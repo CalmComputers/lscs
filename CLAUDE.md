@@ -156,7 +156,12 @@ because the loader builds it.
 
 The attribute also carries `ContractVersion`, defaulting to the constant
 the assembly compiled against - the answer that stays correct without
-being maintained.
+being maintained. The other half is manual and easy to forget:
+**removing or changing anything a program compiles against - in Core,
+Files, or SRUI - bumps `CurrentContractVersion` in the same commit.**
+The stamp only protects when it moves; a removal shipped without a bump
+turns up later as a `MissingMethodException` blamed on whichever app
+the stale code ran under.
 
 Home and Settings go through the same interface. One path, or the path
 only external programs take will rot.
