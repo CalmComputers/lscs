@@ -756,6 +756,40 @@ public sealed class MediaPlayerTests : IDisposable
     }
 
     [Fact]
+    public void FxChainPersistsUnderAFolderAndLoadsWithIt()
+    {
+        MakeTrack("a.mp3", 60_000);
+        using var ui = Ui();
+        ui.Shell.Spawn(MediaPlayerProgram.ProgramName, argument: _root);
+        ui.Drain();
+        Player.AddEffect();
+        ui.Drain();
+        Assert.True(Player.Settings.PlaylistFxChains.ContainsKey(_root));
+
+        // The next open of the folder is a new instance on the same
+        // document; the chain comes back and is applied.
+        ui.Shell.Spawn(MediaPlayerProgram.ProgramName, argument: _root);
+        ui.Drain();
+        Assert.Single(Player.FxChain);
+        Assert.Contains(Audio!.Chains, chain => chain.Count == 1);
+    }
+
+    [Fact]
+    public void ASingleFileKeepsNoFxChain()
+    {
+        var track = MakeTrack("a.mp3", 60_000);
+        using var ui = Ui();
+        ui.Shell.Spawn(MediaPlayerProgram.ProgramName, argument: track);
+        ui.Drain();
+        Player.AddEffect();
+        ui.Drain();
+
+        Assert.Single(Player.FxChain);
+        Assert.Contains(Audio!.Chains, chain => chain.Count == 1);
+        Assert.Empty(Player.Settings.PlaylistFxChains);
+    }
+
+    [Fact]
     public void LoadFailureSpeaksAndClearsPlaying()
     {
         MakeTrack("a.mp3", 60_000);

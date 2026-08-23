@@ -108,6 +108,11 @@ internal sealed partial class PlayerInstance
     private bool _holdAtEnd;
     private int _volume;
     private string? _playlistId;
+    /// <summary>Whether the FX chain follows the playlist across
+    /// opens. It does for a collection - a folder, an m3u, a saved
+    /// playlist - and not for a single file, which has no chain of its
+    /// own beyond the session.</summary>
+    private bool _fxPersists;
     private List<FxDef> _fxChain = new();
     private readonly List<string> _pendingSpeech = new();
     private ulong _lastSaveMs;
@@ -243,6 +248,7 @@ internal sealed partial class PlayerInstance
             ClearPlaylist();
             AddM4b(path);
             _playlistId = path;
+            _fxPersists = false;
             RestorePosition();
         }
         else if (extension is "m3u" or "m3u8")
@@ -253,6 +259,7 @@ internal sealed partial class PlayerInstance
         {
             AddAudioFile(path);
             _playlistId = path;
+            _fxPersists = false;
             RestorePosition();
         }
     }
@@ -263,6 +270,8 @@ internal sealed partial class PlayerInstance
         foreach (var file in AudioFiles.CollectAudioFiles(directory))
             AddEntryFor(file);
         _playlistId = directory;
+        _fxPersists = true;
+        RestoreFxChain();
         RestorePosition();
     }
 
@@ -279,6 +288,8 @@ internal sealed partial class PlayerInstance
         }
         ClearPlaylist();
         _playlistId = Path.GetFileNameWithoutExtension(path);
+        _fxPersists = true;
+        RestoreFxChain();
         foreach (var raw in content.Split('\n'))
         {
             var line = raw.Trim();
@@ -362,10 +373,9 @@ internal sealed partial class PlayerInstance
         }
         ClearPlaylist();
         _playlistId = name;
+        _fxPersists = true;
         _entries.AddRange(entries);
-        _fxChain = _settings.PlaylistFxChains.TryGetValue(name, out var chain)
-            ? new List<FxDef>(chain)
-            : new List<FxDef>();
+        RestoreFxChain();
         RefreshTracks();
         RefreshFxList();
         if (_entries.Count == 0)
@@ -733,7 +743,7 @@ internal sealed partial class PlayerInstance
     internal void SyncSettings()
     {
         _settings.Volume = _volume;
-        if (_playlistId is { } id)
+        if (_playlistId is { } id && _fxPersists)
         {
             if (_fxChain.Count > 0)
                 _settings.PlaylistFxChains[id] = new List<FxDef>(_fxChain);
@@ -743,6 +753,14 @@ internal sealed partial class PlayerInstance
     }
 
     // -- FX --
+
+    /// <summary>The chain saved under the current playlist, if it
+    /// keeps one; otherwise empty.</summary>
+    private void RestoreFxChain() =>
+        _fxChain = _fxPersists && _playlistId is { } id
+            && _settings.PlaylistFxChains.TryGetValue(id, out var chain)
+            ? new List<FxDef>(chain)
+            : new List<FxDef>();
 
     internal IReadOnlyList<FxDef> FxChain => _fxChain;
     internal MediaPlayerSettings Settings => _settings;
@@ -840,6 +858,7 @@ internal sealed partial class PlayerInstance
     {
         _settings.SavedPlaylists[name] = new List<PlaylistEntry>(_entries);
         _playlistId = name;
+        _fxPersists = true;
         SyncSettings();
         RefreshCommands();
         Speak($"Saved {name}");
@@ -867,7 +886,11 @@ internal sealed partial class PlayerInstance
             RefreshTracks();
             if (wasEmpty && _entries.Count > 0)
             {
-                _playlistId ??= picked;
+                if (_playlistId is null)
+                {
+                    _playlistId = picked;
+                    _fxPersists = false;
+                }
                 StartTrack(0);
                 Speak($"Playing {CurrentTrackName}");
             }
