@@ -60,17 +60,15 @@ internal sealed partial class PlayerInstance
         dialog.AnnounceOpened();
     }
 
-    public void PushSavePlaylist() =>
-        PushNamePrompt("Playlist name", SavePlaylistAs);
+    public void PushSavePlaylist() => PushNamePrompt(SavePlaylistAs);
 
-    public void PushSaveFxPreset() =>
-        PushNamePrompt("Preset name", SaveFxPreset);
+    public void PushSaveFxPreset() => PushNamePrompt(SaveFxPreset);
 
-    private void PushNamePrompt(string field, Action<string> onName)
+    private void PushNamePrompt(Action<string> onName)
     {
         var app = App;
         var dialog = app.OpenDialog();
-        var name = new EditBox(dialog, field);
+        var name = new EditBox(dialog, "");
         var save = new Button(dialog, "Save");
         save.Activated += () =>
         {

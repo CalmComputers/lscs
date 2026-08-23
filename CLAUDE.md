@@ -659,15 +659,13 @@ can be added to any one program at any time.
 
 - Speech follows `~/.claude/CLAUDE.md` section 2. Terse; never repeat
   what was just spoken.
-- A dialog the user opened on purpose has no title: they pressed
-  Rename, so the box holding the selected name is the whole prompt,
-  and a file dialog opens on its folder's pane. A widget's own label
-  goes too when its content already says what it is (the rename box,
-  the drive list); it stays when the widget would otherwise be a blank
-  ("Playlist name", "Folder to add"). A dialog that arrives as a
-  consequence - a delete confirmation, unsaved changes, a bind
-  dialog's current binding - keeps its line, because that line is
-  the content, not a heading.
+- A dialog the user opened on purpose has no title, and the widget
+  it opens on has no label of its own: they pressed Rename, so the box
+  holding the selected name is the whole prompt; they pressed Save
+  Playlist, so an empty box ("blank") is; a file dialog opens on its
+  folder's pane. A dialog that arrives as a consequence - a delete
+  confirmation, unsaved changes, a bind dialog's current binding -
+  keeps its line, because that line is the content, not a heading.
 - Tests assert what a reader hears, through the recording harness in
   `Tests/ShellHarness.cs`. `ShellTestUi` for shell-level behaviour,
   `AppTestUi` for a single app.

@@ -515,7 +515,7 @@ public static class SettingsProgram
         SruiApp app, FileDialogs dialogs, SettingDescriptor.PathList paths, Action refresh)
     {
         var dialog = app.OpenDialog();
-        var path = new EditBox(dialog, "Folder to add");
+        var path = new EditBox(dialog, "");
         var browse = new Button(dialog, "Browse");
         var ok = new Button(dialog, "Add");
 

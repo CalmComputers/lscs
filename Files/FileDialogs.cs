@@ -53,7 +53,7 @@ public sealed class FileDialogs
     {
         var app = pane.App;
         var dialog = app.OpenDialog();
-        var name = new EditBox(dialog, "Name");
+        var name = new EditBox(dialog, "");
         var ok = new Button(dialog, "Create");
         ok.Activated += () =>
         {
