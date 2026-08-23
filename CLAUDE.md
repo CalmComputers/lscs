@@ -417,7 +417,12 @@ folder holds, and resolves the rest from that folder through its
 `.deps.json`. Roots are scanned in precedence order and the first to
 claim a key wins; a Debug shell puts `programs-dev\` first. Refusals go
 to `ProgramReport`, which the launch dialog reads once and Settings'
-Programs page reads on demand. Name and settings-key collisions are
+Programs page reads on demand. Program assemblies ship as plain IL
+and are JIT-compiled: the runtime ignores ReadyToRun code in a
+collectible context (`readytoruninfo.cpp`, "Ready to Run disabled -
+collectible module"), so `PublishReadyToRun` on a program would add
+bytes to the package and change nothing. Only the shell is
+ReadyToRun. Name and settings-key collisions are
 refusals here, built-ins first, so the `Shell` constructor's throw
 stays a backstop for programmer error.
 
