@@ -56,8 +56,10 @@ one of them. A new program needs no registration beyond its line in
   and no native binaries involved. Runs in about two seconds; there is
   no reason not to run it.
 - `dotnet publish Lightspeed` - self-contained, ReadyToRun, win-x64,
-  never trimmed. Needs no arguments; see the comment in
-  `Lightspeed/Lightspeed.csproj` for why each property is set. It then
+  never trimmed, single-file: the output is `Lightspeed.exe` and
+  SRUI's four native DLLs, nothing else. Needs no arguments; see the
+  comment in `Lightspeed/Lightspeed.csproj` for why each property is
+  set. It then
   publishes every `ProgramProject` listed there, each of which packs
   itself into `artifacts\` as a signed `.lsi`; `dotnet publish
   Wikipedia` packs one program alone. Packing needs the machine's

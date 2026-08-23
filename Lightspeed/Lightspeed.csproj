@@ -19,7 +19,17 @@
 
        win-x64 is pinned because SRUI is published for that target alone
        and warns (SRUI0001) on any other. `dotnet publish Lightspeed`
-       therefore needs no arguments to be correct. -->
+       therefore needs no arguments to be correct.
+
+       Single-file: the runtime and every managed assembly travel inside
+       Lightspeed.exe, statically linked, nothing extracted at run time.
+       The publish is the exe and SRUI's four native DLLs, which stay
+       beside it on purpose - bundling natives means extraction to a
+       temp folder on first run and the scanner delays that come with
+       it. The loader is unaffected: shared assemblies resolve by name
+       from the default context. Symbols are embedded so stack traces
+       keep their lines without a .pdb beside the exe, and the
+       reference documentation files stay out, being IDE reading. -->
   <PropertyGroup>
     <RuntimeIdentifier>win-x64</RuntimeIdentifier>
     <!-- Release only: SelfContained applies to build as well as publish,
@@ -28,6 +38,10 @@
     <SelfContained Condition="'$(Configuration)' == 'Release'">true</SelfContained>
     <PublishReadyToRun>true</PublishReadyToRun>
     <PublishTrimmed>false</PublishTrimmed>
+    <PublishSingleFile>true</PublishSingleFile>
+    <DebugType>embedded</DebugType>
+    <PublishDocumentationFiles>false</PublishDocumentationFiles>
+    <PublishReferencesDocumentationFiles>false</PublishReferencesDocumentationFiles>
   </PropertyGroup>
 
   <!-- What the executable carries. Programs that ship as assemblies

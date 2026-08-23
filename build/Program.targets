@@ -29,6 +29,9 @@
     <ProgramDisplayName Condition="'$(ProgramDisplayName)' == ''">$(ProgramKey)</ProgramDisplayName>
     <!-- Who built it, as the install dialog says it. -->
     <ProgramPublisher Condition="'$(ProgramPublisher)' == ''">CalmComputers</ProgramPublisher>
+    <!-- Symbols inside the assembly: a package is the assembly, its
+         deps.json and the manifest, with no .pdb to carry. -->
+    <DebugType>embedded</DebugType>
   </PropertyGroup>
 
   <ItemGroup>
