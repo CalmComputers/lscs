@@ -157,4 +157,20 @@ public sealed class FileRoutingTests
         Assert.Equal("txt", Executables.ExtensionOf(@"C:\A.TXT"));
         Assert.Equal("", Executables.ExtensionOf(@"C:\readme"));
     }
+
+    /// <summary>A folder goes to Explorer whichever order the real
+    /// programs loaded in: the player takes folders too, as playlists,
+    /// and sits below by declared priority, not by luck.</summary>
+    [Fact]
+    public void ExplorerOutranksThePlayerForFoldersInEitherOrder()
+    {
+        using var index = new FileIndexService(Array.Empty<string>());
+        var explorer = Lightspeed.Explorer.ExplorerProgram.Create(index);
+        var player = Lightspeed.MediaPlayer.MediaPlayerProgram.Create(index);
+
+        Assert.Equal(new OpenRoute.Internal("Explorer"),
+            new FileRouter(new[] { player, explorer }).Resolve(@"C:Music", isDirectory: true));
+        Assert.Equal(new OpenRoute.Internal("Explorer"),
+            new FileRouter(new[] { explorer, player }).Resolve(@"C:Music", isDirectory: true));
+    }
 }

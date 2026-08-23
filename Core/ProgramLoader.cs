@@ -81,7 +81,10 @@ public enum ReloadOutcome
     NotInstalled,
 }
 
-public sealed record ReloadResult(ReloadOutcome Outcome, string Message);
+/// <summary>The outcome, the sentence to speak where the user is
+/// elsewhere (a deferred update landing), and for a refusal the bare
+/// reason, for a caller that has just named the program itself.</summary>
+public sealed record ReloadResult(ReloadOutcome Outcome, string Message, string? Reason = null);
 
 /// <summary>Reload by key. See <see cref="ProgramLoader.Reload"/>.</summary>
 public interface IProgramReloader
@@ -453,11 +456,21 @@ public sealed class ProgramLoader : IProgramReloader
                 Remember(old);
             var reason = _services.Programs.Refused.LastOrDefault()?.Reason ?? "it did not load";
             return new ReloadResult(
-                ReloadOutcome.Refused, $"{name} {newest.Version} did not load: {reason}");
+                ReloadOutcome.Refused, $"{name} {newest.Version} did not load: {reason}", reason);
         }
         _pending.Remove(key);
+        // The new generation takes the old one's place in the
+        // registry: order is the router's tie-break, and a program
+        // must not lose folders to another just for having updated.
+        int? at = null;
         if (old is not null)
         {
+            var places = old.Definitions
+                .Select(definition => IndexOf(shell.Definitions, definition))
+                .Where(index => index >= 0)
+                .ToList();
+            if (places.Count > 0)
+                at = places.Min();
             foreach (var definition in old.Definitions)
                 shell.Unregister(definition);
             foreach (var record in _records[old])
@@ -467,10 +480,22 @@ public sealed class ProgramLoader : IProgramReloader
             old.Unload();
         }
         foreach (var definition in fresh.Definitions)
-            shell.Register(definition);
+        {
+            shell.Register(definition, at);
+            if (at is { } index)
+                at = index + 1;
+        }
         return old is null
             ? new ReloadResult(ReloadOutcome.Started, $"Installed {name} {fresh.Installed.Version}.")
             : new ReloadResult(ReloadOutcome.Updated, $"Updated {name} to {fresh.Installed.Version}.");
+    }
+
+    private static int IndexOf(IReadOnlyList<ProgramDefinition> definitions, ProgramDefinition definition)
+    {
+        for (var i = 0; i < definitions.Count; i++)
+            if (ReferenceEquals(definitions[i], definition))
+                return i;
+        return -1;
     }
 
     /// <summary>A deferred update applies the moment the program has no

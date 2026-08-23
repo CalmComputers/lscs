@@ -6,6 +6,11 @@ public abstract record SearchAction
 {
     public sealed record Spawn(string Program, string? Argument = null) : SearchAction;
     public sealed record OpenPath(string Path) : SearchAction;
+
+    /// <summary>Install a program the server publishes, where the user
+    /// stands. The listing entry rides along: it is a Core type, so a
+    /// provider may carry it (see CLAUDE.md 4.7).</summary>
+    public sealed record Install(FeedProgram Program) : SearchAction;
 }
 
 /// <summary>One search result: a stable identity key (results with the

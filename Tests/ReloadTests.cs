@@ -301,6 +301,90 @@ public sealed class ReloadTests : IDisposable
         }
     }
 
+    // -- Through the dialog --
+
+    /// <summary>A shell wired the way the entry point wires it, with
+    /// the loader attached so an install applies at once.</summary>
+    private (ShellTestUi Ui, ProgramLoader Loader) OpenWithDialog()
+    {
+        var (ui, loader) = Open(HomeProgram.Create());
+        ui.Shell.PackageOpened = (hosted, path) => ProgramInstallDialog.Push(
+            hosted.App, path, _root, TestSigning.Trust, _services.Programs);
+        return (ui, loader);
+    }
+
+    private string Package(string version)
+    {
+        var path = Path.Combine(_dir, "wick-" + version + ProgramPackage.Extension);
+        TestSigning.Pack(path, WikipediaAssembly, "wikipedia", version, "Wick");
+        return path;
+    }
+
+    /// <summary>The dialog's first line was the name and version; the
+    /// outcome says only what happened.</summary>
+    [Fact]
+    public void AnUpdateThroughTheDialogIsSpokenWithoutTheName()
+    {
+        Place("wikipedia", "1.0.0", WikipediaAssembly, "Wick");
+        var (ui, loader) = OpenWithDialog();
+        using (ui)
+        {
+            ui.Shell.Spawn("Home");
+            ui.Drain();
+
+            ui.Shell.OpenPath(Package("2.0.0"), isDirectory: false);
+            ui.Drain();
+            Assert.True(ui.Input(InputKind.Activate));
+            Assert.Contains("Updated.", ui.Spoken());
+            Assert.Equal(new Version(2, 0, 0), Assert.Single(loader.Loaded).Installed.Version);
+        }
+    }
+
+    [Fact]
+    public void ADeferredUpdateThroughTheDialogSaysItWillWait()
+    {
+        Place("wikipedia", "1.0.0", WikipediaAssembly, "Wick");
+        var (ui, loader) = OpenWithDialog();
+        using (ui)
+        {
+            ui.Shell.Spawn("Home");
+            ui.Shell.Spawn(WikipediaProgram.ProgramName);
+            ui.Shell.GoTo("Home");
+            ui.Drain();
+
+            ui.Shell.OpenPath(Package("2.0.0"), isDirectory: false);
+            ui.Drain();
+            Assert.True(ui.Input(InputKind.Activate));
+            Assert.Contains("Installed; will update when it is closed.", ui.Spoken());
+            Assert.Equal(new Version(1, 0, 0), Assert.Single(loader.Loaded).Installed.Version);
+        }
+    }
+
+    /// <summary>Registration order is the router's tie-break, so an
+    /// update must not move a program to the back of the list - the
+    /// folder opener that won at launch would lose folders to the next
+    /// claimant until a restart.</summary>
+    [Fact]
+    public void AReloadedProgramKeepsItsPlaceInTheRegistry()
+    {
+        Place("editor", "1.0.0", EditorAssembly, "Editor");
+        Place("wikipedia", "1.0.0", WikipediaAssembly, "Wick");
+        var (ui, loader) = Open(HomeProgram.Create());
+        using (ui)
+        {
+            ui.Shell.Spawn("Home");
+            ui.Drain();
+            var before = ui.Shell.Definitions.Select(d => d.Name).ToList();
+            Assert.Contains("Editor", before);
+            Assert.Contains(WikipediaProgram.ProgramName, before);
+            Place("editor", "2.0.0", EditorAssembly, "Editor");
+
+            Assert.Equal(ReloadOutcome.Updated, loader.Reload("editor").Outcome);
+
+            Assert.Equal(before, ui.Shell.Definitions.Select(d => d.Name).ToList());
+        }
+    }
+
     [Theory]
     [InlineData("Wikipedia:Cat", WikiSite.Wikipedia, "Cat")]
     [InlineData("wiktionary:dog:fish", WikiSite.Wiktionary, "dog:fish")]

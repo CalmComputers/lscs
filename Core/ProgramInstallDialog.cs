@@ -69,9 +69,9 @@ public static class ProgramInstallDialog
         return lines;
     }
 
-    /// <summary>Uncompressed size, spoken at the precision a person
-    /// wants: bytes, whole kilobytes, or megabytes to one place.</summary>
-    internal static string Size(long bytes) => bytes switch
+    /// <summary>A size, spoken at the precision a person wants: bytes,
+    /// whole kilobytes, or megabytes to one place.</summary>
+    public static string Size(long bytes) => bytes switch
     {
         < 1024 => $"{bytes} bytes",
         < 1024 * 1024 => $"{Math.Round(bytes / 1024.0)} KB",
@@ -81,7 +81,9 @@ public static class ProgramInstallDialog
     /// <summary>Install a verified package and apply it through the
     /// reloader, returning the outcome to speak. The half of the flow
     /// after the user has said yes - the dialog's Install, and what a
-    /// download from the server runs once the file is down.</summary>
+    /// download from the server runs once the file is down. The user
+    /// has just read the program's name and version, so the outcome
+    /// does not say them again.</summary>
     public static string Install(
         string packagePath, ProgramManifest manifest, string programsRoot, PackageTrust trust,
         ProgramReport programs)
@@ -93,15 +95,18 @@ public static class ProgramInstallDialog
         catch (Exception e) when (e is InvalidDataException or IOException
             or UnauthorizedAccessException)
         {
-            return $"Could not install {manifest.Name}: {e.Message}";
+            return $"Could not install: {e.Message}";
         }
         if (programs.Reloader is not { } reloader)
-            return $"Installed {manifest.Name} {manifest.Version}. Restart Lightspeed to use it.";
+            return "Installed. Restart Lightspeed to use it.";
         var result = reloader.Reload(manifest.Key);
         return result.Outcome switch
         {
-            ReloadOutcome.Deferred => $"Installed {manifest.Name} {manifest.Version}; {result.Message}",
-            ReloadOutcome.Refused => $"Installed {manifest.Name} {manifest.Version}, but {result.Message}",
+            ReloadOutcome.Started => "Installed.",
+            ReloadOutcome.Updated => "Updated.",
+            ReloadOutcome.Deferred => "Installed; will update when it is closed.",
+            ReloadOutcome.UpToDate => "Already installed.",
+            ReloadOutcome.Refused => $"Installed, but did not load: {result.Reason}",
             _ => result.Message,
         };
     }

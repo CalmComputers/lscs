@@ -73,6 +73,7 @@ shell.OpenWithChooser = (path, isDirectory) =>
 };
 shell.PackageOpened = (hosted, path) => ProgramInstallDialog.Push(
     hosted.App, path, services.ProgramsRoot, services.Trust, services.Programs);
+shell.InstallRequested = program => services.Installer.Install(shell, program);
 
 // Index announcements should be heard wherever the user is. Home is
 // the one program whose failure is not survivable - there would be no

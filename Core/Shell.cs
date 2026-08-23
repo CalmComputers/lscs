@@ -164,8 +164,27 @@ public sealed class Shell
         Host.QuitRequested = OnQuitRequested;
         Host.FocusLost = SaveState;
         Host.Ticked = TickPrograms;
+        Host.AppFailed = OnAppFailed;
         foreach (var definition in definitions)
             Wire(definition);
+    }
+
+    /// <summary>A program's code threw in one of its instances - a
+    /// handler, a message, a ticker. The instance closes, since its
+    /// state is suspect, and the error goes in a message box on the
+    /// app the user lands on: read at leisure, not heard once. Home is
+    /// the shell root, so it stays and the box opens on it. Nothing
+    /// may take the shell down (CLAUDE.md 4.5).</summary>
+    private void OnAppFailed(HostedApp hosted, Exception e)
+    {
+        var name = hosted.Name;
+        var isRoot = HomeProgram is { } home
+            && _instances.TryGetValue(hosted, out var instance)
+            && instance.Definition.Name == home;
+        if (!isRoot)
+            hosted.Close();
+        var error = $"{e.GetType().Name}: {e.Message}";
+        Active?.App.ShowMessage(isRoot ? $"{name} failed: {error}" : $"{name} closed: {error}");
     }
 
     /// <summary>What a registration owns beyond its place in the list:
@@ -189,8 +208,12 @@ public sealed class Shell
     /// <summary>Add a program at run time - a reloaded one's new
     /// generation, or one just installed. Throws on a name or settings
     /// key already taken; the loader checks first, so reaching the
-    /// throw is programmer error, as in the constructor.</summary>
-    public void Register(ProgramDefinition definition)
+    /// throw is programmer error, as in the constructor. Registration
+    /// order is the router's tie-break between equal claims, so a
+    /// reloaded generation is put back <paramref name="at"/> the place
+    /// the old one held rather than at the end, where it would lose
+    /// ties it won at launch.</summary>
+    public void Register(ProgramDefinition definition, int? at = null)
     {
         if (_definitions.Any(d => string.Equals(d.Name, definition.Name, StringComparison.Ordinal)))
             throw new ArgumentException($"a program named {definition.Name} is already registered");
@@ -200,7 +223,7 @@ public sealed class Shell
             .ToHashSet(StringComparer.OrdinalIgnoreCase);
         if (SettingsKeyConflict(definition, declared) is { } conflict)
             throw new ArgumentException($"{definition.Name}: {conflict}");
-        _definitions.Add(definition);
+        _definitions.Insert(Math.Clamp(at ?? _definitions.Count, 0, _definitions.Count), definition);
         DefinitionsVersion++;
         Wire(definition);
     }
@@ -557,23 +580,30 @@ public sealed class Shell
             Audio.ReleaseOwner(definition.Name);
     }
 
-    /// <summary>
-    /// Opens a path the way activating it anywhere in Lightspeed should:
-    /// recency is touched, the router resolves the ladder, and the route
-    /// dispatches - an internal program spawns with the path as its
-    /// argument, external routes go through the OS opener. An unresolved
-    /// path announces the failure on the active app (the Open With
-    /// chooser will take this over when it exists). Pass
-    /// <paramref name="isDirectory"/> when the caller already knows;
-    /// otherwise the filesystem is asked.
-    /// </summary>
     /// <summary>Takes a program package (<c>.lsi</c>) activated
     /// anywhere: the install dialog on the app the user is in, wired
     /// by the host. Installing is the shell's own contract with the
     /// user, so it is not routed to a program.</summary>
     public Action<HostedApp, string>? PackageOpened { get; set; }
 
-    public void OpenPath(string path, bool? isDirectory = null)
+    /// <summary>Takes a program the server publishes, activated from
+    /// search: the download and install where the user stands, wired
+    /// by the host for the same reason as <see cref="PackageOpened"/>.</summary>
+    public Action<FeedProgram>? InstallRequested { get; set; }
+
+    /// <summary>
+    /// Opens a path the way activating it anywhere in Lightspeed should:
+    /// recency is touched, the router resolves the ladder, and the route
+    /// dispatches - an internal program spawns with the path as its
+    /// argument, external routes go through the OS opener, a package
+    /// goes to <see cref="PackageOpened"/>. Pass
+    /// <paramref name="isDirectory"/> when the caller already knows;
+    /// otherwise the filesystem is asked. Returns false when nothing
+    /// opened and the failure was announced on the active app. The
+    /// Open With chooser is also false: it has opened nothing yet, and
+    /// the caller should treat it as the user's Shift+Enter would.
+    /// </summary>
+    public bool OpenPath(string path, bool? isDirectory = null)
     {
         var isDir = isDirectory ?? Directory.Exists(path);
         Recency.Touch(path, isDir);
@@ -581,42 +611,45 @@ public sealed class Shell
             && Executables.ExtensionOf(path) == ProgramPackage.Extension.TrimStart('.'))
         {
             install(here, path);
-            return;
+            return true;
         }
         switch (Router.Resolve(path, isDir))
         {
             case OpenRoute.Internal(var program):
                 // The user just activated this path from a list, so the
                 // program name would be noise on top of the focus read.
-                Spawn(program, argument: path, SwitchAnnouncement.FocusOnly);
-                break;
+                return Spawn(program, argument: path, SwitchAnnouncement.FocusOnly) is not null;
             case OpenRoute.External(var exe):
-                if (!Opener.OpenWithExe(path, exe))
-                    Active?.App.Announce(
-                        $"Could not start {Path.GetFileNameWithoutExtension(exe)}");
-                break;
+                if (Opener.OpenWithExe(path, exe))
+                    return true;
+                Active?.App.Announce($"Could not start {Path.GetFileNameWithoutExtension(exe)}");
+                return false;
             case OpenRoute.Handler(var id):
-                if (!Opener.OpenWithHandler(path, id))
-                    Active?.App.Announce($"Could not open {Path.GetFileName(path)}");
-                break;
+                if (Opener.OpenWithHandler(path, id))
+                    return true;
+                Active?.App.Announce($"Could not open {Path.GetFileName(path)}");
+                return false;
             case OpenRoute.RunExecutable:
-                if (!Opener.OpenWithSystemDefault(path))
-                    Active?.App.Announce($"Could not run {Path.GetFileName(path)}");
-                break;
+                if (Opener.OpenWithSystemDefault(path))
+                    return true;
+                Active?.App.Announce($"Could not run {Path.GetFileName(path)}");
+                return false;
             case OpenRoute.SystemDialog:
                 Opener.OpenWithSystemDialog(path);
-                break;
+                return true;
             case null:
                 if (OpenWithChooser is { } chooser)
                 {
                     chooser(path, isDir);
-                    break;
+                    return false;
                 }
                 var name = Path.GetFileName(path);
                 if (name.Length == 0)
                     name = path;
                 Active?.App.Announce($"No program can open {name}");
-                break;
+                return false;
+            default:
+                throw new InvalidOperationException($"unknown route for {path}");
         }
     }
 

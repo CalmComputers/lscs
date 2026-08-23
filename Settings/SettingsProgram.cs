@@ -23,7 +23,7 @@ public sealed class SettingsEntry : IProgramEntry
         {
             SettingsProgram.Create(
                 services.Subscriptions, services.IndexLog, services.Programs,
-                services.ProgramsRoot, services.Trust),
+                services.ProgramsRoot, services.Trust, services.Installer),
         };
 }
 
@@ -37,43 +37,52 @@ public static class SettingsProgram
     public static ProgramDefinition Create(
         IndexSubscriptions subscriptions, IndexLog log, ProgramReport? programs = null,
         string? programsRoot = null, PackageTrust? trust = null,
-        Func<Shell, IProgramFeed>? feed = null) => new()
+        ProgramInstaller? installer = null)
     {
-        Name = "Settings",
-        SingleInstance = true,
-        Capabilities = new Capability[]
+        var report = programs ?? new ProgramReport();
+        var root = programsRoot ?? ProgramPackage.DefaultRoot;
+        var trusted = trust ?? PackageTrust.Default;
+        // The real server, reading the shell's server document on
+        // every call; built on first use, since the shell is what
+        // carries the document.
+        ProgramInstaller Installer(Shell shell) => installer ??= new ProgramInstaller(
+            new ProgramFeedClient(ServerSettings.From(shell.Settings)), report, root, trusted,
+            ProgramInstaller.DefaultDownloads(root));
+        return new()
         {
-            new Capability.DeclaresSettings(shell => new SettingDescriptor[]
+            Name = "Settings",
+            SingleInstance = true,
+            Capabilities = new Capability[]
             {
-                IndexedFolders(subscriptions),
-                BufferSize(shell),
-                SpeechSwitch(shell, "Announce widget type",
-                    "Say a widget's role with its name: \"button\", \"list\".",
-                    get: s => s.Roles, set: (s, on) => s.Roles = on),
-                SpeechSwitch(shell, "Announce widget shortcut",
-                    "Say a widget's key after its name: \"alt h\".",
-                    get: s => s.Shortcuts, set: (s, on) => s.Shortcuts = on),
-                SpeechSwitch(shell, "Announce other widget information",
-                    "Say a widget's description and whether it has help.",
-                    get: s => s.Extras, set: (s, on) => s.Extras = on),
-                ApiKey(shell),
-                Server(shell),
-            }),
-        },
-        Build = context => Build(
-            context,
-            new FileDialogs(context.App, subscriptions.Index, context.Shell.Bindings),
-            log,
-            programs ?? new ProgramReport(),
-            programsRoot ?? ProgramPackage.DefaultRoot,
-            trust ?? PackageTrust.Default,
-            (feed ?? DefaultFeed)(context.Shell)),
-    };
-
-    /// <summary>The real server, reading the shell's server document
-    /// on every call.</summary>
-    private static IProgramFeed DefaultFeed(Shell shell) =>
-        new ProgramFeedClient(ServerSettings.From(shell.Settings));
+                // What the server publishes, in Home's search; and the
+                // pulse that lands a download wherever it was asked for.
+                new Capability.ContributesStreamingSearch(shell => new ProgramFeedSearchProvider(
+                    Installer(shell).Feed, report,
+                    enabled: () => ServerSettings.From(shell.Settings).ApiKey.Length > 0)),
+                new Capability.Ticks(shell => Installer(shell).Pump(shell)),
+                new Capability.DeclaresSettings(shell => new SettingDescriptor[]
+                {
+                    IndexedFolders(subscriptions),
+                    BufferSize(shell),
+                    SpeechSwitch(shell, "Announce widget type",
+                        "Say a widget's role with its name: \"button\", \"list\".",
+                        get: s => s.Roles, set: (s, on) => s.Roles = on),
+                    SpeechSwitch(shell, "Announce widget shortcut",
+                        "Say a widget's key after its name: \"alt h\".",
+                        get: s => s.Shortcuts, set: (s, on) => s.Shortcuts = on),
+                    SpeechSwitch(shell, "Announce other widget information",
+                        "Say a widget's description and whether it has help.",
+                        get: s => s.Extras, set: (s, on) => s.Extras = on),
+                    ApiKey(shell),
+                    Server(shell),
+                }),
+            },
+            Build = context => Build(
+                context,
+                new FileDialogs(context.App, subscriptions.Index, context.Shell.Bindings),
+                log, report, root, trusted, Installer(context.Shell)),
+        };
+    }
 
     /// <summary>The account's key on the server. Blank until the user
     /// pastes it from the site's Account section.</summary>
@@ -262,15 +271,11 @@ public static class SettingsProgram
 
     private static void Build(
         ProgramContext context, FileDialogs dialogs, IndexLog log, ProgramReport programs,
-        string programsRoot, PackageTrust trust, IProgramFeed feed)
+        string programsRoot, PackageTrust trust, ProgramInstaller installer)
     {
         var app = context.App;
         var shell = context.Shell;
-        // Downloads land beside the programs layout and are deleted
-        // once installed; only an interrupted session leaves one.
-        var page = new ProgramFeedPage(
-            app, feed, programs, programsRoot, trust,
-            Path.Combine(Path.GetDirectoryName(Path.GetFullPath(programsRoot))!, "downloads"));
+        var page = new ProgramFeedPage(app, shell, installer, programs);
 
         // The descriptors are delegates into their programs, so the
         // screen is rebuilt from the registry whenever it changes -

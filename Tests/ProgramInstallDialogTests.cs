@@ -86,7 +86,7 @@ public sealed class ProgramInstallDialogTests : IDisposable
         // Enter anywhere in the dialog is Install, the primary.
         Assert.True(ui.Input(InputKind.Activate));
         Assert.Contains(ui.Spoken(),
-            s => s.Contains("Installed Wick 1.2.3. Restart Lightspeed to use it."));
+            s => s == "Installed. Restart Lightspeed to use it.");
         Assert.True(File.Exists(Path.Combine(
             _root, "wikipedia", "1.2.3", ProgramPackage.ManifestFileName)));
         Assert.True(explorer.IsActive);

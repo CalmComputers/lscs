@@ -271,6 +271,45 @@ public sealed class HomeProgramTests
         Assert.Equal(0, chooserCalls);
     }
 
+    /// <summary>An external launch may never take the window's focus -
+    /// the program opened behind, or is slow to start - so Enter
+    /// itself blanks the box rather than waiting for FocusLost.</summary>
+    [Fact]
+    public void EnterOnAnExternalFileBlanksTheHubWithoutFocusLoss()
+    {
+        using var ui = HomeWith(Dummy("Editor"));
+        ui.Shell.Recency.Touch(@"C:\tool.exe", false);
+        ui.Shell.Spawn("Home");
+        ui.Drain();
+
+        foreach (var c in "tool")
+            ui.Host.HandleInput(InputEvent.TypeChar(c));
+        Assert.True(ui.Input(InputKind.Activate));
+        ui.Drain();
+        Assert.Contains(@"default:C:\tool.exe", ui.Opener.Calls);
+
+        ui.Input(InputKind.SpeakFocus);
+        Assert.Contains(ui.Spoken(), s => s.Contains("blank"));
+    }
+
+    [Fact]
+    public void AnActivationTheSystemRefusedKeepsTheQuery()
+    {
+        using var ui = HomeWith(Dummy("Editor"));
+        ui.Opener.Succeeds = false;
+        ui.Shell.Recency.Touch(@"C:\tool.exe", false);
+        ui.Shell.Spawn("Home");
+        ui.Drain();
+
+        foreach (var c in "tool")
+            ui.Host.HandleInput(InputEvent.TypeChar(c));
+        Assert.True(ui.Input(InputKind.Activate));
+        Assert.Contains(ui.Spoken(), s => s == "Could not run tool.exe");
+
+        ui.Input(InputKind.SpeakFocus);
+        Assert.Contains(ui.Spoken(), s => s.Contains("filter tool"));
+    }
+
     /// <summary>A provider returning one fixed result for any query.</summary>
     private sealed class FixedProvider : ISearchProvider
     {

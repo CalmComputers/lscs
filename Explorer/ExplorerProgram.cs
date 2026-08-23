@@ -38,7 +38,10 @@ public static class ExplorerProgram
     {
         Name = "Explorer",
         SettingsKey = "explorer",
-        Capabilities = new Capability[] { new Capability.OpensFolders() },
+        // The folder program. Others that take a folder - a player
+        // opening one as a playlist - sit below, whatever order they
+        // loaded in.
+        Capabilities = new Capability[] { new Capability.OpensFolders(Priority: 1) },
         Build = context => Build(context, index),
     };
 

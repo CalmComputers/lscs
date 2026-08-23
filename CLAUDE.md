@@ -230,6 +230,16 @@ not load - becomes a refusal of that one program, announced, with the
 shell carrying on. This is the rule the router already states: a bad
 handler must never take the shell down.
 
+The same holds once a program is running. SRUI's `MultiAppHost.AppFailed`
+hands the shell any exception a hosted app's code throws while input,
+a key, a message or a tick is delivered to it; `Shell.OnAppFailed`
+closes that instance - its state is suspect - and opens a message box
+on the app the user lands on, "Explorer closed: MissingMethodException:
+...", to be read rather than heard once. Home is the root and is not
+closed; its box says "failed" instead. A stale assembly that passed the
+contract stamp and still calls something that is gone ends up here, not
+in the Windows event log.
+
 An announcement is heard once. The refusals also need somewhere to be
 read later, so a startup that refused anything opens a dialog listing
 what did not load and why - an info box to begin with, growing the
@@ -366,17 +376,31 @@ configured host, streams a download through a `.part` file, and
 checks it against the listing's hash before it lands. Every failure
 is a `ProgramFeedException` in the words the user hears - no key, a
 refused key, an unreachable host, a checksum that did not match.
-Settings' "Get programs" (`Settings/ProgramFeedPage.cs`) says
-"Loading", fetches the listing, then opens one line per program with
-its standing against what is installed - not installed, installed, an
-update from the running version, or older than it - and a Lightspeed
-build last if one is published. Install, the primary, announces the
-download and runs the same `ProgramInstallDialog.Install` a file
-takes, so the outcome is spoken in the same words; the downloaded
-package is deleted once installed. A Lightspeed build is saved to the
-user's Downloads folder instead, since a running shell cannot replace
-itself. The key and the address are the "API key" and "Server"
-descriptors on the same screen.
+`Core/ProgramInstaller.cs` does the installing, from wherever it was
+asked: one per process on `ProgramServices.Installer`, one download
+at a time, "Downloading 3.8 MB..." then the outcome through
+`Shell.Announce`, so it is heard wherever the user is when it lands.
+It runs the same `ProgramInstallDialog.Install` a file takes, so the
+outcome is spoken in the same words, and never says the program's
+name - the line the user chose already did. The downloaded package is
+deleted once installed; a Lightspeed build is saved to the user's
+Downloads folder instead, since a running shell cannot replace itself.
+Completions are moved onto the app thread by `Pump`, which Settings
+ticks. Two things ask it. Settings' "Get programs"
+(`Settings/ProgramFeedPage.cs`) says "Loading", fetches the listing,
+then opens one line per program with its standing against what is
+installed - not installed, installed, an update from the running
+version, or older than it - and a Lightspeed build last if one is
+published; Install is the primary. And `ProgramFeedSearchProvider`,
+which Settings contributes to Home's search: what the server publishes
+that the user does not have ("Wick 1.2.3, not installed", "Wick 1.2.3,
+update from 1.0.0"), fetched once and filtered per keystroke, silent
+without a key, a failed fetch said once and retried quietly. Enter on
+one is `SearchAction.Install`, which Home hands to
+`Shell.InstallRequested` - wired by the entry point like
+`PackageOpened` - so the install happens without leaving Home. The
+key and the address are the "API key" and "Server" descriptors on the
+Settings screen.
 
 Loading is `ProgramLoader`: one collectible `AssemblyLoadContext` per
 program, whose resolver sends every shared name - `Lightspeed.Core`,

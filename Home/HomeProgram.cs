@@ -104,14 +104,19 @@ public static class HomeProgram
                 return;
             }
             shell.Learned.Learn(hub.Filter, result);
-            Dispatch(shell, result.Action);
+            // Enter that did something leaves a blank box for the next
+            // search; one that was refused keeps the query for
+            // correction. Focus loss (below) would cover the switches,
+            // but not an activation that stays on Home: a download, the
+            // install dialog, an external program that did not take
+            // the window's focus.
+            if (Dispatch(shell, result.Action))
+                hub.Reset();
         };
-        // The hub resets when focus truly leaves Home - an in-shell
-        // switch backgrounds it, an external launch takes the OS
-        // window's focus - so a successful activation (Enter, or a
-        // pick in the Open With chooser) comes back to a blank box,
-        // while one that opened nothing (an activation that failed, a
-        // canceled chooser) keeps the query for correction.
+        // The hub also resets when focus truly leaves Home - an
+        // in-shell switch backgrounds it, an external launch takes the
+        // OS window's focus - so a pick in the Open With chooser comes
+        // back to a blank box, while a canceled chooser keeps the query.
         app.FocusLost = hub.Reset;
         // Shift+Enter offers Open With - but only for path-backed
         // results (folders included, so folder-capable programs are
@@ -203,16 +208,26 @@ public static class HomeProgram
         };
     }
 
-    private static void Dispatch(Shell shell, SearchAction action)
+    /// <summary>Run the action; true when it did something, false when
+    /// it was refused and the refusal announced.</summary>
+    private static bool Dispatch(Shell shell, SearchAction action)
     {
         switch (action)
         {
             case SearchAction.Spawn(var program, var argument):
-                shell.Spawn(program, argument, SwitchAnnouncement.FocusOnly);
-                break;
+                return shell.Spawn(program, argument, SwitchAnnouncement.FocusOnly) is not null;
             case SearchAction.OpenPath(var path):
-                shell.OpenPath(path);
-                break;
+                return shell.OpenPath(path);
+            case SearchAction.Install(var program):
+                if (shell.InstallRequested is { } install)
+                {
+                    install(program);
+                    return true;
+                }
+                shell.Announce("Installing is unavailable");
+                return false;
+            default:
+                return false;
         }
     }
 

@@ -75,13 +75,15 @@ public sealed class ProgramFeedPageTests : IDisposable
     }
 
     private static FeedProgram Program(string key, string name, string version) => new(
-        key, name, "", "CalmComputers", version, 100, "sha", DateTimeOffset.UnixEpoch,
+        key, name, "", "CalmComputers", version, 3_984_589, "sha", DateTimeOffset.UnixEpoch,
         $"https://rmichie.com/api/v1/programs/{key}/download");
 
     private ShellTestUi Open()
     {
         var ui = new ShellTestUi(SettingsProgram.Create(
-            _subscriptions, _log, _report, _root, TestSigning.Trust, feed: _ => _feed));
+            _subscriptions, _log, _report, _root, TestSigning.Trust,
+            installer: new ProgramInstaller(
+                _feed, _report, _root, TestSigning.Trust, Path.Combine(_dir, "downloads"))));
         ui.Shell.Spawn("Settings");
         ui.Drain();
         return ui;
@@ -153,10 +155,10 @@ public sealed class ProgramFeedPageTests : IDisposable
         // Enter anywhere in the dialog is Install, the primary.
         Assert.True(ui.Input(InputKind.Activate));
         var heard = ui.Spoken();
-        Assert.Contains(heard, s => s == "Downloading Wick 1.2.3");
+        Assert.Contains(heard, s => s == "Downloading 3.8 MB...");
         heard = TickUntilHeard(ui, new List<string>(), s => s.Contains("Installed"));
         Assert.Contains(heard,
-            s => s == "Installed Wick 1.2.3. Restart Lightspeed to use it.");
+            s => s == "Installed. Restart Lightspeed to use it.");
         // The outcome is the whole announcement: the refreshed line is
         // not read on top of it.
         Assert.DoesNotContain(heard, s => s.Contains("not installed"));
@@ -175,7 +177,7 @@ public sealed class ProgramFeedPageTests : IDisposable
 
         Assert.True(ui.Input(InputKind.Activate));
         var heard = TickUntilHeard(ui, ui.Spoken(), s => s.Contains("Could not"));
-        Assert.Contains(heard, s => s.StartsWith("Could not download Timer: nothing at"));
+        Assert.Contains(heard, s => s.StartsWith("Could not download: nothing at"));
         Assert.False(Directory.Exists(_root));
     }
 

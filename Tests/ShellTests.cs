@@ -247,6 +247,53 @@ public sealed class ShellTests
         Assert.DoesNotContain(ui.Host.Apps, hosted => !hosted.IsClosed);
     }
 
+    private static ProgramDefinition Thrower(string name) => Simple(name, build: context =>
+    {
+        var button = new Button(context.App, "Go");
+        button.Activated += () => throw new InvalidOperationException("kaboom");
+    });
+
+    /// <summary>A running program's handler throws: the instance
+    /// closes, the user lands on Home, and the error is in a message
+    /// box there to read. Nothing unwinds through the host.</summary>
+    [Fact]
+    public void AHandlerThatThrowsClosesTheInstanceAndShowsTheError()
+    {
+        using var ui = new ShellTestUi(Simple("Home"), Thrower("Boom"));
+        ui.Shell.HomeProgram = "Home";
+        ui.Shell.Spawn("Home");
+        var boom = ui.Shell.Spawn("Boom")!;
+        ui.Drain();
+
+        Assert.True(ui.Input(InputKind.Activate));
+        // The box opens on Home after this pass drained Home, so its
+        // announcement is heard on the next drain.
+        var spoken = ui.Spoken();
+        spoken.AddRange(ui.Spoken());
+        Assert.True(boom.IsClosed);
+        Assert.Empty(ui.Shell.InstancesOf("Boom"));
+        Assert.True(ui.Shell.InstancesOf("Home").Single().IsActive);
+        Assert.Contains(spoken, s => s.Contains("Boom closed: InvalidOperationException: kaboom"));
+    }
+
+    [Fact]
+    public void AHandlerThatThrowsInHomeKeepsHomeAndShowsTheError()
+    {
+        using var ui = new ShellTestUi(Thrower("Home"));
+        ui.Shell.HomeProgram = "Home";
+        var home = ui.Shell.Spawn("Home")!;
+        ui.Drain();
+
+        Assert.True(ui.Input(InputKind.Activate));
+        // The box opens on Home after this pass drained Home, so its
+        // announcement is heard on the next drain.
+        var spoken = ui.Spoken();
+        spoken.AddRange(ui.Spoken());
+        Assert.False(home.IsClosed);
+        Assert.True(home.IsActive);
+        Assert.Contains(spoken, s => s.Contains("Home failed: InvalidOperationException: kaboom"));
+    }
+
     [Fact]
     public void WarningsRaisedBeforeAnyAppExistsAreHeldUntilOneDoes()
     {

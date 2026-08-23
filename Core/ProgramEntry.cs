@@ -28,6 +28,21 @@ public sealed class ProgramServices
     /// <summary>Whose packages are accepted: CalmComputers' keys. Tests
     /// trust an ephemeral key of their own.</summary>
     public PackageTrust Trust { get; init; } = PackageTrust.Default;
+
+    private ProgramInstaller? _installer;
+
+    /// <summary>The server and installing from it: one feed client,
+    /// one download at a time, shared by Settings' page and Home's
+    /// search. Shell-owned because installing is the shell's contract
+    /// with the user, not a program's. Tests put a fake feed behind
+    /// it.</summary>
+    public ProgramInstaller Installer
+    {
+        get => _installer ??= new ProgramInstaller(
+            new ProgramFeedClient(ServerSettings.From(Settings)), Programs, ProgramsRoot, Trust,
+            ProgramInstaller.DefaultDownloads(ProgramsRoot));
+        init => _installer = value;
+    }
 }
 
 /// <summary>
@@ -70,8 +85,9 @@ public sealed class ProgramAssemblyAttribute : Attribute
 {
     /// <summary>The current contract shape. Bump it when a change to
     /// the program-facing surface would break an assembly compiled
-    /// against the previous one.</summary>
-    public const int CurrentContractVersion = 1;
+    /// against the previous one. 2: <c>Shell.OpenPath</c> returns
+    /// bool.</summary>
+    public const int CurrentContractVersion = 2;
 
     public ProgramAssemblyAttribute(Type entry) => Entry = entry;
 
