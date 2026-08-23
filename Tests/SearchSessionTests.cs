@@ -61,6 +61,19 @@ public sealed class SearchSessionTests
     }
 
     [Fact]
+    public void KeysDedupeCaseInsensitively()
+    {
+        using var session = new SearchSession(new ISearchProvider[]
+        {
+            new ListProvider(_ => new[] { Result(SearchKeys.ForPath(@"C:\Notes.txt")) with { Title = "first" } }),
+            new ListProvider(_ => new[] { Result(SearchKeys.ForPath(@"c:\notes.txt")) with { Title = "second" } }),
+        });
+        session.SetQuery("q");
+
+        Assert.Equal("first", Assert.Single(session.Results).Title);
+    }
+
+    [Fact]
     public void ResultsSortByScoreThenTitle()
     {
         using var session = new SearchSession(new ISearchProvider[]

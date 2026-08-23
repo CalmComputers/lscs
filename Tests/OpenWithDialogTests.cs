@@ -79,6 +79,25 @@ public sealed class OpenWithDialogTests
     }
 
     [Fact]
+    public void APickCountsAsAnOpenInRecency()
+    {
+        var (ui, _) = Setup();
+        using var _ui = ui;
+        var hosted = ui.Shell.Spawn("Editor")!;
+        ui.Drain();
+
+        OpenWithDialog.Push(hosted.App, ui.Shell, @"C:\Notes.txt", isDirectory: false);
+        ui.Drain();
+        Assert.Empty(ui.Shell.Recency.RecentPaths);
+        ui.Input(InputKind.Activate); // Editor, internal
+        ui.Drain();
+
+        var recent = Assert.Single(ui.Shell.Recency.RecentPaths);
+        Assert.Equal(@"C:\Notes.txt", recent.Path);
+        Assert.False(recent.IsDirectory);
+    }
+
+    [Fact]
     public void ARefusedLaunchAnnouncesInsteadOfCrashing()
     {
         var (ui, opener) = Setup();

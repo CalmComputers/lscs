@@ -85,6 +85,23 @@ public sealed class SearchProviderTests
     }
 
     [Fact]
+    public void LearnedPathsOpenWithTheCasingTheyWerePickedIn()
+    {
+        var learned = new LearnedChoices(() => 1);
+        learned.Learn("ev", new SearchResult(
+            SearchKeys.ForPath(@"C:\Users\Rory\Everything [_EcvAbOwpug].opus"),
+            "Everything [_EcvAbOwpug].opus", "recent file", 1,
+            new SearchAction.OpenPath(@"C:\Users\Rory\Everything [_EcvAbOwpug].opus")));
+        var provider = new LearnedProvider(
+            learned, Array.Empty<ProgramDefinition>(), pathExists: _ => true);
+
+        var result = Assert.Single(provider.Search("ev"));
+        Assert.Equal(
+            new SearchAction.OpenPath(@"C:\Users\Rory\Everything [_EcvAbOwpug].opus"),
+            result.Action);
+    }
+
+    [Fact]
     public void LearnedPathsGoneFromDiskBecomeUnavailable()
     {
         var learned = new LearnedChoices(() => 1);

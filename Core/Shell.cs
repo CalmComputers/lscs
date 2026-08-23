@@ -601,19 +601,23 @@ public sealed class Shell
     /// otherwise the filesystem is asked. Returns false when nothing
     /// opened and the failure was announced on the active app. The
     /// Open With chooser is also false: it has opened nothing yet, and
-    /// the caller should treat it as the user's Shift+Enter would.
+    /// the caller should treat it as the user's Shift+Enter would -
+    /// recency is not touched until the chooser's pick opens something.
     /// </summary>
     public bool OpenPath(string path, bool? isDirectory = null)
     {
         var isDir = isDirectory ?? Directory.Exists(path);
-        Recency.Touch(path, isDir);
         if (!isDir && PackageOpened is { } install && Active is { } here
             && Executables.ExtensionOf(path) == ProgramPackage.Extension.TrimStart('.'))
         {
+            Recency.Touch(path, isDir);
             install(here, path);
             return true;
         }
-        switch (Router.Resolve(path, isDir))
+        var route = Router.Resolve(path, isDir);
+        if (route is not null)
+            Recency.Touch(path, isDir);
+        switch (route)
         {
             case OpenRoute.Internal(var program):
                 // The user just activated this path from a list, so the

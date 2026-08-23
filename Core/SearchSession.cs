@@ -36,7 +36,7 @@ public sealed class SearchSession : IDisposable
     private readonly IReadOnlyList<IStreamingSearchProvider> _streaming;
 
     private readonly List<SearchResult> _results = new();
-    private readonly HashSet<string> _keys = new(StringComparer.Ordinal);
+    private readonly HashSet<string> _keys = new(SearchKeys.Comparer);
     private readonly Channel<Message> _incoming = Channel.CreateUnbounded<Message>();
     private long _generation;
     private int _pendingStreams;

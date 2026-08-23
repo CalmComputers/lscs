@@ -23,13 +23,19 @@ public abstract record SearchAction
 public sealed record SearchResult(
     string Key, string Title, string Category, int Score, SearchAction? Action);
 
-/// <summary>Identity keys: "path:" plus the lowercased path, or
-/// "program:" plus the exact program name. A file that is recent,
-/// frequent, and indexed carries one key everywhere, so the pool
-/// dedupes across providers by construction.</summary>
+/// <summary>Identity keys: "path:" plus the path as the provider had
+/// it, or "program:" plus the program name. Keys compare under
+/// <see cref="Comparer"/>, case-insensitively, so a file that is
+/// recent, frequent, and indexed is one key everywhere and the pool
+/// dedupes across providers by construction. The key is never folded:
+/// a learned pick is rebuilt from it, and what it opens must be the
+/// path the user picked, not a lowercased spelling of it.</summary>
 public static class SearchKeys
 {
-    public static string ForPath(string path) => "path:" + path.ToLowerInvariant();
+    /// <summary>How keys are compared, everywhere they are.</summary>
+    public static readonly StringComparer Comparer = StringComparer.OrdinalIgnoreCase;
+
+    public static string ForPath(string path) => "path:" + path;
 
     public static string ForProgram(string name) => "program:" + name;
 

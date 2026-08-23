@@ -60,8 +60,13 @@ public sealed class LearnedChoices
             _byQuery[normalized] = slots = new List<Slot>();
         }
 
-        if (slots.FirstOrDefault(s => s.Key == picked.Key) is { } slot)
+        if (slots.FirstOrDefault(s => SearchKeys.Comparer.Equals(s.Key, picked.Key)) is { } slot)
         {
+            // The pick's spelling wins: a slot learned under another
+            // casing of the same path takes this one, since the key is
+            // what a recall opens.
+            slot.Key = picked.Key;
+            slot.Title = picked.Title;
             slot.Count++;
             slot.LastDay = today;
             return;

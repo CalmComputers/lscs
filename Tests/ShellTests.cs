@@ -122,6 +122,19 @@ public sealed class ShellTests
     }
 
     [Fact]
+    public void OpenPathLeavesRecencyToTheChooserWhenNothingClaimsThePath()
+    {
+        using var ui = new ShellTestUi(Simple("Editor"));
+        string? offered = null;
+        ui.Shell.OpenWithChooser = (path, _) => offered = path;
+
+        Assert.False(ui.Shell.OpenPath(@"C:\mystery.xyz", isDirectory: false));
+
+        Assert.Equal(@"C:\mystery.xyz", offered);
+        Assert.Empty(ui.Shell.Recency.RecentPaths);
+    }
+
+    [Fact]
     public void OpenPathAnnouncesFocusButNotTheProgramName()
     {
         var definition = Simple("Editor",

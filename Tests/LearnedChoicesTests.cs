@@ -39,6 +39,19 @@ public sealed class LearnedChoicesTests
     }
 
     [Fact]
+    public void ADifferentCasingOfTheSamePathIsTheSamePickAndTakesItsSpelling()
+    {
+        var learned = NewChoices();
+        learned.Learn("n", PathResult(@"c:\notes.txt"));
+        learned.Learn("n", PathResult(@"C:\Notes.txt"));
+
+        var pick = Assert.Single(learned.For("n"));
+        Assert.Equal(2, pick.Count);
+        Assert.Equal(SearchKeys.ForPath(@"C:\Notes.txt"), pick.Key);
+        Assert.Equal("Notes.txt", pick.Title);
+    }
+
+    [Fact]
     public void UnusedEntriesExpire()
     {
         var learned = NewChoices();
