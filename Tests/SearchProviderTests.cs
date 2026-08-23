@@ -1,4 +1,5 @@
 using Lightspeed.Core;
+using Srui.Core;
 using Xunit;
 
 namespace Lightspeed.Tests;
@@ -33,7 +34,7 @@ public sealed class SearchProviderTests
         var result = Assert.Single(results);
         Assert.Equal("program", result.Category);
         Assert.Equal(new SearchAction.Spawn("Editor"), result.Action);
-        Assert.True(result.Score > SearchScoring.SubstringTier);
+        Assert.True(result.Score > Fuzzy.SubstringTier);
     }
 
     [Fact]

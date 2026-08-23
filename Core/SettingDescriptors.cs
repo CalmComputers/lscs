@@ -1,5 +1,3 @@
-using Srui;
-
 namespace Lightspeed.Core;
 
 /// <summary>
@@ -76,21 +74,4 @@ public abstract record SettingDescriptor(string Name, string Description)
         Func<string, (bool Accepted, string Message)> Add,
         Func<string, string> Remove,
         Action? Poll = null) : SettingDescriptor(Name, Description);
-
-    /// <summary>Match the query against the name (which outranks all
-    /// hidden matches), the keywords, and the description, using the
-    /// same fuzzy scoring the list itself would.</summary>
-    public int? MatchScore(string query)
-    {
-        int? best = Score(query, Name) is { } named ? named + 100 : null;
-        foreach (var keyword in Keywords)
-            best = Best(best, Score(query, keyword));
-        return Best(best, Score(query, Description));
-    }
-
-    private static int? Score(string query, string target) =>
-        ((IListItem)new ListItem(target)).FilterScore(query);
-
-    private static int? Best(int? a, int? b) =>
-        a is null ? b : b is null ? a : Math.Max(a.Value, b.Value);
 }

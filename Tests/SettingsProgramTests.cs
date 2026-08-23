@@ -129,6 +129,23 @@ public sealed class SettingsProgramTests : IDisposable
         Assert.Equal(256u, ui.Audio.PeriodFrames);
     }
 
+    /// <summary>A page (Get programs) ranks by the same rules as a
+    /// setting: the line the query starts comes first, whether the
+    /// query is its initials or its first word - not the three speech
+    /// switches whose "widget" happens to contain g, e, t.</summary>
+    [Theory]
+    [InlineData("gp")]
+    [InlineData("get")]
+    public void TheLineTheQueryStartsComesFirst(string query)
+    {
+        using var ui = Open();
+        Type(ui, query);
+        ui.Spoken();
+        ui.Input(InputKind.SpeakFocus);
+        var line = Assert.Single(ui.Spoken());
+        Assert.Contains("Get programs", line);
+    }
+
     /// <summary>The speech switches are the shell's: flipping one
     /// writes the shell's speech document, which is what the next
     /// launch applies to the shared reader. (A headless host has no

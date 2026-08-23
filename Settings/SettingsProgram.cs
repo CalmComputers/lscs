@@ -1,6 +1,7 @@
 using Lightspeed.Core;
 using Lightspeed.Files;
 using Srui;
+using Srui.Core;
 
 [assembly: ProgramAssembly(typeof(Lightspeed.Settings.SettingsEntry))]
 
@@ -213,6 +214,11 @@ public static class SettingsProgram
         private readonly SettingDescriptor? _descriptor;
         private readonly string _name;
         private readonly string _description;
+        private readonly IReadOnlyList<string> _keywords;
+
+        /// <summary>Under <see cref="Fuzzy.BonusLimit"/>: a name match
+        /// wins only over a description match of the same kind.</summary>
+        private const int NameBonus = 1_000;
 
         public Action Open { get; }
 
@@ -221,6 +227,7 @@ public static class SettingsProgram
             _descriptor = descriptor;
             _name = descriptor.Name;
             _description = descriptor.Description;
+            _keywords = descriptor.Keywords;
             Open = open;
         }
 
@@ -228,6 +235,7 @@ public static class SettingsProgram
         {
             _name = name;
             _description = description;
+            _keywords = Array.Empty<string>();
             Open = open;
         }
 
@@ -243,9 +251,19 @@ public static class SettingsProgram
             _ => _name,
         };
 
-        public int? FilterScore(string query) =>
-            _descriptor?.MatchScore(query)
-                ?? ((IListItem)new ListItem($"{_name} {_description}")).FilterScore(query);
+        /// <summary>The best of the name, the keywords, and the
+        /// description, the name outranking the hidden two among
+        /// matches of the same kind - a page and a setting alike.</summary>
+        public int? FilterScore(string query)
+        {
+            int? best = Fuzzy.FuzzyScore(query, _name) is { } named ? named + NameBonus : null;
+            foreach (var keyword in _keywords)
+                best = Best(best, Fuzzy.FuzzyScore(query, keyword));
+            return Best(best, Fuzzy.FuzzyScore(query, _description));
+        }
+
+        private static int? Best(int? a, int? b) =>
+            a is null ? b : b is null ? a : Math.Max(a.Value, b.Value);
     }
 
     /// <summary>The screen's list: a filter list whose Enter opens the

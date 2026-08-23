@@ -1,3 +1,4 @@
+using Srui.Core;
 using Lightspeed.Core;
 
 namespace Lightspeed.Files;
@@ -35,7 +36,7 @@ public sealed class FilesystemSearchProvider : IStreamingSearchProvider
         var results = new List<SearchResult>(hits.Count);
         foreach (var hit in hits)
         {
-            if (SearchScoring.MatchScore(query, hit.Name) is not { } match)
+            if (Fuzzy.FuzzyScore(query, hit.Name) is not { } match)
                 continue;
             results.Add(new SearchResult(
                 SearchKeys.ForPath(hit.Path), hit.Name,

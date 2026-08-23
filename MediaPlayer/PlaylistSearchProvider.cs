@@ -1,3 +1,4 @@
+using Srui.Core;
 using Lightspeed.Core;
 
 namespace Lightspeed.MediaPlayer;
@@ -24,7 +25,7 @@ public sealed class PlaylistSearchProvider : ISearchProvider
             MediaPlayerJsonContext.Default.MediaPlayerSettings);
         foreach (var name in settings.SavedPlaylists.Keys)
         {
-            if (SearchScoring.MatchScore(query, name) is not { } match)
+            if (Fuzzy.FuzzyScore(query, name) is not { } match)
                 continue;
             yield return new SearchResult(
                 "playlist:" + name.ToLowerInvariant(),

@@ -1,3 +1,5 @@
+using Srui.Core;
+
 namespace Lightspeed.Core;
 
 /// <summary>
@@ -89,8 +91,8 @@ public sealed class ProgramFeedSearchProvider : IStreamingSearchProvider
         var have = ProgramInstaller.InstalledVersion(_programs, program.Key);
         if (have is not null && ProgramInstaller.CompareVersions(program.Version, have) <= 0)
             return null;
-        var score = SearchScoring.MatchScore(query, program.Name)
-            ?? SearchScoring.MatchScore(query, program.Key);
+        var score = Fuzzy.FuzzyScore(query, program.Name)
+            ?? Fuzzy.FuzzyScore(query, program.Key);
         if (score is null)
             return null;
         return new SearchResult(

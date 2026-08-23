@@ -1,3 +1,4 @@
+using Srui.Core;
 using Lightspeed.Core;
 
 namespace Lightspeed.Wikipedia;
@@ -38,7 +39,7 @@ public sealed class WikiSearchProvider : IStreamingSearchProvider
             yield return hits
                 .Select(hit => new SearchResult(
                     Key(site, hit.Title), hit.Title, site.Category(),
-                    SearchScoring.MatchScore(trimmed, hit.Title) ?? 0,
+                    Fuzzy.FuzzyScore(trimmed, hit.Title) ?? 0,
                     new SearchAction.Spawn(
                         WikipediaProgram.ProgramName, new WikiPageRef(site, hit.Title).Format())))
                 .ToList();

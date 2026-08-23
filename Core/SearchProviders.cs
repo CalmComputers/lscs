@@ -1,3 +1,5 @@
+using Srui.Core;
+
 namespace Lightspeed.Core;
 
 /// <summary>Surfaces what the user taught for this exact query, above
@@ -62,9 +64,9 @@ public sealed class ProgramProvider : ISearchProvider
                 continue;
             // The tagline matches too, so "wikipedia" finds Wick -
             // but a name match scores as itself, never worse.
-            var byName = SearchScoring.MatchScore(query, program.Name);
+            var byName = Fuzzy.FuzzyScore(query, program.Name);
             var byTagline = program.Tagline is { } tagline
-                ? SearchScoring.MatchScore(query, tagline)
+                ? Fuzzy.FuzzyScore(query, tagline)
                 : null;
             if (Best(byName, byTagline) is not { } match)
                 continue;
@@ -98,7 +100,7 @@ public sealed class RecentProvider : ISearchProvider
         {
             index++;
             var title = DisplayName(recent.Path);
-            if (SearchScoring.MatchScore(query, title) is not { } match)
+            if (Fuzzy.FuzzyScore(query, title) is not { } match)
                 continue;
             // The recency-order penalty keeps newest-first among equal
             // matches without ever outweighing a match-quality tier.
@@ -129,7 +131,7 @@ public sealed class FrequentProvider : ISearchProvider
         foreach (var frequent in _recency.FrequentPaths())
         {
             var title = RecentProvider.DisplayName(frequent.Path);
-            if (SearchScoring.MatchScore(query, title) is not { } match)
+            if (Fuzzy.FuzzyScore(query, title) is not { } match)
                 continue;
             yield return new SearchResult(
                 SearchKeys.ForPath(frequent.Path), title,
