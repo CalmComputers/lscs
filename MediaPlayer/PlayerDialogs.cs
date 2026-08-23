@@ -13,7 +13,6 @@ internal sealed partial class PlayerInstance
     {
         var app = App;
         var dialog = app.OpenDialog();
-        _ = new Label(dialog, "Media Player Settings");
 
         var playlists = new CheckBox(dialog, "Remember position in saved playlists",
             _settings.SavePositionPlaylists);
@@ -62,16 +61,15 @@ internal sealed partial class PlayerInstance
     }
 
     public void PushSavePlaylist() =>
-        PushNamePrompt("Save Playlist", "Playlist name", SavePlaylistAs);
+        PushNamePrompt("Playlist name", SavePlaylistAs);
 
     public void PushSaveFxPreset() =>
-        PushNamePrompt("Save FX Preset", "Preset name", SaveFxPreset);
+        PushNamePrompt("Preset name", SaveFxPreset);
 
-    private void PushNamePrompt(string title, string field, Action<string> onName)
+    private void PushNamePrompt(string field, Action<string> onName)
     {
         var app = App;
         var dialog = app.OpenDialog();
-        _ = new Label(dialog, title);
         var name = new EditBox(dialog, field);
         var save = new Button(dialog, "Save");
         save.Activated += () =>
@@ -138,8 +136,6 @@ internal sealed partial class PlayerInstance
             return;
         var def = _fxChain[fxIndex];
         var dialog = App.OpenDialog();
-        _ = new Label(dialog, "Edit Effect");
-
         var type = new ListBox(dialog, "Type", TypeNames);
         type.SelectedIndex = Array.IndexOf(TypeKinds, def.Kind);
 

@@ -35,8 +35,8 @@ public static class OpenWithDialog
         }
 
         var dialog = app.OpenDialog();
-        _ = new Label(dialog, "Open with");
-        // Nameless: the "Open with" label carries the identity.
+        // No title and a nameless list: the user asked for the chooser,
+        // and the first opener is the whole prompt.
         var list = new ListBox<OpenerItem>(dialog, "", items,
             numbered: true, activateItems: true);
         CheckBox? remember = null;

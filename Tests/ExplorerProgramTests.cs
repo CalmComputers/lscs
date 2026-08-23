@@ -99,6 +99,6 @@ public sealed class ExplorerProgramTests : IDisposable
 
         ui.Input(InputKind.SecondaryActivate); // on docs (a folder)
         // No folder-opening programs besides Explorer itself.
-        Assert.Contains(ui.Spoken(), s => s.Contains("Open with"));
+        Assert.Contains(ui.Spoken(), s => s.Contains("Explorer, internal"));
     }
 }

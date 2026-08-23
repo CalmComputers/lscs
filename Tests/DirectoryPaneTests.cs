@@ -163,7 +163,6 @@ public sealed class DirectoryPaneTests : IDisposable
 
             Assert.True(ui.Combo(KeyCombo.WithCtrl(Key.Char('d'))));
             var spoken = ui.Spoken();
-            Assert.Contains(spoken, s => s.Contains("Go to drive"));
             // The pane's own drive is preselected.
             Assert.Contains(spoken, s => s.Contains("C:, Windows"));
 

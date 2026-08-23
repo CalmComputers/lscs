@@ -31,9 +31,10 @@ public sealed class FileDialogs
         if (pane.SelectedItem is not { } entry)
             return;
         var app = pane.App;
+        // No title and no field label: the user asked to rename, and
+        // the selected name in the box is the whole prompt.
         var dialog = app.OpenDialog();
-        _ = new Label(dialog, $"Rename {entry.Name}");
-        var name = new EditBox(dialog, "New name") { Text = entry.Name };
+        var name = new EditBox(dialog, "") { Text = entry.Name };
         name.SelectAll();
         var ok = new Button(dialog, "Rename");
         ok.Activated += () =>
@@ -52,7 +53,6 @@ public sealed class FileDialogs
     {
         var app = pane.App;
         var dialog = app.OpenDialog();
-        _ = new Label(dialog, "New folder");
         var name = new EditBox(dialog, "Name");
         var ok = new Button(dialog, "Create");
         ok.Activated += () =>
@@ -146,8 +146,7 @@ public sealed class FileDialogs
             return;
         }
         var dialog = app.OpenDialog();
-        _ = new Label(dialog, "Go to drive");
-        var list = new ListBox(dialog, "Drive", drives.Select(d => d.Label).ToArray());
+        var list = new ListBox(dialog, "", drives.Select(d => d.Label).ToArray());
         var current = drives.ToList().FindIndex(d => pane.CurrentDirectory.StartsWith(
             Path.TrimEndingDirectorySeparator(d.Root), StringComparison.OrdinalIgnoreCase));
         if (current > 0)
@@ -184,7 +183,6 @@ public sealed class FileDialogs
         session.Warning += app.Announce;
 
         var dialog = app.OpenDialog();
-        _ = new Label(dialog, $"Search in {DirectoryPane.DisplayName(directory)}");
         var list = new SearchList(dialog, "", session);
 
         CancellationTokenSource? cancelIndexing = null;
@@ -250,7 +248,6 @@ public sealed class FileDialogs
     {
         var app = _app;
         var dialog = app.OpenDialog();
-        _ = new Label(dialog, "Choose folder");
         var pane = new DirectoryPane(dialog, _index, startDirectory, _bindings);
         var choose = new Button(dialog, "Choose this folder");
         var done = false;
@@ -277,7 +274,6 @@ public sealed class FileDialogs
     public Dialog PushOpenFile(string startDirectory, Action<string?> onResult)
     {
         var dialog = _app.OpenDialog();
-        _ = new Label(dialog, "Open file");
         var pane = new DirectoryPane(dialog, _index, startDirectory, _bindings);
         var done = false;
         pane.FileActivated += path =>
@@ -303,7 +299,6 @@ public sealed class FileDialogs
     {
         var app = _app;
         var dialog = app.OpenDialog();
-        _ = new Label(dialog, "Save file");
         var pane = new DirectoryPane(dialog, _index, startDirectory, _bindings);
         var name = new EditBox(dialog, "File name") { Text = suggestedName };
         var save = new Button(dialog, "Save");

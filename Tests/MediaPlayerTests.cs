@@ -504,7 +504,7 @@ public sealed class MediaPlayerTests : IDisposable
         Assert.Equal(0, fx.GainDb);
         Assert.Contains(Audio!.Chains, chain => chain.Count == 1);
         // The editor dialog opened.
-        Assert.Contains(spokenOnAdd, s => s.Contains("Edit Effect"));
+Assert.Contains(spokenOnAdd, s => s.Contains("Type"));
     }
 
     [Fact]
@@ -720,7 +720,7 @@ public sealed class MediaPlayerTests : IDisposable
         }
         Assert.True(onPicker, "never reached the IR picker");
         ui.Input(InputKind.Activate);
-        Assert.Contains(ui.Spoken(), s => s.Contains("Open file"));
+Assert.Contains(ui.Spoken(), s => s.Contains(Path.GetFileName(_root)));
 
         // Pick hall.wav; the editor applies it live.
         ui.Host.HandleInput(InputEvent.TypeChar('h'));

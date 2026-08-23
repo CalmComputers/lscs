@@ -54,7 +54,7 @@ public sealed class SearchOverlayTests : IDisposable
     public void FindIsScopedToTheSubtree()
     {
         _ui.Combo(KeyCombo.WithCtrl(Key.Char('f')));
-        Assert.Contains(_ui.Spoken(), s => s.Contains("Search in inside"));
+Assert.Contains(_ui.Spoken(), s => s.Contains("list"));
 
         foreach (var c in "target")
             _ui.Type(c);
@@ -96,7 +96,7 @@ public sealed class SearchOverlayTests : IDisposable
 
         ui.Combo(KeyCombo.WithCtrl(Key.Char('f')));
         var opening = ui.Spoken();
-        Assert.Contains(opening, s => s.Contains("Search in inside"));
+Assert.Contains(opening, s => s.Contains("list"));
         Assert.Contains(opening, s => s.Contains("Indexing inside"));
 
         foreach (var c in "target")

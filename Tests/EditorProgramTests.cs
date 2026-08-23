@@ -69,7 +69,7 @@ public sealed class EditorProgramTests : IDisposable
         ui.Input(InputKind.Activate);
 
         var spoken = ui.Spoken();
-        Assert.Contains(spoken, s => s.Contains("Find"));
+Assert.Contains(spoken, s => s.Contains("edit"));
         Assert.DoesNotContain(spoken, s => s.Contains("alpha line"));
     }
 
@@ -126,7 +126,7 @@ public sealed class EditorProgramTests : IDisposable
         ui.Drain();
 
         Assert.True(ui.Combo(KeyCombo.WithCtrl(Key.Char('s'))));
-        Assert.Contains(ui.Spoken(), s => s.Contains("Save file"));
+Assert.Contains(ui.Spoken(), s => s.Contains(Path.GetFileName(_root)));
 
         // Type a name into the name field and hit Save; the dotless
         // name earns ".txt".
@@ -194,7 +194,7 @@ public sealed class EditorProgramTests : IDisposable
         SpawnWith(ui, "notes.txt");
 
         Assert.True(ui.Combo(KeyCombo.WithCtrl(Key.Char('f'))));
-        Assert.Contains(ui.Spoken(), s => s.Contains("Find"));
+Assert.Contains(ui.Spoken(), s => s.Contains("edit"));
         foreach (var c in "alpha")
             ui.Host.HandleInput(InputEvent.TypeChar(c));
         ui.Input(InputKind.Activate);

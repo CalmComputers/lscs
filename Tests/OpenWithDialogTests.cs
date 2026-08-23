@@ -65,7 +65,7 @@ public sealed class OpenWithDialogTests
         ui.Drain();
 
         OpenWithDialog.Push(hosted.App, ui.Shell, @"C:\notes.txt", isDirectory: false);
-        Assert.Contains(ui.Spoken(), s => s.Contains("Open with"));
+        Assert.Contains(ui.Spoken(), s => s.Contains("Editor, internal"));
 
         var labels = new List<string>();
         for (var i = 0; i < 3; i++)
@@ -108,7 +108,7 @@ public sealed class OpenWithDialogTests
 
         OpenWithDialog.Push(hosted.App, ui.Shell, @"C:\notes.txt", isDirectory: false);
         var opening = ui.Spoken();
-        Assert.True(opening.Any(s => s.Contains("Open with")),
+        Assert.True(opening.Any(s => s.Contains("Editor, internal")),
             "heard instead: " + string.Join(" | ", opening));
         ui.Input(InputKind.MoveDown); // Editor, internal -> Notepad
         ui.Input(InputKind.SpeakFocus);

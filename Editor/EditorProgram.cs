@@ -255,7 +255,6 @@ public static class EditorProgram
         private void PushFindBar()
         {
             var dialog = App.OpenDialog();
-            _ = new Label(dialog, "Find");
             var query = new EditBox(dialog, "") { Text = _findQuery };
             query.SelectAll();
             var find = new Button(dialog, "Find");

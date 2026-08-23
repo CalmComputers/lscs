@@ -40,7 +40,7 @@ public sealed class FileDialogTests : IDisposable
     {
         string? result = "unset";
         _dialogs.PushOpenFile(_root, path => result = path);
-        Assert.Contains(_ui.Spoken(), s => s.Contains("Open file"));
+Assert.Contains(_ui.Spoken(), s => s.Contains(Path.GetFileName(_root)));
 
         _ui.Input(InputKind.MoveDown); // sub -> existing.txt
         _ui.Input(InputKind.Activate);
