@@ -1,0 +1,12 @@
+<Project>
+
+  <!-- Every project in this repository. Symbols live inside the
+       assembly: stack traces keep their lines, and neither the publish
+       nor a program package carries a .pdb. Program.targets repeats it
+       for programs built from a repository of their own, which this
+       file does not reach. -->
+  <PropertyGroup>
+    <DebugType>embedded</DebugType>
+  </PropertyGroup>
+
+</Project>

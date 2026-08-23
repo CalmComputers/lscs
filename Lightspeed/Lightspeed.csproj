@@ -75,6 +75,16 @@
     <MSBuild Projects="@(ProgramProject)" Targets="Publish" Properties="Configuration=$(Configuration)" />
   </Target>
 
+  <!-- This repository's assemblies embed their symbols
+       (Directory.Build.props), but a referenced project from outside
+       it - SRUI - still produces a .pdb that the publish would copy
+       beside the exe. Nothing loose travels with the exe. -->
+  <Target Name="DropSymbolFiles" AfterTargets="ComputeResolvedFilesToPublishList">
+    <ItemGroup>
+      <ResolvedFileToPublish Remove="@(ResolvedFileToPublish)" Condition="'%(Extension)' == '.pdb'" />
+    </ItemGroup>
+  </Target>
+
   <!-- A Debug shell scans the repository's programs-dev\ ahead of the
        user's installed programs; the path travels as assembly
        metadata so the entry point needs no configuration. -->
