@@ -490,6 +490,11 @@ public sealed class Shell
         }
 
         var hosted = Host.Add(definition.Name);
+        // Home is reached on purpose — its combo, a task jump, Go Here
+        // — and never by cycling through it; ctrl+tab moves between the
+        // programs the user is working in.
+        hosted.ExcludedFromCycling = HomeProgram is { } root
+            && string.Equals(definition.Name, root, StringComparison.Ordinal);
         var appCommands = new CommandSet(Bindings, definition.Name);
         var context = new ProgramContext
         {

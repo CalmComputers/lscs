@@ -233,6 +233,46 @@ public sealed class ShellTests
     }
 
     [Fact]
+    public void CtrlTabSkipsHome()
+    {
+        using var ui = new ShellTestUi(
+            Simple("Home", singleInstance: true), Simple("Editor"), Simple("Player"));
+        ui.Shell.HomeProgram = "Home";
+        ui.Shell.Spawn("Home");
+        var editor = ui.Shell.Spawn("Editor")!;
+        var player = ui.Shell.Spawn("Player")!;
+        ui.Drain();
+
+        // Player is active; the cycle runs Editor, then back to
+        // Player, never landing on Home.
+        Assert.True(ui.Combo(KeyCombo.WithCtrl(Key.Tab)));
+        Assert.True(editor.IsActive);
+        Assert.True(ui.Combo(KeyCombo.WithCtrl(Key.Tab)));
+        Assert.True(player.IsActive);
+
+        // From Home itself, the cycle leaves for the programs.
+        Assert.True(ui.Combo(KeyCombo.CtrlShift(Key.Char('h'))));
+        Assert.True(ui.Combo(KeyCombo.WithCtrl(Key.Tab)));
+        Assert.True(editor.IsActive);
+    }
+
+    [Fact]
+    public void CtrlTabInHomeAloneIsSilent()
+    {
+        using var ui = new ShellTestUi(Simple("Home", singleInstance: true));
+        ui.Shell.HomeProgram = "Home";
+        var home = ui.Shell.Spawn("Home")!;
+        ui.Drain();
+
+        // Consumed, but with no program open there is nowhere to go:
+        // nothing is spoken and Home stays active.
+        Assert.True(ui.Combo(KeyCombo.WithCtrl(Key.Tab)));
+        Assert.True(ui.Combo(KeyCombo.CtrlShift(Key.Tab)));
+        Assert.Empty(ui.Spoken());
+        Assert.True(home.IsActive);
+    }
+
+    [Fact]
     public void AProgramWhoseFactoryThrowsIsRefusedAndTheShellSurvives()
     {
         using var ui = new ShellTestUi(
