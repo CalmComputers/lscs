@@ -279,8 +279,12 @@ public static class EditorProgram
                 var index = matches.FindIndex(m => m >= from);
                 if (index < 0)
                     index = 0;
-                dialog.Close();
+                // Jump before closing: the close restores focus to the
+                // box and reads it as it stands, which must already be
+                // the match ("selected beta"), not the cursor the user
+                // was leaving.
                 JumpToMatch(matches, index, wrapped: false);
+                dialog.Close();
             };
             App.SetPrimary(find);
             query.Focus();

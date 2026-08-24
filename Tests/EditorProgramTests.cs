@@ -194,7 +194,7 @@ Assert.Contains(ui.Spoken(), s => s.Contains(Path.GetFileName(_root)));
         SpawnWith(ui, "notes.txt");
 
         Assert.True(ui.Combo(KeyCombo.WithCtrl(Key.Char('f'))));
-Assert.Contains(ui.Spoken(), s => s.Contains("edit"));
+        Assert.Contains(ui.Spoken(), s => s.Contains("edit"));
         foreach (var c in "alpha")
             ui.Host.HandleInput(InputEvent.TypeChar(c));
         ui.Input(InputKind.Activate);
@@ -210,6 +210,29 @@ Assert.Contains(ui.Spoken(), s => s.Contains("edit"));
 
         ui.Combo(KeyCombo.WithShift(Key.F(3)));
         Assert.Contains(ui.Spoken(), s => s.Contains("wrapped, 2 of 2, Alpha again"));
+    }
+
+    [Fact]
+    public void FindMovesTheCursorBeforeFocusReturnsToTheDocument()
+    {
+        // Regression: the find dialog used to close before the jump,
+        // so the closing focus restore read the box at the cursor the
+        // user was leaving, not at the match.
+        using var ui = Ui();
+        SpawnWith(ui, "notes.txt");
+
+        ui.Combo(KeyCombo.WithCtrl(Key.Char('f')));
+        ui.Drain();
+        foreach (var c in "beta")
+            ui.Host.HandleInput(InputEvent.TypeChar(c));
+        ui.Input(InputKind.Activate);
+
+        var spoken = ui.Spoken();
+        Assert.Contains(spoken, s => s.Contains("1 of 1, beta line"));
+        // The closing focus restore reads the selected match, not the
+        // line the cursor came from.
+        var restore = Assert.Single(spoken, s => s.Contains("edit multi line"));
+        Assert.Contains("selected beta", restore);
     }
 
     [Fact]
