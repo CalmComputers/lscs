@@ -48,17 +48,20 @@ public static class MyProgramProgram
             var settings = context.Settings(MyProgramJsonContext.Default.MyProgramSettings);
             settings.Opened++;
 
-            _ = new Label(app, $"{ProgramName}, opened {settings.Opened} times");
+            // State the user should hear on arrival goes in a widget,
+            // not in an Announce from here: the spawn speaks the
+            // program's name, then the focused widget with its context,
+            // and this label is that context. The launch argument is a
+            // string: a path from the router, or whatever a search
+            // result of ours carried.
+            _ = new Label(app, context.Argument is { Length: > 0 } argument
+                ? $"Opened with {argument}"
+                : settings.Opened == 1 ? "Opened once" : $"Opened {settings.Opened} times");
             // activateItems: Enter on an item raises Activated; without
             // it a list is for choosing, not doing.
             var list = new ListBox(
                 app, "Things", new[] { "First thing", "Second thing" }, activateItems: true);
             list.Activated += () => app.Announce($"{list.SelectedItem?.Text} activated");
-
-            // The launch argument is a string: a path from the router,
-            // or whatever a search result of ours carried.
-            if (context.Argument is { Length: > 0 } argument)
-                app.Announce($"Opened with {argument}");
         }
     }
 }

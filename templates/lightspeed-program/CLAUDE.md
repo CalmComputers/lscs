@@ -12,7 +12,8 @@ contract; this file covers what is specific to this repository.
   `MyProgramProgram.cs`, which holds the entry point (what the loader
   builds), the definition (what the launcher lists), and the instance
   (what one open window is).
-- `MyProgram.Tests\` - xUnit, headless, through Lightspeed's harness.
+- `MyProgram.Tests\` - xUnit, headless, through Lightspeed's harness;
+  `scenarios\` holds recorded exchanges the tests replay.
 - `MyProgram.slnx` - both.
 
 Lightspeed is a sibling checkout, reached through the `LightspeedRoot`
@@ -30,7 +31,9 @@ never copied beside this one. The same goes for `Lightspeed.Files`,
   `programs-dev\`, which a Debug Lightspeed shell scans ahead of the
   user's installed programs: build here, then run Lightspeed, and the
   program is there.
-- `dotnet test` - the whole suite, headless, in about a second.
+- `dotnet test` - the whole suite, headless, in a few seconds.
+  `SRUI_RECORD=1 dotnet test` re-records every scenario file a run
+  touches, for re-approving an intentional speech change as a diff.
 - `dotnet publish MyProgram` - packs a signed
   `LIGHTSPEED_ROOTartifacts\myprogram-<version>.lsi`. Packing needs
   the machine's signing key (Lightspeed's `Tools\Pack keygen`, once);
@@ -44,9 +47,14 @@ Bump `Version` in `Lightspeed.MyProgram.csproj` for a release; the key
 
 - Speech follows the rules in `~/.claude/CLAUDE.md`, section 2. Terse;
   never repeat what was just spoken.
-- Tests assert what a reader hears: `ShellTestUi` spawns the program
-  under a headless shell, `Spoken()` returns the utterances since the
-  last call, `Input()` pushes a key.
+- Tests assert what a reader hears, through SRUI's harness
+  (`Srui.Testing`; SRUI's `docs/architecture.md`, section 12).
+  `ShellTestUi` is a headless shell; `Spawn`, every `Press`, `Type`,
+  `Tick`, and `Wait` is a step, and `Expect` asserts exactly what the
+  last step spoke, in order - `ExpectNoSpeech` that it spoke nothing.
+  Speech a test does not ask about is out of its scope. `Wait` moves
+  the clock; `Until` is the one wait on real time, for work on another
+  thread. A scenario file freezes a whole exchange.
 - A program-defined type never leaves the instance that made it. The
   launch argument and search results are strings; the settings
   document crosses a reload as JSON. Lightspeed's guide, section 4.7,

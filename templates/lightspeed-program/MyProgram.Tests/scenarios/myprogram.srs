@@ -1,0 +1,11 @@
+// The first exchange, frozen: the spawn, a walk, an action. After an
+// intentional speech change, re-record with SRUI_RECORD=1 dotnet test
+// and read the diff.
+say MyProgram
+say Opened once Things list First thing
+down
+say Second thing
+tab
+nospeech
+enter
+say Second thing activated

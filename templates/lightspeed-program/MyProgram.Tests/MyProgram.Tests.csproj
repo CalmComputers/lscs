@@ -3,7 +3,7 @@
   <!-- The program's tests, through Lightspeed's harness: a headless
        shell, a recording reader, and assertions on what a screen-reader
        user hears. `dotnet test` from the repository root runs them in
-       about a second; there is no reason not to. -->
+       a few seconds; there is no reason not to. -->
   <PropertyGroup>
     <TargetFramework>net10.0</TargetFramework>
     <ImplicitUsings>enable</ImplicitUsings>
@@ -26,6 +26,11 @@
   <ItemGroup>
     <Using Include="Lightspeed.Testing" />
     <Using Include="Srui.Testing" />
+  </ItemGroup>
+
+  <!-- Scenario files: recorded exchanges the tests replay. -->
+  <ItemGroup>
+    <None Include="scenarios\**" CopyToOutputDirectory="PreserveNewest" />
   </ItemGroup>
 
 </Project>

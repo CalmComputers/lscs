@@ -26,9 +26,11 @@ almost entirely product code; the platform layer lives there.
 - `c:\lscs\MediaPlayer` - audio playback, playlists, the FX rack.
 - `c:\lscs\Wikipedia` - the reference reader ("Wick").
 - `c:\lscs\Settings` - indexed folders, the indexing log, audio.
-- `c:\lscs\Testing` - the test harness as a library: `ShellTestUi`,
-  the recording reader, the fakes, the ephemeral signing key. `Tests`
-  uses it, and so does a program in a repository of its own.
+- `c:\lscs\Testing` - the test harness as a library, on SRUI's
+  `Srui.Testing`: `ShellTestUi` (a `TestHost` over a headless shell),
+  the fakes, `TestPrograms`, `IndexSandbox`, the ephemeral signing
+  key. `Tests` uses it, and so does a program in a repository of its
+  own. See section 5.
 - `c:\lscs\Tests` - the whole suite, xUnit, headless.
 - `c:\lscs\docs` - `indexing.md`, `media-player-spec.md`, and
   `fixlist.md`, the working list of known defects.
@@ -53,8 +55,9 @@ one of them. A new program needs no registration beyond its line in
 
 - `dotnet build Lightspeed.slnx`
 - `dotnet test Lightspeed.slnx` - the whole suite, headless, no window
-  and no native binaries involved. Runs in about two seconds; there is
-  no reason not to run it.
+  and no native binaries involved. Runs in a few seconds; there is
+  no reason not to run it. `SRUI_RECORD=1 dotnet test` re-records
+  every scenario file a run touches (see section 5).
 - `dotnet publish Lightspeed` - self-contained, ReadyToRun, win-x64,
   never trimmed, single-file: the output is `Lightspeed.exe` and
   SRUI's four native DLLs, nothing else. Needs no arguments; see the
@@ -671,9 +674,22 @@ can be added to any one program at any time.
   folder's pane. A dialog that arrives as a consequence - a delete
   confirmation, unsaved changes, a bind dialog's current binding -
   keeps its line, because that line is the content, not a heading.
-- Tests assert what a reader hears, through the recording harness in
-  `Tests/ShellHarness.cs`. `ShellTestUi` for shell-level behaviour,
-  `AppTestUi` for a single app.
+- Tests assert what a reader hears, through SRUI's harness
+  (`Srui.Testing`; SRUI's `docs/architecture.md`, section 12).
+  `ShellTestUi` (`Testing/ShellTestUi.cs`) is a headless shell;
+  `TestApp` is a single app for widget-level tests. `Spawn`, every
+  `Press`, `Type`, `Tick`, and `Wait` is a step, and `Expect` asserts
+  exactly what the last step spoke, in order - `ExpectNoSpeech` that
+  it spoke nothing. Speech a test does not ask about is out of its
+  scope; `Drain` is only for a programmatic mutation, which opens no
+  step. There is no substring matching and no `Spoken()` in a test:
+  an exact batch is what catches speech that repeats itself. `Wait`
+  moves the clock; `Until`/`UntilHeard` is the one wait on real time,
+  for a worker thread landing its result, and fails naming what it
+  waited for. Fixtures: `TestPrograms.Program(name)` for a program
+  whose behaviour is beside the point, `IndexSandbox` for a temp root
+  with a ready index. A scenario file (`Tests/scenarios/*.srs`)
+  freezes a whole exchange; `SRUI_RECORD=1` re-records it.
 - Settings documents are source-generated JSON. Keep it that way; the
   generators are faster than the reflection serializer and mean the
   loader will never need reflection-based serialization either.

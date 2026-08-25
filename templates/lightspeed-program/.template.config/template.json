@@ -5,7 +5,7 @@
   "identity": "Lightspeed.Program",
   "name": "Lightspeed program",
   "shortName": "lightspeed-program",
-  "description": "A Lightspeed program that ships as a signed assembly: an entry point, a definition with a settings document, an instance that resumes after a reload. Inside the Lightspeed repository (run from its root with -n <Name>) it is one folder the shell and test projects find by convention; with --lightspeed pointing at a Lightspeed checkout it is a repository of its own, with a test project, a solution, and a CLAUDE.md.",
+  "description": "A Lightspeed program that ships as a signed assembly: an entry point, a definition with a settings document, an instance that resumes after a reload. Inside the Lightspeed repository (run from its root with -n <Name>) it is one folder the shell and test projects find by convention, with its tests and a recorded scenario landing in Tests; with --lightspeed pointing at a Lightspeed checkout it is a repository of its own, with a test project, a solution, and a CLAUDE.md.",
   "sourceName": "MyProgram",
   "preferNameDirectory": false,
   "tags": {
@@ -20,7 +20,8 @@
         "source": "name",
         "toLower": true
       },
-      "replaces": "myprogram"
+      "replaces": "myprogram",
+      "fileRename": "myprogram"
     },
     "description": {
       "type": "parameter",
@@ -47,6 +48,10 @@
         {
           "condition": "(!standalone)",
           "exclude": ["MyProgram.Tests/**", "MyProgram.slnx", "CLAUDE.md", ".gitignore"]
+        },
+        {
+          "condition": "(standalone)",
+          "exclude": ["Tests/**"]
         }
       ]
     }
