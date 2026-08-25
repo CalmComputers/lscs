@@ -63,6 +63,15 @@ public sealed class FakeAudioService : IAudioService
 
     public bool IsHrtfAvailable => false;
 
+    /// <summary>What <see cref="ProbeDurationMs"/> answers, by path;
+    /// zero for a path not listed, as the real service says of a file
+    /// no decoder reads.</summary>
+    public Dictionary<string, ulong> Durations { get; } =
+        new(StringComparer.OrdinalIgnoreCase);
+
+    public ulong ProbeDurationMs(string path) =>
+        Durations.TryGetValue(path, out var ms) ? ms : 0;
+
     public IAudioChannel OpenChannel(string owner)
     {
         var channel = new FakeAudioChannel(owner) { FailNextLoad = FailNextLoad };

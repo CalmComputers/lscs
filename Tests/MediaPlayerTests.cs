@@ -8,9 +8,7 @@ using Xunit;
 namespace Lightspeed.Tests;
 
 /// <summary>The Media Player against docs/media-player-spec.md, over a
-/// fake audio surface. One collection: the test seams are static.</summary>
-[Collection("media-player")]
-[CollectionDefinition("media-player", DisableParallelization = true)]
+/// fake audio surface, which also answers the duration probe.</summary>
 public sealed class MediaPlayerTests : IDisposable
 {
     private readonly IndexSandbox _sandbox = new();
@@ -18,26 +16,18 @@ public sealed class MediaPlayerTests : IDisposable
     private ShellTestUi? _ui;
     private PlayerInstance? _player;
 
-    public MediaPlayerTests()
-    {
-        PlayerInstance.CreatedForTest = player => _player = player;
-        PlayerInstance.ProbeForTest = path =>
-            _durations.TryGetValue(path, out var ms) ? ms : 0;
-    }
-
-    public void Dispose()
-    {
-        PlayerInstance.CreatedForTest = null;
-        PlayerInstance.ProbeForTest = null;
-        _sandbox.Dispose();
-    }
+    public void Dispose() => _sandbox.Dispose();
 
     private string Root => _sandbox.Root;
 
+    /// <summary>A one-byte file the fake audio service reports at the
+    /// given length - before or after <see cref="Ui"/>.</summary>
     private string MakeTrack(string name, ulong durationMs)
     {
         var path = _sandbox.Bytes(name, new byte[] { 1 });
         _durations[path] = durationMs;
+        if (_ui is { } ui)
+            ui.Audio.Durations[path] = durationMs;
         return path;
     }
 
@@ -46,10 +36,21 @@ public sealed class MediaPlayerTests : IDisposable
     /// production ordering (roots have their content before indexing
     /// starts); MakeTrack's files must not land in the walk-to-watcher
     /// gap, where they were sometimes never seen.</summary>
-    private ShellTestUi Ui() =>
-        _ui = new ShellTestUi(MediaPlayerProgram.Create(_sandbox.Index));
+    private ShellTestUi Ui()
+    {
+        _ui = new ShellTestUi(
+            MediaPlayerProgram.Create(_sandbox.Index, created: player => _player = player));
+        foreach (var (path, ms) in _durations)
+            _ui.Audio.Durations[path] = ms;
+        return _ui;
+    }
 
     private PlayerInstance Player => _player!;
+
+    /// <summary>The player's settings document, off the shell: the same
+    /// live object the instance writes, reachable with no instance.</summary>
+    private MediaPlayerSettings Settings => _ui!.Shell.Settings.Get(
+        MediaPlayerProgram.SettingsDocument, MediaPlayerJsonContext.Default.MediaPlayerSettings);
 
     /// <summary>The channel the player opened on the shell's fake audio
     /// service, or null when it never opened one.</summary>
@@ -99,7 +100,7 @@ public sealed class MediaPlayerTests : IDisposable
         // The playlist id is the file stem - a name, not a path, so it
         // persists in the playlist store.
         Player.SavePosition();
-        Assert.True(Player.Settings.PlaylistPositions.ContainsKey("list"));
+        Assert.True(Settings.PlaylistPositions.ContainsKey("list"));
     }
 
     [Fact]
@@ -239,7 +240,7 @@ public sealed class MediaPlayerTests : IDisposable
         MakeTrack("b.mp3", 10_000);
         using var ui = Ui();
         ui.Spawn(MediaPlayerProgram.ProgramName, argument: Root);
-        Player.Settings.AnnouncePlayback = false;
+        Settings.AnnouncePlayback = false;
 
         Audio!.AtEnd = true;
         ui.Wait(100);
@@ -306,7 +307,7 @@ public sealed class MediaPlayerTests : IDisposable
         var book = MakeTrack("book.m4a", 0);
         using var ui = Ui();
         ui.Spawn(MediaPlayerProgram.ProgramName);
-        Player.Settings.SavedPlaylists["Book"] = new List<PlaylistEntry>
+        Settings.SavedPlaylists["Book"] = new List<PlaylistEntry>
         {
             new(book, "Chapter One", 0, 60_000),
             new(book, "Chapter Two", 60_000, 60_000),
@@ -362,15 +363,15 @@ public sealed class MediaPlayerTests : IDisposable
         var shortTrack = MakeTrack("short.mp3", 30_000);
         using var ui = Ui();
         ui.Spawn(MediaPlayerProgram.ProgramName, argument: shortTrack);
-        Player.Settings.SavePositionFilesIndex = 2; // Longer than 1 minute
+        Settings.SavePositionFilesIndex = 2; // Longer than 1 minute
 
         Audio!.PositionMs = 20_000;
         Player.SavePosition();
-        Assert.Empty(Player.Settings.FilePositions); // 30 s < 1 min
+        Assert.Empty(Settings.FilePositions); // 30 s < 1 min
 
-        Player.Settings.SavePositionFilesIndex = 1; // Always
+        Settings.SavePositionFilesIndex = 1; // Always
         Player.SavePosition();
-        var saved = Assert.Single(Player.Settings.FilePositions);
+        var saved = Assert.Single(Settings.FilePositions);
         Assert.Equal(shortTrack, saved.Key);
         Assert.Equal(new SavedPosition(0, 20_000), saved.Value);
     }
@@ -385,12 +386,12 @@ public sealed class MediaPlayerTests : IDisposable
         var track = MakeTrack("long.mp3", 600_000);
         using var ui = Ui();
         var hosted = ui.Spawn(MediaPlayerProgram.ProgramName, argument: track)!;
-        Player.Settings.SavePositionFilesIndex = 1; // Always
+        Settings.SavePositionFilesIndex = 1; // Always
         Audio!.PositionMs = 100_000;
 
         hosted.Close();
 
-        var saved = Assert.Single(Player.Settings.FilePositions);
+        var saved = Assert.Single(Settings.FilePositions);
         Assert.Equal(new SavedPosition(0, 100_000), saved.Value);
         Assert.True(Audio.IsDisposed);
     }
@@ -404,7 +405,7 @@ public sealed class MediaPlayerTests : IDisposable
 
         Audio!.PositionMs = 100_000;
         Player.SavePosition(); // default index 0 = Never
-        Assert.Empty(Player.Settings.FilePositions);
+        Assert.Empty(Settings.FilePositions);
     }
 
     [Fact]
@@ -684,7 +685,7 @@ public sealed class MediaPlayerTests : IDisposable
         Player.SavePlaylistAs("Mix");
         Player.AddEffect();
 
-        Assert.True(Player.Settings.PlaylistFxChains.ContainsKey("Mix"));
+        Assert.True(Settings.PlaylistFxChains.ContainsKey("Mix"));
 
         // Reloading the playlist restores the chain and re-applies it.
         Player.LoadSavedPlaylist("Mix");
@@ -699,7 +700,7 @@ public sealed class MediaPlayerTests : IDisposable
         using var ui = Ui();
         ui.Spawn(MediaPlayerProgram.ProgramName, argument: Root);
         Player.AddEffect();
-        Assert.True(Player.Settings.PlaylistFxChains.ContainsKey(Root));
+        Assert.True(Settings.PlaylistFxChains.ContainsKey(Root));
 
         // The next open of the folder is a new instance on the same
         // document; the chain comes back and is applied.
@@ -718,7 +719,7 @@ public sealed class MediaPlayerTests : IDisposable
 
         Assert.Single(Player.FxChain);
         Assert.Contains(Audio!.Chains, chain => chain.Count == 1);
-        Assert.Empty(Player.Settings.PlaylistFxChains);
+        Assert.Empty(Settings.PlaylistFxChains);
     }
 
     [Fact]
@@ -727,7 +728,7 @@ public sealed class MediaPlayerTests : IDisposable
         MakeTrack("a.mp3", 60_000);
         using var ui = Ui();
         ui.Spawn(MediaPlayerProgram.ProgramName);
-        Player.Settings.SavedPlaylists["Mix"] = new List<PlaylistEntry>
+        Settings.SavedPlaylists["Mix"] = new List<PlaylistEntry>
         {
             new(_sandbox.Path("a.mp3"), "a.mp3", 0, 60_000),
         };
@@ -746,7 +747,7 @@ public sealed class MediaPlayerTests : IDisposable
         var track = MakeTrack(Path.Combine("albums", "song.mp3"), 30_000);
         using var ui = Ui();
         ui.Spawn(MediaPlayerProgram.ProgramName);
-        Player.Settings.LastFolder = Root;
+        Settings.LastFolder = Root;
 
         Assert.True(ui.Press("ctrl+o"));
         // The dialog opened in the remembered root, whose only entry
@@ -757,7 +758,7 @@ public sealed class MediaPlayerTests : IDisposable
 
         Assert.Equal(track, Audio!.Loaded.Single());
         // The picked file's folder is the next start folder.
-        Assert.Equal(albums, Player.Settings.LastFolder);
+        Assert.Equal(albums, Settings.LastFolder);
     }
 
     // -- Helpers --

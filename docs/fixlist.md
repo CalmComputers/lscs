@@ -78,9 +78,9 @@ Program names are wire format in four persistent stores: binding owners (Core/Co
 
 `WikiHttpApi`'s rate-limit gate, cache, and cooldown are static (Wikipedia/WikiApi.cs:65-68, 110-113), which is why they have zero coverage. Make them instance state injected through `IWikiApi` construction.
 
-## 6.2 MediaPlayer global test seams
+## 6.2 FileDialogs.DrivesForTest
 
-`ProbeForTest` and `CreatedForTest` are internal mutable statics (MediaPlayer/MediaPlayerProgram.cs), forcing `DisableParallelization` on the whole media suite (Tests/MediaPlayerTests.cs:11-12). Move them onto the definition or context so tests parallelize. The audio surface is no longer among them - it comes from the shell's audio service, which the harness substitutes per-shell.
+`FileDialogs.DrivesForTest` (Files/FileDialogs.cs:107) is a process-global static that Tests/DirectoryPaneTests.cs sets and clears around the drive-picker test. Same shape MediaPlayer's seams had before they moved onto `IAudioService.ProbeDurationMs` and a `created` parameter on `MediaPlayerProgram.Create`; the fix is the same - drives come from a service the harness fakes, or the picker takes them as a parameter. Low risk today (only that one test reads drives), but it is the last global test seam.
 
 ## 6.3 Extract the timeline from PlayerInstance
 

@@ -94,6 +94,12 @@ public interface IAudioService
     /// that need it do something. Opens the device to answer.</summary>
     bool IsHrtfAvailable { get; }
 
+    /// <summary>The length of an audio file in milliseconds, without
+    /// opening a channel on it - a playlist's timeline is built from
+    /// these. Zero when no decoder can read it. Does not open the
+    /// device.</summary>
+    ulong ProbeDurationMs(string path);
+
     /// <summary>Open a channel on the named program's bus. Programs go
     /// through <see cref="ProgramContext.OpenAudioChannel"/> rather than
     /// naming themselves here.</summary>
@@ -157,6 +163,12 @@ public sealed class AudioService : IAudioService
     public uint SampleRate => _host.Audio.SampleRate;
 
     public bool IsHrtfAvailable => _host.Audio.IsHrtfAvailable;
+
+    public ulong ProbeDurationMs(string path)
+    {
+        var native = Sound.ProbeDurationMs(path);
+        return native > 0 ? native : MediaFoundationAudioSource.ProbeDurationMs(path);
+    }
 
     public IAudioChannel OpenChannel(string owner)
     {

@@ -28,7 +28,14 @@ public static class MediaPlayerProgram
     /// program context.</summary>
     internal const string SettingsDocument = "media-player";
 
-    public static ProgramDefinition Create(FileIndexService index) => new()
+    public static ProgramDefinition Create(FileIndexService index) => Create(index, null);
+
+    /// <param name="created">Hands a test the instance as it is built,
+    /// so the headless suite can read state the widgets do not show.
+    /// Per definition, never global: two shells in two tests do not
+    /// see each other's players.</param>
+    internal static ProgramDefinition Create(
+        FileIndexService index, Action<PlayerInstance>? created) => new()
     {
         Name = ProgramName,
         SettingsKey = SettingsDocument,
@@ -38,7 +45,11 @@ public static class MediaPlayerProgram
             new Capability.OpensFolders(),
             new Capability.ContributesSearch(shell => new PlaylistSearchProvider(shell.Settings)),
         },
-        Build = context => _ = new PlayerInstance(context, index),
+        Build = context =>
+        {
+            var player = new PlayerInstance(context, index);
+            created?.Invoke(player);
+        },
     };
 }
 
@@ -120,15 +131,6 @@ internal sealed partial class PlayerInstance
     private IAudioChannel? _audio;
     private string? _loadedPath;
 
-    /// <summary>Test seams: substitute the duration probe, and catch
-    /// the instance as it is built, so the headless suite pins the
-    /// spec without native decoders. Null in production, which is what
-    /// keeps a torn-down instance unreferenced. The audio surface is
-    /// no longer among them: it comes from the shell's audio service,
-    /// which the harness substitutes wholesale.</summary>
-    internal static Func<string, ulong>? ProbeForTest;
-    internal static Action<PlayerInstance>? CreatedForTest;
-
     private readonly TransportButton _playButton;
     private readonly Slider _volumeSlider;
     private readonly StepList _stepList;
@@ -190,7 +192,6 @@ internal sealed partial class PlayerInstance
             _audio = null;
         };
 
-        CreatedForTest?.Invoke(this);
         LoadArgument(context.Argument);
         RefreshTracks();
         RefreshFxList();
@@ -312,16 +313,8 @@ internal sealed partial class PlayerInstance
 
     private void AddAudioFile(string path)
     {
-        var duration = ProbeDurationMs(path);
+        var duration = Shell.Audio.ProbeDurationMs(path);
         _entries.Add(new PlaylistEntry(path, Path.GetFileName(path), 0, duration));
-    }
-
-    private static ulong ProbeDurationMs(string path)
-    {
-        if (ProbeForTest is { } probe)
-            return probe(path);
-        var native = Sound.ProbeDurationMs(path);
-        return native > 0 ? native : MediaFoundationAudioSource.ProbeDurationMs(path);
     }
 
     private void AddM4b(string path)

@@ -88,8 +88,9 @@ public sealed class ProgramAssemblyAttribute : Attribute
     /// against the previous one. 2: <c>Shell.OpenPath</c> returns
     /// bool. 3: <c>ProgramContext.Resume</c> removed with the resume
     /// path; scoring moved from <c>SearchScoring.MatchScore</c> to
-    /// SRUI's <c>Fuzzy</c>.</summary>
-    public const int CurrentContractVersion = 3;
+    /// SRUI's <c>Fuzzy</c>. 4: <c>IAudioService.ProbeDurationMs</c>
+    /// added.</summary>
+    public const int CurrentContractVersion = 4;
 
     public ProgramAssemblyAttribute(Type entry) => Entry = entry;
 
