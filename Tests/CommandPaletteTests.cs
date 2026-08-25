@@ -91,21 +91,18 @@ public sealed class CommandPaletteTests
     {
         var (definition, counters) = TestProgram();
         using var ui = new ShellTestUi(definition);
-        ui.Shell.Spawn("Prog");
-        ui.Drain();
+        ui.Spawn("Prog");
 
-        Assert.True(ui.Raw(KeyCombo.CtrlShift(Key.Char('p'))));
-        var spoken = ui.Spoken();
+        Assert.True(ui.Press("ctrl+shift+p"));
         // No title label: the opening announcement is the All list.
-        Assert.Contains(spoken, s => s.Contains("All"));
-        Assert.Contains(spoken, s => s.Contains("Do Thing, control d, does the thing"));
+        // SPEECH: "no filter" and the "alt a" mnemonic ride on every palette open; the selected entry has no position.
+        ui.Expect("All list Do Thing, control d, does the thing no filter alt a");
 
-        ui.Input(InputKind.Activate);
-        ui.Drain();
+        ui.Press("enter");
         Assert.Equal(1, counters.WidgetRuns);
         // The palette closed; focus is back on the list.
         ui.Input(InputKind.SpeakFocus);
-        Assert.Contains(ui.Spoken(), s => s.Contains("Things"));
+        ui.Expect("Things list one");
     }
 
     [Fact]
@@ -113,25 +110,19 @@ public sealed class CommandPaletteTests
     {
         var (definition, _) = TestProgram();
         using var ui = new ShellTestUi(definition);
-        ui.Shell.Spawn("Prog");
-        ui.Drain();
+        ui.Spawn("Prog");
 
-        ui.Raw(KeyCombo.CtrlShift(Key.Char('p')));
+        ui.Press("ctrl+shift+p");
         // Focus opens on the All list.
-        ui.Drain();
         ui.Input(InputKind.SpeakFocus);
-        Assert.Contains(ui.Spoken(), s => s.Contains("All"));
+        ui.Expect("All list Do Thing, control d, does the thing no filter alt a");
 
         // Next list is Edit (category order), holding only Do Thing.
-        ui.Input(InputKind.NavigateNext);
-        var edit = ui.Spoken();
-        Assert.Contains(edit, s => s.Contains("Edit"));
-        Assert.Contains(edit, s => s.Contains("Do Thing"));
+        ui.Press("tab");
+        ui.Expect("Edit list Do Thing, control d, does the thing no filter alt e");
 
-        ui.Input(InputKind.NavigateNext);
-        var playback = ui.Spoken();
-        Assert.Contains(playback, s => s.Contains("Playback"));
-        Assert.Contains(playback, s => s.Contains("Transport"));
+        ui.Press("tab");
+        ui.Expect("Playback list Transport, control j no filter alt p");
     }
 
     [Fact]
@@ -139,28 +130,23 @@ public sealed class CommandPaletteTests
     {
         var (definition, counters) = TestProgram();
         using var ui = new ShellTestUi(definition);
-        ui.Shell.Spawn("Prog");
-        ui.Drain();
+        ui.Spawn("Prog");
 
-        ui.Raw(KeyCombo.CtrlShift(Key.Char('p')));
-        ui.Drain();
+        ui.Press("ctrl+shift+p");
 
         // First free letter of each list name: All a, Edit e,
         // Playback p.
-        Assert.True(ui.Raw(KeyCombo.WithAlt(Key.Char('p'))));
-        var playback = ui.Spoken();
-        Assert.Contains(playback, s => s.Contains("Playback"));
-        Assert.Contains(playback, s => s.Contains("Transport"));
+        Assert.True(ui.Press("alt+p"));
+        ui.Expect("Playback list Transport, control j no filter alt p");
 
-        Assert.True(ui.Raw(KeyCombo.WithAlt(Key.Char('e'))));
-        Assert.Contains(ui.Spoken(), s => s.Contains("Edit"));
+        Assert.True(ui.Press("alt+e"));
+        ui.Expect("Edit list Do Thing, control d, does the thing no filter alt e");
 
-        Assert.True(ui.Raw(KeyCombo.WithAlt(Key.Char('a'))));
-        Assert.Contains(ui.Spoken(), s => s.Contains("All"));
+        Assert.True(ui.Press("alt+a"));
+        ui.Expect("All list Do Thing, control d, does the thing no filter alt a");
 
         // The jump landed somewhere activation works from.
-        ui.Input(InputKind.Activate);
-        ui.Drain();
+        ui.Press("enter");
         Assert.Equal(1, counters.WidgetRuns);
     }
 
@@ -169,16 +155,12 @@ public sealed class CommandPaletteTests
     {
         var (definition, counters) = TestProgram();
         using var ui = new ShellTestUi(definition);
-        ui.Shell.Spawn("Prog");
-        ui.Drain();
+        ui.Spawn("Prog");
 
-        ui.Raw(KeyCombo.CtrlShift(Key.Char('p')));
-        ui.Drain();
-        ui.Input(InputKind.NavigateNext); // All -> Edit
-        ui.Input(InputKind.NavigateNext); // Edit -> Playback
-        ui.Drain();
-        ui.Input(InputKind.Activate); // Transport
-        ui.Drain();
+        ui.Press("ctrl+shift+p");
+        ui.Press("tab"); // All -> Edit
+        ui.Press("tab"); // Edit -> Playback
+        ui.Press("enter"); // Transport
         Assert.Equal(1, counters.AppRuns);
     }
 
@@ -187,11 +169,11 @@ public sealed class CommandPaletteTests
     {
         var (definition, _) = TestProgram();
         using var ui = new ShellTestUi(definition);
-        ui.Shell.Spawn("Prog");
-        ui.Drain();
+        ui.Spawn("Prog");
 
+        ui.Drain();
         ui.Host.AltTap!.Invoke();
-        Assert.Contains(ui.Spoken(), s => s.Contains("All"));
+        ui.Expect("All list Do Thing, control d, does the thing no filter alt a");
     }
 
     [Fact]
@@ -199,19 +181,14 @@ public sealed class CommandPaletteTests
     {
         var (definition, _) = TestProgram();
         using var ui = new ShellTestUi(definition);
-        var hosted = ui.Shell.Spawn("Prog")!;
-        ui.Drain();
+        var hosted = ui.Spawn("Prog")!;
 
         hosted.App.ShowMessage("Busy now");
-        ui.Drain();
-        ui.Raw(KeyCombo.CtrlShift(Key.Char('p')));
-        ui.Drain();
+        ui.Press("ctrl+shift+p");
 
         // Only the app command is visible: "1 of 1".
         ui.Input(InputKind.SpeakFocus);
-        var spoken = ui.Spoken();
-        Assert.Contains(spoken, s => s.Contains("Transport"));
-        Assert.DoesNotContain(spoken, s => s.Contains("Do Thing"));
+        ui.Expect("All list Transport, control j no filter alt a");
     }
 
     [Fact]
@@ -219,14 +196,13 @@ public sealed class CommandPaletteTests
     {
         var (definition, counters) = TestProgram();
         using var ui = new ShellTestUi(definition);
-        ui.Shell.Spawn("Prog");
-        ui.Drain();
+        ui.Spawn("Prog");
 
-        Assert.True(ui.Raw(KeyCombo.WithCtrl(Key.Char('j'))));
+        Assert.True(ui.Press("ctrl+j"));
         Assert.Equal(1, counters.AppRuns);
 
         // Widget bindings still belong to the widget, not the shell.
-        Assert.True(ui.Raw(KeyCombo.WithCtrl(Key.Char('d'))));
+        Assert.True(ui.Press("ctrl+d"));
         Assert.Equal(1, counters.WidgetRuns);
     }
 
@@ -236,15 +212,14 @@ public sealed class CommandPaletteTests
         var (player, playerCounters) = GlobalProgram();
         var (prog, _) = TestProgram();
         using var ui = new ShellTestUi(player, prog);
-        ui.Shell.Spawn("Player");
-        var active = ui.Shell.Spawn("Prog")!;
-        ui.Drain();
+        ui.Spawn("Player");
+        var active = ui.Spawn("Prog")!;
 
-        Assert.True(ui.Raw(KeyCombo.CtrlShift(Key.Char('9'))));
+        Assert.True(ui.Press("ctrl+shift+9"));
         Assert.Equal(1, playerCounters.AppRuns);
         // The user stayed where they were, and heard the answer.
         Assert.True(active.IsActive);
-        Assert.Contains(ui.Spoken(), s => s.Contains("Pinged"));
+        ui.Expect("Pinged");
     }
 
     [Fact]
@@ -253,23 +228,18 @@ public sealed class CommandPaletteTests
         var (player, playerCounters) = GlobalProgram();
         var (prog, _) = TestProgram();
         using var ui = new ShellTestUi(player, prog);
-        ui.Shell.Spawn("Player");
-        var active = ui.Shell.Spawn("Prog")!;
-        ui.Drain();
+        ui.Spawn("Player");
+        var active = ui.Spawn("Prog")!;
 
-        ui.Raw(KeyCombo.CtrlShift(Key.Char('p')));
-        ui.Drain();
+        ui.Press("ctrl+shift+p");
         // Walk down the All list: Do Thing, Transport, then the entry
         // from Player, suffixed with its source.
-        ui.Input(InputKind.MoveDown);
-        ui.Input(InputKind.MoveDown);
-        var spoken = ui.Spoken();
-        Assert.Contains(spoken, s =>
-            s.Contains("Ping") && s.Contains("from Player") && s.Contains("Answer from anywhere"));
+        ui.Press("down");
+        ui.Press("down");
+        ui.Expect("Ping, control shift 9, from Player, Answer from anywhere 3 of 4");
 
         // Activating it executes in Player without leaving Prog.
-        ui.Input(InputKind.Activate);
-        ui.Drain();
+        ui.Press("enter");
         Assert.Equal(1, playerCounters.AppRuns);
         Assert.True(active.IsActive);
     }
@@ -280,27 +250,21 @@ public sealed class CommandPaletteTests
         var (player, playerCounters) = GlobalProgram();
         var (prog, counters) = TestProgram();
         using var ui = new ShellTestUi(player, prog);
-        ui.Shell.Spawn("Player");
-        ui.Shell.Spawn("Prog");
-        ui.Drain();
+        ui.Spawn("Player");
+        ui.Spawn("Prog");
 
         // Bind Ping's combo onto Do Thing (first entry in the palette).
-        ui.Raw(KeyCombo.CtrlShift(Key.Char('p')));
-        ui.Drain();
-        ui.Raw(KeyCombo.WithCtrl(Key.Space));
-        ui.Drain();
-        ui.Raw(KeyCombo.CtrlShift(Key.Char('9')));
-        Assert.Contains(ui.Spoken(), s => s.Contains(
-            "is also bound to Ping from Player. Bind anyway?"));
-        ui.Input(InputKind.Activate); // Yes
-        ui.Drain();
-        ui.Input(InputKind.Dismiss); // leave the palette
-        ui.Drain();
+        ui.Press("ctrl+shift+p");
+        ui.Press("ctrl+space");
+        ui.Press("ctrl+shift+9");
+        ui.Expect("control shift 9 is also bound to Ping from Player. Bind anyway? Yes button alt y");
+        ui.Press("enter"); // Yes
+        ui.Press("escape"); // leave the palette
 
         // Both keep the combo: the active app's own command wins here,
         // and Player still answers it from elsewhere once Do Thing is
         // out of reach.
-        ui.Raw(KeyCombo.CtrlShift(Key.Char('9')));
+        ui.Press("ctrl+shift+9");
         Assert.Equal(1, counters.WidgetRuns);
         Assert.Equal(0, playerCounters.AppRuns);
     }
@@ -310,14 +274,13 @@ public sealed class CommandPaletteTests
     {
         var (definition, counters) = TestProgram(widgetEnabled: false);
         using var ui = new ShellTestUi(definition);
-        ui.Shell.Spawn("Prog");
-        ui.Drain();
+        ui.Spawn("Prog");
 
-        ui.Raw(KeyCombo.CtrlShift(Key.Char('p')));
-        Assert.Contains(ui.Spoken(), s => s.Contains("Do Thing") && s.Contains("unavailable"));
+        ui.Press("ctrl+shift+p");
+        ui.Expect("All list Do Thing, unavailable, control d, does the thing no filter alt a");
 
-        ui.Input(InputKind.Activate);
-        Assert.Contains(ui.Spoken(), s => s.Contains("Do Thing is unavailable"));
+        ui.Press("enter");
+        ui.Expect("Do Thing is unavailable");
         Assert.Equal(0, counters.WidgetRuns);
     }
 
@@ -326,16 +289,12 @@ public sealed class CommandPaletteTests
     {
         var (definition, _) = TestProgram();
         using var ui = new ShellTestUi(definition);
-        ui.Shell.Spawn("Prog");
-        ui.Drain();
+        ui.Spawn("Prog");
 
-        ui.Raw(KeyCombo.CtrlShift(Key.Char('p')));
-        ui.Drain();
-        foreach (var c in "transp")
-            ui.Host.HandleInput(InputEvent.TypeChar(c));
+        ui.Press("ctrl+shift+p");
+        ui.Type("transp");
 
-        var spoken = ui.Spoken();
-        Assert.Contains(spoken, s => s.Contains("Transport") && s.Contains("1"));
+        ui.Expect("Transport, control j 1 of 1");
     }
 
     [Fact]
@@ -347,10 +306,9 @@ public sealed class CommandPaletteTests
             Build = context => _ = new ListBox(context.App, "Plain", new[] { "x" }),
         };
         using var ui = new ShellTestUi(bare);
-        ui.Shell.Spawn("Bare");
-        ui.Drain();
+        ui.Spawn("Bare");
 
-        ui.Raw(KeyCombo.CtrlShift(Key.Char('p')));
-        Assert.Contains(ui.Spoken(), s => s.Contains("No commands here"));
+        ui.Press("ctrl+shift+p");
+        ui.Expect("No commands here");
     }
 }

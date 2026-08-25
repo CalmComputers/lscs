@@ -13,16 +13,13 @@ namespace Lightspeed.Tests;
 [CollectionDefinition("media-player", DisableParallelization = true)]
 public sealed class MediaPlayerTests : IDisposable
 {
-    private readonly string _root;
-    private FileIndexService? _index;
+    private readonly IndexSandbox _sandbox = new();
     private readonly Dictionary<string, ulong> _durations = new(StringComparer.OrdinalIgnoreCase);
     private ShellTestUi? _ui;
     private PlayerInstance? _player;
 
     public MediaPlayerTests()
     {
-        _root = Path.Combine(Path.GetTempPath(), "lightspeed-mp-" + Guid.NewGuid().ToString("N"));
-        Directory.CreateDirectory(_root);
         PlayerInstance.CreatedForTest = player => _player = player;
         PlayerInstance.ProbeForTest = path =>
             _durations.TryGetValue(path, out var ms) ? ms : 0;
@@ -32,29 +29,25 @@ public sealed class MediaPlayerTests : IDisposable
     {
         PlayerInstance.CreatedForTest = null;
         PlayerInstance.ProbeForTest = null;
-        _index?.Dispose();
-        Directory.Delete(_root, recursive: true);
+        _sandbox.Dispose();
     }
+
+    private string Root => _sandbox.Root;
 
     private string MakeTrack(string name, ulong durationMs)
     {
-        var path = Path.Combine(_root, name);
-        File.WriteAllBytes(path, new byte[] { 1 });
+        var path = _sandbox.Bytes(name, new byte[] { 1 });
         _durations[path] = durationMs;
         return path;
     }
 
-    /// <summary>Build the shell UI, starting the index over whatever
-    /// the test has put in the sandbox by now - production ordering
-    /// (roots have their content before indexing starts); starting it
-    /// in the constructor put MakeTrack's files into the walk-to-
-    /// watcher gap, where they were sometimes never seen.</summary>
-    private ShellTestUi Ui()
-    {
-        _index = new FileIndexService(new[] { _root });
-        _index.Start();
-        return _ui = new ShellTestUi(MediaPlayerProgram.Create(_index));
-    }
+    /// <summary>Build the shell UI. The sandbox's index starts here,
+    /// over whatever the test has put in the sandbox by now -
+    /// production ordering (roots have their content before indexing
+    /// starts); MakeTrack's files must not land in the walk-to-watcher
+    /// gap, where they were sometimes never seen.</summary>
+    private ShellTestUi Ui() =>
+        _ui = new ShellTestUi(MediaPlayerProgram.Create(_sandbox.Index));
 
     private PlayerInstance Player => _player!;
 
@@ -70,10 +63,9 @@ public sealed class MediaPlayerTests : IDisposable
         MakeTrack("b.mp3", 60_000);
         MakeTrack("a.mp3", 30_000);
         using var ui = Ui();
-        ui.Shell.Spawn(MediaPlayerProgram.ProgramName, argument: _root);
-        ui.Drain();
+        ui.Spawn(MediaPlayerProgram.ProgramName, argument: Root);
 
-        Assert.Equal(Path.Combine(_root, "a.mp3"), Audio!.Loaded.Single());
+        Assert.Equal(_sandbox.Path("a.mp3"), Audio!.Loaded.Single());
         Assert.Contains("play", Audio.Calls);
         Assert.Equal("a.mp3, Media Player", ui.Host.Apps[0].Name);
     }
@@ -81,12 +73,13 @@ public sealed class MediaPlayerTests : IDisposable
     [Fact]
     public void ZeroByteFilesAreRefusedAloud()
     {
-        var path = Path.Combine(_root, "empty.mp3");
-        File.WriteAllBytes(path, Array.Empty<byte>());
+        var path = _sandbox.Bytes("empty.mp3", Array.Empty<byte>());
         using var ui = Ui();
-        ui.Shell.Spawn(MediaPlayerProgram.ProgramName, argument: path);
-        var heard = TickUntilHeard(ui, "0 bytes");
-        Assert.Contains(heard, s => s.Contains("empty.mp3 is 0 bytes"));
+        ui.Spawn(MediaPlayerProgram.ProgramName, argument: path);
+        // The refusal was stashed during construction (the app was not
+        // yet foreground) and flushes on the first tick.
+        ui.Wait(100);
+        ui.Expect("empty.mp3 is 0 bytes");
         Assert.Null(Audio);
     }
 
@@ -94,14 +87,13 @@ public sealed class MediaPlayerTests : IDisposable
     public void M3uSkipsCommentsAndMissingFiles()
     {
         var real = MakeTrack("song.mp3", 45_000);
-        var m3u = Path.Combine(_root, "list.m3u");
+        var m3u = _sandbox.Path("list.m3u");
         File.WriteAllLines(m3u, new[]
         {
-            "# a comment", "", real, Path.Combine(_root, "missing.mp3"),
+            "# a comment", "", real, _sandbox.Path("missing.mp3"),
         });
         using var ui = Ui();
-        ui.Shell.Spawn(MediaPlayerProgram.ProgramName, argument: m3u);
-        ui.Drain();
+        ui.Spawn(MediaPlayerProgram.ProgramName, argument: m3u);
 
         Assert.Equal(real, Audio!.Loaded.Single());
         // The playlist id is the file stem - a name, not a path, so it
@@ -114,9 +106,9 @@ public sealed class MediaPlayerTests : IDisposable
     public void UnknownSavedPlaylistNameWarns()
     {
         using var ui = Ui();
-        ui.Shell.Spawn(MediaPlayerProgram.ProgramName, argument: "no such playlist");
-        var heard = TickUntilHeard(ui, "No saved playlist");
-        Assert.Contains(heard, s => s.Contains("No saved playlist named no such playlist"));
+        ui.Spawn(MediaPlayerProgram.ProgramName, argument: "no such playlist");
+        ui.Wait(100);
+        ui.Expect("No saved playlist named no such playlist");
     }
 
     // -- Transport --
@@ -126,24 +118,22 @@ public sealed class MediaPlayerTests : IDisposable
     {
         MakeTrack("tune.mp3", 90_000);
         using var ui = Ui();
-        ui.Shell.Spawn(MediaPlayerProgram.ProgramName, argument: Path.Combine(_root, "tune.mp3"));
-        ui.Drain();
+        ui.Spawn(MediaPlayerProgram.ProgramName, argument: _sandbox.Path("tune.mp3"));
 
-        Assert.True(ui.Raw(KeyCombo.WithCtrl(Key.Char('p'))));
-        Assert.Contains("Paused", ui.Spoken());
-        ui.Raw(KeyCombo.WithCtrl(Key.Char('p')));
-        Assert.Contains("Playing tune.mp3", ui.Spoken());
+        Assert.True(ui.Press("ctrl+p"));
+        ui.Expect("Paused");
+        ui.Press("ctrl+p");
+        ui.Expect("Playing tune.mp3");
     }
 
     [Fact]
     public void EmptyPlaylistRefusesTransport()
     {
         using var ui = Ui();
-        ui.Shell.Spawn(MediaPlayerProgram.ProgramName);
-        ui.Drain();
+        ui.Spawn(MediaPlayerProgram.ProgramName);
 
-        ui.Raw(KeyCombo.WithCtrl(Key.Char('p')));
-        Assert.Contains("Playlist is empty", ui.Spoken());
+        ui.Press("ctrl+p");
+        ui.Expect("Playlist is empty");
     }
 
     [Fact]
@@ -151,16 +141,15 @@ public sealed class MediaPlayerTests : IDisposable
     {
         MakeTrack("tune.mp3", 90_000);
         using var ui = Ui();
-        ui.Shell.Spawn(MediaPlayerProgram.ProgramName, argument: Path.Combine(_root, "tune.mp3"));
-        ui.Drain();
+        ui.Spawn(MediaPlayerProgram.ProgramName, argument: _sandbox.Path("tune.mp3"));
 
-        ui.Raw(KeyCombo.CtrlShift(Key.Char('x')));
-        Assert.Contains("Stopped", ui.Spoken());
+        ui.Press("ctrl+shift+x");
+        ui.Expect("Stopped");
         Assert.Contains("stop", Audio!.Calls);
 
-        ui.Raw(KeyCombo.WithCtrl(Key.Char('p')));
+        ui.Press("ctrl+p");
         Assert.Equal(2, Audio.Loaded.Count); // reloaded, not resumed
-        Assert.Contains("Playing tune.mp3", ui.Spoken());
+        ui.Expect("Playing tune.mp3");
     }
 
     [Fact]
@@ -169,15 +158,14 @@ public sealed class MediaPlayerTests : IDisposable
         MakeTrack("a.mp3", 10_000);
         MakeTrack("b.mp3", 10_000);
         using var ui = Ui();
-        ui.Shell.Spawn(MediaPlayerProgram.ProgramName, argument: _root);
-        ui.Drain();
+        ui.Spawn(MediaPlayerProgram.ProgramName, argument: Root);
 
-        ui.Raw(KeyCombo.CtrlShift(Key.Left));
-        Assert.Contains("first track", ui.Spoken());
-        ui.Raw(KeyCombo.CtrlShift(Key.Right));
-        Assert.Contains("Playing b.mp3", ui.Spoken());
-        ui.Raw(KeyCombo.CtrlShift(Key.Right));
-        Assert.Contains("last track", ui.Spoken());
+        ui.Press("ctrl+shift+left");
+        ui.Expect("first track");
+        ui.Press("ctrl+shift+right");
+        ui.Expect("Playing b.mp3");
+        ui.Press("ctrl+shift+right");
+        ui.Expect("last track");
     }
 
     [Fact]
@@ -185,15 +173,14 @@ public sealed class MediaPlayerTests : IDisposable
     {
         MakeTrack("tune.mp3", 90_000);
         using var ui = Ui();
-        ui.Shell.Spawn(MediaPlayerProgram.ProgramName, argument: Path.Combine(_root, "tune.mp3"));
-        ui.Drain();
+        ui.Spawn(MediaPlayerProgram.ProgramName, argument: _sandbox.Path("tune.mp3"));
 
-        ui.Raw(KeyCombo.CtrlShift(Key.Up));
-        Assert.Contains("60%", ui.Spoken());
+        ui.Press("ctrl+shift+up");
+        ui.Expect("60%");
         Assert.Equal(60, Audio!.VolumePercent);
         for (var i = 0; i < 6; i++)
-            ui.Raw(KeyCombo.CtrlShift(Key.Up));
-        Assert.Contains("100%", ui.Spoken());
+            ui.Press("ctrl+shift+up");
+        ui.Expect("100%");
         Assert.Equal(100, Audio.VolumePercent);
     }
 
@@ -205,17 +192,16 @@ public sealed class MediaPlayerTests : IDisposable
         MakeTrack("a.mp3", 10_000);
         MakeTrack("b.mp3", 10_000);
         using var ui = Ui();
-        ui.Shell.Spawn(MediaPlayerProgram.ProgramName, argument: _root);
-        ui.Drain();
+        ui.Spawn(MediaPlayerProgram.ProgramName, argument: Root);
 
         Audio!.AtEnd = true;
-        Player.OnTick();
-        Assert.Contains("Now playing b.mp3", ui.Spoken());
+        ui.Wait(100);
+        ui.Expect("Now playing b.mp3");
         Assert.Equal(2, Audio.Loaded.Count);
 
         Audio.AtEnd = true;
-        Player.OnTick();
-        Assert.Contains("End of playlist", ui.Spoken());
+        ui.Wait(100);
+        ui.Expect("End of playlist");
         Assert.Contains("pause", Audio.Calls);
     }
 
@@ -225,28 +211,25 @@ public sealed class MediaPlayerTests : IDisposable
         MakeTrack("a.mp3", 10_000);
         MakeTrack("b.mp3", 10_000);
         using var ui = Ui();
-        ui.Shell.Spawn(MediaPlayerProgram.ProgramName, argument: _root);
-        ui.Drain();
+        ui.Spawn(MediaPlayerProgram.ProgramName, argument: Root);
 
         // Background the player behind a second hosted app.
         var player = ui.Host.Apps[0];
         var other = ui.Host.Add("Other");
         _ = new ListBox(other.App, "Elsewhere", new[] { "item" });
         ui.Host.Activate(other);
-        ui.Drain();
 
         // The track ends while backgrounded: the advance still
         // happens, but the announcement is held.
         Audio!.AtEnd = true;
-        Player.OnTick();
+        ui.Wait(100);
         Assert.Equal(2, Audio.Loaded.Count);
-        Assert.DoesNotContain(ui.Spoken(), s => s.Contains("Now playing"));
+        ui.ExpectNoSpeech();
 
         // Returning to the player flushes it on the next tick.
         ui.Host.Activate(player);
-        ui.Drain();
-        Player.OnTick();
-        Assert.Contains("Now playing b.mp3", ui.Spoken());
+        ui.Wait(100);
+        ui.Expect("Now playing b.mp3");
     }
 
     [Fact]
@@ -255,13 +238,12 @@ public sealed class MediaPlayerTests : IDisposable
         MakeTrack("a.mp3", 10_000);
         MakeTrack("b.mp3", 10_000);
         using var ui = Ui();
-        ui.Shell.Spawn(MediaPlayerProgram.ProgramName, argument: _root);
-        ui.Drain();
+        ui.Spawn(MediaPlayerProgram.ProgramName, argument: Root);
         Player.Settings.AnnouncePlayback = false;
 
         Audio!.AtEnd = true;
-        Player.OnTick();
-        Assert.DoesNotContain(ui.Spoken(), s => s.Contains("Now playing"));
+        ui.Wait(100);
+        ui.ExpectNoSpeech();
         Assert.Equal(2, Audio.Loaded.Count); // still advanced, silently
     }
 
@@ -271,18 +253,15 @@ public sealed class MediaPlayerTests : IDisposable
         MakeTrack("a.mp3", 10_000);
         MakeTrack("b.mp3", 10_000);
         using var ui = Ui();
-        ui.Shell.Spawn(MediaPlayerProgram.ProgramName, argument: _root);
-        ui.Drain();
+        ui.Spawn(MediaPlayerProgram.ProgramName, argument: Root);
 
         // Step up to "beginning or end" (index 6), then seek forward.
         for (var i = 0; i < 6; i++)
-            ui.Raw(KeyCombo.WithCtrl(Key.Up));
-        ui.Drain();
-        ui.Raw(KeyCombo.WithCtrl(Key.Right));
-        ui.Drain();
+            ui.Press("ctrl+up");
+        ui.Press("ctrl+right");
 
         Audio!.AtEnd = true;
-        Player.OnTick();
+        ui.Wait(100);
         Assert.Single(Audio.Loaded); // no advance: hold-at-end
     }
 
@@ -294,11 +273,10 @@ public sealed class MediaPlayerTests : IDisposable
         MakeTrack("a.mp3", 60_000);
         MakeTrack("b.mp3", 60_000);
         using var ui = Ui();
-        ui.Shell.Spawn(MediaPlayerProgram.ProgramName, argument: _root);
-        ui.Drain();
+        ui.Spawn(MediaPlayerProgram.ProgramName, argument: Root);
 
-        ui.Raw(KeyCombo.WithCtrl(Key.Right)); // +10 s
-        Assert.Contains("10 seconds of 2 minutes 0 seconds", ui.Spoken());
+        ui.Press("ctrl+right"); // +10 s
+        ui.Expect("10 seconds of 2 minutes 0 seconds");
         Assert.Equal(10_000UL, Audio!.PositionMs);
     }
 
@@ -308,19 +286,17 @@ public sealed class MediaPlayerTests : IDisposable
         MakeTrack("a.mp3", 15_000);
         MakeTrack("b.mp3", 60_000);
         using var ui = Ui();
-        ui.Shell.Spawn(MediaPlayerProgram.ProgramName, argument: _root);
-        ui.Drain();
+        ui.Spawn(MediaPlayerProgram.ProgramName, argument: Root);
 
         // Step to 1 minute, seek forward: 60 s lands 45 s into b.
-        ui.Raw(KeyCombo.WithCtrl(Key.Up));
-        ui.Raw(KeyCombo.WithCtrl(Key.Up));
-        ui.Drain();
-        ui.Raw(KeyCombo.WithCtrl(Key.Right));
+        ui.Press("ctrl+up");
+        ui.Press("ctrl+up");
+        ui.Press("ctrl+right");
 
         Assert.Equal(2, Audio!.Loaded.Count);
         Assert.EndsWith("b.mp3", Audio.Loaded[1]);
         Assert.Equal(45_000UL, Audio.PositionMs);
-        Assert.Contains("1 minute 0 seconds of 1 minute 15 seconds", ui.Spoken());
+        ui.Expect("1 minute 0 seconds of 1 minute 15 seconds");
     }
 
     [Fact]
@@ -329,18 +305,16 @@ public sealed class MediaPlayerTests : IDisposable
         // A chaptered playlist: same path, two chapters.
         var book = MakeTrack("book.m4a", 0);
         using var ui = Ui();
-        ui.Shell.Spawn(MediaPlayerProgram.ProgramName);
-        ui.Drain();
+        ui.Spawn(MediaPlayerProgram.ProgramName);
         Player.Settings.SavedPlaylists["Book"] = new List<PlaylistEntry>
         {
             new(book, "Chapter One", 0, 60_000),
             new(book, "Chapter Two", 60_000, 60_000),
         };
         Player.LoadSavedPlaylist("Book");
-        ui.Drain();
 
-        ui.Raw(KeyCombo.CtrlShift(Key.Right)); // next chapter
-        Assert.Contains("Playing Chapter Two", ui.Spoken());
+        ui.Press("ctrl+shift+right"); // next chapter
+        ui.Expect("Playing Chapter Two");
         // One load only: the chapter transition was an in-place seek
         // to the chapter's absolute offset.
         Assert.Single(Audio!.Loaded);
@@ -352,18 +326,17 @@ public sealed class MediaPlayerTests : IDisposable
     {
         MakeTrack("a.mp3", 60_000);
         using var ui = Ui();
-        ui.Shell.Spawn(MediaPlayerProgram.ProgramName, argument: Path.Combine(_root, "a.mp3"));
-        ui.Drain();
+        ui.Spawn(MediaPlayerProgram.ProgramName, argument: _sandbox.Path("a.mp3"));
 
         Audio!.AtEnd = true; // backend position now unreliable
         Audio.PositionMs = 0;
-        ui.Raw(KeyCombo.WithCtrl(Key.Left)); // -10 s from the END
+        ui.Press("ctrl+left"); // -10 s from the END
 
         // 60 s (entry duration) - 10 s = 50 s, and a reload (the
         // consumed channel cannot seek in place), and playback resumed.
         Assert.Equal(2, Audio.Loaded.Count);
         Assert.Equal(50_000UL, Audio.PositionMs);
-        Assert.Contains("50 seconds of 1 minute 0 seconds", ui.Spoken());
+        ui.Expect("50 seconds of 1 minute 0 seconds");
     }
 
     [Fact]
@@ -371,15 +344,14 @@ public sealed class MediaPlayerTests : IDisposable
     {
         MakeTrack("a.mp3", 60_000);
         using var ui = Ui();
-        ui.Shell.Spawn(MediaPlayerProgram.ProgramName, argument: _root);
-        ui.Drain();
+        ui.Spawn(MediaPlayerProgram.ProgramName, argument: Root);
 
-        ui.Raw(KeyCombo.WithCtrl(Key.Up));
-        Assert.Contains("30 seconds", ui.Spoken());
-        ui.Raw(KeyCombo.WithCtrl(Key.Down));
-        Assert.Contains("10 seconds", ui.Spoken());
-        ui.Raw(KeyCombo.WithCtrl(Key.Down)); // clamped at the bottom
-        Assert.Contains("10 seconds", ui.Spoken());
+        ui.Press("ctrl+up");
+        ui.Expect("30 seconds");
+        ui.Press("ctrl+down");
+        ui.Expect("10 seconds");
+        ui.Press("ctrl+down"); // clamped at the bottom
+        ui.Expect("10 seconds");
     }
 
     // -- Persistence --
@@ -389,8 +361,7 @@ public sealed class MediaPlayerTests : IDisposable
     {
         var shortTrack = MakeTrack("short.mp3", 30_000);
         using var ui = Ui();
-        ui.Shell.Spawn(MediaPlayerProgram.ProgramName, argument: shortTrack);
-        ui.Drain();
+        ui.Spawn(MediaPlayerProgram.ProgramName, argument: shortTrack);
         Player.Settings.SavePositionFilesIndex = 2; // Longer than 1 minute
 
         Audio!.PositionMs = 20_000;
@@ -413,8 +384,7 @@ public sealed class MediaPlayerTests : IDisposable
     {
         var track = MakeTrack("long.mp3", 600_000);
         using var ui = Ui();
-        var hosted = ui.Shell.Spawn(MediaPlayerProgram.ProgramName, argument: track)!;
-        ui.Drain();
+        var hosted = ui.Spawn(MediaPlayerProgram.ProgramName, argument: track)!;
         Player.Settings.SavePositionFilesIndex = 1; // Always
         Audio!.PositionMs = 100_000;
 
@@ -430,8 +400,7 @@ public sealed class MediaPlayerTests : IDisposable
     {
         var track = MakeTrack("t.mp3", 600_000);
         using var ui = Ui();
-        ui.Shell.Spawn(MediaPlayerProgram.ProgramName, argument: track);
-        ui.Drain();
+        ui.Spawn(MediaPlayerProgram.ProgramName, argument: track);
 
         Audio!.PositionMs = 100_000;
         Player.SavePosition(); // default index 0 = Never
@@ -441,14 +410,14 @@ public sealed class MediaPlayerTests : IDisposable
     [Fact]
     public void SavedPlaylistRoundTripRestoresPositionAndPlays()
     {
-        var a = MakeTrack("a.mp3", 60_000);
-        var b = MakeTrack("b.mp3", 60_000);
+        MakeTrack("a.mp3", 60_000);
+        MakeTrack("b.mp3", 60_000);
         using var ui = Ui();
-        ui.Shell.Spawn(MediaPlayerProgram.ProgramName, argument: _root);
-        ui.Drain();
+        ui.Spawn(MediaPlayerProgram.ProgramName, argument: Root);
 
+        ui.Drain();
         Player.SavePlaylistAs("My Mix");
-        Assert.Contains("Saved My Mix", ui.Spoken());
+        ui.Expect("Saved My Mix");
         Audio!.PositionMs = 70_000; // 10 s into b
         Player.SavePosition();
         Player.SyncSettings();
@@ -456,15 +425,12 @@ public sealed class MediaPlayerTests : IDisposable
         // A second instance resumes it by name. Its "Playing …"
         // announcement was stashed during construction (the app was
         // not yet foreground) and flushes on the first tick.
-        var second = ui.Shell.Spawn(MediaPlayerProgram.ProgramName, argument: "My Mix")!;
-        Player.OnTick();
-        Assert.Contains(ui.Spoken(), s => s.Contains("Playing b.mp3"));
+        ui.Spawn(MediaPlayerProgram.ProgramName, argument: "My Mix");
+        ui.Wait(100);
+        ui.Expect("Playing b.mp3");
         Assert.EndsWith("b.mp3", Audio!.Loaded.Last());
         // Restored offset: 10 s into the entry.
         Assert.Equal(10_000UL, Audio.PositionMs);
-        _ = second;
-        _ = a;
-        _ = b;
     }
 
     [Fact]
@@ -472,8 +438,7 @@ public sealed class MediaPlayerTests : IDisposable
     {
         MakeTrack("a.mp3", 60_000);
         using var ui = Ui();
-        ui.Shell.Spawn(MediaPlayerProgram.ProgramName, argument: _root);
-        ui.Drain();
+        ui.Spawn(MediaPlayerProgram.ProgramName, argument: Root);
         Player.SavePlaylistAs("Evening Jazz");
 
         var provider = new PlaylistSearchProvider(ui.Shell.Settings);
@@ -491,12 +456,10 @@ public sealed class MediaPlayerTests : IDisposable
     {
         MakeTrack("a.mp3", 60_000);
         using var ui = Ui();
-        ui.Shell.Spawn(MediaPlayerProgram.ProgramName, argument: _root);
-        ui.Drain();
+        ui.Spawn(MediaPlayerProgram.ProgramName, argument: Root);
 
         FocusEffectsList(ui);
-        ui.Host.HandleInput(InputEvent.TypeChar(' '));
-        var spokenOnAdd = ui.Spoken();
+        ui.Press("space");
 
         var fx = Assert.Single(Player.FxChain);
         Assert.Equal(FxKind.Band, fx.Kind);
@@ -504,7 +467,8 @@ public sealed class MediaPlayerTests : IDisposable
         Assert.Equal(0, fx.GainDb);
         Assert.Contains(Audio!.Chains, chain => chain.Count == 1);
         // The editor dialog opened.
-Assert.Contains(spokenOnAdd, s => s.Contains("Type"));
+        // SPEECH: the new effect's list line is spoken and then the editor opens on top of it; the line is superseded by the dialog the same keypress opened.
+        ui.Expect("Band: 20 Hz, 0 dB, Q 1", "Type list Band alt t");
     }
 
     [Fact]
@@ -512,29 +476,21 @@ Assert.Contains(spokenOnAdd, s => s.Contains("Type"));
     {
         MakeTrack("a.mp3", 60_000);
         using var ui = Ui();
-        ui.Shell.Spawn(MediaPlayerProgram.ProgramName, argument: _root);
-        ui.Drain();
+        ui.Spawn(MediaPlayerProgram.ProgramName, argument: Root);
         FocusEffectsList(ui);
-        ui.Host.HandleInput(InputEvent.TypeChar(' '));
-        ui.Drain();
-        ui.Input(InputKind.Dismiss); // close the editor
-        ui.Drain();
+        ui.Press("space");
+        ui.Press("escape"); // close the editor
 
         // Off the list, Delete is not a chain command.
-        ui.Input(InputKind.NavigatePrev);
-        ui.Drain();
-        ui.Input(InputKind.DeleteForward);
-        ui.Drain();
+        ui.Press("shift+tab");
+        ui.Press("delete");
         Assert.Single(Player.FxChain);
 
         // Back on it, Delete removes - no "Removed" announcement; the
         // list swap speaks the landing, here the now-empty chain.
-        ui.Input(InputKind.NavigateNext);
-        ui.Drain();
-        ui.Input(InputKind.DeleteForward);
-        var spoken = ui.Spoken();
-        Assert.DoesNotContain(spoken, s => s.Contains("Removed"));
-        Assert.Contains(spoken, s => s.Contains("empty"));
+        ui.Press("tab");
+        ui.Press("delete");
+        ui.Expect("empty");
         Assert.Empty(Player.FxChain);
     }
 
@@ -543,31 +499,28 @@ Assert.Contains(spokenOnAdd, s => s.Contains("Type"));
     {
         MakeTrack("a.mp3", 60_000);
         using var ui = Ui();
-        ui.Shell.Spawn(MediaPlayerProgram.ProgramName, argument: _root);
-        ui.Drain();
+        ui.Spawn(MediaPlayerProgram.ProgramName, argument: Root);
         FocusEffectsList(ui);
         foreach (var _ in "ab")
         {
-            ui.Host.HandleInput(InputEvent.TypeChar(' '));
-            ui.Drain();
-            ui.Input(InputKind.Dismiss);
-            ui.Drain();
+            ui.Press("space");
+            ui.Press("escape");
         }
         Player.SetFxAt(1, new FxDef { Kind = FxKind.Lowpass, Frequency = 800, Order = 4 });
-        ui.Input(InputKind.MoveToDocStart); // select the first effect
-        ui.Drain();
+        ui.Press("ctrl+home"); // select the first effect
 
-        ui.Raw(KeyCombo.WithShift(Key.Down));
-        Assert.Contains(ui.Spoken(), s => s.Contains("Moved to 2 of 2"));
+        ui.Press("shift+down");
+        // SPEECH: the list landing already says "2 of 2"; "Moved to 2 of 2" repeats it.
+        ui.Expect("Band: 20 Hz, 0 dB, Q 1 2 of 2", "Moved to 2 of 2");
         Assert.Equal(FxKind.Lowpass, Player.FxChain[0].Kind);
         Assert.Equal(FxKind.Band, Player.FxChain[1].Kind);
 
         // The selection rode along; the boundary refuses politely.
-        ui.Raw(KeyCombo.WithShift(Key.Down));
-        Assert.Contains(ui.Spoken(), s => s.Contains("Already last"));
+        ui.Press("shift+down");
+        ui.Expect("Already last");
 
-        ui.Raw(KeyCombo.WithShift(Key.Up));
-        Assert.Contains(ui.Spoken(), s => s.Contains("Moved to 1 of 2"));
+        ui.Press("shift+up");
+        ui.Expect("Band: 20 Hz, 0 dB, Q 1 1 of 2", "Moved to 1 of 2");
         Assert.Equal(FxKind.Band, Player.FxChain[0].Kind);
     }
 
@@ -576,25 +529,24 @@ Assert.Contains(spokenOnAdd, s => s.Contains("Type"));
     {
         MakeTrack("a.mp3", 60_000);
         using var ui = Ui();
-        ui.Shell.Spawn(MediaPlayerProgram.ProgramName, argument: _root);
-        ui.Drain();
+        ui.Spawn(MediaPlayerProgram.ProgramName, argument: Root);
 
-        Assert.True(ui.Raw(KeyCombo.WithAlt(Key.Char('v'))));
-        Assert.Contains(ui.Spoken(), s => s.Contains("Volume"));
+        Assert.True(ui.Press("alt+v"));
+        ui.Expect("Volume slider 50% alt v");
 
-        Assert.True(ui.Raw(KeyCombo.WithAlt(Key.Char('p'))));
-        Assert.Contains(ui.Spoken(), s => s.Contains("Pause"));
+        Assert.True(ui.Press("alt+p"));
+        ui.Expect("Pause button alt p");
 
         // The list jumps: seek step (still resting-named - no tick has
         // relabeled it with the position), playlist, and effects.
-        Assert.True(ui.Raw(KeyCombo.WithAlt(Key.Char('t'))));
-        Assert.Contains(ui.Spoken(), s => s.Contains("Seek Step"));
+        Assert.True(ui.Press("alt+t"));
+        ui.Expect("Seek Step list 10 seconds alt t");
 
-        Assert.True(ui.Raw(KeyCombo.WithAlt(Key.Char('l'))));
-        Assert.Contains(ui.Spoken(), s => s.Contains("Playlist"));
+        Assert.True(ui.Press("alt+l"));
+        ui.Expect("Playlist list a.mp3 (playing) 1 of 1 alt l");
 
-        Assert.True(ui.Raw(KeyCombo.WithAlt(Key.Char('f'))));
-        Assert.Contains(ui.Spoken(), s => s.Contains("Effects"));
+        Assert.True(ui.Press("alt+f"));
+        ui.Expect("Effects list empty alt f");
     }
 
     [Fact]
@@ -602,22 +554,20 @@ Assert.Contains(spokenOnAdd, s => s.Contains("Type"));
     {
         MakeTrack("a.mp3", 60_000);
         using var ui = Ui();
-        ui.Shell.Spawn(MediaPlayerProgram.ProgramName, argument: _root);
-        ui.Drain();
+        ui.Spawn(MediaPlayerProgram.ProgramName, argument: Root);
         FocusEffectsList(ui);
-        ui.Host.HandleInput(InputEvent.TypeChar(' ')); // add Band, open editor
-        ui.Drain();
+        ui.Press("space"); // add Band, open editor
 
-        Assert.True(ui.Raw(KeyCombo.WithAlt(Key.Char('f'))));
-        Assert.Contains(ui.Spoken(), s => s.Contains("Frequency"));
-        Assert.True(ui.Raw(KeyCombo.WithAlt(Key.Char('g'))));
-        Assert.Contains(ui.Spoken(), s => s.Contains("Gain"));
-        Assert.True(ui.Raw(KeyCombo.WithAlt(Key.Char('q'))));
-        Assert.Contains(ui.Spoken(), s => s.Contains("Q"));
+        Assert.True(ui.Press("alt+f"));
+        ui.Expect("Frequency (Hz) edit selected 20 alt f");
+        Assert.True(ui.Press("alt+g"));
+        ui.Expect("Gain (dB) edit selected 0 alt g");
+        Assert.True(ui.Press("alt+q"));
+        ui.Expect("Q edit selected 1 alt q");
 
         // A Band shows no wet field; its shortcut is inert.
-        ui.Raw(KeyCombo.WithAlt(Key.Char('w')));
-        Assert.DoesNotContain(ui.Spoken(), s => s.Contains("Wet"));
+        ui.Press("alt+w");
+        ui.ExpectNoSpeech();
     }
 
     [Fact]
@@ -625,11 +575,10 @@ Assert.Contains(spokenOnAdd, s => s.Contains("Type"));
     {
         MakeTrack("a.mp3", 60_000);
         using var ui = Ui();
-        ui.Shell.Spawn(MediaPlayerProgram.ProgramName, argument: _root);
-        ui.Drain();
+        ui.Spawn(MediaPlayerProgram.ProgramName, argument: Root);
 
-        ui.Host.HandleInput(InputEvent.TypeChar('p'));
-        Assert.Contains(ui.Spoken(), s => s.Contains("0 seconds of 1 minute"));
+        ui.Press("p");
+        ui.Expect("0 seconds of 1 minute 0 seconds");
     }
 
     [Fact]
@@ -641,18 +590,15 @@ Assert.Contains(spokenOnAdd, s => s.Contains("Type"));
         // past the end.
         MakeTrack("a.mp3", 60_000);
         using var ui = Ui();
-        ui.Shell.Spawn(MediaPlayerProgram.ProgramName, argument: _root);
-        ui.Drain();
+        ui.Spawn(MediaPlayerProgram.ProgramName, argument: Root);
         FocusEffectsList(ui);
-        ui.Host.HandleInput(InputEvent.TypeChar(' '));
-        ui.Drain();
-        ui.Input(InputKind.Dismiss); // close the editor
-        ui.Drain();
+        ui.Press("space");
+        ui.Press("escape"); // close the editor
 
-        ui.Input(InputKind.DeleteForward);
+        ui.Press("delete");
 
         // The list swap does the speaking (the chain is now empty).
-        Assert.Contains(ui.Spoken(), s => s.Contains("empty"));
+        ui.Expect("empty");
         Assert.Empty(Player.FxChain);
     }
 
@@ -682,11 +628,9 @@ Assert.Contains(spokenOnAdd, s => s.Contains("Type"));
     {
         MakeTrack("a.mp3", 60_000);
         using var ui = Ui();
-        ui.Shell.Spawn(MediaPlayerProgram.ProgramName, argument: _root);
-        ui.Drain();
+        ui.Spawn(MediaPlayerProgram.ProgramName, argument: Root);
 
         Player.AddEffect();
-        ui.Drain();
         Player.SetFxAt(0, new FxDef { Kind = FxKind.Reverb, IrPath = @"C:\irs\hall.wav" });
 
         var applied = Assert.IsType<SoundEffect.Reverb>(
@@ -700,38 +644,34 @@ Assert.Contains(spokenOnAdd, s => s.Contains("Type"));
         MakeTrack("a.mp3", 60_000);
         MakeTrack("hall.wav", 1_000);
         using var ui = Ui();
-        ui.Shell.Spawn(MediaPlayerProgram.ProgramName, argument: _root);
-        ui.Drain();
+        ui.Spawn(MediaPlayerProgram.ProgramName, argument: Root);
 
         // Add an effect and switch its type to Reverb (index 9).
         FocusEffectsList(ui);
-        ui.Host.HandleInput(InputEvent.TypeChar(' '));
-        ui.Drain();
+        ui.Press("space");
         for (var i = 0; i < 9; i++)
-            ui.Input(InputKind.MoveDown);
-        ui.Drain();
+            ui.Press("down");
+        ui.Expect("Reverb");
 
-        // Walk to the IR picker and open the shared file dialog.
-        var onPicker = false;
-        for (var i = 0; i < 20 && !onPicker; i++)
-        {
-            ui.Input(InputKind.NavigateNext);
-            onPicker = ui.Spoken().Any(s => s.Contains("Impulse response"));
-        }
-        Assert.True(onPicker, "never reached the IR picker");
-        ui.Input(InputKind.Activate);
-Assert.Contains(ui.Spoken(), s => s.Contains(Path.GetFileName(_root)));
+        // Walk past wet and dry to the IR picker and open the shared
+        // file dialog.
+        ui.Press("tab");
+        ui.Expect("Wet (0 to 1) edit selected 0.3 alt w");
+        ui.Press("tab");
+        ui.Expect("Dry (0 to 1) edit selected 0.7 alt d");
+        ui.Press("tab");
+        ui.Expect("Impulse response: built-in IR button alt i");
+        ui.Press("enter");
+        ui.Expect($"{Path.GetFileName(Root)} list a.mp3 1 of 2");
 
         // Pick hall.wav; the editor applies it live.
-        ui.Host.HandleInput(InputEvent.TypeChar('h'));
-        ui.Input(InputKind.SpeakFocus);
-        Assert.Contains(ui.Spoken(), s => s.Contains("hall.wav"));
-        ui.Input(InputKind.Activate);
-        ui.Drain();
+        ui.Press("h");
+        ui.Expect("hall.wav 2 of 2");
+        ui.Press("enter");
 
         var applied = Assert.IsType<SoundEffect.Reverb>(
             Assert.Single(Audio!.Chains.Last()));
-        Assert.Equal(Path.Combine(_root, "hall.wav"), applied.IrPath);
+        Assert.Equal(_sandbox.Path("hall.wav"), applied.IrPath);
         Assert.Contains(Player.FxChain, fx => fx.IrPath is not null);
     }
 
@@ -740,17 +680,14 @@ Assert.Contains(ui.Spoken(), s => s.Contains(Path.GetFileName(_root)));
     {
         MakeTrack("a.mp3", 60_000);
         using var ui = Ui();
-        ui.Shell.Spawn(MediaPlayerProgram.ProgramName, argument: _root);
-        ui.Drain();
+        ui.Spawn(MediaPlayerProgram.ProgramName, argument: Root);
         Player.SavePlaylistAs("Mix");
         Player.AddEffect();
-        ui.Drain();
 
         Assert.True(Player.Settings.PlaylistFxChains.ContainsKey("Mix"));
 
         // Reloading the playlist restores the chain and re-applies it.
         Player.LoadSavedPlaylist("Mix");
-        ui.Drain();
         Assert.Single(Player.FxChain);
         Assert.Contains(Audio!.Chains, chain => chain.Count == 1);
     }
@@ -760,16 +697,13 @@ Assert.Contains(ui.Spoken(), s => s.Contains(Path.GetFileName(_root)));
     {
         MakeTrack("a.mp3", 60_000);
         using var ui = Ui();
-        ui.Shell.Spawn(MediaPlayerProgram.ProgramName, argument: _root);
-        ui.Drain();
+        ui.Spawn(MediaPlayerProgram.ProgramName, argument: Root);
         Player.AddEffect();
-        ui.Drain();
-        Assert.True(Player.Settings.PlaylistFxChains.ContainsKey(_root));
+        Assert.True(Player.Settings.PlaylistFxChains.ContainsKey(Root));
 
         // The next open of the folder is a new instance on the same
         // document; the chain comes back and is applied.
-        ui.Shell.Spawn(MediaPlayerProgram.ProgramName, argument: _root);
-        ui.Drain();
+        ui.Spawn(MediaPlayerProgram.ProgramName, argument: Root);
         Assert.Single(Player.FxChain);
         Assert.Contains(Audio!.Chains, chain => chain.Count == 1);
     }
@@ -779,10 +713,8 @@ Assert.Contains(ui.Spoken(), s => s.Contains(Path.GetFileName(_root)));
     {
         var track = MakeTrack("a.mp3", 60_000);
         using var ui = Ui();
-        ui.Shell.Spawn(MediaPlayerProgram.ProgramName, argument: track);
-        ui.Drain();
+        ui.Spawn(MediaPlayerProgram.ProgramName, argument: track);
         Player.AddEffect();
-        ui.Drain();
 
         Assert.Single(Player.FxChain);
         Assert.Contains(Audio!.Chains, chain => chain.Count == 1);
@@ -794,41 +726,34 @@ Assert.Contains(ui.Spoken(), s => s.Contains(Path.GetFileName(_root)));
     {
         MakeTrack("a.mp3", 60_000);
         using var ui = Ui();
-        ui.Shell.Spawn(MediaPlayerProgram.ProgramName);
-        ui.Drain();
+        ui.Spawn(MediaPlayerProgram.ProgramName);
         Player.Settings.SavedPlaylists["Mix"] = new List<PlaylistEntry>
         {
-            new(Path.Combine(_root, "a.mp3"), "a.mp3", 0, 60_000),
+            new(_sandbox.Path("a.mp3"), "a.mp3", 0, 60_000),
         };
         ui.Audio.FailNextLoad = true;
 
+        ui.Drain();
         Player.LoadSavedPlaylist("Mix");
-        Assert.Contains(ui.Spoken(), s => s.Contains("fake load failure"));
+        // SPEECH: the load failed, yet "Playing a.mp3" follows the failure - the play announcement should not be made for a track that did not load.
+        ui.Expect("fake load failure", "Playing a.mp3");
     }
 
     [Fact]
     public void AddFilesOpensInAndRemembersTheLastFolder()
     {
-        var albums = Path.Combine(_root, "albums");
-        Directory.CreateDirectory(albums);
-        var track = Path.Combine(albums, "song.mp3");
-        File.WriteAllBytes(track, new byte[] { 1 });
-        _durations[track] = 30_000;
+        var albums = _sandbox.Folder("albums");
+        var track = MakeTrack(Path.Combine("albums", "song.mp3"), 30_000);
         using var ui = Ui();
-        for (var i = 0; i < 500 && !_index!.IsReady; i++)
-            Thread.Sleep(10);
-        ui.Shell.Spawn(MediaPlayerProgram.ProgramName);
-        ui.Drain();
-        Player.Settings.LastFolder = _root;
+        ui.Spawn(MediaPlayerProgram.ProgramName);
+        Player.Settings.LastFolder = Root;
 
-        Assert.True(ui.Raw(KeyCombo.WithCtrl(Key.Char('o'))));
-        ui.Drain();
+        Assert.True(ui.Press("ctrl+o"));
         // The dialog opened in the remembered root, whose only entry
         // is the albums folder: Enter browses in, Enter picks song.mp3.
-        ui.Input(InputKind.Activate);
-        ui.Drain();
-        ui.Input(InputKind.Activate);
-        ui.Drain();
+        ui.Expect($"{Path.GetFileName(Root)} list albums 1 of 1");
+        ui.Press("enter");
+        ui.Press("enter");
 
         Assert.Equal(track, Audio!.Loaded.Single());
         // The picked file's folder is the next start folder.
@@ -837,26 +762,10 @@ Assert.Contains(ui.Spoken(), s => s.Contains(Path.GetFileName(_root)));
 
     // -- Helpers --
 
-    /// <summary>Walk focus onto the effects list.</summary>
+    /// <summary>Jump focus onto the effects list by its mnemonic.</summary>
     private static void FocusEffectsList(ShellTestUi ui)
     {
-        var landed = false;
-        for (var i = 0; i < 12 && !landed; i++)
-        {
-            ui.Input(InputKind.NavigateNext);
-            landed = ui.Spoken().Any(s => s.Contains("Effects"));
-        }
-        Assert.True(landed, "never reached the effects list");
-    }
-
-    private List<string> TickUntilHeard(ShellTestUi ui, string fragment)
-    {
-        var heard = new List<string>();
-        for (var i = 0; i < 100 && !heard.Any(s => s.Contains(fragment)); i++)
-        {
-            Player.OnTick();
-            heard.AddRange(ui.Spoken());
-        }
-        return heard;
+        Assert.True(ui.Press("alt+f"));
+        ui.Expect("Effects list empty alt f");
     }
 }

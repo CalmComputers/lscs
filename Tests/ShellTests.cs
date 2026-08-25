@@ -6,13 +6,15 @@ namespace Lightspeed.Tests;
 
 public sealed class ShellTests
 {
+    /// <summary>A one-list program with a capability or a flag on it;
+    /// the bare kind is <see cref="TestPrograms.Program"/>.</summary>
     private static ProgramDefinition Simple(string name, Action<ProgramContext>? build = null,
         bool singleInstance = false, Capability[]? capabilities = null) => new()
     {
         Name = name,
         SingleInstance = singleInstance,
         Capabilities = capabilities ?? Array.Empty<Capability>(),
-        Build = build ?? (context => _ = new ListBox(context.App, name + " list", Array.Empty<string>())),
+        Build = build ?? TestPrograms.Program(name).Build,
     };
 
     [Fact]
@@ -45,29 +47,27 @@ public sealed class ShellTests
     [Fact]
     public void SpawnBuildsActivatesAndAnnounces()
     {
-        using var ui = new ShellTestUi(Simple("Editor"));
-        var hosted = ui.Shell.Spawn("Editor")!;
+        using var ui = new ShellTestUi(TestPrograms.Program("Editor"));
+        var hosted = ui.Spawn("Editor")!;
 
         Assert.True(hosted.IsActive);
         Assert.Same(ui.Shell.DefinitionOf(hosted), ui.Shell.Definitions[0]);
-        var spoken = ui.Spoken();
-        Assert.Contains("Editor", spoken);
-        Assert.Contains(spoken, s => s.Contains("Editor list"));
+        ui.Expect("Editor", "Editor list list empty");
     }
 
     [Fact]
     public void SpawnUnknownProgramThrows()
     {
-        using var ui = new ShellTestUi(Simple("Editor"));
+        using var ui = new ShellTestUi(TestPrograms.Program("Editor"));
         Assert.Throws<ArgumentException>(() => ui.Shell.Spawn("Nope"));
     }
 
     [Fact]
     public void EachSpawnOfAMultiInstanceProgramIsANewApp()
     {
-        using var ui = new ShellTestUi(Simple("Editor"));
-        var first = ui.Shell.Spawn("Editor")!;
-        var second = ui.Shell.Spawn("Editor")!;
+        using var ui = new ShellTestUi(TestPrograms.Program("Editor"));
+        var first = ui.Spawn("Editor")!;
+        var second = ui.Spawn("Editor")!;
 
         Assert.NotSame(first, second);
         Assert.Equal(2, ui.Shell.InstancesOf("Editor").Count());
@@ -78,15 +78,14 @@ public sealed class ShellTests
     {
         var received = new List<object>();
         var definition = Simple("Player", singleInstance: true);
-        using var ui = new ShellTestUi(definition, Simple("Editor"));
+        using var ui = new ShellTestUi(definition, TestPrograms.Program("Editor"));
 
-        var first = ui.Shell.Spawn("Player")!;
+        var first = ui.Spawn("Player")!;
         first.MessageReceived += received.Add;
-        ui.Shell.Spawn("Editor");
-        ui.Drain();
+        ui.Spawn("Editor");
 
-        var again = ui.Shell.Spawn("Player", argument: "some playlist")!;
-        ui.Drain();
+        var again = ui.Spawn("Player", argument: "some playlist")!;
+        ui.Expect("Player", "Player list list empty");
 
         Assert.Same(first, again);
         Assert.True(first.IsActive);
@@ -97,8 +96,8 @@ public sealed class ShellTests
     [Fact]
     public void ClosedInstancesLeaveTheRegistry()
     {
-        using var ui = new ShellTestUi(Simple("Editor"));
-        var hosted = ui.Shell.Spawn("Editor")!;
+        using var ui = new ShellTestUi(TestPrograms.Program("Editor"));
+        var hosted = ui.Spawn("Editor")!;
         hosted.Close();
 
         Assert.Empty(ui.Shell.InstancesOf("Editor"));
@@ -124,7 +123,7 @@ public sealed class ShellTests
     [Fact]
     public void OpenPathLeavesRecencyToTheChooserWhenNothingClaimsThePath()
     {
-        using var ui = new ShellTestUi(Simple("Editor"));
+        using var ui = new ShellTestUi(TestPrograms.Program("Editor"));
         string? offered = null;
         ui.Shell.OpenWithChooser = (path, _) => offered = path;
 
@@ -143,15 +142,13 @@ public sealed class ShellTests
 
         ui.Shell.OpenPath(@"C:\notes.txt", isDirectory: false);
 
-        var spoken = ui.Spoken();
-        Assert.DoesNotContain("Editor", spoken);
-        Assert.Contains(spoken, s => s.Contains("Editor list"));
+        ui.Expect("Editor list list empty");
     }
 
     [Fact]
     public void OpenPathRoutesExternalOverridesThroughTheOpener()
     {
-        using var ui = new ShellTestUi(Simple("Editor"));
+        using var ui = new ShellTestUi(TestPrograms.Program("Editor"));
         ui.Shell.Router.SetOverride("pdf",
             new SavedOpener { Kind = OpenerKind.External, Exe = @"C:\reader.exe" });
 
@@ -163,7 +160,7 @@ public sealed class ShellTests
     [Fact]
     public void OpenPathRunsExecutables()
     {
-        using var ui = new ShellTestUi(Simple("Editor"));
+        using var ui = new ShellTestUi(TestPrograms.Program("Editor"));
         ui.Shell.OpenPath(@"C:\tools\thing.exe", isDirectory: false);
 
         Assert.Equal(new[] { @"default:C:\tools\thing.exe" }, ui.Opener.Calls);
@@ -172,25 +169,24 @@ public sealed class ShellTests
     [Fact]
     public void OpenPathAnnouncesWhenNothingClaimsThePath()
     {
-        using var ui = new ShellTestUi(Simple("Editor"));
-        ui.Shell.Spawn("Editor");
-        ui.Drain();
+        using var ui = new ShellTestUi(TestPrograms.Program("Editor"));
+        ui.Spawn("Editor");
 
+        ui.Drain();
         ui.Shell.OpenPath(@"C:\data.xyz", isDirectory: false);
 
-        Assert.Contains("No program can open data.xyz", ui.Spoken());
+        ui.Expect("No program can open data.xyz");
         Assert.Empty(ui.Opener.Calls);
     }
 
     [Fact]
     public void CloseComboClosesTheActiveApp()
     {
-        using var ui = new ShellTestUi(Simple("Home"), Simple("Editor"));
-        var home = ui.Shell.Spawn("Home")!;
-        var editor = ui.Shell.Spawn("Editor")!;
-        ui.Drain();
+        using var ui = new ShellTestUi(TestPrograms.Program("Home"), TestPrograms.Program("Editor"));
+        var home = ui.Spawn("Home")!;
+        var editor = ui.Spawn("Editor")!;
 
-        Assert.True(ui.Raw(KeyCombo.WithCtrl(Key.Char('w'))));
+        Assert.True(ui.Press("ctrl+w"));
         ui.Tick();
 
         Assert.True(editor.IsClosed);
@@ -207,26 +203,25 @@ public sealed class ShellTests
             Build = context => _ = new ListBox(context.App, "Programs", Array.Empty<string>()),
         };
         using var ui = new ShellTestUi(home);
-        var hosted = ui.Shell.Spawn("Home")!;
-        ui.Drain();
+        var hosted = ui.Spawn("Home")!;
 
-        Assert.True(ui.Raw(KeyCombo.WithCtrl(Key.Char('w'))));
+        Assert.True(ui.Press("ctrl+w"));
+        ui.Expect("Home cannot be closed");
         ui.Tick();
 
         Assert.False(hosted.IsClosed);
-        Assert.Contains("Home cannot be closed", ui.Spoken());
     }
 
     [Fact]
     public void HomeComboJumpsHome()
     {
-        using var ui = new ShellTestUi(Simple("Home", singleInstance: true), Simple("Editor"));
+        using var ui = new ShellTestUi(Simple("Home", singleInstance: true), TestPrograms.Program("Editor"));
         ui.Shell.HomeProgram = "Home";
-        var home = ui.Shell.Spawn("Home")!;
-        ui.Shell.Spawn("Editor");
-        ui.Drain();
+        var home = ui.Spawn("Home")!;
+        ui.Spawn("Editor");
 
-        Assert.True(ui.Raw(KeyCombo.CtrlShift(Key.Char('h'))));
+        Assert.True(ui.Press("ctrl+shift+h"));
+        ui.Expect("Home", "Home list list empty");
 
         Assert.True(home.IsActive);
         Assert.Single(ui.Shell.InstancesOf("Home"));
@@ -236,23 +231,25 @@ public sealed class ShellTests
     public void CtrlTabSkipsHome()
     {
         using var ui = new ShellTestUi(
-            Simple("Home", singleInstance: true), Simple("Editor"), Simple("Player"));
+            Simple("Home", singleInstance: true), TestPrograms.Program("Editor"), TestPrograms.Program("Player"));
         ui.Shell.HomeProgram = "Home";
-        ui.Shell.Spawn("Home");
-        var editor = ui.Shell.Spawn("Editor")!;
-        var player = ui.Shell.Spawn("Player")!;
-        ui.Drain();
+        ui.Spawn("Home");
+        var editor = ui.Spawn("Editor")!;
+        var player = ui.Spawn("Player")!;
 
         // Player is active; the cycle runs Editor, then back to
         // Player, never landing on Home.
-        Assert.True(ui.Raw(KeyCombo.WithCtrl(Key.Tab)));
+        Assert.True(ui.Press("ctrl+tab"));
+        ui.Expect("Editor", "Editor list list empty");
         Assert.True(editor.IsActive);
-        Assert.True(ui.Raw(KeyCombo.WithCtrl(Key.Tab)));
+        Assert.True(ui.Press("ctrl+tab"));
+        ui.Expect("Player", "Player list list empty");
         Assert.True(player.IsActive);
 
         // From Home itself, the cycle leaves for the programs.
-        Assert.True(ui.Raw(KeyCombo.CtrlShift(Key.Char('h'))));
-        Assert.True(ui.Raw(KeyCombo.WithCtrl(Key.Tab)));
+        Assert.True(ui.Press("ctrl+shift+h"));
+        Assert.True(ui.Press("ctrl+tab"));
+        ui.Expect("Editor", "Editor list list empty");
         Assert.True(editor.IsActive);
     }
 
@@ -261,14 +258,14 @@ public sealed class ShellTests
     {
         using var ui = new ShellTestUi(Simple("Home", singleInstance: true));
         ui.Shell.HomeProgram = "Home";
-        var home = ui.Shell.Spawn("Home")!;
-        ui.Drain();
+        var home = ui.Spawn("Home")!;
 
         // Consumed, but with no program open there is nowhere to go:
         // nothing is spoken and Home stays active.
-        Assert.True(ui.Raw(KeyCombo.WithCtrl(Key.Tab)));
-        Assert.True(ui.Raw(KeyCombo.CtrlShift(Key.Tab)));
-        Assert.Empty(ui.Spoken());
+        Assert.True(ui.Press("ctrl+tab"));
+        ui.ExpectNoSpeech();
+        Assert.True(ui.Press("ctrl+shift+tab"));
+        ui.ExpectNoSpeech();
         Assert.True(home.IsActive);
     }
 
@@ -276,17 +273,16 @@ public sealed class ShellTests
     public void AProgramWhoseFactoryThrowsIsRefusedAndTheShellSurvives()
     {
         using var ui = new ShellTestUi(
-            Simple("Home"),
+            TestPrograms.Program("Home"),
             Simple("Bad", build: _ => throw new InvalidOperationException("no disk")));
-        ui.Shell.Spawn("Home");
-        ui.Drain();
+        ui.Spawn("Home");
 
-        Assert.Null(ui.Shell.Spawn("Bad"));
+        Assert.Null(ui.Spawn("Bad"));
 
         // Nothing half-registered for the palette, Go Here, or the task
         // list to find, and the user is told where they still are.
         Assert.Empty(ui.Shell.InstancesOf("Bad"));
-        Assert.Contains(ui.Spoken(), s => s.Contains("Bad failed to start"));
+        ui.Expect("Bad failed to start: no disk");
         Assert.True(ui.Shell.InstancesOf("Home").Single().IsActive);
     }
 
@@ -296,7 +292,7 @@ public sealed class ShellTests
         using var ui = new ShellTestUi(
             Simple("Bad", build: _ => throw new InvalidOperationException("no disk")));
 
-        Assert.Null(ui.Shell.Spawn("Bad"));
+        Assert.Null(ui.Spawn("Bad"));
         Assert.DoesNotContain(ui.Host.Apps, hosted => !hosted.IsClosed);
     }
 
@@ -312,21 +308,16 @@ public sealed class ShellTests
     [Fact]
     public void AHandlerThatThrowsClosesTheInstanceAndShowsTheError()
     {
-        using var ui = new ShellTestUi(Simple("Home"), Thrower("Boom"));
+        using var ui = new ShellTestUi(TestPrograms.Program("Home"), Thrower("Boom"));
         ui.Shell.HomeProgram = "Home";
-        ui.Shell.Spawn("Home");
-        var boom = ui.Shell.Spawn("Boom")!;
-        ui.Drain();
+        ui.Spawn("Home");
+        var boom = ui.Spawn("Boom")!;
 
-        Assert.True(ui.Input(InputKind.Activate));
-        // The box opens on Home after this pass drained Home, so its
-        // announcement is heard on the next drain.
-        var spoken = ui.Spoken();
-        spoken.AddRange(ui.Spoken());
+        Assert.True(ui.Press("enter"));
+        ui.Expect("Home", "Boom closed: InvalidOperationException: kaboom OK button alt o");
         Assert.True(boom.IsClosed);
         Assert.Empty(ui.Shell.InstancesOf("Boom"));
         Assert.True(ui.Shell.InstancesOf("Home").Single().IsActive);
-        Assert.Contains(spoken, s => s.Contains("Boom closed: InvalidOperationException: kaboom"));
     }
 
     [Fact]
@@ -334,30 +325,26 @@ public sealed class ShellTests
     {
         using var ui = new ShellTestUi(Thrower("Home"));
         ui.Shell.HomeProgram = "Home";
-        var home = ui.Shell.Spawn("Home")!;
-        ui.Drain();
+        var home = ui.Spawn("Home")!;
 
-        Assert.True(ui.Input(InputKind.Activate));
-        // The box opens on Home after this pass drained Home, so its
-        // announcement is heard on the next drain.
-        var spoken = ui.Spoken();
-        spoken.AddRange(ui.Spoken());
+        Assert.True(ui.Press("enter"));
+        ui.Expect("Home failed: InvalidOperationException: kaboom OK button alt o");
         Assert.False(home.IsClosed);
         Assert.True(home.IsActive);
-        Assert.Contains(spoken, s => s.Contains("Home failed: InvalidOperationException: kaboom"));
     }
 
     [Fact]
     public void WarningsRaisedBeforeAnyAppExistsAreHeldUntilOneDoes()
     {
-        using var ui = new ShellTestUi(Simple("Home"));
+        using var ui = new ShellTestUi(TestPrograms.Program("Home"));
         // No app yet, so this has nowhere to land.
         ui.Shell.Announce("The audio settings file was corrupt.");
-        Assert.Empty(ui.Spoken());
+        ui.ExpectNoSpeech();
 
-        ui.Shell.Spawn("Home");
+        ui.Spawn("Home");
 
-        Assert.Contains("The audio settings file was corrupt.", ui.Spoken());
+        // SPEECH: the held warning lands between the program's name and its focus, splitting the switch announcement.
+        ui.Expect("Home", "The audio settings file was corrupt.", "Home list list empty");
     }
 
     [Fact]
@@ -368,7 +355,7 @@ public sealed class ShellTests
         {
             using (var host = MultiAppHost.Headless())
             {
-                var shell = new Shell(host, new[] { Simple("Editor") },
+                var shell = new Shell(host, new[] { TestPrograms.Program("Editor") },
                     new SettingsService(new SettingsStore(dir)), new FakeOpener());
                 shell.Recency.Touch(@"C:\a.txt", false);
                 shell.Router.SetOverride("txt",
@@ -377,7 +364,7 @@ public sealed class ShellTests
             }
 
             using var freshHost = MultiAppHost.Headless();
-            var fresh = new Shell(freshHost, new[] { Simple("Editor") },
+            var fresh = new Shell(freshHost, new[] { TestPrograms.Program("Editor") },
                 new SettingsService(new SettingsStore(dir)), new FakeOpener());
             Assert.Equal(@"C:\a.txt", fresh.Recency.RecentPaths[0].Path);
             Assert.Equal(OpenerKind.Executable, fresh.Router.OverrideFor("txt")!.Kind);

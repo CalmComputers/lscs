@@ -7,57 +7,48 @@ namespace Lightspeed.Tests;
 
 public sealed class FileDialogTests : IDisposable
 {
-    private readonly string _root;
-    private readonly FileIndexService _index;
+    private readonly IndexSandbox _sandbox = new();
     private readonly TestApp _ui = new();
     private readonly FileDialogs _dialogs;
+    private string Root => _sandbox.Root;
 
     public FileDialogTests()
     {
-        _root = Path.Combine(Path.GetTempPath(), "lightspeed-dlg-" + Guid.NewGuid().ToString("N"));
-        Directory.CreateDirectory(Path.Combine(_root, "sub"));
-        File.WriteAllText(Path.Combine(_root, "existing.txt"), "x");
-        _index = new FileIndexService(new[] { _root });
-        _index.Start();
-        for (var i = 0; i < 500 && !_index.IsReady; i++)
-            Thread.Sleep(10);
+        _sandbox.Folder("sub");
+        _sandbox.File("existing.txt", "x");
         // Something to return focus to when dialogs close.
         _ = new ListBox(_ui.App, "Background", new[] { "item" });
         _ui.App.EnsureFocus();
-        _ui.Drain();
-        _dialogs = new FileDialogs(_ui.App, _index);
+        _dialogs = new FileDialogs(_ui.App, _sandbox.Index);
     }
 
     public void Dispose()
     {
         _ui.Dispose();
-        _index.Dispose();
-        Directory.Delete(_root, recursive: true);
+        _sandbox.Dispose();
     }
 
     [Fact]
     public void OpenDialogDeliversTheActivatedFile()
     {
         string? result = "unset";
-        _dialogs.PushOpenFile(_root, path => result = path);
-Assert.Contains(_ui.Spoken(), s => s.Contains(Path.GetFileName(_root)));
-
-        _ui.Input(InputKind.MoveDown); // sub -> existing.txt
-        _ui.Input(InputKind.Activate);
         _ui.Drain();
+        _dialogs.PushOpenFile(Root, path => result = path);
+        _ui.Expect(Path.GetFileName(Root) + " list sub 1 of 2");
 
-        Assert.Equal(Path.Combine(_root, "existing.txt"), result);
+        _ui.Press("down"); // sub -> existing.txt
+        _ui.Press("enter");
+
+        Assert.Equal(_sandbox.Path("existing.txt"), result);
     }
 
     [Fact]
     public void OpenDialogEscapeDeliversNull()
     {
         string? result = "unset";
-        _dialogs.PushOpenFile(_root, path => result = path);
-        _ui.Drain();
+        _dialogs.PushOpenFile(Root, path => result = path);
 
-        _ui.Input(InputKind.Dismiss);
-        _ui.Drain();
+        _ui.Press("escape");
 
         Assert.Null(result);
     }
@@ -66,63 +57,56 @@ Assert.Contains(_ui.Spoken(), s => s.Contains(Path.GetFileName(_root)));
     public void OpenDialogBrowsesIntoFoldersWithoutResolving()
     {
         string? result = "unset";
-        _dialogs.PushOpenFile(_root, path => result = path);
-        _ui.Drain();
+        _dialogs.PushOpenFile(Root, path => result = path);
 
-        _ui.Input(InputKind.Activate); // into sub (empty folder)
+        _ui.Press("enter"); // into sub (empty folder)
         Assert.Equal("unset", result);
-        Assert.Contains(_ui.Spoken(), s => s.Contains("empty"));
+        _ui.Expect("empty");
     }
 
     [Fact]
     public void SaveDialogJoinsDirectoryAndTypedName()
     {
         string? result = "unset";
-        _dialogs.PushSaveFile(_root, "draft.txt", path => result = path);
-        _ui.Drain();
+        _dialogs.PushSaveFile(Root, "draft.txt", path => result = path);
 
         // Descend into sub, then commit the suggested name from the
         // name field via the primary Save button.
-        _ui.Input(InputKind.Activate); // into sub
-        _ui.Input(InputKind.NavigateNext); // to the name field
-        _ui.Input(InputKind.Activate); // primary: Save
-        _ui.Drain();
+        _ui.Press("enter"); // into sub
+        _ui.Press("tab"); // to the name field
+        _ui.Press("enter"); // primary: Save
 
-        Assert.Equal(Path.Combine(_root, "sub", "draft.txt"), result);
+        Assert.Equal(_sandbox.Path(@"sub\draft.txt"), result);
     }
 
     [Fact]
     public void SaveDialogPrefillsFromAnActivatedFile()
     {
         string? result = "unset";
-        _dialogs.PushSaveFile(_root, "", path => result = path);
-        _ui.Drain();
+        _dialogs.PushSaveFile(Root, "", path => result = path);
 
-        _ui.Input(InputKind.MoveDown); // existing.txt
-        _ui.Input(InputKind.Activate); // prefill, stays open
-        _ui.Drain();
+        _ui.Press("down"); // existing.txt
+        _ui.Press("enter"); // prefill, stays open
         Assert.Equal("unset", result);
 
         // Overwriting asks first; Yes is the primary.
-        _ui.Input(InputKind.NavigateNext);
-        _ui.Input(InputKind.Activate); // Save -> overwrite confirm
-        Assert.Contains(_ui.Spoken(), s => s.Contains("Overwrite"));
-        _ui.Input(InputKind.Activate); // Yes
-        _ui.Drain();
+        _ui.Press("tab");
+        _ui.Press("enter"); // Save -> overwrite confirm
+        _ui.Expect("existing.txt already exists. Overwrite? Yes button alt y");
+        _ui.Press("enter"); // Yes
 
-        Assert.Equal(Path.Combine(_root, "existing.txt"), result);
+        Assert.Equal(_sandbox.Path("existing.txt"), result);
     }
 
     [Fact]
     public void SaveDialogRefusesAnEmptyName()
     {
         string? result = "unset";
-        _dialogs.PushSaveFile(_root, "", path => result = path);
-        _ui.Drain();
+        _dialogs.PushSaveFile(Root, "", path => result = path);
 
-        _ui.Input(InputKind.NavigateNext); // name field
-        _ui.Input(InputKind.Activate); // Save
-        Assert.Contains(_ui.Spoken(), s => s.Contains("empty"));
+        _ui.Press("tab"); // name field
+        _ui.Press("enter"); // Save
+        _ui.Expect("The file name is empty");
         Assert.Equal("unset", result);
     }
 }

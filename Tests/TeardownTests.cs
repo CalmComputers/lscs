@@ -125,9 +125,8 @@ public sealed class TeardownTests : IDisposable
     [MethodImpl(MethodImplOptions.NoInlining)]
     private static WeakReference<SruiApp> SpawnAndClose(ShellTestUi ui, string name)
     {
-        var hosted = ui.Shell.Spawn(name);
+        var hosted = ui.Spawn(name);
         Assert.NotNull(hosted);
-        ui.Drain();
         var probe = new WeakReference<SruiApp>(hosted.App);
         hosted.Close();
         ui.Drain();

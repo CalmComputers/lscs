@@ -3,7 +3,6 @@ using Lightspeed.Core;
 using Lightspeed.Editor;
 using Lightspeed.Home;
 using Lightspeed.Wikipedia;
-using Srui;
 using Xunit;
 
 namespace Lightspeed.Tests;
@@ -65,24 +64,18 @@ public sealed class ReloadTests : IDisposable
 
     // -- The shell half --
 
-    private static ProgramDefinition Plain(string name) => new()
-    {
-        Name = name,
-        Build = context => _ = new ListBox(context.App, name + " list", Array.Empty<string>()),
-    };
-
     [Fact]
     public void RegisterAddsAProgramTheShellCanSpawnAndJumpTo()
     {
-        using var ui = new ShellTestUi(Plain("Home"));
-        ui.Shell.Spawn("Home");
+        using var ui = new ShellTestUi(TestPrograms.Program("Home"));
+        ui.Spawn("Home");
         var seen = ui.Shell.DefinitionsVersion;
 
-        ui.Shell.Register(Plain("Late"));
+        ui.Shell.Register(TestPrograms.Program("Late"));
         Assert.NotEqual(seen, ui.Shell.DefinitionsVersion);
         Assert.NotNull(ui.Shell.GoHereFor("Late"));
         Assert.NotNull(ui.Shell.GoTo("Late"));
-        Assert.Throws<ArgumentException>(() => ui.Shell.Register(Plain("Late")));
+        Assert.Throws<ArgumentException>(() => ui.Shell.Register(TestPrograms.Program("Late")));
     }
 
     // -- The whole path --
@@ -104,8 +97,8 @@ public sealed class ReloadTests : IDisposable
         var (ui, loader) = Open(HomeProgram.Create());
         using (ui)
         {
-            ui.Shell.Spawn("Home");
-            ui.Drain();
+            ui.Spawn("Home");
+            ui.Expect("Home", "Search list blank alt s");
             var oldDefinition = ui.Shell.Definitions.Single(d => d.Name == WikipediaProgram.ProgramName);
 
             Place("wikipedia", "2.0.0", WikipediaAssembly, "Wick");
@@ -121,8 +114,8 @@ public sealed class ReloadTests : IDisposable
             Assert.Equal(new Version(2, 0, 0), Assert.Single(loader.Loaded).Installed.Version);
             Assert.Equal("2.0.0", Assert.Single(_services.Programs.Programs, r => r.Key == "wikipedia").Version);
             // Nothing was opened or closed, so nothing was said.
-            Assert.Empty(ui.Spoken());
-            Assert.NotNull(ui.Shell.Spawn(WikipediaProgram.ProgramName));
+            ui.ExpectNoSpeech();
+            Assert.NotNull(ui.Spawn(WikipediaProgram.ProgramName));
         }
     }
 
@@ -136,9 +129,9 @@ public sealed class ReloadTests : IDisposable
         var (ui, loader) = Open(HomeProgram.Create());
         using (ui)
         {
-            ui.Shell.Spawn("Home");
-            var running = ui.Shell.Spawn(WikipediaProgram.ProgramName)!;
-            ui.Drain();
+            ui.Spawn("Home");
+            var running = ui.Spawn(WikipediaProgram.ProgramName)!;
+            ui.Expect("Wick", "Look up edit blank");
             var oldDefinition = ui.Shell.Definitions.Single(d => d.Name == WikipediaProgram.ProgramName);
             Place("wikipedia", "2.0.0", WikipediaAssembly, "Wick");
 
@@ -148,12 +141,12 @@ public sealed class ReloadTests : IDisposable
             Assert.False(running.IsClosed);
             Assert.Same(oldDefinition, ui.Shell.Definitions.Single(d => d.Name == WikipediaProgram.ProgramName));
             Assert.Equal(new Version(1, 0, 0), Assert.Single(loader.Loaded).Installed.Version);
+            ui.ExpectNoSpeech();
 
             running.Close();
-            var spoken = ui.Spoken();
             Assert.Equal(new Version(2, 0, 0), Assert.Single(loader.Loaded).Installed.Version);
             Assert.NotSame(oldDefinition, ui.Shell.Definitions.Single(d => d.Name == WikipediaProgram.ProgramName));
-            Assert.Contains("Updated Wick to 2.0.0.", spoken);
+            ui.Expect("Home", "Updated Wick to 2.0.0.", "Search list blank alt s");
             Assert.Empty(ui.Shell.InstancesOf(WikipediaProgram.ProgramName));
         }
     }
@@ -164,14 +157,14 @@ public sealed class ReloadTests : IDisposable
         var (ui, loader) = Open(HomeProgram.Create());
         using (ui)
         {
-            ui.Shell.Spawn("Home");
+            ui.Spawn("Home");
             Place("wikipedia", "1.0.0", WikipediaAssembly, "Wick");
 
             var result = loader.Reload("wikipedia");
             Assert.Equal(ReloadOutcome.Started, result.Outcome);
             Assert.Contains(ui.Shell.Definitions, d => d.Name == WikipediaProgram.ProgramName);
             Assert.Empty(ui.Shell.InstancesOf(WikipediaProgram.ProgramName));
-            Assert.NotNull(ui.Shell.Spawn(WikipediaProgram.ProgramName));
+            Assert.NotNull(ui.Spawn(WikipediaProgram.ProgramName));
         }
     }
 
@@ -191,8 +184,7 @@ public sealed class ReloadTests : IDisposable
         var (ui, loader) = Open(HomeProgram.Create());
         using (ui)
         {
-            ui.Shell.Spawn("Home");
-            ui.Drain();
+            ui.Spawn("Home");
             Assert.Equal("first", ui.Shell.Definitions.Single(d => d.Name == FixturePrograms.Name).Tagline);
 
             var second = Place("fixture", "1.0.0",
@@ -219,8 +211,8 @@ public sealed class ReloadTests : IDisposable
         var (ui, loader) = Open(HomeProgram.Create());
         using (ui)
         {
-            ui.Shell.Spawn("Home");
-            var running = ui.Shell.Spawn(WikipediaProgram.ProgramName)!;
+            ui.Spawn("Home");
+            var running = ui.Spawn(WikipediaProgram.ProgramName)!;
             // The same package again: same table, so nothing to do,
             // and the instance is not disturbed.
             Place("wikipedia", "1.0.0", WikipediaAssembly, "Wick");
@@ -249,7 +241,7 @@ public sealed class ReloadTests : IDisposable
         var (ui, loader) = Open(HomeProgram.Create());
         using (ui)
         {
-            ui.Shell.Spawn("Home");
+            ui.Spawn("Home");
             var garbage = Path.Combine(_dir, "Lightspeed.Wikipedia.dll");
             File.WriteAllBytes(garbage, new byte[] { 1, 2, 3 });
             Place("wikipedia", "2.0.0", garbage, "Wick");
@@ -261,7 +253,7 @@ public sealed class ReloadTests : IDisposable
             // A second attempt says the same thing rather than tripping
             // over its own bookkeeping, and the old version still opens.
             Assert.Equal(ReloadOutcome.Refused, loader.Reload("wikipedia").Outcome);
-            Assert.NotNull(ui.Shell.Spawn(WikipediaProgram.ProgramName));
+            Assert.NotNull(ui.Spawn(WikipediaProgram.ProgramName));
         }
     }
 
@@ -275,10 +267,10 @@ public sealed class ReloadTests : IDisposable
         var (ui, loader) = Open(HomeProgram.Create());
         using (ui)
         {
-            ui.Shell.Spawn("Home");
-            var first = ui.Shell.Spawn("Editor")!;
-            var editor = ui.Shell.Spawn("Editor")!;
-            ui.Drain();
+            ui.Spawn("Home");
+            var first = ui.Spawn("Editor")!;
+            var editor = ui.Spawn("Editor")!;
+            ui.Expect("Untitled, Editor", "edit multi line blank");
             Place("editor", "2.0.0", EditorAssembly, "Editor");
 
             var result = loader.Reload("editor");
@@ -287,16 +279,17 @@ public sealed class ReloadTests : IDisposable
             Assert.False(editor.IsClosed);
             Assert.Equal(new Version(1, 0, 0), Assert.Single(loader.Loaded).Installed.Version);
 
+            ui.ExpectNoSpeech();
+
             first.Close();
             Assert.Equal(new Version(1, 0, 0), Assert.Single(loader.Loaded).Installed.Version);
-            Assert.Empty(ui.Spoken());
+            ui.ExpectNoSpeech();
 
             // The last one closes; the update applies on the spot and
             // is announced where the user now is.
             editor.Close();
-            var spoken = ui.Spoken();
             Assert.Equal(new Version(2, 0, 0), Assert.Single(loader.Loaded).Installed.Version);
-            Assert.Contains("Updated Editor to 2.0.0.", spoken);
+            ui.Expect("Home", "Updated Editor to 2.0.0.", "Search list blank alt s");
             Assert.Empty(ui.Shell.InstancesOf("Editor"));
         }
     }
@@ -329,13 +322,11 @@ public sealed class ReloadTests : IDisposable
         var (ui, loader) = OpenWithDialog();
         using (ui)
         {
-            ui.Shell.Spawn("Home");
-            ui.Drain();
+            ui.Spawn("Home");
 
             ui.Shell.OpenPath(Package("2.0.0"), isDirectory: false);
-            ui.Drain();
-            Assert.True(ui.Input(InputKind.Activate));
-            Assert.Contains("Updated.", ui.Spoken());
+            ui.Press("enter");
+            ui.Expect("Updated.", "Search list blank alt s");
             Assert.Equal(new Version(2, 0, 0), Assert.Single(loader.Loaded).Installed.Version);
         }
     }
@@ -347,15 +338,13 @@ public sealed class ReloadTests : IDisposable
         var (ui, loader) = OpenWithDialog();
         using (ui)
         {
-            ui.Shell.Spawn("Home");
-            ui.Shell.Spawn(WikipediaProgram.ProgramName);
+            ui.Spawn("Home");
+            ui.Spawn(WikipediaProgram.ProgramName);
             ui.Shell.GoTo("Home");
-            ui.Drain();
 
             ui.Shell.OpenPath(Package("2.0.0"), isDirectory: false);
-            ui.Drain();
-            Assert.True(ui.Input(InputKind.Activate));
-            Assert.Contains("Installed; will update when it is closed.", ui.Spoken());
+            ui.Press("enter");
+            ui.Expect("Installed; will update when it is closed.", "Search list blank alt s");
             Assert.Equal(new Version(1, 0, 0), Assert.Single(loader.Loaded).Installed.Version);
         }
     }
@@ -372,8 +361,7 @@ public sealed class ReloadTests : IDisposable
         var (ui, loader) = Open(HomeProgram.Create());
         using (ui)
         {
-            ui.Shell.Spawn("Home");
-            ui.Drain();
+            ui.Spawn("Home");
             var before = ui.Shell.Definitions.Select(d => d.Name).ToList();
             Assert.Contains("Editor", before);
             Assert.Contains(WikipediaProgram.ProgramName, before);

@@ -35,18 +35,6 @@ public sealed class SearchSessionTests
     private static SearchResult Result(string key, int score = 1) =>
         new(key, key, "test", score, null);
 
-    private static bool PollUntil(SearchSession session, Func<bool> done)
-    {
-        for (var i = 0; i < 500; i++)
-        {
-            session.Poll();
-            if (done())
-                return true;
-            Thread.Sleep(5);
-        }
-        return false;
-    }
-
     [Fact]
     public void EarlierProvidersWinTheDedupe()
     {
@@ -103,7 +91,7 @@ public sealed class SearchSessionTests
         Assert.Single(session.Results);
 
         streamer.Release();
-        Assert.True(PollUntil(session, () => !session.Searching));
+        Poll.Until(() => !session.Searching, "the search to finish", each: () => session.Poll());
         Assert.Equal(2, session.Results.Count);
         Assert.Contains(session.Results, r => r.Key == "late");
     }
@@ -168,7 +156,7 @@ public sealed class SearchSessionTests
         session.SetQuery("new");
         streamer.Release();
         streamer.Release();
-        Assert.True(PollUntil(session, () => !session.Searching));
+        Poll.Until(() => !session.Searching, "the search to finish", each: () => session.Poll());
 
         Assert.Equal("for new", Assert.Single(session.Results).Key);
     }
@@ -186,7 +174,7 @@ public sealed class SearchSessionTests
 
         session.SetQuery("q");
         streamer.Release();
-        Assert.True(PollUntil(session, () => !session.Searching));
+        Poll.Until(() => !session.Searching, "the search to finish", each: () => session.Poll());
 
         Assert.Equal(2, session.Results.Count);
         Assert.Equal(500, session.Results.First(r => r.Key == "dup").Score);
@@ -202,7 +190,7 @@ public sealed class SearchSessionTests
         session.Warning += warnings.Add;
 
         session.SetQuery("q");
-        Assert.True(PollUntil(session, () => !session.Searching));
+        Poll.Until(() => !session.Searching, "the search to finish", each: () => session.Poll());
 
         Assert.Contains(warnings, w => w.Contains("boom"));
         Assert.Empty(session.Results);

@@ -1,5 +1,6 @@
 using Lightspeed.Core;
 using Srui;
+using Srui.Testing;
 using Xunit;
 
 namespace Lightspeed.Tests;
@@ -66,13 +67,12 @@ public sealed class BindDialogTests
 
     /// <summary>Open the palette on "Do Thing" and enter bind mode.
     /// The palette opens focused on the All Commands list with the
-    /// first entry selected.</summary>
+    /// first entry selected; the posted bind request opens the dialog
+    /// within the step.</summary>
     private static void OpenBind(ShellTestUi ui)
     {
-        ui.Raw(KeyCombo.CtrlShift(Key.Char('p')));
-        ui.Drain();
-        ui.Raw(KeyCombo.WithCtrl(Key.Space));
-        ui.Drain(); // the posted bind request opens the dialog
+        ui.Press("ctrl+shift+p");
+        ui.Press("ctrl+space");
     }
 
     [Fact]
@@ -80,19 +80,18 @@ public sealed class BindDialogTests
     {
         var (definition, counters) = Program();
         using var ui = new ShellTestUi(definition);
-        ui.Shell.Spawn("Prog");
-        ui.Drain();
+        ui.Spawn("Prog");
 
         OpenBind(ui);
-        ui.Raw(KeyCombo.WithCtrl(Key.Char('g')));
-        Assert.Contains(ui.Spoken(), s => s.Contains("Bound Do Thing to control g"));
-        ui.Input(InputKind.Dismiss); // leave the palette
-        ui.Drain();
+        ui.Press("ctrl+g");
+        // SPEECH: the palette re-announces its whole All list, already heard, after the bind dialog closes.
+        ui.Expect("Bound Do Thing to control g", "All list Do Thing, control d, control g no filter alt a");
+        ui.Press("escape"); // leave the palette
 
         // Multibind: the new combo fires and the default still does.
-        Assert.True(ui.Raw(KeyCombo.WithCtrl(Key.Char('g'))));
+        Assert.True(ui.Press("ctrl+g"));
         Assert.Equal(1, counters.Thing);
-        ui.Raw(KeyCombo.WithCtrl(Key.Char('d')));
+        ui.Press("ctrl+d");
         Assert.Equal(2, counters.Thing);
 
         // And the whole list stuck in the settings document.
@@ -107,21 +106,20 @@ public sealed class BindDialogTests
     {
         var (definition, counters) = Program();
         using var ui = new ShellTestUi(definition);
-        ui.Shell.Spawn("Prog");
-        ui.Drain();
+        ui.Spawn("Prog");
         ui.Shell.Bindings.SetOverride(DoThing,
             new[] { KeyCombo.WithCtrl(Key.Char('d')), KeyCombo.Plain(Key.F(6)) });
 
         OpenBind(ui);
-        ui.Raw(KeyCombo.WithCtrl(Key.Char('d')));
-        Assert.Contains(ui.Spoken(), s => s.Contains("control d unbound from Do Thing"));
-        ui.Input(InputKind.Dismiss);
-        ui.Drain();
+        ui.Press("ctrl+d");
+        // SPEECH: the palette re-announces its whole All list, already heard, after the bind dialog closes.
+        ui.Expect("control d unbound from Do Thing", "All list Do Thing, f6 no filter alt a");
+        ui.Press("escape");
 
         // The toggled combo is gone; the other survives.
-        ui.Raw(KeyCombo.WithCtrl(Key.Char('d')));
+        ui.Press("ctrl+d");
         Assert.Equal(0, counters.Thing);
-        ui.Raw(KeyCombo.Plain(Key.F(6)));
+        ui.Press("f6");
         Assert.Equal(1, counters.Thing);
     }
 
@@ -130,17 +128,17 @@ public sealed class BindDialogTests
     {
         var (definition, _) = Program();
         using var ui = new ShellTestUi(definition);
-        ui.Shell.Spawn("Prog");
-        ui.Drain();
+        ui.Spawn("Prog");
 
         OpenBind(ui);
-        ui.Raw(KeyCombo.CtrlShift(Key.Char('p')));
-        var spoken = ui.Spoken();
-        Assert.Contains(spoken, s => s.Contains("reserved for the command palette"));
+        ui.Press("ctrl+shift+p");
+        // SPEECH: the refused capture re-speaks the dialog's empty field, "blank", after the refusal.
+        ui.Expect("control shift p is reserved for the command palette", "blank");
 
         // Still in the dialog: another capture works.
-        ui.Raw(KeyCombo.WithCtrl(Key.Char('g')));
-        Assert.Contains(ui.Spoken(), s => s.Contains("Bound Do Thing to control g"));
+        ui.Press("ctrl+g");
+        // SPEECH: the palette re-announces its whole All list, already heard, after the bind dialog closes.
+        ui.Expect("Bound Do Thing to control g", "All list Do Thing, control d, control g no filter alt a");
     }
 
     [Fact]
@@ -148,20 +146,18 @@ public sealed class BindDialogTests
     {
         var (definition, counters) = Program();
         using var ui = new ShellTestUi(definition);
-        ui.Shell.Spawn("Prog");
-        ui.Drain();
+        ui.Spawn("Prog");
 
         OpenBind(ui);
-        ui.Raw(KeyCombo.WithCtrl(Key.Char('j'))); // Other Thing's combo
-        Assert.Contains(ui.Spoken(),
-            s => s.Contains("control j is bound to Other Thing. Move it to Do Thing?"));
+        ui.Press("ctrl+j"); // Other Thing's combo
+        ui.Expect("control j is bound to Other Thing. Move it to Do Thing? Yes button alt y");
 
-        ui.Input(InputKind.Activate); // Yes is the primary
-        Assert.Contains(ui.Spoken(), s => s.Contains("Bound Do Thing to control j"));
-        ui.Input(InputKind.Dismiss);
-        ui.Drain();
+        ui.Press("enter"); // Yes is the primary
+        // SPEECH: the palette re-announces its whole All list, already heard, after the bind dialog closes.
+        ui.Expect("Bound Do Thing to control j", "All list Do Thing, control d, control j no filter alt a");
+        ui.Press("escape");
 
-        ui.Raw(KeyCombo.WithCtrl(Key.Char('j')));
+        ui.Press("ctrl+j");
         Assert.Equal(1, counters.Thing);
         Assert.Equal(0, counters.Other); // its combo moved away
     }
@@ -171,21 +167,17 @@ public sealed class BindDialogTests
     {
         var (definition, counters) = Program();
         using var ui = new ShellTestUi(definition);
-        ui.Shell.Spawn("Prog");
-        ui.Drain();
+        ui.Spawn("Prog");
 
         OpenBind(ui);
-        ui.Raw(KeyCombo.WithCtrl(Key.Char('j')));
-        ui.Drain();
-        ui.Input(InputKind.NavigateNext); // Yes -> No
-        ui.Input(InputKind.Activate);
-        ui.Drain();
+        ui.Press("ctrl+j");
+        ui.Press("tab"); // Yes -> No
+        ui.Press("enter");
 
         // Escape all the way out, then check nothing changed.
-        ui.Input(InputKind.Dismiss);
-        ui.Input(InputKind.Dismiss);
-        ui.Drain();
-        ui.Raw(KeyCombo.WithCtrl(Key.Char('j')));
+        ui.Press("escape");
+        ui.Press("escape");
+        ui.Press("ctrl+j");
         Assert.Equal(1, counters.Other);
         Assert.Equal(0, counters.Thing);
     }
@@ -195,20 +187,19 @@ public sealed class BindDialogTests
     {
         var (definition, counters) = Program();
         using var ui = new ShellTestUi(definition);
-        ui.Shell.Spawn("Prog");
-        ui.Drain();
+        ui.Spawn("Prog");
         ui.Shell.Bindings.SetOverride(DoThing,
             new[] { KeyCombo.WithCtrl(Key.Char('d')), KeyCombo.Plain(Key.F(6)) });
 
         OpenBind(ui);
-        ui.Input(InputKind.NavigateNext); // field -> Unbind All
-        ui.Input(InputKind.Activate);
-        Assert.Contains(ui.Spoken(), s => s.Contains("Unbound Do Thing"));
-        ui.Input(InputKind.Dismiss);
-        ui.Drain();
+        ui.Press("tab"); // field -> Unbind All
+        ui.Press("enter");
+        // SPEECH: the palette re-announces its whole All list, already heard, after the bind dialog closes.
+        ui.Expect("Unbound Do Thing", "All list Do Thing no filter alt a");
+        ui.Press("escape");
 
-        ui.Raw(KeyCombo.WithCtrl(Key.Char('d')));
-        ui.Raw(KeyCombo.Plain(Key.F(6)));
+        ui.Press("ctrl+d");
+        ui.Press("f6");
         Assert.Equal(0, counters.Thing);
     }
 
@@ -217,19 +208,18 @@ public sealed class BindDialogTests
     {
         var (definition, counters) = Program();
         using var ui = new ShellTestUi(definition);
-        ui.Shell.Spawn("Prog");
-        ui.Drain();
+        ui.Spawn("Prog");
         ui.Shell.Bindings.SetOverride(DoThing, new[] { KeyCombo.WithCtrl(Key.Char('g')) });
 
         OpenBind(ui);
-        ui.Input(InputKind.NavigateNext); // field -> Unbind All
-        ui.Input(InputKind.NavigateNext); // Unbind All -> Reset to Default
-        ui.Input(InputKind.Activate);
-        Assert.Contains(ui.Spoken(), s => s.Contains("Reset Do Thing to control d"));
-        ui.Input(InputKind.Dismiss);
-        ui.Drain();
+        ui.Press("tab"); // field -> Unbind All
+        ui.Press("tab"); // Unbind All -> Reset to Default
+        ui.Press("enter");
+        // SPEECH: the palette re-announces its whole All list, already heard, after the bind dialog closes.
+        ui.Expect("Reset Do Thing to control d", "All list Do Thing, control d no filter alt a");
+        ui.Press("escape");
 
-        ui.Raw(KeyCombo.WithCtrl(Key.Char('d')));
+        ui.Press("ctrl+d");
         Assert.Equal(1, counters.Thing);
     }
 
@@ -238,22 +228,20 @@ public sealed class BindDialogTests
     {
         var (definition, counters) = Program();
         using var ui = new ShellTestUi(definition);
-        var first = ui.Shell.Spawn("Prog")!;
-        var second = ui.Shell.Spawn("Prog")!;
-        ui.Drain();
+        var first = ui.Spawn("Prog")!;
+        var second = ui.Spawn("Prog")!;
 
         ui.Shell.Bindings.SetOverride(DoThing, new[] { KeyCombo.WithCtrl(Key.Char('g')) });
 
         // Fires in the active (second) instance…
-        ui.Raw(KeyCombo.WithCtrl(Key.Char('g')));
+        ui.Press("ctrl+g");
         Assert.Equal(1, counters.Thing);
         // …and in the first once it is active again.
         ui.Host.Activate(first);
-        ui.Drain();
-        ui.Raw(KeyCombo.WithCtrl(Key.Char('g')));
+        ui.Press("ctrl+g");
         Assert.Equal(2, counters.Thing);
         // The override replaced the list: the default is gone.
-        ui.Raw(KeyCombo.WithCtrl(Key.Char('d')));
+        ui.Press("ctrl+d");
         Assert.Equal(2, counters.Thing);
         _ = second;
     }
@@ -275,15 +263,12 @@ public sealed class BindDialogTests
             }
 
             var (freshDefinition, freshCounters) = Program();
-            using var freshHost = MultiAppHost.Headless();
-            var freshShell = new Shell(freshHost, new[] { freshDefinition },
+            using var fresh = new TestHost();
+            var freshShell = new Shell(fresh.Host, new[] { freshDefinition },
                 new SettingsService(new SettingsStore(dir)), new FakeOpener());
             freshShell.Spawn("Prog");
-            freshHost.DispatchEvents();
 
-            freshHost.HandleInput(InputEvent.RawKey(
-                KeyCombo.WithCtrl(Key.Char('g')).ToFlat().Key,
-                KeyCombo.WithCtrl(Key.Char('g')).ToFlat().Mods));
+            fresh.Press("ctrl+g");
             Assert.Equal(1, freshCounters.Thing);
         }
         finally

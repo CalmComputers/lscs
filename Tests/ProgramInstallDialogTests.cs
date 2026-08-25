@@ -1,6 +1,5 @@
 using Lightspeed.Core;
 using Lightspeed.Wikipedia;
-using Srui;
 using Xunit;
 
 namespace Lightspeed.Tests;
@@ -33,21 +32,20 @@ public sealed class ProgramInstallDialogTests : IDisposable
         }
     }
 
-    private static ProgramDefinition Dummy(string name) => new()
-    {
-        Name = name,
-        Build = context => _ = new ListBox(context.App, name + " list", Array.Empty<string>()),
-    };
-
     /// <summary>A shell wired the way the entry point wires it: a
     /// package activated anywhere opens the dialog on the active app.</summary>
     private ShellTestUi Open()
     {
-        var ui = new ShellTestUi(Dummy("Home"), Dummy("Explorer"));
+        var ui = new ShellTestUi(TestPrograms.Program("Home"), TestPrograms.Program("Explorer"));
         ui.Shell.PackageOpened = (hosted, path) => ProgramInstallDialog.Push(
             hosted.App, path, _root, TestSigning.Trust, _report);
         return ui;
     }
+
+    /// <summary>The package's uncompressed size as the dialog says it,
+    /// which depends on the assembly this test run built.</summary>
+    private static string Size() =>
+        ProgramInstallDialog.Size(new FileInfo(typeof(WikipediaEntry).Assembly.Location).Length);
 
     private string Package(string version = "1.2.3")
     {
@@ -61,32 +59,30 @@ public sealed class ProgramInstallDialogTests : IDisposable
     public void ActivatingAPackageOpensTheDialogWhereTheUserIsAndInstallCommits()
     {
         using var ui = Open();
-        ui.Shell.Spawn("Home");
-        var explorer = ui.Shell.Spawn("Explorer")!;
-        ui.Drain();
+        ui.Spawn("Home");
+        var explorer = ui.Spawn("Explorer")!;
+        ui.Expect("Explorer", "Explorer list list empty");
 
         ui.Shell.OpenPath(Package(), isDirectory: false);
-        var opened = ui.Spoken();
         // No switch: the dialog is on Explorer, and the first line is
         // the program and version - no title to hear first.
         Assert.True(explorer.IsActive);
-        Assert.Contains(opened, s => s.Contains("Wick 1.2.3"));
-        Assert.DoesNotContain(opened, s => s.Contains("Install a program"));
+        // SPEECH: the list is labelled "Install", so the first thing heard is a label, not the program and version.
+        ui.Expect("Install list Wick 1.2.3");
 
         // The facts, one per line.
-        Assert.True(ui.Input(InputKind.MoveDown));
-        Assert.Contains(ui.Spoken(), s => s.Contains("By CalmComputers"));
-        Assert.True(ui.Input(InputKind.MoveDown));
-        Assert.Contains(ui.Spoken(), s => s.Contains("Key wikipedia"));
-        Assert.True(ui.Input(InputKind.MoveDown));
-        Assert.Contains(ui.Spoken(), s => s.Contains("1 file, ") && s.Contains(" KB"));
-        Assert.True(ui.Input(InputKind.MoveDown));
-        Assert.Contains(ui.Spoken(), s => s.Contains("Not installed yet"));
+        ui.Press("down");
+        ui.Expect("By CalmComputers");
+        ui.Press("down");
+        ui.Expect("Key wikipedia");
+        ui.Press("down");
+        ui.Expect("1 file, " + Size());
+        ui.Press("down");
+        ui.Expect("Not installed yet");
 
         // Enter anywhere in the dialog is Install, the primary.
-        Assert.True(ui.Input(InputKind.Activate));
-        Assert.Contains(ui.Spoken(),
-            s => s == "Installed. Restart Lightspeed to use it.");
+        ui.Press("enter");
+        ui.Expect("Installed. Restart Lightspeed to use it.", "Explorer list list empty");
         Assert.True(File.Exists(Path.Combine(
             _root, "wikipedia", "1.2.3", ProgramPackage.ManifestFileName)));
         Assert.True(explorer.IsActive);
@@ -97,14 +93,14 @@ public sealed class ProgramInstallDialogTests : IDisposable
     {
         _report.Add(new ProgramRecord("Wick", ProgramSource.Installed, "wikipedia", "1.0.0", @"C:\x"));
         using var ui = Open();
-        ui.Shell.Spawn("Home");
-        ui.Drain();
+        ui.Spawn("Home");
 
         ui.Shell.OpenPath(Package("2.0.0"), isDirectory: false);
-        ui.Drain();
-        for (var i = 0; i < 4; i++)
-            ui.Input(InputKind.MoveDown);
-        Assert.Contains(ui.Spoken(), s => s.Contains("Replaces Wick 1.0.0"));
+        ui.Press("down");
+        ui.Press("down");
+        ui.Press("down");
+        ui.Press("down");
+        ui.Expect("Replaces Wick 1.0.0");
     }
 
     [Theory]
@@ -120,15 +116,15 @@ public sealed class ProgramInstallDialogTests : IDisposable
     public void CancelInstallsNothing()
     {
         using var ui = Open();
-        ui.Shell.Spawn("Home");
-        ui.Drain();
+        ui.Spawn("Home");
 
         ui.Shell.OpenPath(Package(), isDirectory: false);
-        ui.Drain();
-        Assert.True(ui.Input(InputKind.NavigateNext)); // Install
-        Assert.True(ui.Input(InputKind.NavigateNext)); // Cancel
-        Assert.True(ui.Input(InputKind.Activate));
-        ui.Drain();
+        ui.Press("tab");
+        ui.Expect("Install button");
+        ui.Press("tab");
+        ui.Expect("Cancel button");
+        ui.Press("enter");
+        ui.Expect("Home list list empty");
         Assert.False(Directory.Exists(_root));
     }
 
@@ -136,25 +132,23 @@ public sealed class ProgramInstallDialogTests : IDisposable
     public void APackageThatFailsVerificationGetsNoDialog()
     {
         using var ui = Open();
-        ui.Shell.Spawn("Home");
-        ui.Drain();
+        ui.Spawn("Home");
         var junk = Path.Combine(_dir, "junk" + ProgramPackage.Extension);
         File.WriteAllText(junk, "not a zip");
 
+        ui.Drain();
         ui.Shell.OpenPath(junk, isDirectory: false);
-        var spoken = ui.Spoken();
-        Assert.Contains(spoken, s => s.Contains("Could not read junk.lsi"));
-        Assert.DoesNotContain(spoken, s => s.Contains("Install a program"));
+        ui.Expect("Could not read junk.lsi: Central Directory corrupt.");
         Assert.False(Directory.Exists(_root));
     }
 
     [Fact]
     public void WithoutTheHookAPackageIsRoutedLikeAnyFile()
     {
-        using var ui = new ShellTestUi(Dummy("Home"));
-        ui.Shell.Spawn("Home");
+        using var ui = new ShellTestUi(TestPrograms.Program("Home"));
+        ui.Spawn("Home");
         ui.Drain();
         ui.Shell.OpenPath(Package(), isDirectory: false);
-        Assert.Contains(ui.Spoken(), s => s.Contains("No program can open wick-1.2.3.lsi"));
+        ui.Expect("No program can open wick-1.2.3.lsi");
     }
 }

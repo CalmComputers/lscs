@@ -6,30 +6,25 @@ namespace Lightspeed.Tests;
 
 public sealed class FileIndexServiceTests : IDisposable
 {
+    private readonly IndexSandbox _sandbox = new();
     private readonly string _root;
 
     public FileIndexServiceTests()
     {
-        _root = Path.Combine(Path.GetTempPath(), "lightspeed-index-" + Guid.NewGuid().ToString("N"));
-        Directory.CreateDirectory(Path.Combine(_root, "docs", "deep"));
-        Directory.CreateDirectory(Path.Combine(_root, "music"));
-        File.WriteAllText(Path.Combine(_root, "docs", "notes.txt"), "x");
-        File.WriteAllText(Path.Combine(_root, "docs", "deep", "plan.md"), "x");
-        File.WriteAllText(Path.Combine(_root, "music", "song.ogg"), "x");
+        _root = _sandbox.Root;
+        _sandbox.File("docs/notes.txt", "x");
+        _sandbox.File("docs/deep/plan.md", "x");
+        _sandbox.File("music/song.ogg", "x");
     }
 
-    public void Dispose() => Directory.Delete(_root, recursive: true);
+    public void Dispose() => _sandbox.Dispose();
 
-    private FileIndexService BuiltIndex()
-    {
-        var index = new FileIndexService(new[] { _root });
-        index.Start();
-        for (var i = 0; i < 500 && !index.IsReady; i++)
-            Thread.Sleep(10);
-        Assert.True(index.IsReady);
-        return index;
-    }
+    /// <summary>The index over the sandbox, walked and ready.</summary>
+    private FileIndexService BuiltIndex() => _sandbox.Index;
 
+    /// <summary>Real time until a condition holds - for work the index
+    /// does on its own threads (a walk, the watcher) - or a failure
+    /// naming what never happened.</summary>
     [Fact]
     public void AFileBornBetweenWalkAndSpliceIsStillSeen()
     {
@@ -45,28 +40,20 @@ public sealed class FileIndexServiceTests : IDisposable
         using (index)
         {
             index.Start();
-            for (var i = 0; i < 500 && !index.IsReady; i++)
-                Thread.Sleep(10);
-            Assert.True(index.IsReady);
+            Poll.Until(() => index.IsReady, "the index to walk the root");
 
             // The watcher's delivery is asynchronous; it must land,
             // not merely may.
-            var seen = false;
-            for (var i = 0; i < 500 && !seen; i++)
-            {
-                seen = index.ListChildren(_root)?
-                    .Any(hit => hit.Name == "latecomer.txt") ?? false;
-                if (!seen)
-                    Thread.Sleep(10);
-            }
-            Assert.True(seen, "latecomer.txt never appeared in the listing");
+            Poll.Until(
+                () => index.ListChildren(_root)?.Any(hit => hit.Name == "latecomer.txt") ?? false,
+                "latecomer.txt to appear in the listing");
         }
     }
 
     [Fact]
     public void BuildsAndAnnouncesReadiness()
     {
-        using var index = BuiltIndex();
+        var index = BuiltIndex();
         var announcement = Assert.Single(index.DrainAnnouncements());
         // The old-Lightspeed shape: "<root> indexed, <count> files."
         Assert.Contains(_root, announcement);
@@ -77,39 +64,30 @@ public sealed class FileIndexServiceTests : IDisposable
     [Fact]
     public void EachRootAnnouncesAsItLands()
     {
-        var second = Path.Combine(
-            Path.GetTempPath(), "lightspeed-index2-" + Guid.NewGuid().ToString("N"));
-        Directory.CreateDirectory(second);
-        File.WriteAllText(Path.Combine(second, "solo.txt"), "x");
-        try
+        using var other = new IndexSandbox();
+        other.File("solo.txt", "x");
+        using var index = new FileIndexService(new[] { _root, other.Root });
+        index.Start();
+        var announcements = new List<string>();
+        Poll.Until(() =>
         {
-            using var index = new FileIndexService(new[] { _root, second });
-            index.Start();
-            var announcements = new List<string>();
-            for (var i = 0; i < 500 && announcements.Count < 2; i++)
-            {
-                announcements.AddRange(index.DrainAnnouncements());
-                Thread.Sleep(10);
-            }
-            Assert.Equal(2, announcements.Count);
-            Assert.Contains(_root, announcements[0]);
-            Assert.Contains(second, announcements[1]);
-            Assert.Contains("indexed, 1 file.", announcements[1]);
+            announcements.AddRange(index.DrainAnnouncements());
+            return announcements.Count >= 2;
+        }, "both roots to announce");
+        Assert.Equal(2, announcements.Count);
+        Assert.Contains(_root, announcements[0]);
+        Assert.Contains(other.Root, announcements[1]);
+        Assert.Contains("indexed, 1 file.", announcements[1]);
 
-            // Both forests answer queries after the second lands.
-            Assert.Single(index.Search("solo", 10, CancellationToken.None));
-            Assert.Single(index.Search("notes", 10, CancellationToken.None));
-        }
-        finally
-        {
-            Directory.Delete(second, recursive: true);
-        }
+        // Both forests answer queries after the second lands.
+        Assert.Single(index.Search("solo", 10, CancellationToken.None));
+        Assert.Single(index.Search("notes", 10, CancellationToken.None));
     }
 
     [Fact]
     public void SearchFindsBySubstringAnywhere()
     {
-        using var index = BuiltIndex();
+        var index = BuiltIndex();
         var hits = index.Search("otes", 10, CancellationToken.None);
         var hit = Assert.Single(hits);
         Assert.Equal("notes.txt", hit.Name);
@@ -120,7 +98,7 @@ public sealed class FileIndexServiceTests : IDisposable
     [Fact]
     public void SearchFallsBackToFuzzyWhenSubstringFindsNothing()
     {
-        using var index = BuiltIndex();
+        var index = BuiltIndex();
         // "pln" is not a substring of anything, but is a subsequence
         // of plan.md.
         var hits = index.Search("pln", 10, CancellationToken.None);
@@ -130,7 +108,7 @@ public sealed class FileIndexServiceTests : IDisposable
     [Fact]
     public void ScopedSearchOnlyCountsTheSubtree()
     {
-        using var index = BuiltIndex();
+        var index = BuiltIndex();
         var scoped = index.Search("notes", 10, CancellationToken.None,
             underDirectory: Path.Combine(_root, "docs"));
         Assert.Single(scoped);
@@ -145,7 +123,7 @@ public sealed class FileIndexServiceTests : IDisposable
     [Fact]
     public void ListChildrenReflectsTheTree()
     {
-        using var index = BuiltIndex();
+        var index = BuiltIndex();
         var children = index.ListChildren(Path.Combine(_root, "docs"))!;
         Assert.Equal(2, children.Count);
         Assert.Contains(children, c => c.Name == "deep" && c.IsDirectory);
@@ -156,7 +134,7 @@ public sealed class FileIndexServiceTests : IDisposable
     [Fact]
     public void LookupDistinguishesFilesDirectoriesAndMissing()
     {
-        using var index = BuiltIndex();
+        var index = BuiltIndex();
         Assert.Equal(PathState.Directory, index.Lookup(Path.Combine(_root, "music")));
         Assert.Equal(PathState.File, index.Lookup(Path.Combine(_root, "docs", "notes.txt")));
         Assert.Equal(PathState.Missing, index.Lookup(Path.Combine(_root, "docs", "gone.txt")));
@@ -165,7 +143,7 @@ public sealed class FileIndexServiceTests : IDisposable
     [Fact]
     public void WriteThroughCreateRemoveRename()
     {
-        using var index = BuiltIndex();
+        var index = BuiltIndex();
         var fresh = Path.Combine(_root, "docs", "fresh.txt");
         index.ApplyCreate(fresh, isDirectory: false);
         Assert.Equal(PathState.File, index.Lookup(fresh));
@@ -181,7 +159,7 @@ public sealed class FileIndexServiceTests : IDisposable
     [Fact]
     public void DirectoryRenameCarriesTheWholeSubtree()
     {
-        using var index = BuiltIndex();
+        var index = BuiltIndex();
         // The disk moves too: ListChildren consults it for anything
         // outside the forest, so a stale old path must really be gone.
         Directory.Move(Path.Combine(_root, "docs"), Path.Combine(_root, "papers"));
@@ -197,7 +175,7 @@ public sealed class FileIndexServiceTests : IDisposable
     [Fact]
     public void RemovedDirectoriesTombstoneTheirDescendants()
     {
-        using var index = BuiltIndex();
+        var index = BuiltIndex();
         index.ApplyRemove(Path.Combine(_root, "docs"));
 
         Assert.Empty(index.Search("notes", 10, CancellationToken.None));
@@ -210,7 +188,7 @@ public sealed class FileIndexServiceTests : IDisposable
     [Fact]
     public void RecoverRebuildsARootSilently()
     {
-        using var index = BuiltIndex();
+        var index = BuiltIndex();
         index.DrainAnnouncements();
         // Break watching, then change the tree behind the index's
         // back - the situation a watcher error leaves us in.
@@ -237,8 +215,7 @@ public sealed class FileIndexServiceTests : IDisposable
         File.WriteAllText(Path.Combine(doomed, "gone.txt"), "x");
         using var index = new FileIndexService(new[] { doomed });
         index.Start();
-        for (var i = 0; i < 500 && !index.IsReady; i++)
-            Thread.Sleep(10);
+        Poll.Until(() => index.IsReady, "the index to walk the doomed root");
         index.DrainAnnouncements();
 
         index.DisposeWatcher(doomed);
@@ -256,12 +233,11 @@ public sealed class FileIndexServiceTests : IDisposable
 
     // -- The subscription model: shallow fill, coverage, triage --
 
-    private FileIndexService EmptyIndex(Action<string>? log = null)
+    private static FileIndexService EmptyIndex(Action<string>? log = null)
     {
         var index = new FileIndexService(Array.Empty<string>(), log);
         index.Start();
-        for (var i = 0; i < 500 && !index.IsReady; i++)
-            Thread.Sleep(10);
+        Poll.Until(() => index.IsReady, "the empty index to become ready");
         return index;
     }
 
@@ -395,15 +371,11 @@ public sealed class FileIndexServiceTests : IDisposable
     [Fact]
     public void TheWatcherPicksUpOutsideChanges()
     {
-        using var index = BuiltIndex();
-        File.WriteAllText(Path.Combine(_root, "music", "watched.flac"), "x");
+        var index = BuiltIndex();
+        _sandbox.File("music/watched.flac", "x");
 
-        for (var i = 0; i < 500; i++)
-        {
-            if (index.Search("watched", 10, CancellationToken.None).Count > 0)
-                return;
-            Thread.Sleep(10);
-        }
-        Assert.Fail("the watcher never indexed the new file");
+        Poll.Until(
+            () => index.Search("watched", 10, CancellationToken.None).Count > 0,
+            "the watcher to index the new file");
     }
 }

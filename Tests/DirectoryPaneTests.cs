@@ -7,37 +7,26 @@ namespace Lightspeed.Tests;
 
 public sealed class DirectoryPaneTests : IDisposable
 {
-    private readonly string _root;
-    private readonly FileIndexService _index;
+    private readonly IndexSandbox _sandbox = new();
+    private string Root => _sandbox.Root;
 
     public DirectoryPaneTests()
     {
-        _root = Path.Combine(Path.GetTempPath(), "lightspeed-pane-" + Guid.NewGuid().ToString("N"));
-        Directory.CreateDirectory(Path.Combine(_root, "docs"));
-        Directory.CreateDirectory(Path.Combine(_root, "music"));
-        File.WriteAllText(Path.Combine(_root, "zebra.txt"), "z");
-        File.WriteAllText(Path.Combine(_root, "apple.txt"), "aa");
-        File.WriteAllText(Path.Combine(_root, "docs", "inner.md"), "x");
-        _index = new FileIndexService(new[] { _root });
-        _index.Start();
-        for (var i = 0; i < 500 && !_index.IsReady; i++)
-            Thread.Sleep(10);
+        _sandbox.Folder("docs");
+        _sandbox.Folder("music");
+        _sandbox.File("zebra.txt", "z");
+        _sandbox.File("apple.txt", "aa");
+        _sandbox.File(@"docs\inner.md", "x");
     }
 
-    public void Dispose()
-    {
-        _index.Dispose();
-        if (Directory.Exists(_root))
-            Directory.Delete(_root, recursive: true);
-    }
+    public void Dispose() => _sandbox.Dispose();
 
     private (TestApp ui, DirectoryPane pane) Open(string? directory = null)
     {
         var ui = new TestApp();
-        var pane = new DirectoryPane(ui.App, _index, directory ?? _root);
+        var pane = new DirectoryPane(ui.App, _sandbox.Index, directory ?? Root);
         pane.Clipboard = new FileClipboard();
         pane.Focus();
-        ui.Drain();
         return (ui, pane);
     }
 
@@ -47,20 +36,19 @@ public sealed class DirectoryPaneTests : IDisposable
         using var bare = new FileIndexService(Array.Empty<string>());
         bare.Start();
         using var ui = new TestApp();
-        var pane = new DirectoryPane(ui.App, bare, _root);
+        var pane = new DirectoryPane(ui.App, bare, Root);
         pane.Focus();
-        ui.Drain();
 
         // The listing came from a shallow fill, not a configured root.
         Assert.Equal(new[] { "docs", "music", "apple.txt", "zebra.txt" },
             pane.Items.Select(e => e.Name));
 
         // Descending fills the child the same way.
-        Assert.True(ui.Input(InputKind.Activate));
+        Assert.True(ui.Press("enter"));
         Assert.Contains(pane.Items, e => e.Name == "inner.md");
 
         // Crumbs are cached; refresh is their way back to the disk.
-        File.WriteAllText(Path.Combine(_root, "docs", "fresh.md"), "x");
+        _sandbox.File(@"docs\fresh.md", "x");
         Assert.DoesNotContain(pane.Items, e => e.Name == "fresh.md");
         pane.RefreshListing();
         Assert.Contains(pane.Items, e => e.Name == "fresh.md");
@@ -81,9 +69,9 @@ public sealed class DirectoryPaneTests : IDisposable
         using var fixture = new DisposableTuple(Open());
         var (ui, pane) = fixture.Value;
 
-        Assert.True(ui.Input(InputKind.Activate));
-        Assert.Equal(Path.Combine(_root, "docs"), pane.CurrentDirectory);
-        Assert.Contains(ui.Spoken(), s => s.Contains("inner.md") && s.Contains("1 of 1"));
+        Assert.True(ui.Press("enter"));
+        Assert.Equal(_sandbox.Path("docs"), pane.CurrentDirectory);
+        ui.Expect("inner.md 1 of 1");
     }
 
     [Fact]
@@ -91,14 +79,11 @@ public sealed class DirectoryPaneTests : IDisposable
     {
         using var fixture = new DisposableTuple(Open());
         var (ui, pane) = fixture.Value;
-        ui.Input(InputKind.Activate); // into docs
-        ui.Drain();
+        ui.Press("enter"); // into docs
 
-        Assert.True(ui.Input(InputKind.MoveLeft));
-        Assert.Equal(_root, pane.CurrentDirectory);
-        var spoken = ui.Spoken();
-        Assert.Contains(spoken, s => s.Contains(Path.GetFileName(_root)));
-        Assert.Contains(spoken, s => s.Contains("docs") && s.Contains("1 of 4"));
+        Assert.True(ui.Press("left"));
+        Assert.Equal(Root, pane.CurrentDirectory);
+        ui.Expect(Path.GetFileName(Root), "docs 1 of 4");
     }
 
     [Fact]
@@ -107,9 +92,9 @@ public sealed class DirectoryPaneTests : IDisposable
         using var fixture = new DisposableTuple(Open(@"C:\"));
         var (ui, pane) = fixture.Value;
 
-        Assert.True(ui.Input(InputKind.DeleteBackward));
+        Assert.True(ui.Press("backspace"));
         Assert.Equal(@"C:", pane.CurrentDirectory.TrimEnd('\\'));
-        Assert.Contains(ui.Spoken(), s => s.Contains("Top of drive"));
+        ui.Expect("Top of drive");
     }
 
     [Fact]
@@ -120,12 +105,14 @@ public sealed class DirectoryPaneTests : IDisposable
         string? activated = null;
         pane.FileActivated += path => activated = path;
         pane.SelectedIndex = 2; // apple.txt
-        ui.Drain();
 
-        ui.Input(InputKind.Activate);
+        // HARNESS: a step dispatches on return, so the "not yet" half of
+        // this test has no step to express it; the input goes to the app
+        // directly and the dispatch is the Drain.
+        ui.App.HandleInput(InputEvent.Simple(InputKind.Activate));
         Assert.Null(activated); // not yet - drain-time
         ui.Drain();
-        Assert.Equal(Path.Combine(_root, "apple.txt"), activated);
+        Assert.Equal(_sandbox.Path("apple.txt"), activated);
     }
 
     [Fact]
@@ -138,14 +125,11 @@ public sealed class DirectoryPaneTests : IDisposable
         // keystroke must start a fresh prefix search, not extend "do"
         // within the 400 ms typeahead window (host time is frozen here,
         // so without the reset the old buffer always lingers).
-        ui.Type('d');
-        ui.Type('o');
-        ui.Drain();
-        ui.Input(InputKind.Activate); // into docs
-        ui.Drain();
+        ui.Type("do");
+        ui.Press("enter"); // into docs
 
-        ui.Type('i');
-        Assert.Contains(ui.Spoken(), s => s.Contains("inner.md"));
+        ui.Type("i");
+        ui.Expect("inner.md 1 of 1");
     }
 
     [Fact]
@@ -154,24 +138,21 @@ public sealed class DirectoryPaneTests : IDisposable
         FileDialogs.DrivesForTest = () => new[]
         {
             new FileDialogs.DriveEntry(@"C:\", "C:, Windows"),
-            new FileDialogs.DriveEntry(_root, "T:, Sandbox"),
+            new FileDialogs.DriveEntry(Root, "T:, Sandbox"),
         };
         try
         {
-            using var fixture = new DisposableTuple(Open(Path.Combine(_root, "docs")));
+            using var fixture = new DisposableTuple(Open(_sandbox.Path("docs")));
             var (ui, pane) = fixture.Value;
 
-            Assert.True(ui.Raw(KeyCombo.WithCtrl(Key.Char('d'))));
-            var spoken = ui.Spoken();
+            Assert.True(ui.Press("ctrl+d"));
             // The pane's own drive is preselected.
-            Assert.Contains(spoken, s => s.Contains("C:, Windows"));
+            ui.Expect("list C:, Windows");
 
-            ui.Input(InputKind.MoveDown); // -> the sandbox "drive"
-            ui.Drain();
-            ui.Input(InputKind.Activate);
-            ui.Drain();
+            ui.Press("down"); // -> the sandbox "drive"
+            ui.Press("enter");
 
-            Assert.Equal(_root, pane.CurrentDirectory);
+            Assert.Equal(Root, pane.CurrentDirectory);
             Assert.Equal(new[] { "docs", "music", "apple.txt", "zebra.txt" },
                 pane.Items.Select(e => e.Name));
         }
@@ -189,9 +170,8 @@ public sealed class DirectoryPaneTests : IDisposable
         string? requested = null;
         pane.OpenWithRequested += path => requested = path;
 
-        ui.Input(InputKind.SecondaryActivate);
-        ui.Drain();
-        Assert.Equal(Path.Combine(_root, "docs"), requested);
+        ui.Press("shift+enter");
+        Assert.Equal(_sandbox.Path("docs"), requested);
     }
 
     [Fact]
@@ -200,20 +180,19 @@ public sealed class DirectoryPaneTests : IDisposable
         using var fixture = new DisposableTuple(Open());
         var (ui, pane) = fixture.Value;
 
-        Assert.True(ui.Raw(KeyCombo.WithCtrl(Key.Space)));
-        Assert.Contains("Marked", ui.Spoken());
-        ui.Input(InputKind.MoveDown);
-        ui.Raw(KeyCombo.WithCtrl(Key.Space));
-        ui.Drain();
+        Assert.True(ui.Press("ctrl+space"));
+        ui.Expect("Marked");
+        ui.Press("down");
+        ui.Press("ctrl+space");
 
         Assert.Equal(new[]
         {
-            Path.Combine(_root, "docs"),
-            Path.Combine(_root, "music"),
+            _sandbox.Path("docs"),
+            _sandbox.Path("music"),
         }, pane.MarkedPaths());
 
-        ui.Raw(KeyCombo.CtrlShift(Key.Char('a')));
-        Assert.Contains("Marks cleared", ui.Spoken());
+        ui.Press("ctrl+shift+a");
+        ui.Expect("Marks cleared");
         Assert.Single(pane.MarkedPaths()); // falls back to the selection
     }
 
@@ -224,13 +203,12 @@ public sealed class DirectoryPaneTests : IDisposable
         var (ui, pane) = fixture.Value;
 
         pane.SelectedIndex = 0; // docs
-        ui.Raw(KeyCombo.WithCtrl(Key.Space));
+        ui.Press("ctrl+space");
         pane.SelectedIndex = 3; // zebra.txt
-        ui.Raw(KeyCombo.WithCtrl(Key.Space));
-        ui.Drain();
+        ui.Press("ctrl+space");
 
-        Assert.True(ui.Raw(KeyCombo.CtrlShift(Key.Space)));
-        Assert.Contains("Marked 4", ui.Spoken());
+        Assert.True(ui.Press("ctrl+shift+space"));
+        ui.Expect("Marked 4");
         Assert.All(pane.Items, e => Assert.True(e.Marked));
     }
 
@@ -241,11 +219,10 @@ public sealed class DirectoryPaneTests : IDisposable
         var (ui, pane) = fixture.Value;
 
         pane.SelectedIndex = 0; // a single mark is not enough
-        ui.Raw(KeyCombo.WithCtrl(Key.Space));
-        ui.Drain();
+        ui.Press("ctrl+space");
 
-        Assert.True(ui.Raw(KeyCombo.CtrlShift(Key.Space)));
-        Assert.Contains("Mark range needs 2 marks", ui.Spoken());
+        Assert.True(ui.Press("ctrl+shift+space"));
+        ui.Expect("Mark range needs 2 marks");
         Assert.Equal(1, pane.Items.Count(e => e.Marked));
     }
 
@@ -255,21 +232,19 @@ public sealed class DirectoryPaneTests : IDisposable
         using var fixture = new DisposableTuple(Open());
         var (ui, pane) = fixture.Value;
         pane.SelectedIndex = 3; // zebra.txt
-        ui.Drain();
 
-        ui.Raw(KeyCombo.WithCtrl(Key.Char('c')));
-        Assert.Contains(ui.Spoken(), s => s.Contains("Copied zebra.txt"));
+        ui.Press("ctrl+c");
+        ui.Expect("Copied zebra.txt");
         pane.SelectedIndex = 0;
-        ui.Input(InputKind.Activate); // into docs
-        ui.Drain();
-        ui.Raw(KeyCombo.WithCtrl(Key.Char('v')));
+        ui.Press("enter"); // into docs
+        ui.Press("ctrl+v");
 
-        Assert.Contains(ui.Spoken(), s => s.Contains("Pasted 1"));
-        Assert.True(File.Exists(Path.Combine(_root, "docs", "zebra.txt")));
-        Assert.Equal(2, _index.Search("zebra", 10, CancellationToken.None).Count);
+        ui.Expect("Pasted 1");
+        Assert.True(File.Exists(_sandbox.Path(@"docs\zebra.txt")));
+        Assert.Equal(2, _sandbox.Index.Search("zebra", 10, CancellationToken.None).Count);
         // The original is still on disk (copy, not move) and the
         // clipboard survives for another paste.
-        Assert.True(File.Exists(Path.Combine(_root, "zebra.txt")));
+        Assert.True(File.Exists(_sandbox.Path("zebra.txt")));
         Assert.False(pane.Clipboard.IsEmpty);
     }
 
@@ -279,17 +254,15 @@ public sealed class DirectoryPaneTests : IDisposable
         using var fixture = new DisposableTuple(Open());
         var (ui, pane) = fixture.Value;
         pane.SelectedIndex = 3; // zebra.txt
-        ui.Drain();
 
-        ui.Raw(KeyCombo.WithCtrl(Key.Char('x')));
+        ui.Press("ctrl+x");
         pane.SelectedIndex = 0;
-        ui.Input(InputKind.Activate);
-        ui.Drain();
-        ui.Raw(KeyCombo.WithCtrl(Key.Char('v')));
+        ui.Press("enter");
+        ui.Press("ctrl+v");
 
-        Assert.Contains(ui.Spoken(), s => s.Contains("Moved 1"));
-        Assert.True(File.Exists(Path.Combine(_root, "docs", "zebra.txt")));
-        Assert.False(File.Exists(Path.Combine(_root, "zebra.txt")));
+        ui.Expect("Moved 1");
+        Assert.True(File.Exists(_sandbox.Path(@"docs\zebra.txt")));
+        Assert.False(File.Exists(_sandbox.Path("zebra.txt")));
         Assert.True(pane.Clipboard.IsEmpty);
     }
 
@@ -299,12 +272,10 @@ public sealed class DirectoryPaneTests : IDisposable
         using var fixture = new DisposableTuple(Open());
         var (ui, pane) = fixture.Value;
         pane.SelectedIndex = 2; // apple.txt
-        ui.Drain();
-        ui.Raw(KeyCombo.WithCtrl(Key.Char('c')));
-        ui.Drain();
+        ui.Press("ctrl+c");
 
-        ui.Raw(KeyCombo.WithCtrl(Key.Char('v'))); // same folder: name taken
-        Assert.Contains(ui.Spoken(), s => s.Contains("already here"));
+        ui.Press("ctrl+v"); // same folder: name taken
+        ui.Expect("Pasted 0, 1 already here");
     }
 
     [Fact]
@@ -321,26 +292,24 @@ public sealed class DirectoryPaneTests : IDisposable
             return true;
         };
         pane.SelectedIndex = 2; // apple.txt
-        ui.Drain();
 
-        ui.Raw(KeyCombo.Plain(Key.Delete));
-        Assert.Contains(ui.Spoken(), s => s.Contains("Delete apple.txt?") && s.Contains("No"));
+        ui.Press("delete");
+        ui.Expect("Delete apple.txt? No button");
 
         // Enter on the focused No cancels.
-        ui.Input(InputKind.Activate);
-        ui.Drain();
+        ui.Press("enter");
         Assert.Empty(recycled);
-        Assert.True(File.Exists(Path.Combine(_root, "apple.txt")));
+        Assert.True(File.Exists(_sandbox.Path("apple.txt")));
 
         // Again, and this time pick Yes.
-        ui.Raw(KeyCombo.Plain(Key.Delete));
-        ui.Drain();
-        ui.Input(InputKind.NavigateNext); // No -> Yes
-        ui.Input(InputKind.Activate);
+        ui.Press("delete");
+        ui.Press("tab"); // No -> Yes
+        ui.Press("enter");
 
-        Assert.Contains(ui.Spoken(), s => s.Contains("recycle bin"));
-        Assert.Equal(new[] { Path.Combine(_root, "apple.txt") }, recycled);
-        Assert.False(File.Exists(Path.Combine(_root, "apple.txt")));
+        // SPEECH: after the delete, focus returning to the pane re-speaks it with the stale item - the deleted apple.txt, "3 of 4" - before the listing refreshes.
+        ui.Expect("apple.txt moved to the recycle bin", Path.GetFileName(Root) + " list apple.txt 3 of 4");
+        Assert.Equal(new[] { _sandbox.Path("apple.txt") }, recycled);
+        Assert.False(File.Exists(_sandbox.Path("apple.txt")));
         Assert.DoesNotContain(pane.Items, e => e.Name == "apple.txt");
     }
 
@@ -350,19 +319,17 @@ public sealed class DirectoryPaneTests : IDisposable
         using var fixture = new DisposableTuple(Open());
         var (ui, pane) = fixture.Value;
         pane.SelectedIndex = 3; // zebra.txt
-        ui.Drain();
 
-        ui.Raw(KeyCombo.Plain(Key.F(2)));
-        ui.Drain();
+        ui.Press("f2");
         // The old name is selected; typing replaces it.
-        foreach (var c in "stripes.txt")
-            ui.Type(c);
-        ui.Input(InputKind.Activate); // primary: Rename
+        ui.Type("stripes.txt");
+        ui.Press("enter"); // primary: Rename
 
-        Assert.Contains(ui.Spoken(), s => s.Contains("Renamed to stripes.txt"));
-        Assert.True(File.Exists(Path.Combine(_root, "stripes.txt")));
-        Assert.False(File.Exists(Path.Combine(_root, "zebra.txt")));
-        Assert.Single(_index.Search("stripes", 10, CancellationToken.None));
+        // SPEECH: focus returning to the pane re-speaks its name, role, and item, none of which changed but the name.
+        ui.Expect("Renamed to stripes.txt", Path.GetFileName(Root) + " list stripes.txt 4 of 4");
+        Assert.True(File.Exists(_sandbox.Path("stripes.txt")));
+        Assert.False(File.Exists(_sandbox.Path("zebra.txt")));
+        Assert.Single(_sandbox.Index.Search("stripes", 10, CancellationToken.None));
         Assert.Equal("stripes.txt", pane.SelectedItem?.Name);
     }
 
@@ -372,16 +339,13 @@ public sealed class DirectoryPaneTests : IDisposable
         using var fixture = new DisposableTuple(Open());
         var (ui, pane) = fixture.Value;
         pane.SelectedIndex = 3; // zebra.txt
-        ui.Drain();
 
-        ui.Raw(KeyCombo.Plain(Key.F(2)));
-        ui.Drain();
-        foreach (var c in "apple.txt")
-            ui.Type(c);
-        ui.Input(InputKind.Activate);
+        ui.Press("f2");
+        ui.Type("apple.txt");
+        ui.Press("enter");
 
-        Assert.Contains(ui.Spoken(), s => s.Contains("already exists"));
-        Assert.True(File.Exists(Path.Combine(_root, "zebra.txt")));
+        ui.Expect("apple.txt already exists");
+        Assert.True(File.Exists(_sandbox.Path("zebra.txt")));
     }
 
     [Fact]
@@ -390,14 +354,13 @@ public sealed class DirectoryPaneTests : IDisposable
         using var fixture = new DisposableTuple(Open());
         var (ui, pane) = fixture.Value;
 
-        ui.Raw(KeyCombo.CtrlShift(Key.Char('n')));
-        ui.Drain();
-        foreach (var c in "fresh")
-            ui.Type(c);
-        ui.Input(InputKind.Activate);
+        ui.Press("ctrl+shift+n");
+        ui.Type("fresh");
+        ui.Press("enter");
 
-        Assert.Contains(ui.Spoken(), s => s.Contains("Created fresh"));
-        Assert.True(Directory.Exists(Path.Combine(_root, "fresh")));
+        // SPEECH: focus returning to the pane re-speaks its name and role; "fresh 2 of 5" alone would do.
+        ui.Expect("Created fresh", Path.GetFileName(Root) + " list fresh 2 of 5");
+        Assert.True(Directory.Exists(_sandbox.Path("fresh")));
         Assert.Equal("fresh", pane.SelectedItem?.Name);
     }
 
@@ -407,14 +370,14 @@ public sealed class DirectoryPaneTests : IDisposable
         using var fixture = new DisposableTuple(Open());
         var (ui, pane) = fixture.Value;
 
-        ui.Raw(KeyCombo.CtrlShift(Key.Char('3')));
-        Assert.Contains(ui.Spoken(), s => s.Contains("Sorted by size"));
+        ui.Press("ctrl+shift+3");
+        ui.Expect("Sorted by size");
         // zebra.txt (1 byte) before apple.txt (2 bytes); folders stay first.
         Assert.Equal(new[] { "docs", "music", "zebra.txt", "apple.txt" },
             pane.Items.Select(e => e.Name));
 
-        ui.Raw(KeyCombo.CtrlShift(Key.Char('3')));
-        Assert.Contains(ui.Spoken(), s => s.Contains("descending"));
+        ui.Press("ctrl+shift+3");
+        ui.Expect("Sorted by size, descending");
         Assert.Equal(new[] { "docs", "music", "apple.txt", "zebra.txt" },
             pane.Items.Select(e => e.Name));
     }
@@ -423,11 +386,10 @@ public sealed class DirectoryPaneTests : IDisposable
     public void RevealPathJumpsAndSelects()
     {
         using var fixture = new DisposableTuple(Open());
-        var (ui, pane) = fixture.Value;
-        ui.Drain();
+        var (_, pane) = fixture.Value;
 
-        Assert.True(pane.RevealPath(Path.Combine(_root, "docs", "inner.md")));
-        Assert.Equal(Path.Combine(_root, "docs"), pane.CurrentDirectory);
+        Assert.True(pane.RevealPath(_sandbox.Path(@"docs\inner.md")));
+        Assert.Equal(_sandbox.Path("docs"), pane.CurrentDirectory);
         Assert.Equal("inner.md", pane.SelectedItem?.Name);
     }
 

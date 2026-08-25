@@ -61,21 +61,20 @@ public sealed class OpenWithDialogTests
     {
         var (ui, _) = Setup();
         using var _ui = ui;
-        var hosted = ui.Shell.Spawn("Editor")!;
+        var hosted = ui.Spawn("Editor")!;
         ui.Drain();
 
         OpenWithDialog.Push(hosted.App, ui.Shell, @"C:\notes.txt", isDirectory: false);
-        Assert.Contains(ui.Spoken(), s => s.Contains("Editor, internal"));
+        ui.Expect("list Editor, internal 1 of 4");
 
-        var labels = new List<string>();
-        for (var i = 0; i < 3; i++)
-        {
-            ui.Input(InputKind.SpeakFocus);
-            labels.AddRange(ui.Spoken());
-            ui.Input(InputKind.MoveDown);
-            ui.Drain();
-        }
-        Assert.Contains(labels, s => s.Contains("Editor, internal"));
+        ui.Input(InputKind.SpeakFocus);
+        ui.Expect("list Editor, internal 1 of 4");
+        ui.Press("down");
+        ui.Input(InputKind.SpeakFocus);
+        ui.Expect("list Notepad 2 of 4");
+        ui.Press("down");
+        ui.Input(InputKind.SpeakFocus);
+        ui.Expect("list Photos 3 of 4");
     }
 
     [Fact]
@@ -83,14 +82,11 @@ public sealed class OpenWithDialogTests
     {
         var (ui, _) = Setup();
         using var _ui = ui;
-        var hosted = ui.Shell.Spawn("Editor")!;
-        ui.Drain();
+        var hosted = ui.Spawn("Editor")!;
 
         OpenWithDialog.Push(hosted.App, ui.Shell, @"C:\Notes.txt", isDirectory: false);
-        ui.Drain();
         Assert.Empty(ui.Shell.Recency.RecentPaths);
-        ui.Input(InputKind.Activate); // Editor, internal
-        ui.Drain();
+        ui.Press("enter"); // Editor, internal
 
         var recent = Assert.Single(ui.Shell.Recency.RecentPaths);
         Assert.Equal(@"C:\Notes.txt", recent.Path);
@@ -103,23 +99,19 @@ public sealed class OpenWithDialogTests
         var (ui, opener) = Setup();
         using var _ui = ui;
         opener.Succeeds = false;
-        var hosted = ui.Shell.Spawn("Editor")!;
+        var hosted = ui.Spawn("Editor")!;
         ui.Drain();
 
         OpenWithDialog.Push(hosted.App, ui.Shell, @"C:\notes.txt", isDirectory: false);
-        var opening = ui.Spoken();
-        Assert.True(opening.Any(s => s.Contains("Editor, internal")),
-            "heard instead: " + string.Join(" | ", opening));
-        ui.Input(InputKind.MoveDown); // Editor, internal -> Notepad
+        ui.Expect("list Editor, internal 1 of 4");
+        ui.Press("down"); // Editor, internal -> Notepad
         ui.Input(InputKind.SpeakFocus);
-        var moved = ui.Spoken();
-        Assert.True(moved.Any(s => s.Contains("Notepad")),
-            "heard instead: " + string.Join(" | ", moved));
-        ui.Input(InputKind.Activate);
-        var heard = ui.Spoken();
+        ui.Expect("list Notepad 2 of 4");
+        ui.Press("enter");
 
         Assert.Contains(opener.Calls, c => c.StartsWith("exe:"));
-        Assert.Contains(heard, s => s.Contains("Could not start notepad"));
+        // SPEECH: the failure is followed by the underlying list re-announced on focus return (name, role, "empty"), none of which changed.
+        ui.Expect("Could not start notepad", "Editor list list empty");
     }
 
     [Fact]
@@ -127,14 +119,11 @@ public sealed class OpenWithDialogTests
     {
         var (ui, opener) = Setup();
         using var _ui = ui;
-        var hosted = ui.Shell.Spawn("Editor")!;
-        ui.Drain();
+        var hosted = ui.Spawn("Editor")!;
 
         OpenWithDialog.Push(hosted.App, ui.Shell, @"C:\notes.txt", isDirectory: false);
-        ui.Drain();
-        ui.Input(InputKind.MoveDown); // Editor, internal -> Notepad
-        ui.Input(InputKind.Activate);
-        ui.Drain();
+        ui.Press("down"); // Editor, internal -> Notepad
+        ui.Press("enter");
 
         Assert.Equal(new[] { @"exe:C:\notepad.exe:C:\notes.txt" }, opener.Calls);
     }
@@ -144,17 +133,14 @@ public sealed class OpenWithDialogTests
     {
         var (ui, opener) = Setup();
         using var _ui = ui;
-        var hosted = ui.Shell.Spawn("Editor")!;
-        ui.Drain();
+        var hosted = ui.Spawn("Editor")!;
 
         OpenWithDialog.Push(hosted.App, ui.Shell, @"C:\notes.txt", isDirectory: false);
-        ui.Drain();
-        ui.Input(InputKind.MoveDown); // Editor, internal -> Notepad
-        ui.Input(InputKind.MoveDown); // -> Photos (store app)
+        ui.Press("down"); // Editor, internal -> Notepad
+        ui.Press("down"); // -> Photos (store app)
         ui.Input(InputKind.SpeakFocus);
-        Assert.Contains(ui.Spoken(), s => s.Contains("Photos"));
-        ui.Input(InputKind.Activate);
-        ui.Drain();
+        ui.Expect("list Photos 3 of 4");
+        ui.Press("enter");
 
         Assert.Equal(
             new[] { @"handler:AppX-photos-registration:C:\notes.txt" }, opener.Calls);
@@ -165,18 +151,15 @@ public sealed class OpenWithDialogTests
     {
         var (ui, opener) = Setup();
         using var _ui = ui;
-        var hosted = ui.Shell.Spawn("Editor")!;
-        ui.Drain();
+        var hosted = ui.Spawn("Editor")!;
 
         OpenWithDialog.Push(hosted.App, ui.Shell, @"C:\notes.txt", isDirectory: false);
-        ui.Drain();
-        ui.Input(InputKind.MoveDown);
-        ui.Input(InputKind.MoveDown); // Photos
-        ui.Input(InputKind.NavigateNext); // the remember checkbox
-        ui.Host.HandleInput(InputEvent.TypeChar(' '));
-        ui.Input(InputKind.NavigatePrev);
-        ui.Input(InputKind.Activate);
-        ui.Drain();
+        ui.Press("down");
+        ui.Press("down"); // Photos
+        ui.Press("tab"); // the remember checkbox
+        ui.Press("space");
+        ui.Press("shift+tab");
+        ui.Press("enter");
 
         var saved = ui.Shell.Router.OverrideFor("txt");
         Assert.Equal(OpenerKind.Handler, saved!.Kind);
@@ -195,18 +178,15 @@ public sealed class OpenWithDialogTests
     {
         var (ui, _) = Setup();
         using var _ui = ui;
-        var hosted = ui.Shell.Spawn("Editor")!;
-        ui.Drain();
+        var hosted = ui.Spawn("Editor")!;
 
         OpenWithDialog.Push(hosted.App, ui.Shell, @"C:\notes.txt", isDirectory: false);
-        ui.Drain();
-        ui.Input(InputKind.MoveDown); // Notepad
+        ui.Press("down"); // Notepad
         // Tab to the checkbox, tick it with Space, come back, pick.
-        ui.Input(InputKind.NavigateNext);
-        ui.Host.HandleInput(InputEvent.TypeChar(' '));
-        ui.Input(InputKind.NavigatePrev);
-        ui.Input(InputKind.Activate);
-        ui.Drain();
+        ui.Press("tab");
+        ui.Press("space");
+        ui.Press("shift+tab");
+        ui.Press("enter");
 
         var saved = ui.Shell.Router.OverrideFor("txt");
         Assert.NotNull(saved);
@@ -225,12 +205,10 @@ public sealed class OpenWithDialogTests
         };
         var opener = new HandlerOpener();
         using var ui = new ShellTestUi(opener, Editor, explorer);
-        var hosted = ui.Shell.Spawn("Editor")!;
-        ui.Drain();
+        var hosted = ui.Spawn("Editor")!;
 
         OpenWithDialog.Push(hosted.App, ui.Shell, @"C:\Users", isDirectory: true);
-        ui.Drain();
         ui.Input(InputKind.SpeakFocus);
-        Assert.Contains(ui.Spoken(), s => s.Contains("Explorer, internal") && s.Contains("1 of 1"));
+        ui.Expect("list Explorer, internal 1 of 1");
     }
 }

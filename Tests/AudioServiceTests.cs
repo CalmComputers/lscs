@@ -63,7 +63,7 @@ public sealed class AudioServiceTests : IDisposable
             },
         };
         using var ui = new ShellTestUi(definition);
-        ui.Shell.Spawn("Game");
+        ui.Spawn("Game");
 
         var shot = Assert.Single(ui.Audio.OneShots);
         Assert.Equal(new FakeOneShot("Game", "chips1.ogg", 1.2f, 0.5f), shot);
@@ -76,7 +76,7 @@ public sealed class AudioServiceTests : IDisposable
     {
         var opened = new List<IAudioChannel>();
         using var ui = new ShellTestUi(Player("Media Player", opened));
-        ui.Shell.Spawn("Media Player");
+        ui.Spawn("Media Player");
 
         var channel = Assert.Single(ui.Audio.Channels);
         Assert.Equal("Media Player", channel.Owner);
@@ -88,8 +88,8 @@ public sealed class AudioServiceTests : IDisposable
     {
         var opened = new List<IAudioChannel>();
         using var ui = new ShellTestUi(Player("Media Player", opened));
-        var first = ui.Shell.Spawn("Media Player")!;
-        var second = ui.Shell.Spawn("Media Player")!;
+        var first = ui.Spawn("Media Player")!;
+        var second = ui.Spawn("Media Player")!;
 
         // One instance left: the bus is still in use, so nothing is
         // reclaimed.
@@ -105,7 +105,7 @@ public sealed class AudioServiceTests : IDisposable
     {
         var opened = new List<IAudioChannel>();
         using var ui = new ShellTestUi(Player("Media Player", opened));
-        var hosted = ui.Shell.Spawn("Media Player")!;
+        var hosted = ui.Spawn("Media Player")!;
         var channel = ui.Audio.Channels.Single();
 
         // The program never disposed it; the shell owns it either way.
@@ -126,7 +126,7 @@ public sealed class AudioServiceTests : IDisposable
             },
         };
         using var ui = new ShellTestUi(definition);
-        Assert.Null(ui.Shell.Spawn("Broken"));
+        Assert.Null(ui.Spawn("Broken"));
         Assert.Equal(new[] { "Broken" }, ui.Audio.Released);
         Assert.True(ui.Audio.Channels.Single().IsDisposed);
     }

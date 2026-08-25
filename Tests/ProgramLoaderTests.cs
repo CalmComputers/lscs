@@ -109,8 +109,8 @@ public sealed class ProgramLoaderTests : IDisposable
         var loaded = new ProgramLoader(_services).LoadAll(new[] { new ProgramRoot(_root, Signed: true) });
         using var ui = new ShellTestUi(loaded.SelectMany(p => p.Definitions).ToArray());
 
-        Assert.NotNull(ui.Shell.Spawn(WikipediaProgram.ProgramName));
-        Assert.Contains(ui.Spoken(), s => s.Contains(WikipediaProgram.ProgramName));
+        Assert.NotNull(ui.Spawn(WikipediaProgram.ProgramName));
+        ui.Expect("Wick", "Look up edit blank");
         Assert.Single(ui.Shell.InstancesOf(WikipediaProgram.ProgramName));
     }
 
@@ -298,8 +298,7 @@ public sealed class ProgramLoaderTests : IDisposable
         _loaded = Assert.Single(new ProgramLoader(_services).LoadAll(new[] { new ProgramRoot(_root, Signed: true) }));
         var ui = new ShellTestUi(
             new[] { HomeProgram.Create() }.Concat(_loaded.Definitions).ToArray());
-        var home = ui.Shell.Spawn("Home")!;
-        ui.Drain();
+        var home = ui.Spawn("Home")!;
         return (ui, home);
     }
 
@@ -308,13 +307,10 @@ public sealed class ProgramLoaderTests : IDisposable
     {
         var definition = ui.Shell.Definitions.Single(d => d.Name == WikipediaProgram.ProgramName);
         var probe = new WeakReference<ProgramDefinition>(definition);
-        Assert.NotNull(ui.Shell.Spawn(WikipediaProgram.ProgramName));
-        ui.Drain();
+        Assert.NotNull(ui.Spawn(WikipediaProgram.ProgramName));
         Assert.True(ui.Shell.Unregister(definition));
-        ui.Drain();
         // Home's lists catch up on its pulse.
-        home.App.SetNow(home.App.Now + 200);
-        ui.Drain();
+        ui.Wait(200);
         // What production does once the shell has let go: request the
         // context's collection, and drop the loaded program with it.
         _loaded!.Unload();

@@ -54,9 +54,8 @@ public sealed class QuitProtocolTests
         using var ui = new ShellTestUi(
             Counting("One", () => closed++),
             Counting("Two", () => closed++));
-        ui.Shell.Spawn("One");
-        ui.Shell.Spawn("Two");
-        ui.Drain();
+        ui.Spawn("One");
+        ui.Spawn("Two");
 
         Assert.True(ui.Host.RequestQuit());
         ui.Drain();
@@ -71,9 +70,8 @@ public sealed class QuitProtocolTests
         using var ui = new ShellTestUi(
             Guarded("Edit", dirty: () => true, () => closed++),
             Counting("Other", () => closed++));
-        var guarded = ui.Shell.Spawn("Edit")!;
-        ui.Shell.Spawn("Other");
-        ui.Drain();
+        var guarded = ui.Spawn("Edit")!;
+        ui.Spawn("Other");
 
         Assert.False(ui.Host.RequestQuit());
         ui.Drain();
@@ -84,7 +82,7 @@ public sealed class QuitProtocolTests
         Assert.True(guarded.IsActive);
         // Focus landed inside the guard's dialog.
         ui.Input(InputKind.SpeakFocus);
-        Assert.Contains(ui.Spoken(), s => s.Contains("Discard"));
+        ui.Expect("Discard button");
     }
 
     [Fact]
@@ -93,8 +91,7 @@ public sealed class QuitProtocolTests
         var closed = 0;
         using var ui = new ShellTestUi(
             Guarded("Edit", dirty: () => false, () => closed++));
-        ui.Shell.Spawn("Edit");
-        ui.Drain();
+        ui.Spawn("Edit");
 
         Assert.True(ui.Host.RequestQuit());
         ui.Drain();

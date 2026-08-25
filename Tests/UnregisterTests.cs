@@ -9,12 +9,6 @@ namespace Lightspeed.Tests;
 /// before any assembly depends on it.</summary>
 public sealed class UnregisterTests
 {
-    private static ProgramDefinition Dummy(string name) => new()
-    {
-        Name = name,
-        Build = context => _ = new ListBox(context.App, name + " list", Array.Empty<string>()),
-    };
-
     /// <summary>A program with a settings document (the index's
     /// document type stands in - any source-generated type will do),
     /// a Go Here, and a background tick.</summary>
@@ -36,11 +30,10 @@ public sealed class UnregisterTests
     [Fact]
     public void UnregisterClosesInstancesAndForgetsTheProgram()
     {
-        using var ui = new ShellTestUi(Dummy("Home"), Notes());
-        ui.Shell.Spawn("Home");
-        var first = ui.Shell.Spawn("Notes")!;
-        var second = ui.Shell.Spawn("Notes")!;
-        ui.Drain();
+        using var ui = new ShellTestUi(TestPrograms.Program("Home"), Notes());
+        ui.Spawn("Home");
+        var first = ui.Spawn("Notes")!;
+        var second = ui.Spawn("Notes")!;
         var definition = ui.Shell.Definitions.Single(d => d.Name == "Notes");
 
         Assert.True(ui.Shell.Unregister(definition));
@@ -56,10 +49,9 @@ public sealed class UnregisterTests
     [Fact]
     public void UnregisterEvictsTheSettingsDocumentAfterSavingIt()
     {
-        using var ui = new ShellTestUi(Dummy("Home"), Notes());
-        ui.Shell.Spawn("Home");
-        ui.Shell.Spawn("Notes");
-        ui.Drain();
+        using var ui = new ShellTestUi(TestPrograms.Program("Home"), Notes());
+        ui.Spawn("Home");
+        ui.Spawn("Notes");
         Assert.True(ui.Shell.Settings.IsCached("notes"));
 
         ui.Shell.Unregister(ui.Shell.Definitions.Single(d => d.Name == "Notes"));
@@ -73,7 +65,7 @@ public sealed class UnregisterTests
     public void UnregisterStopsTheProgramsTick()
     {
         var ticks = 0;
-        using var ui = new ShellTestUi(Dummy("Home"), Notes(() => ticks++));
+        using var ui = new ShellTestUi(TestPrograms.Program("Home"), Notes(() => ticks++));
         ui.Tick();
         Assert.Equal(1, ticks);
 
@@ -86,7 +78,7 @@ public sealed class UnregisterTests
     [Fact]
     public void UnregisterAdvancesTheRegistryVersion()
     {
-        using var ui = new ShellTestUi(Dummy("Home"), Dummy("Other"));
+        using var ui = new ShellTestUi(TestPrograms.Program("Home"), TestPrograms.Program("Other"));
         var seen = ui.Shell.DefinitionsVersion;
         ui.Shell.Unregister(ui.Shell.Definitions.Single(d => d.Name == "Other"));
         Assert.NotEqual(seen, ui.Shell.DefinitionsVersion);

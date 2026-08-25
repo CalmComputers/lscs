@@ -1,4 +1,3 @@
-using System.Diagnostics;
 using Lightspeed.Core;
 using Srui.Testing;
 
@@ -57,13 +56,7 @@ public sealed class IndexSandbox : IDisposable
     {
         var index = new FileIndexService(new[] { Root });
         index.Start();
-        var clock = Stopwatch.StartNew();
-        while (!index.IsReady)
-        {
-            if (clock.ElapsedMilliseconds > 5000)
-                throw new SruiAssertException("timed out after 5000 ms waiting for the index to walk the sandbox");
-            Thread.Sleep(5);
-        }
+        Poll.Until(() => index.IsReady, "the index to walk the sandbox");
         return index;
     }
 

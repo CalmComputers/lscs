@@ -7,12 +7,6 @@ namespace Lightspeed.Tests;
 
 public sealed class HomeProgramTests
 {
-    private static ProgramDefinition Dummy(string name) => new()
-    {
-        Name = name,
-        Build = context => _ = new ListBox(context.App, name + " list", Array.Empty<string>()),
-    };
-
     private static ShellTestUi HomeWith(params ProgramDefinition[] others) =>
         HomeWithRoot(HomeProgram.Create(), others);
 
@@ -27,220 +21,182 @@ public sealed class HomeProgramTests
     [Fact]
     public void HomeFocusLandsOnTheBlankSearchHub()
     {
-        using var ui = HomeWith(Dummy("Editor"));
-        ui.Shell.Spawn("Home");
+        using var ui = HomeWith(TestPrograms.Program("Editor"));
+        ui.Spawn("Home");
 
         // Blank: nothing listed until something is typed, and "blank"
         // is the whole of it - no "empty" after it.
-        var spoken = ui.Spoken();
-        Assert.Contains(spoken, s => s.Contains("Search") && s.Contains("blank"));
-        Assert.DoesNotContain(spoken, s => s.Contains("Editor") || s.Contains("empty"));
+        ui.Expect("Home", "Search list blank alt s");
     }
 
     [Fact]
     public void ABlankHubHasNothingToArrowThrough()
     {
-        using var ui = HomeWith(Dummy("Editor"));
+        using var ui = HomeWith(TestPrograms.Program("Editor"));
         ui.Shell.Recency.Touch(@"C:\notes.txt", false);
-        ui.Shell.Spawn("Home");
-        ui.Drain();
+        ui.Spawn("Home");
 
-        Assert.True(ui.Input(InputKind.MoveDown));
-        var spoken = ui.Spoken();
-        Assert.Equal(new[] { "blank" }, spoken);
+        Assert.True(ui.Press("down"));
+        ui.Expect("blank");
     }
 
     [Fact]
     public void ClearingTheQuerySaysBlankNotNoResults()
     {
-        using var ui = HomeWith(Dummy("Editor"));
-        ui.Shell.Spawn("Home");
-        ui.Drain();
-        ui.Host.HandleInput(InputEvent.TypeChar('e'));
-        ui.Drain();
+        using var ui = HomeWith(TestPrograms.Program("Editor"));
+        ui.Spawn("Home");
+        ui.Type("e");
 
-        Assert.True(ui.Input(InputKind.DeleteBackward));
-        var spoken = ui.Spoken();
-        Assert.Contains(spoken, s => s.Contains("blank"));
-        Assert.DoesNotContain(spoken, s => s.Contains("no results") || s.Contains("Editor"));
+        Assert.True(ui.Press("backspace"));
+        ui.Expect("blank");
     }
 
     [Fact]
     public void TypingReQueriesAndSpeaksTheFreshResults()
     {
-        using var ui = HomeWith(Dummy("Editor"), Dummy("Player"));
-        ui.Shell.Spawn("Home");
-        ui.Drain();
+        using var ui = HomeWith(TestPrograms.Program("Editor"), TestPrograms.Program("Player"));
+        ui.Spawn("Home");
 
-        Assert.True(ui.Host.HandleInput(InputEvent.TypeChar('p')));
-        Assert.Contains(ui.Spoken(), s => s.Contains("Player, program"));
+        Assert.True(ui.Type('p'));
+        ui.Expect("Player, program 1 of 1");
     }
 
     [Fact]
     public void EnterOnAResultSpawnsTeachesAndResets()
     {
-        using var ui = HomeWith(Dummy("Editor"));
-        var home = ui.Shell.Spawn("Home")!;
-        ui.Drain();
+        using var ui = HomeWith(TestPrograms.Program("Editor"));
+        var home = ui.Spawn("Home")!;
 
-        ui.Host.HandleInput(InputEvent.TypeChar('e'));
-        Assert.True(ui.Input(InputKind.Activate));
-        ui.Drain();
+        ui.Type("e");
+        Assert.True(ui.Press("enter"));
+        ui.Expect("Editor list list empty");
 
         Assert.True(ui.Shell.InstancesOf("Editor").Single().IsActive);
         Assert.Equal("Editor", Assert.Single(ui.Shell.Learned.For("e")).Title);
 
         // Back home, the hub is blank again.
         ui.Host.Activate(home);
-        ui.Drain();
         ui.Input(InputKind.SpeakFocus);
-        Assert.Contains(ui.Spoken(), s => s.Contains("blank"));
+        ui.Expect("Search list blank alt s");
     }
 
     [Fact]
     public void TaughtPicksSurfaceFirstForTheirQuery()
     {
-        using var ui = HomeWith(Dummy("Editor"), Dummy("Ed2"));
-        var home = ui.Shell.Spawn("Home")!;
-        ui.Drain();
+        using var ui = HomeWith(TestPrograms.Program("Editor"), TestPrograms.Program("Ed2"));
+        var home = ui.Spawn("Home")!;
 
         // Untaught, "Ed2" sorts first (equal scores, ordinal title
         // tie-break). Teach "e" → Editor by arrowing past it.
-        ui.Host.HandleInput(InputEvent.TypeChar('e'));
-        Assert.Contains(ui.Spoken(), s => s.Contains("Ed2") && s.Contains("1 of 2"));
-        ui.Input(InputKind.MoveDown);
-        ui.Input(InputKind.Activate);
-        ui.Drain();
+        ui.Type("e");
+        ui.Expect("Ed2, program 1 of 2");
+        ui.Press("down");
+        ui.Expect("Editor, program 2 of 2");
+        ui.Press("enter");
         Assert.Single(ui.Shell.InstancesOf("Editor"));
 
         ui.Host.Activate(home);
-        ui.Drain();
-        ui.Host.HandleInput(InputEvent.TypeChar('e'));
-        Assert.Contains(ui.Spoken(), s => s.Contains("Editor") && s.Contains("1 of 2"));
+        ui.Type("e");
+        ui.Expect("Editor, program 1 of 2");
     }
 
     [Fact]
     public void UnavailableLearnedPicksAnnounceInsteadOfActivating()
     {
-        using var ui = HomeWith(Dummy("Editor"));
+        using var ui = HomeWith(TestPrograms.Program("Editor"));
         ui.Shell.Learned.Learn("gone", new SearchResult(
             SearchKeys.ForPath(@"C:\definitely\not\here-" + Guid.NewGuid() + ".txt"),
             "here.txt", "recent file", 1, new SearchAction.OpenPath(@"C:\x")));
-        ui.Shell.Spawn("Home");
-        ui.Drain();
+        ui.Spawn("Home");
 
-        foreach (var c in "gone")
-            ui.Host.HandleInput(InputEvent.TypeChar(c));
-        ui.Drain();
-        ui.Input(InputKind.Activate);
+        ui.Type("gone");
+        ui.Press("enter");
 
-        Assert.Contains(ui.Spoken(), s => s.Contains("unavailable"));
+        ui.Expect("here.txt is unavailable");
         Assert.Single(ui.Host.Apps); // nothing spawned
     }
 
     [Fact]
     public void ShiftEnterOnAFileResultRaisesTheOpenWithChooser()
     {
-        using var ui = HomeWith(Dummy("Editor"));
+        using var ui = HomeWith(TestPrograms.Program("Editor"));
         string? chosen = null;
         ui.Shell.OpenWithChooser = (path, _) => chosen = path;
         ui.Shell.Recency.Touch(@"C:\notes.txt", false);
-        ui.Shell.Spawn("Home");
-        ui.Drain();
+        ui.Spawn("Home");
 
         // "notes" puts the recent file under the cursor.
-        foreach (var ch in "notes")
-            ui.Host.HandleInput(InputEvent.TypeChar(ch));
-        Assert.Contains(ui.Spoken(), s => s.Contains("notes.txt, recent file"));
+        ui.Type("notes");
+        ui.Expect("notes.txt, recent file 1 of 1");
 
-        Assert.True(ui.Input(InputKind.SecondaryActivate));
-        ui.Drain();
+        Assert.True(ui.Press("shift+enter"));
         Assert.Equal(@"C:\notes.txt", chosen);
     }
 
     [Fact]
     public void ShiftEnterOnAFolderResultReportsItAsAFolder()
     {
-        var folder = Path.Combine(
-            Path.GetTempPath(), "lightspeed-home-" + Guid.NewGuid().ToString("N"));
-        Directory.CreateDirectory(folder);
-        try
-        {
-            using var ui = HomeWith(Dummy("Editor"));
-            string? chosen = null;
-            var wasDirectory = false;
-            ui.Shell.OpenWithChooser = (path, isDirectory) =>
-                (chosen, wasDirectory) = (path, isDirectory);
-            ui.Shell.Recency.Touch(folder, true);
-            ui.Shell.Spawn("Home");
-            ui.Drain();
+        using var sandbox = new IndexSandbox();
+        var folder = sandbox.Folder("lightspeed-home");
+        using var ui = HomeWith(TestPrograms.Program("Editor"));
+        string? chosen = null;
+        var wasDirectory = false;
+        ui.Shell.OpenWithChooser = (path, isDirectory) =>
+            (chosen, wasDirectory) = (path, isDirectory);
+        ui.Shell.Recency.Touch(folder, true);
+        ui.Spawn("Home");
 
-            // "lightspeed" puts the recent folder under the cursor.
-            foreach (var ch in "lightspeed")
-                ui.Host.HandleInput(InputEvent.TypeChar(ch));
-            ui.Drain();
-            Assert.True(ui.Input(InputKind.SecondaryActivate));
-            ui.Drain();
-            Assert.Equal(folder, chosen);
-            Assert.True(wasDirectory);
-        }
-        finally
-        {
-            Directory.Delete(folder);
-        }
+        // "lightspeed" puts the recent folder under the cursor.
+        ui.Type("lightspeed");
+        Assert.True(ui.Press("shift+enter"));
+        Assert.Equal(folder, chosen);
+        Assert.True(wasDirectory);
     }
 
     [Fact]
     public void AnOpenWithPickClearsTheHubOnceTheChosenAppTakesFocus()
     {
-        using var ui = HomeWith(Dummy("Editor"));
+        using var ui = HomeWith(TestPrograms.Program("Editor"));
         // The chooser resolved to an in-shell program, as if the user
         // picked it from the dialog.
         ui.Shell.OpenWithChooser = (_, _) => ui.Shell.Spawn("Editor");
         ui.Shell.Recency.Touch(@"C:\notes.txt", false);
-        var home = ui.Shell.Spawn("Home")!;
-        ui.Drain();
+        var home = ui.Spawn("Home")!;
 
-        foreach (var c in "notes")
-            ui.Host.HandleInput(InputEvent.TypeChar(c));
-        Assert.True(ui.Input(InputKind.SecondaryActivate));
-        ui.Drain();
+        ui.Type("notes");
+        Assert.True(ui.Press("shift+enter"));
         Assert.Single(ui.Shell.InstancesOf("Editor"));
 
         ui.Host.Activate(home);
-        ui.Drain();
         ui.Input(InputKind.SpeakFocus);
-        Assert.Contains(ui.Spoken(), s => s.Contains("blank"));
+        ui.Expect("Search list blank alt s");
     }
 
     [Fact]
     public void ACanceledOpenWithKeepsTheQuery()
     {
-        using var ui = HomeWith(Dummy("Editor"));
+        using var ui = HomeWith(TestPrograms.Program("Editor"));
         // The chooser opened and was dismissed: nothing takes focus.
         ui.Shell.OpenWithChooser = (_, _) => { };
         ui.Shell.Recency.Touch(@"C:\notes.txt", false);
-        ui.Shell.Spawn("Home");
-        ui.Drain();
+        ui.Spawn("Home");
 
-        foreach (var c in "notes")
-            ui.Host.HandleInput(InputEvent.TypeChar(c));
-        Assert.True(ui.Input(InputKind.SecondaryActivate));
-        ui.Drain();
+        ui.Type("notes");
+        Assert.True(ui.Press("shift+enter"));
 
         ui.Input(InputKind.SpeakFocus);
-        Assert.Contains(ui.Spoken(), s => s.Contains("filter notes"));
+        // SPEECH: the focus read drops the "1 of 1" the same result carried when typed.
+        ui.Expect("Search list notes.txt, recent file filter notes alt s");
     }
 
     [Fact]
     public void WindowFocusLossClearsTheHubSilently()
     {
-        using var ui = HomeWith(Dummy("Editor"));
+        using var ui = HomeWith(TestPrograms.Program("Editor"));
         ui.Shell.Recency.Touch(@"C:\notes.txt", false);
-        var home = ui.Shell.Spawn("Home")!;
-        ui.Drain();
-        foreach (var c in "notes")
-            ui.Host.HandleInput(InputEvent.TypeChar(c));
+        var home = ui.Spawn("Home")!;
+        ui.Type("notes");
+        // FocusLost is raised directly, so the batch is opened by hand.
         ui.Drain();
 
         // An external launch takes the OS window's focus; the pump
@@ -248,26 +204,24 @@ public sealed class HomeProgramTests
         home.App.FocusLost?.Invoke();
         // Home is still the active app, so a spoken reset would land
         // over the program that just opened - it must say nothing.
-        Assert.Empty(ui.Spoken());
+        ui.ExpectNoSpeech();
 
         ui.Input(InputKind.SpeakFocus);
-        Assert.Contains(ui.Spoken(), s => s.Contains("blank"));
+        ui.Expect("Search list blank alt s");
     }
 
     [Fact]
     public void ShiftEnterOnAProgramResultDoesNotChooseAndSaysSo()
     {
-        using var ui = HomeWith(Dummy("Editor"));
+        using var ui = HomeWith(TestPrograms.Program("Editor"));
         var chooserCalls = 0;
         ui.Shell.OpenWithChooser = (_, _) => chooserCalls++;
-        ui.Shell.Spawn("Home");
-        ui.Drain();
+        ui.Spawn("Home");
 
         // "e" puts the Editor program under the cursor.
-        ui.Host.HandleInput(InputEvent.TypeChar('e'));
-        ui.Drain();
-        Assert.True(ui.Input(InputKind.SecondaryActivate));
-        Assert.Contains(ui.Spoken(), s => s.Contains("Programs do not have"));
+        ui.Type("e");
+        Assert.True(ui.Press("shift+enter"));
+        ui.Expect("Programs do not have an Open With menu");
         Assert.Equal(0, chooserCalls);
     }
 
@@ -277,37 +231,33 @@ public sealed class HomeProgramTests
     [Fact]
     public void EnterOnAnExternalFileBlanksTheHubWithoutFocusLoss()
     {
-        using var ui = HomeWith(Dummy("Editor"));
+        using var ui = HomeWith(TestPrograms.Program("Editor"));
         ui.Shell.Recency.Touch(@"C:\tool.exe", false);
-        ui.Shell.Spawn("Home");
-        ui.Drain();
+        ui.Spawn("Home");
 
-        foreach (var c in "tool")
-            ui.Host.HandleInput(InputEvent.TypeChar(c));
-        Assert.True(ui.Input(InputKind.Activate));
-        ui.Drain();
+        ui.Type("tool");
+        Assert.True(ui.Press("enter"));
         Assert.Contains(@"default:C:\tool.exe", ui.Opener.Calls);
 
         ui.Input(InputKind.SpeakFocus);
-        Assert.Contains(ui.Spoken(), s => s.Contains("blank"));
+        ui.Expect("Search list blank alt s");
     }
 
     [Fact]
     public void AnActivationTheSystemRefusedKeepsTheQuery()
     {
-        using var ui = HomeWith(Dummy("Editor"));
+        using var ui = HomeWith(TestPrograms.Program("Editor"));
         ui.Opener.Succeeds = false;
         ui.Shell.Recency.Touch(@"C:\tool.exe", false);
-        ui.Shell.Spawn("Home");
-        ui.Drain();
+        ui.Spawn("Home");
 
-        foreach (var c in "tool")
-            ui.Host.HandleInput(InputEvent.TypeChar(c));
-        Assert.True(ui.Input(InputKind.Activate));
-        Assert.Contains(ui.Spoken(), s => s == "Could not run tool.exe");
+        ui.Type("tool");
+        Assert.True(ui.Press("enter"));
+        ui.Expect("Could not run tool.exe");
 
         ui.Input(InputKind.SpeakFocus);
-        Assert.Contains(ui.Spoken(), s => s.Contains("filter tool"));
+        // SPEECH: the focus read drops the "1 of 1" the same result carried when typed.
+        ui.Expect("Search list tool.exe, recent file filter tool alt s");
     }
 
     /// <summary>A provider returning one fixed result for any query.</summary>
@@ -343,11 +293,10 @@ public sealed class HomeProgramTests
     {
         // Above Programs, the contributed provider claims the key
         // first: its result stands in for the program's.
-        using var ui = HomeWith(Dummy("Editor"), Contributor(SearchPrecedence.Programs + 10));
-        ui.Shell.Spawn("Home");
-        ui.Drain();
-        ui.Host.HandleInput(InputEvent.TypeChar('e'));
-        Assert.Contains(ui.Spoken(), s => s.Contains("Hijacked"));
+        using var ui = HomeWith(TestPrograms.Program("Editor"), Contributor(SearchPrecedence.Programs + 10));
+        ui.Spawn("Home");
+        ui.Type("e");
+        ui.Expect("Hijacked, program 1 of 1");
     }
 
     [Fact]
@@ -356,48 +305,44 @@ public sealed class HomeProgramTests
         // At the default rung the program claims the key first; the
         // duplicate is dropped, so the top-scored "Hijacked" cannot
         // appear.
-        using var ui = HomeWith(Dummy("Editor"), Contributor(SearchPrecedence.Contributed));
-        ui.Shell.Spawn("Home");
-        ui.Drain();
-        ui.Host.HandleInput(InputEvent.TypeChar('e'));
-        Assert.Contains(ui.Spoken(), s => s.Contains("Editor, program"));
+        using var ui = HomeWith(TestPrograms.Program("Editor"), Contributor(SearchPrecedence.Contributed));
+        ui.Spawn("Home");
+        ui.Type("e");
+        ui.Expect("Editor, program 1 of 1");
     }
 
     [Fact]
     public void ProgramsAndTasksListsSitBehindTheHub()
     {
-        using var ui = HomeWith(Dummy("Editor"));
-        var home = ui.Shell.Spawn("Home")!;
-        var editor = ui.Shell.Spawn("Editor")!;
+        using var ui = HomeWith(TestPrograms.Program("Editor"));
+        var home = ui.Spawn("Home")!;
+        var editor = ui.Spawn("Editor")!;
         ui.Host.Activate(home);
-        ui.Drain();
 
-        Assert.True(ui.Input(InputKind.NavigateNext));
-        Assert.Contains(ui.Spoken(), s => s.Contains("Programs"));
+        Assert.True(ui.Press("tab"));
+        ui.Expect("Programs list Editor alt p");
 
-        Assert.True(ui.Input(InputKind.NavigateNext));
-        Assert.Contains(ui.Spoken(), s => s.Contains("Tasks") && s.Contains("Editor"));
+        Assert.True(ui.Press("tab"));
+        ui.Expect("Tasks list Editor alt t");
 
-        Assert.True(ui.Input(InputKind.Activate));
-        ui.Drain();
+        Assert.True(ui.Press("enter"));
         Assert.True(editor.IsActive);
     }
 
     [Fact]
     public void AltMnemonicsJumpBetweenTheHomeLists()
     {
-        using var ui = HomeWith(Dummy("Editor"));
-        ui.Shell.Spawn("Home");
-        ui.Drain();
+        using var ui = HomeWith(TestPrograms.Program("Editor"));
+        ui.Spawn("Home");
 
-        Assert.True(ui.Raw(KeyCombo.WithAlt(Key.Char('p'))));
-        Assert.Contains(ui.Spoken(), s => s.Contains("Programs"));
+        Assert.True(ui.Press("alt+p"));
+        ui.Expect("Programs list Editor alt p");
 
-        Assert.True(ui.Raw(KeyCombo.WithAlt(Key.Char('t'))));
-        Assert.Contains(ui.Spoken(), s => s.Contains("Tasks"));
+        Assert.True(ui.Press("alt+t"));
+        ui.Expect("Tasks list empty alt t");
 
-        Assert.True(ui.Raw(KeyCombo.WithAlt(Key.Char('s'))));
-        Assert.Contains(ui.Spoken(), s => s.Contains("Search"));
+        Assert.True(ui.Press("alt+s"));
+        ui.Expect("Search list blank alt s");
     }
 
     /// <summary>Gated fake filesystem: like the real provider it
@@ -423,20 +368,6 @@ public sealed class HomeProgramTests
         }
     }
 
-    /// <summary>Tick until an utterance matching the predicate arrives
-    /// (or the wait budget runs out), accumulating everything heard.</summary>
-    private static List<string> TickUntilHeard(
-        ShellTestUi ui, List<string> heard, Func<string, bool> predicate)
-    {
-        for (var i = 0; i < 500 && !heard.Any(predicate); i++)
-        {
-            Thread.Sleep(10);
-            ui.Tick();
-            heard.AddRange(ui.Spoken());
-        }
-        return heard;
-    }
-
     [Fact]
     public void FirstStreamedResultsReadInFullWithCompletion()
     {
@@ -452,28 +383,20 @@ public sealed class HomeProgramTests
             },
         };
         using var ui = HomeWithRoot(HomeProgram.CreateWithStreaming(new[] { streamer }));
-        ui.Shell.Spawn("Home");
-        ui.Drain();
-
-        ui.Host.HandleInput(InputEvent.TypeChar('z'));
-        ui.Host.HandleInput(InputEvent.TypeChar('z'));
-        ui.Drain();
+        ui.Spawn("Home");
+        ui.Type("zz");
 
         // The first results landing in an empty pool read in full -
-        // not held back until completion.
+        // not held back until completion. The stream's one batch and
+        // its completion land on the same poll, so completion arrives
+        // as a suffix.
         streamer.Release();
-        var heard = TickUntilHeard(
-            ui, new List<string>(), s => s.Contains("zz-streamed.txt, file 1 of 1"));
-        Assert.Contains(heard, s => s.Contains("zz-streamed.txt, file 1 of 1"));
-
-        // Completion arrives as a ", complete" suffix or a bare
-        // "complete", depending on whether it shared the batch's tick.
-        TickUntilHeard(ui, heard, s => s.Contains("complete"));
-        Assert.Contains(heard, s => s.Contains("complete"));
+        ui.UntilHeard(u => u.Contains("complete"), "the streamed result and completion");
+        ui.Expect("zz-streamed.txt, file 1 of 1, complete");
 
         // The streamed result is live under the cursor.
         ui.Input(InputKind.SpeakFocus);
-        Assert.Contains(ui.Spoken(), s => s.Contains("zz-streamed.txt"));
+        ui.Expect("Search list zz-streamed.txt, file filter zz alt s");
     }
 
     [Fact]
@@ -496,29 +419,19 @@ public sealed class HomeProgramTests
             },
         };
         using var ui = HomeWithRoot(HomeProgram.CreateWithStreaming(new[] { streamer }));
-        ui.Shell.Spawn("Home");
-        ui.Drain();
-
-        ui.Host.HandleInput(InputEvent.TypeChar('z'));
-        ui.Host.HandleInput(InputEvent.TypeChar('z'));
-        ui.Drain();
+        ui.Spawn("Home");
+        ui.Type("zz");
 
         streamer.Release();
-        var heard = TickUntilHeard(
-            ui, new List<string>(), s => s.Contains("zz-first.txt, file 1 of 1"));
-        Assert.Contains(heard, s => s.Contains("zz-first.txt, file 1 of 1"));
+        ui.UntilHeard(u => u.Contains("1 of 1"), "the first batch");
+        ui.Expect("zz-first.txt, file 1 of 1");
 
         // The second batch sorts below the cursor's item: the total
         // grew but nothing under the cursor changed, so only "of 2"
         // is spoken - no re-read of the item.
-        var after = new List<string>();
         streamer.Release();
-        TickUntilHeard(ui, after, s => s.Contains("of 2"));
-        Assert.Contains(after, s => s.Contains("of 2"));
-        Assert.DoesNotContain(after, s => s.Contains("zz-first.txt"));
-
-        TickUntilHeard(ui, after, s => s.Contains("complete"));
-        Assert.Contains(after, s => s.Contains("complete"));
+        ui.UntilHeard(u => u.Contains("complete"), "the second batch and completion");
+        ui.Expect("of 2, complete");
     }
 
     [Fact]
@@ -532,47 +445,33 @@ public sealed class HomeProgramTests
             },
         };
         using var ui = HomeWithRoot(HomeProgram.CreateWithStreaming(new[] { streamer }));
-        ui.Shell.Spawn("Home");
-        ui.Drain();
+        ui.Spawn("Home");
 
-        ui.Host.HandleInput(InputEvent.TypeChar('z'));
-        ui.Host.HandleInput(InputEvent.TypeChar('z'));
         // Nothing matches "zz" synchronously, but the stream is still
         // out - no verdict may be spoken yet.
-        var premature = ui.Spoken();
-        for (var i = 0; i < 30; i++)
-        {
-            Thread.Sleep(10);
-            ui.Tick();
-        }
-        premature.AddRange(ui.Spoken());
-        Assert.DoesNotContain(premature, s => s.Contains("result"));
+        ui.Type("zz");
+        ui.ExpectNoSpeech();
+        ui.Wait(300);
+        ui.ExpectNoSpeech();
 
         // Completion delivers the verdict.
         streamer.Release();
-        var heard = new List<string>();
-        for (var i = 0; i < 500 && !heard.Any(s => s.Contains("no results")); i++)
-        {
-            Thread.Sleep(10);
-            ui.Tick();
-            heard.AddRange(ui.Spoken());
-        }
-        Assert.Contains(heard, s => s.Contains("no results"));
+        ui.UntilHeard(u => u.Contains("no results"), "the verdict");
+        ui.Expect("no results");
     }
 
     [Fact]
     public void ClosedTasksLeaveTheList()
     {
-        using var ui = HomeWith(Dummy("Editor"));
-        var home = ui.Shell.Spawn("Home")!;
-        var editor = ui.Shell.Spawn("Editor")!;
+        using var ui = HomeWith(TestPrograms.Program("Editor"));
+        var home = ui.Spawn("Home")!;
+        var editor = ui.Spawn("Editor")!;
         editor.Close();
         ui.Host.Activate(home);
-        ui.Drain();
 
-        ui.Input(InputKind.NavigateNext);
-        Assert.True(ui.Input(InputKind.NavigateNext));
-        Assert.Contains(ui.Spoken(), s => s.Contains("Tasks") && s.Contains("empty"));
+        ui.Press("tab");
+        Assert.True(ui.Press("tab"));
+        ui.Expect("Tasks list empty alt t");
     }
 
     /// <summary>A background app closing while Home is in front gives
@@ -581,18 +480,16 @@ public sealed class HomeProgramTests
     [Fact]
     public void TasksListFollowsACloseWhileHomeIsInFront()
     {
-        using var ui = HomeWith(Dummy("Editor"));
-        var home = ui.Shell.Spawn("Home")!;
-        var editor = ui.Shell.Spawn("Editor")!;
+        using var ui = HomeWith(TestPrograms.Program("Editor"));
+        var home = ui.Spawn("Home")!;
+        var editor = ui.Spawn("Editor")!;
         ui.Host.Activate(home);
-        ui.Drain();
 
         editor.Close();
-        home.App.SetNow(home.App.Now + 200);
-        ui.Drain();
+        ui.Wait(200);
 
-        ui.Input(InputKind.NavigateNext);
-        Assert.True(ui.Input(InputKind.NavigateNext));
-        Assert.Contains(ui.Spoken(), s => s.Contains("Tasks") && s.Contains("empty"));
+        ui.Press("tab");
+        Assert.True(ui.Press("tab"));
+        ui.Expect("Tasks list empty alt t");
     }
 }

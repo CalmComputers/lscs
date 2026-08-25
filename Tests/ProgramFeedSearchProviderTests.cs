@@ -1,6 +1,7 @@
 using Lightspeed.Core;
 using Lightspeed.Home;
 using Lightspeed.Settings;
+using Lightspeed.Testing;
 using Lightspeed.Wikipedia;
 using Srui;
 using Xunit;
@@ -153,18 +154,6 @@ public sealed class ProgramFeedSearchProviderTests : IDisposable
         Assert.Equal(2, _feed.Listings);
     }
 
-    private static List<string> TickUntilHeard(
-        ShellTestUi ui, List<string> heard, Func<string, bool> predicate)
-    {
-        for (var i = 0; i < 500 && !heard.Any(predicate); i++)
-        {
-            Thread.Sleep(10);
-            ui.Tick();
-            heard.AddRange(ui.Spoken());
-        }
-        return heard;
-    }
-
     /// <summary>The whole path, wired the way the entry point wires
     /// it: the listing streams into Home's hub, Enter downloads and
     /// installs without leaving Home, and the box is blank for the
@@ -185,24 +174,22 @@ public sealed class ProgramFeedSearchProviderTests : IDisposable
             SettingsProgram.Create(_subscriptions, _log, _report, _root, TestSigning.Trust, installer));
         ui.Shell.InstallRequested = p => installer.Install(ui.Shell, p);
         ServerSettings.From(ui.Shell.Settings).ApiKey = "CCI-test";
-        var home = ui.Shell.Spawn("Home")!;
-        ui.Drain();
+        var home = ui.Spawn("Home")!;
 
-        foreach (var c in "wick")
-            ui.Host.HandleInput(InputEvent.TypeChar(c));
-        var heard = TickUntilHeard(ui, ui.Spoken(), s => s.Contains("Wick 1.2.3"));
-        Assert.Contains(heard, s => s.Contains("Wick 1.2.3, not installed"));
+        ui.Type("wick");
+        ui.UntilHeard(s => s.Contains("Wick 1.2.3"), "the listing to stream in");
+        ui.Expect("Wick 1.2.3, not installed 1 of 1, complete");
 
-        Assert.True(ui.Input(InputKind.Activate));
-        Assert.Contains(ui.Spoken(), s => s == "Downloading 3.8 MB...");
-        heard = TickUntilHeard(ui, new List<string>(), s => s.Contains("Installed"));
-        Assert.Contains(heard, s => s == "Installed. Restart Lightspeed to use it.");
+        Assert.True(ui.Press("enter"));
+        ui.Expect("Downloading 3.8 MB...");
+        ui.UntilHeard(s => s.Contains("Installed"), "the install to land");
+        ui.Expect("Installed. Restart Lightspeed to use it.");
         Assert.True(File.Exists(Path.Combine(
             _root, "wikipedia", "1.2.3", ProgramPackage.ManifestFileName)));
 
         // Still on Home, with a blank box.
         Assert.True(home.IsActive);
         ui.Input(InputKind.SpeakFocus);
-        Assert.Contains(ui.Spoken(), s => s.Contains("blank"));
+        ui.Expect("Search list blank alt s");
     }
 }

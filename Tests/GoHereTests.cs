@@ -9,62 +9,46 @@ namespace Lightspeed.Tests;
 /// nothing runs.</summary>
 public sealed class GoHereTests
 {
-    private static ProgramDefinition Plain(string name) => new()
-    {
-        Name = name,
-        Build = context => _ = new ListBox(context.App, name + " body", new[] { "x" }),
-    };
-
     [Fact]
     public void PaletteListsGoHerePerOtherTaskAndSwitches()
     {
-        using var ui = new ShellTestUi(Plain("Player"), Plain("Prog"));
-        var player = ui.Shell.Spawn("Player")!;
-        ui.Shell.Spawn("Prog");
-        ui.Drain();
+        using var ui = new ShellTestUi(TestPrograms.Program("Player"), TestPrograms.Program("Prog"));
+        var player = ui.Spawn("Player")!;
+        ui.Spawn("Prog");
 
-        ui.Raw(KeyCombo.CtrlShift(Key.Char('p')));
-        ui.Drain();
-        foreach (var c in "go here")
-            ui.Host.HandleInput(InputEvent.TypeChar(c));
-        var spoken = ui.Spoken();
-        Assert.Contains(spoken, s =>
-            s.Contains("Go Here") && s.Contains("from Player") && s.Contains("Switch to Player"));
+        ui.Press("ctrl+shift+p");
+        ui.Type("go here");
+        ui.Expect("Go Here, from Player, Switch to Player 1 of 1");
 
-        ui.Input(InputKind.Activate);
-        ui.Drain();
+        ui.Press("enter");
         Assert.True(player.IsActive);
     }
 
     [Fact]
     public void ABoundGoHereJumpsFromAnywhere()
     {
-        using var ui = new ShellTestUi(Plain("Player"), Plain("Prog"));
-        var player = ui.Shell.Spawn("Player")!;
-        var prog = ui.Shell.Spawn("Prog")!;
-        ui.Drain();
+        using var ui = new ShellTestUi(TestPrograms.Program("Player"), TestPrograms.Program("Prog"));
+        var player = ui.Spawn("Player")!;
+        var prog = ui.Spawn("Prog")!;
         ui.Shell.Bindings.SetOverride(
             new CommandIdentity(CommandScope.Global, "Player", Shell.GoHereName),
             new[] { KeyCombo.WithCtrl(Key.Char('j')) });
 
         Assert.True(prog.IsActive);
-        Assert.True(ui.Raw(KeyCombo.WithCtrl(Key.Char('j'))));
-        ui.Drain();
+        Assert.True(ui.Press("ctrl+j"));
         Assert.True(player.IsActive);
     }
 
     [Fact]
     public void ABoundGoHereSpawnsWhenNothingRuns()
     {
-        using var ui = new ShellTestUi(Plain("Player"), Plain("Prog"));
-        ui.Shell.Spawn("Prog");
-        ui.Drain();
+        using var ui = new ShellTestUi(TestPrograms.Program("Player"), TestPrograms.Program("Prog"));
+        ui.Spawn("Prog");
         ui.Shell.Bindings.SetOverride(
             new CommandIdentity(CommandScope.Global, "Player", Shell.GoHereName),
             new[] { KeyCombo.WithCtrl(Key.Char('j')) });
 
-        Assert.True(ui.Raw(KeyCombo.WithCtrl(Key.Char('j'))));
-        ui.Drain();
+        Assert.True(ui.Press("ctrl+j"));
         var player = Assert.Single(ui.Shell.InstancesOf("Player"));
         Assert.True(player.IsActive);
     }

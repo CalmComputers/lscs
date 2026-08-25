@@ -6,6 +6,7 @@ namespace Lightspeed.Tests;
 
 public sealed class IndexSubscriptionsTests : IDisposable
 {
+    private readonly IndexSandbox _sandbox = new();
     private readonly string _root;
     private readonly string _settingsDir;
     private readonly SettingsService _settings;
@@ -14,14 +15,13 @@ public sealed class IndexSubscriptionsTests : IDisposable
 
     public IndexSubscriptionsTests()
     {
-        _root = Path.Combine(Path.GetTempPath(), "lightspeed-subs-" + Guid.NewGuid().ToString("N"));
-        Directory.CreateDirectory(Path.Combine(_root, "docs"));
-        Directory.CreateDirectory(Path.Combine(_root, "music"));
-        File.WriteAllText(Path.Combine(_root, "docs", "notes.txt"), "x");
-        File.WriteAllText(Path.Combine(_root, "music", "song.ogg"), "x");
+        _root = _sandbox.Root;
+        _sandbox.File("docs/notes.txt", "x");
+        _sandbox.File("music/song.ogg", "x");
         _settingsDir = Path.Combine(
             Path.GetTempPath(), "lightspeed-subs-settings-" + Guid.NewGuid().ToString("N"));
         _settings = new SettingsService(new SettingsStore(_settingsDir));
+        // An index with no roots: the subscriptions are what add them.
         _index = new FileIndexService(Array.Empty<string>());
         _index.Start();
         _subscriptions = new IndexSubscriptions(_index, _settings);
@@ -30,7 +30,7 @@ public sealed class IndexSubscriptionsTests : IDisposable
     public void Dispose()
     {
         _index.Dispose();
-        Directory.Delete(_root, recursive: true);
+        _sandbox.Dispose();
         if (Directory.Exists(_settingsDir))
             Directory.Delete(_settingsDir, recursive: true);
     }
@@ -44,6 +44,9 @@ public sealed class IndexSubscriptionsTests : IDisposable
             "walks never drained");
     }
 
+    /// <summary>Real time until a condition holds - for a walk the
+    /// index runs on its own thread - or a failure naming what never
+    /// happened.</summary>
     [Fact]
     public void AddListsPersistsAndIndexes()
     {
@@ -139,8 +142,7 @@ public sealed class IndexSubscriptionsTests : IDisposable
         fresh.Start();
         var again = new IndexSubscriptions(fresh, _settings);
         again.Startup();
-        for (var i = 0; i < 500 && !fresh.IsCovered(_root); i++)
-            Thread.Sleep(10);
+        Poll.Until(() => fresh.IsCovered(_root), "startup to index the root");
 
         Assert.Equal(new[] { _root }, fresh.FullRoots);
         Assert.Single(fresh.Search("song", 10, CancellationToken.None));

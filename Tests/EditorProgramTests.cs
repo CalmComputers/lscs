@@ -1,6 +1,6 @@
 using Lightspeed.Core;
 using Lightspeed.Editor;
-using Lightspeed.Files;
+using Lightspeed.Testing;
 using Srui;
 using Xunit;
 
@@ -8,35 +8,17 @@ namespace Lightspeed.Tests;
 
 public sealed class EditorProgramTests : IDisposable
 {
-    private readonly string _root;
-    private readonly FileIndexService _index;
+    private readonly IndexSandbox _sandbox = new();
 
-    public EditorProgramTests()
-    {
-        _root = Path.Combine(Path.GetTempPath(), "lightspeed-ed-" + Guid.NewGuid().ToString("N"));
-        Directory.CreateDirectory(_root);
-        File.WriteAllText(Path.Combine(_root, "notes.txt"), "alpha line\nbeta line\nAlpha again\n");
-        _index = new FileIndexService(new[] { _root });
-        _index.Start();
-        for (var i = 0; i < 500 && !_index.IsReady; i++)
-            Thread.Sleep(10);
-    }
+    public EditorProgramTests() =>
+        _sandbox.File("notes.txt", "alpha line\nbeta line\nAlpha again\n");
 
-    public void Dispose()
-    {
-        _index.Dispose();
-        Directory.Delete(_root, recursive: true);
-    }
+    public void Dispose() => _sandbox.Dispose();
 
-    private ShellTestUi Ui() => new(EditorProgram.Create(_index));
+    private ShellTestUi Ui() => new(EditorProgram.Create(_sandbox.Index));
 
-    private HostedApp SpawnWith(ShellTestUi ui, string? file = null)
-    {
-        var hosted = ui.Shell.Spawn("Editor",
-            argument: file is null ? null : Path.Combine(_root, file))!;
-        ui.Drain();
-        return hosted;
-    }
+    private HostedApp SpawnWith(ShellTestUi ui, string? file = null) =>
+        ui.Spawn("Editor", argument: file is null ? null : _sandbox.Path(file))!;
 
     [Fact]
     public void OpensItsArgumentAndNamesTheTask()
@@ -46,7 +28,7 @@ public sealed class EditorProgramTests : IDisposable
 
         Assert.Equal("notes.txt, Editor", hosted.Name);
         ui.Input(InputKind.SpeakFocus);
-        Assert.Contains(ui.Spoken(), s => s.Contains("alpha line"));
+        ui.Expect("edit multi line alpha line");
     }
 
     [Fact]
@@ -59,18 +41,12 @@ public sealed class EditorProgramTests : IDisposable
         using var ui = Ui();
         SpawnWith(ui, "notes.txt");
 
-        ui.Raw(KeyCombo.CtrlShift(Key.Char('p')));
-        ui.Drain();
+        ui.Press("ctrl+shift+p");
         // Typing the exact name selects "Find" itself - the shorter
         // line outranks "Find Next" on the tied fuzzy score.
-        foreach (var c in "find")
-            ui.Host.HandleInput(InputEvent.TypeChar(c));
-        ui.Drain();
-        ui.Input(InputKind.Activate);
-
-        var spoken = ui.Spoken();
-Assert.Contains(spoken, s => s.Contains("edit"));
-        Assert.DoesNotContain(spoken, s => s.Contains("alpha line"));
+        ui.Type("find");
+        ui.Press("enter");
+        ui.Expect("edit blank");
     }
 
     [Fact]
@@ -81,20 +57,16 @@ Assert.Contains(spoken, s => s.Contains("edit"));
         // read a piece of the file as though the user had typed it.
         using var ui = Ui();
         ui.Shell.Settings.Replace("editor",
-            new EditorSettings { LastFolder = _root }, EditorJsonContext.Default.EditorSettings);
+            new EditorSettings { LastFolder = _sandbox.Root }, EditorJsonContext.Default.EditorSettings);
         SpawnWith(ui);
 
-        Assert.True(ui.Raw(KeyCombo.WithCtrl(Key.Char('o'))));
-        ui.Drain();
+        Assert.True(ui.Press("ctrl+o"));
         // notes.txt is the sandbox's only entry; Enter picks it.
-        ui.Input(InputKind.Activate);
-
-        var spoken = ui.Spoken();
-        Assert.DoesNotContain(spoken, s => s.Contains("alpha"));
-        Assert.DoesNotContain(spoken, s => s == "a");
+        ui.Press("enter");
+        ui.Expect("edit multi line blank");
 
         ui.Input(InputKind.SpeakFocus);
-        Assert.Contains(ui.Spoken(), s => s.Contains("alpha line"));
+        ui.Expect("edit multi line alpha line");
     }
 
     [Fact]
@@ -103,14 +75,13 @@ Assert.Contains(spoken, s => s.Contains("edit"));
         using var ui = Ui();
         var hosted = SpawnWith(ui, "notes.txt");
 
-        ui.Host.HandleInput(InputEvent.TypeChar('x'));
-        ui.Drain(); // Changed delivers at drain; the star follows it
+        ui.Type("x"); // Changed delivers at dispatch; the star follows it
         Assert.Equal("*notes.txt, Editor", hosted.Name);
 
-        Assert.True(ui.Raw(KeyCombo.WithCtrl(Key.Char('s'))));
-        Assert.Contains(ui.Spoken(), s => s.Contains("Saved notes.txt"));
+        Assert.True(ui.Press("ctrl+s"));
+        ui.Expect("Saved notes.txt");
         Assert.Equal("notes.txt, Editor", hosted.Name);
-        Assert.StartsWith("x", File.ReadAllText(Path.Combine(_root, "notes.txt")));
+        Assert.StartsWith("x", File.ReadAllText(_sandbox.Path("notes.txt")));
     }
 
     [Fact]
@@ -120,23 +91,22 @@ Assert.Contains(spoken, s => s.Contains("edit"));
         // Persist a last folder so the Save dialog starts in the
         // sandbox, never the real Documents.
         ui.Shell.Settings.Replace("editor",
-            new EditorSettings { LastFolder = _root }, EditorJsonContext.Default.EditorSettings);
+            new EditorSettings { LastFolder = _sandbox.Root }, EditorJsonContext.Default.EditorSettings);
         SpawnWith(ui);
-        ui.Host.HandleInput(InputEvent.TypeChar('h'));
-        ui.Drain();
+        ui.Type("h");
 
-        Assert.True(ui.Raw(KeyCombo.WithCtrl(Key.Char('s'))));
-Assert.Contains(ui.Spoken(), s => s.Contains(Path.GetFileName(_root)));
+        Assert.True(ui.Press("ctrl+s"));
+        ui.Expect($"{Path.GetFileName(_sandbox.Root)} list notes.txt 1 of 1");
 
         // Type a name into the name field and hit Save; the dotless
         // name earns ".txt".
-        ui.Input(InputKind.NavigateNext); // pane -> name field
-        foreach (var c in "fresh")
-            ui.Host.HandleInput(InputEvent.TypeChar(c));
-        ui.Input(InputKind.Activate);
+        ui.Press("tab"); // pane -> name field
+        ui.Type("fresh");
+        ui.Press("enter");
 
-        Assert.Contains(ui.Spoken(), s => s.Contains("Saved fresh.txt"));
-        Assert.Equal("h", File.ReadAllText(Path.Combine(_root, "fresh.txt")));
+        // SPEECH: the Save As dialog closing re-reads the document line after the outcome.
+        ui.Expect("Saved fresh.txt", "edit multi line h");
+        Assert.Equal("h", File.ReadAllText(_sandbox.Path("fresh.txt")));
     }
 
     [Fact]
@@ -153,22 +123,20 @@ Assert.Contains(ui.Spoken(), s => s.Contains(Path.GetFileName(_root)));
         using var ui = Ui();
         SpawnWith(ui, "notes.txt");
 
-        ui.Raw(KeyCombo.WithCtrl(Key.Char('f')));
-        foreach (var c in "alpha")
-            ui.Host.HandleInput(InputEvent.TypeChar(c));
-        ui.Input(InputKind.Activate);
-        Assert.Contains(ui.Spoken(), s => s.Contains("1 of 2"));
+        ui.Press("ctrl+f");
+        ui.Type("alpha");
+        ui.Press("enter");
+        ui.Expect("1 of 2, alpha line", "edit multi line selected alpha");
         ui.Input(InputKind.SpeakFocus);
-        Assert.Contains(ui.Spoken(), s => s.Contains("selected"));
+        ui.Expect("edit multi line selected alpha");
 
         // The jump selected the match, so typing replaces it.
-        Assert.True(ui.Host.HandleInput(InputEvent.TypeChar('Z')));
+        Assert.True(ui.Type('Z'));
         ui.Input(InputKind.SpeakFocus);
-        Assert.Contains(ui.Spoken(), s => s.Contains("Z line"));
-        ui.Raw(KeyCombo.WithCtrl(Key.Char('s')));
-        ui.Drain();
+        ui.Expect("edit multi line Z line");
+        ui.Press("ctrl+s");
         Assert.StartsWith(
-            "Z line", File.ReadAllText(Path.Combine(_root, "notes.txt")));
+            "Z line", File.ReadAllText(_sandbox.Path("notes.txt")));
     }
 
     [Fact]
@@ -177,13 +145,12 @@ Assert.Contains(ui.Spoken(), s => s.Contains(Path.GetFileName(_root)));
         using var ui = Ui();
         SpawnWith(ui, "notes.txt");
 
-        ui.Host.HandleInput(InputEvent.TypeChar('x'));
-        ui.Drain();
-        Assert.True(ui.Raw(KeyCombo.WithCtrl(Key.Char('s'))));
-        Assert.Contains(ui.Spoken(), s => s.Contains("Saved notes.txt"));
+        ui.Type("x");
+        Assert.True(ui.Press("ctrl+s"));
+        ui.Expect("Saved notes.txt");
 
         Assert.Contains(ui.Shell.Recency.RecentPaths, r =>
-            string.Equals(r.Path, Path.Combine(_root, "notes.txt"),
+            string.Equals(r.Path, _sandbox.Path("notes.txt"),
                 StringComparison.OrdinalIgnoreCase));
     }
 
@@ -193,23 +160,22 @@ Assert.Contains(ui.Spoken(), s => s.Contains(Path.GetFileName(_root)));
         using var ui = Ui();
         SpawnWith(ui, "notes.txt");
 
-        Assert.True(ui.Raw(KeyCombo.WithCtrl(Key.Char('f'))));
-        Assert.Contains(ui.Spoken(), s => s.Contains("edit"));
-        foreach (var c in "alpha")
-            ui.Host.HandleInput(InputEvent.TypeChar(c));
-        ui.Input(InputKind.Activate);
+        Assert.True(ui.Press("ctrl+f"));
+        ui.Expect("edit blank");
+        ui.Type("alpha");
+        ui.Press("enter");
 
         // Case-insensitive: two matches; the first is at the cursor (0).
-        Assert.Contains(ui.Spoken(), s => s.Contains("1 of 2, alpha line"));
+        ui.Expect("1 of 2, alpha line", "edit multi line selected alpha");
 
-        ui.Raw(KeyCombo.Plain(Key.F(3)));
-        Assert.Contains(ui.Spoken(), s => s.Contains("2 of 2, Alpha again"));
+        ui.Press("f3");
+        ui.Expect("2 of 2, Alpha again");
 
-        ui.Raw(KeyCombo.Plain(Key.F(3)));
-        Assert.Contains(ui.Spoken(), s => s.Contains("wrapped, 1 of 2, alpha line"));
+        ui.Press("f3");
+        ui.Expect("wrapped, 1 of 2, alpha line");
 
-        ui.Raw(KeyCombo.WithShift(Key.F(3)));
-        Assert.Contains(ui.Spoken(), s => s.Contains("wrapped, 2 of 2, Alpha again"));
+        ui.Press("shift+f3");
+        ui.Expect("wrapped, 2 of 2, Alpha again");
     }
 
     [Fact]
@@ -221,18 +187,13 @@ Assert.Contains(ui.Spoken(), s => s.Contains(Path.GetFileName(_root)));
         using var ui = Ui();
         SpawnWith(ui, "notes.txt");
 
-        ui.Raw(KeyCombo.WithCtrl(Key.Char('f')));
-        ui.Drain();
-        foreach (var c in "beta")
-            ui.Host.HandleInput(InputEvent.TypeChar(c));
-        ui.Input(InputKind.Activate);
+        ui.Press("ctrl+f");
+        ui.Type("beta");
+        ui.Press("enter");
 
-        var spoken = ui.Spoken();
-        Assert.Contains(spoken, s => s.Contains("1 of 1, beta line"));
         // The closing focus restore reads the selected match, not the
         // line the cursor came from.
-        var restore = Assert.Single(spoken, s => s.Contains("edit multi line"));
-        Assert.Contains("selected beta", restore);
+        ui.Expect("1 of 1, beta line", "edit multi line selected beta");
     }
 
     [Fact]
@@ -241,13 +202,12 @@ Assert.Contains(ui.Spoken(), s => s.Contains(Path.GetFileName(_root)));
         using var ui = Ui();
         SpawnWith(ui, "notes.txt");
 
-        ui.Raw(KeyCombo.WithCtrl(Key.Char('f')));
-        ui.Drain();
-        foreach (var c in "zzz")
-            ui.Host.HandleInput(InputEvent.TypeChar(c));
-        ui.Input(InputKind.Activate);
+        ui.Press("ctrl+f");
+        ui.Type("zzz");
+        ui.Press("enter");
 
-        Assert.Contains(ui.Spoken(), s => s.Contains("No matches for zzz"));
+        // SPEECH: the dialog closing over an unmoved cursor re-reads the line the user never left.
+        ui.Expect("No matches for zzz", "edit multi line alpha line");
     }
 
     [Fact]
@@ -255,16 +215,15 @@ Assert.Contains(ui.Spoken(), s => s.Contains(Path.GetFileName(_root)));
     {
         using var ui = Ui();
         var hosted = SpawnWith(ui, "notes.txt");
-        ui.Host.HandleInput(InputEvent.TypeChar('x'));
-        ui.Drain();
+        ui.Type("x");
 
-        Assert.True(ui.Raw(KeyCombo.WithCtrl(Key.Char('w'))));
+        Assert.True(ui.Press("ctrl+w"));
+        ui.Expect("notes.txt has unsaved changes. Save button");
         ui.Tick();
         Assert.False(hosted.IsClosed);
-        Assert.Contains(ui.Spoken(), s => s.Contains("unsaved changes"));
 
         // Cancel (the dialog's cancel; Escape reaches it too).
-        ui.Input(InputKind.Dismiss);
+        ui.Press("escape");
         ui.Tick();
         Assert.False(hosted.IsClosed);
     }
@@ -274,18 +233,15 @@ Assert.Contains(ui.Spoken(), s => s.Contains(Path.GetFileName(_root)));
     {
         using var ui = Ui();
         var hosted = SpawnWith(ui, "notes.txt");
-        ui.Host.HandleInput(InputEvent.TypeChar('x'));
-        ui.Drain();
+        ui.Type("x");
 
-        ui.Raw(KeyCombo.WithCtrl(Key.Char('w')));
-        ui.Drain();
-        ui.Input(InputKind.NavigateNext); // Save -> Don't Save
-        ui.Input(InputKind.Activate);
-        ui.Drain();
+        ui.Press("ctrl+w");
+        ui.Press("tab"); // Save -> Don't Save
+        ui.Press("enter");
 
         Assert.True(hosted.IsClosed);
         // The disk copy is untouched.
-        Assert.StartsWith("alpha", File.ReadAllText(Path.Combine(_root, "notes.txt")));
+        Assert.StartsWith("alpha", File.ReadAllText(_sandbox.Path("notes.txt")));
     }
 
     [Fact]
@@ -293,16 +249,13 @@ Assert.Contains(ui.Spoken(), s => s.Contains(Path.GetFileName(_root)));
     {
         using var ui = Ui();
         var hosted = SpawnWith(ui, "notes.txt");
-        ui.Host.HandleInput(InputEvent.TypeChar('x'));
-        ui.Drain();
+        ui.Type("x");
 
-        ui.Raw(KeyCombo.WithCtrl(Key.Char('w')));
-        ui.Drain();
-        ui.Input(InputKind.Activate); // Save (primary and first focus)
-        ui.Drain();
+        ui.Press("ctrl+w");
+        ui.Press("enter"); // Save (primary and first focus)
 
         Assert.True(hosted.IsClosed);
-        Assert.StartsWith("x", File.ReadAllText(Path.Combine(_root, "notes.txt")));
+        Assert.StartsWith("x", File.ReadAllText(_sandbox.Path("notes.txt")));
     }
 
     [Fact]
@@ -311,7 +264,7 @@ Assert.Contains(ui.Spoken(), s => s.Contains(Path.GetFileName(_root)));
         using var ui = Ui();
         var hosted = SpawnWith(ui, "notes.txt");
 
-        ui.Raw(KeyCombo.WithCtrl(Key.Char('w')));
+        ui.Press("ctrl+w");
         ui.Tick();
         Assert.True(hosted.IsClosed);
     }

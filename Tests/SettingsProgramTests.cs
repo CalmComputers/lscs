@@ -1,6 +1,6 @@
 using Lightspeed.Core;
-using Lightspeed.Files;
 using Lightspeed.Settings;
+using Lightspeed.Testing;
 using Srui;
 using Xunit;
 
@@ -8,7 +8,7 @@ namespace Lightspeed.Tests;
 
 public sealed class SettingsProgramTests : IDisposable
 {
-    private readonly string _root;
+    private readonly IndexSandbox _sandbox = new();
     private readonly string _settingsDir;
     private readonly FileIndexService _index;
     private readonly IndexSubscriptions _subscriptions;
@@ -16,12 +16,11 @@ public sealed class SettingsProgramTests : IDisposable
 
     public SettingsProgramTests()
     {
-        _root = Path.Combine(
-            Path.GetTempPath(), "lightspeed-setapp-" + Guid.NewGuid().ToString("N"));
-        Directory.CreateDirectory(_root);
-        File.WriteAllText(Path.Combine(_root, "thing.txt"), "x");
+        _sandbox.File("thing.txt", "x");
         _settingsDir = Path.Combine(
             Path.GetTempPath(), "lightspeed-setapp-settings-" + Guid.NewGuid().ToString("N"));
+        // The index under test starts with no roots; the folder editor
+        // is what adds the sandbox to it.
         _index = new FileIndexService(Array.Empty<string>());
         _index.Start();
         _subscriptions = new IndexSubscriptions(
@@ -32,7 +31,7 @@ public sealed class SettingsProgramTests : IDisposable
     public void Dispose()
     {
         _index.Dispose();
-        Directory.Delete(_root, recursive: true);
+        _sandbox.Dispose();
         if (Directory.Exists(_settingsDir))
             Directory.Delete(_settingsDir, recursive: true);
     }
@@ -45,15 +44,8 @@ public sealed class SettingsProgramTests : IDisposable
             { SettingsProgram.Create(_subscriptions, _log, programs) };
         definitions.AddRange(others);
         var ui = new ShellTestUi(definitions.ToArray());
-        ui.Shell.Spawn("Settings");
-        ui.Drain();
+        ui.Spawn("Settings");
         return ui;
-    }
-
-    private void Type(ShellTestUi ui, string text)
-    {
-        foreach (var c in text)
-            ui.Host.HandleInput(InputEvent.TypeChar(c));
     }
 
     [Fact]
@@ -63,52 +55,48 @@ public sealed class SettingsProgramTests : IDisposable
         ui.Input(InputKind.SpeakFocus);
         // Settings' own declarations lead; the folder count renders in
         // the line.
-        Assert.Contains(ui.Spoken(), s =>
-            s.Contains("Settings") && s.Contains("Indexed folders: 0"));
+        ui.Expect("Settings list Indexed folders: 0 no filter");
     }
 
     [Fact]
     public void FoldersEditorAddsAndRemoves()
     {
         using var ui = Open();
-        Assert.True(ui.Input(InputKind.Activate));
-        Assert.Contains(ui.Spoken(), s => s.Contains("Indexed folders"));
+        Assert.True(ui.Press("enter"));
+        ui.Expect("Indexed folders list empty");
 
         // The editor: folder list, Add, Remove. Add opens the path
         // prompt; typing a path and Enter (the dialog primary) lists
         // and indexes it.
-        Assert.True(ui.Input(InputKind.NavigateNext)); // Add folder
-        Assert.True(ui.Input(InputKind.Activate));
-        ui.Drain();
-        Type(ui, _root);
-        Assert.True(ui.Input(InputKind.Activate));
-        Assert.Contains(ui.Spoken(), s => s.Contains($"Added {_root}"));
-        Assert.Contains(_root, _subscriptions.Folders);
+        Assert.True(ui.Press("tab")); // Add folder
+        Assert.True(ui.Press("enter"));
+        ui.Type(_sandbox.Root);
+        Assert.True(ui.Press("enter"));
+        // SPEECH: the prompt closing re-reads the Add button the user pressed to open it.
+        ui.Expect($"Added {_sandbox.Root}", "Add folder button");
+        Assert.Contains(_sandbox.Root, _subscriptions.Folders);
 
-        for (var i = 0; i < 500 && !_index.IsCovered(_root); i++)
-            Thread.Sleep(10);
-        Assert.True(_index.IsCovered(_root));
+        ui.Until(() => _index.IsCovered(_sandbox.Root), "the index to cover the folder");
+        Assert.True(_index.IsCovered(_sandbox.Root));
 
         // The add prompt closed onto the Add button; the refreshed
         // list is one step back, Remove one step forward.
-        Assert.True(ui.Input(InputKind.NavigatePrev));
-        ui.Drain();
-        ui.Input(InputKind.SpeakFocus);
-        Assert.Contains(ui.Spoken(), s => s.Contains(_root));
-        Assert.True(ui.Input(InputKind.NavigateNext)); // Add folder
-        Assert.True(ui.Input(InputKind.NavigateNext)); // Remove folder
-        Assert.True(ui.Input(InputKind.Activate));
-        Assert.Contains(ui.Spoken(), s => s.Contains($"Removed {_root}"));
+        Assert.True(ui.Press("shift+tab"));
+        ui.Expect($"Indexed folders list {_sandbox.Root}");
+        Assert.True(ui.Press("tab")); // Add folder
+        Assert.True(ui.Press("tab")); // Remove folder
+        Assert.True(ui.Press("enter"));
+        ui.Expect($"Removed {_sandbox.Root}");
         Assert.Empty(_subscriptions.Folders);
-        Assert.False(_index.IsCovered(_root));
+        Assert.False(_index.IsCovered(_sandbox.Root));
     }
 
     [Fact]
     public void TheListIncludesBufferSize()
     {
         using var ui = Open();
-        ui.Input(InputKind.MoveDown);
-        Assert.Contains(ui.Spoken(), s => s.Contains("Buffer size"));
+        ui.Press("down");
+        ui.Expect("Buffer size 2 of 11");
     }
 
     /// <summary>The editor labels its sizes in milliseconds at the live
@@ -119,13 +107,13 @@ public sealed class SettingsProgramTests : IDisposable
     public void TheBufferEditorSizesTheDeviceThroughTheAudioService()
     {
         using var ui = Open();
-        ui.Input(InputKind.MoveDown);
-        Assert.True(ui.Input(InputKind.Activate));
+        ui.Press("down");
+        Assert.True(ui.Press("enter"));
         // 48 kHz, so 512 frames reads as 10.7 milliseconds.
-        Assert.Contains(ui.Spoken(), s => s.Contains("512 frames, 10.7 milliseconds"));
+        ui.Expect("Buffer size list 512 frames, 10.7 milliseconds");
 
-        ui.Input(InputKind.MoveUp); // 256 frames
-        ui.Drain();
+        ui.Press("up"); // 256 frames
+        ui.Expect("256 frames, 5.3 milliseconds");
         Assert.Equal(256u, ui.Audio.PeriodFrames);
     }
 
@@ -139,11 +127,9 @@ public sealed class SettingsProgramTests : IDisposable
     public void TheLineTheQueryStartsComesFirst(string query)
     {
         using var ui = Open();
-        Type(ui, query);
-        ui.Spoken();
+        ui.Type(query);
         ui.Input(InputKind.SpeakFocus);
-        var line = Assert.Single(ui.Spoken());
-        Assert.Contains("Get programs", line);
+        ui.Expect($"Settings list Get programs filter {query}");
     }
 
     /// <summary>The speech switches are the shell's: flipping one
@@ -154,12 +140,12 @@ public sealed class SettingsProgramTests : IDisposable
     public void TheSpeechSwitchesEditTheShellsSpeechDocument()
     {
         using var ui = Open();
-        Type(ui, "verbosity");
-        Assert.Contains(ui.Spoken(), s => s.Contains("Announce widget type: on"));
+        ui.Type("verbosity");
+        ui.Expect("Announce widget type: on 1 of 3");
         Assert.True(ui.Shell.Speech.Roles);
 
-        Assert.True(ui.Input(InputKind.Activate));
-        ui.Drain();
+        Assert.True(ui.Press("enter"));
+        ui.Expect("Off");
         Assert.False(ui.Shell.Speech.Roles);
         Assert.True(ui.Shell.Speech.Shortcuts);
     }
@@ -177,22 +163,24 @@ public sealed class SettingsProgramTests : IDisposable
         _log.Append("older entry about indexing");
         _log.Append("newer entry about a refusal");
         using var ui = Open();
-        ui.Input(InputKind.MoveDown); // Buffer size
-        ui.Input(InputKind.MoveDown); // Announce widget type
-        ui.Input(InputKind.MoveDown); // Announce widget shortcut
-        ui.Input(InputKind.MoveDown); // Announce other widget information
-        ui.Input(InputKind.MoveDown); // API key
-        ui.Input(InputKind.MoveDown); // Server
-        ui.Input(InputKind.MoveDown); // Programs
-        ui.Input(InputKind.MoveDown); // Get programs
-        ui.Input(InputKind.MoveDown); // Install a program
-        ui.Input(InputKind.MoveDown); // Indexing log
-        Assert.True(ui.Input(InputKind.Activate));
+        ui.Press("down"); // Buffer size
+        ui.Press("down"); // Announce widget type
+        ui.Press("down"); // Announce widget shortcut
+        ui.Press("down"); // Announce other widget information
+        ui.Press("down"); // API key
+        ui.Press("down"); // Server
+        ui.Press("down"); // Programs
+        ui.Press("down"); // Get programs
+        ui.Press("down"); // Install a program
+        ui.Press("down"); // Indexing log
+        Assert.True(ui.Press("enter"));
 
-        var spoken = ui.Spoken();
-        Assert.Contains(spoken, s => s.Contains("Indexing log"));
-        // Newest first: the focused line is the refusal.
-        Assert.Contains(spoken, s => s.Contains("newer entry about a refusal"));
+        // Newest first: the focused line is the refusal. The line
+        // carries the entry's wall-clock timestamp, so an exact batch
+        // is impossible.
+        var line = Assert.Single(ui.Spoken());
+        Assert.StartsWith("Indexing log list ", line);
+        Assert.EndsWith("  newer entry about a refusal", line);
     }
 
     /// <summary>A program with declared settings, standing in for any
@@ -239,17 +227,16 @@ public sealed class SettingsProgramTests : IDisposable
         using var ui = Open(Declaring(state));
 
         // Search reaches the keyword, not just the name.
-        Type(ui, "theme");
-        Assert.Contains(ui.Spoken(), s => s.Contains("Dark mode: off"));
+        ui.Type("theme");
+        ui.Expect("Dark mode: off 1 of 6");
 
-        Assert.True(ui.Input(InputKind.Activate));
-        var spoken = ui.Spoken(); // dispatch runs the posted activation
+        Assert.True(ui.Press("enter")); // dispatch runs the posted activation
         Assert.True(state.Dark);
-        Assert.Contains("On", spoken);
+        ui.Expect("On");
 
         // The line re-renders from the live getter.
         ui.Input(InputKind.SpeakFocus);
-        Assert.Contains(ui.Spoken(), s => s.Contains("Dark mode: on"));
+        ui.Expect("Settings list Dark mode: on filter theme");
     }
 
     [Fact]
@@ -258,13 +245,10 @@ public sealed class SettingsProgramTests : IDisposable
         var state = new FakeState();
         using var ui = Open(Declaring(state));
 
-        Type(ui, "greeting");
-        ui.Drain();
-        Assert.True(ui.Input(InputKind.Activate));
-        ui.Drain();
-        Type(ui, "hello");
-        Assert.True(ui.Input(InputKind.Activate)); // the dialog primary, Save
-        ui.Drain(); // dispatch runs the posted activation
+        ui.Type("greeting");
+        Assert.True(ui.Press("enter"));
+        ui.Type("hello");
+        Assert.True(ui.Press("enter")); // the dialog primary, Save
 
         Assert.Equal("hello", state.Greeting);
     }
@@ -278,18 +262,17 @@ public sealed class SettingsProgramTests : IDisposable
         var state = new FakeState();
         using var ui = Open(Declaring(state));
 
-        Type(ui, "library");
-        ui.Drain();
-        Assert.True(ui.Input(InputKind.Activate));
-        Assert.Contains(ui.Spoken(), s => s.Contains("Library folder"));
-        Type(ui, @"C:\Things");
-        Assert.True(ui.Input(InputKind.Activate)); // the dialog primary, Save
-        var spoken = ui.Spoken();
+        ui.Type("library");
+        Assert.True(ui.Press("enter"));
+        ui.Expect("Library folder edit blank");
+        ui.Type(@"C:\Things");
+        Assert.True(ui.Press("enter")); // the dialog primary, Save
+        // SPEECH: the setter's announcement already said the value; the closing focus restore says it again with the whole line.
+        ui.Expect(@"Library at C:\Things", @"Settings list Library folder: C:\Things filter library");
 
         Assert.Equal(@"C:\Things", state.Library);
-        Assert.Contains(spoken, s => s.Contains(@"Library at C:\Things"));
         ui.Input(InputKind.SpeakFocus);
-        Assert.Contains(ui.Spoken(), s => s.Contains(@"Library folder: C:\Things"));
+        ui.Expect(@"Settings list Library folder: C:\Things filter library");
     }
 
     [Fact]
@@ -301,15 +284,13 @@ public sealed class SettingsProgramTests : IDisposable
         report.Refuse(new ProgramRefusal("stale", "0.9.0", "built for contract version 0"));
         using var ui = Open(report);
 
-        Type(ui, "programs");
-        Assert.True(ui.Input(InputKind.Activate));
-        var heard = ui.Spoken();
-        Assert.Contains(heard, s => s.Contains("Editor, built in"));
+        ui.Type("programs");
+        Assert.True(ui.Press("enter"));
+        ui.Expect("Programs list Editor, built in");
 
-        Assert.True(ui.Input(InputKind.MoveDown));
-        Assert.Contains(ui.Spoken(), s => s.Contains("Wick 1.2.0, installed"));
-        Assert.True(ui.Input(InputKind.MoveDown));
-        Assert.Contains(ui.Spoken(),
-            s => s.Contains("Did not load: stale 0.9.0: built for contract version 0"));
+        Assert.True(ui.Press("down"));
+        ui.Expect("Wick 1.2.0, installed");
+        Assert.True(ui.Press("down"));
+        ui.Expect("Did not load: stale 0.9.0: built for contract version 0");
     }
 }

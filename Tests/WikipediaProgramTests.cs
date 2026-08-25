@@ -1,4 +1,5 @@
 using Lightspeed.Core;
+using Lightspeed.Testing;
 using Lightspeed.Wikipedia;
 using Srui;
 using Xunit;
@@ -42,204 +43,134 @@ public sealed class WikipediaProgramTests
     private static ShellTestUi Ui(FakeWiki wiki) => new(
         Home.HomeProgram.Create(), WikipediaProgram.Create(wiki));
 
-    private static List<string> TickUntilHeard(
-        ShellTestUi ui, List<string> heard, Func<string, bool> predicate)
-    {
-        for (var i = 0; i < 500 && !heard.Any(predicate); i++)
-        {
-            Thread.Sleep(10);
-            ui.Tick();
-            heard.AddRange(ui.Spoken());
-        }
-        return heard;
-    }
-
     [Fact]
     public void BothWikisStreamIntoHomeSearch()
     {
         using var ui = Ui(new FakeWiki());
-        ui.Shell.Spawn("Home");
-        ui.Drain();
+        ui.Spawn("Home");
 
-        foreach (var c in "cat")
-            ui.Host.HandleInput(InputEvent.TypeChar(c));
-        var heard = TickUntilHeard(
-            ui, new List<string>(), s => s.Contains("complete"));
-
+        ui.Type("cat");
         // Both sites landed as distinct results; the streaming
         // announcement read the arrivals.
-        Assert.Contains(heard, s =>
-            s.Contains("Wikipedia article") || s.Contains("Wiktionary entry"));
+        ui.UntilHeard(s => s.Contains("complete"), "the search to complete");
+        ui.Expect("cat, Wiktionary entry 1 of 2, complete");
 
         // Walk the results: both categories are present.
-        var walked = new List<string>(ui.Spoken());
-        for (var i = 0; i < 5; i++)
-        {
-            ui.Input(InputKind.MoveDown);
-            walked.AddRange(ui.Spoken());
-        }
-        var all = heard.Concat(walked).ToList();
-        Assert.Contains(all, s => s.Contains("Wikipedia article"));
-        Assert.Contains(all, s => s.Contains("Wiktionary entry"));
+        ui.Press("down");
+        ui.Expect("Cat, Wikipedia article 2 of 2");
     }
 
     [Fact]
     public void ActivatingAResultOpensTheReaderOnThePage()
     {
         using var ui = Ui(new FakeWiki());
-        ui.Shell.Spawn("Home");
-        ui.Drain();
+        ui.Spawn("Home");
 
-        foreach (var c in "cat")
-            ui.Host.HandleInput(InputEvent.TypeChar(c));
-        TickUntilHeard(ui, new List<string>(), s => s.Contains("complete"));
+        ui.Type("cat");
+        ui.UntilHeard(s => s.Contains("complete"), "the search to complete");
 
         // Both wikis matched; walk the cursor onto the Wikipedia one.
-        var onWikipedia = false;
-        for (var i = 0; i < 5 && !onWikipedia; i++)
-        {
-            ui.Input(InputKind.SpeakFocus);
-            onWikipedia = ui.Spoken().Any(s => s.Contains("Wikipedia article"));
-            if (!onWikipedia)
-                ui.Input(InputKind.MoveDown);
-        }
-        Assert.True(onWikipedia, "never reached the Wikipedia result");
+        ui.Press("down");
+        ui.Expect("Cat, Wikipedia article 2 of 2");
 
-        ui.Input(InputKind.Activate);
-        var heard = TickUntilHeard(
-            ui, new List<string>(), s => s.Contains("domesticated"));
-
-        Assert.Contains(heard, s => s.Contains("domesticated"));
-        Assert.Contains(ui.Host.Apps, hosted => hosted.Name == "Cat, Wikipedia");
         // The lookup field is not prefilled, so the spawn never reads
         // the title back as edit-box content.
-        Assert.DoesNotContain(heard, s => s.Contains("edit Cat"));
+        ui.Press("enter");
+        ui.Expect("Loading article");
+        ui.UntilHeard(s => s.Contains("domesticated"), "the article to load");
+        ui.Expect("edit read only multi line The cat is a small domesticated carnivorous mammal.");
+        Assert.Contains(ui.Host.Apps, hosted => hosted.Name == "Cat, Wikipedia");
     }
 
     [Fact]
     public void BareSpawnLooksUpTypedTitles()
     {
         using var ui = Ui(new FakeWiki());
-        ui.Shell.Spawn(WikipediaProgram.ProgramName);
-        ui.Drain();
+        ui.Spawn(WikipediaProgram.ProgramName);
 
         // Nothing loaded yet: the article box is hidden, so walking
         // the widgets never lands on an empty read-only box.
-        for (var i = 0; i < 4; i++)
-            ui.Input(InputKind.NavigateNext);
-        Assert.DoesNotContain(ui.Spoken(), s => s.Contains("read only"));
+        ui.Press("tab");
+        ui.Expect("Site list Wikipedia");
+        ui.Press("tab");
+        ui.Expect("Open button");
+        ui.Press("tab");
+        ui.Expect("Look up edit blank");
 
-        // Walk back onto the lookup field.
-        var onLookup = false;
-        for (var i = 0; i < 4 && !onLookup; i++)
-        {
-            ui.Input(InputKind.NavigateNext);
-            onLookup = ui.Spoken().Any(s => s.Contains("Look up"));
-        }
-        Assert.True(onLookup, "never returned to the lookup field");
-
-        foreach (var c in "Cat")
-            ui.Host.HandleInput(InputEvent.TypeChar(c));
-        ui.Input(InputKind.Activate); // primary: Open
-        var heard = TickUntilHeard(
-            ui, new List<string>(), s => s.Contains("domesticated"));
-
+        ui.Type("Cat");
+        ui.Press("enter"); // primary: Open
         // The loading announcement is the placeholder's focus read.
-        Assert.Contains(heard, s => s.Contains("Loading article"));
-        Assert.Contains(heard, s => s.Contains("domesticated"));
+        ui.Expect("Loading article");
+        ui.UntilHeard(s => s.Contains("domesticated"), "the article to load");
+        ui.Expect("edit read only multi line The cat is a small domesticated carnivorous mammal.");
     }
 
     [Fact]
     public void TheLookupControlsHideWhileAFetchRuns()
     {
         using var ui = Ui(new FakeWiki());
-        ui.Shell.Spawn(WikipediaProgram.ProgramName);
-        ui.Drain();
+        ui.Spawn(WikipediaProgram.ProgramName);
 
-        foreach (var c in "Cat")
-            ui.Host.HandleInput(InputEvent.TypeChar(c));
-        ui.Input(InputKind.Activate);
-        ui.Drain();
+        ui.Type("Cat");
+        ui.Press("enter");
 
         // Mid-fetch (no ticks yet): focus sits on the placeholder…
         ui.Input(InputKind.SpeakFocus);
-        Assert.Contains(ui.Spoken(), s => s.Contains("Loading article"));
+        ui.Expect("Loading article");
 
         // …and the lookup controls have left the tab ring entirely.
-        var walked = new List<string>();
-        for (var i = 0; i < 4; i++)
-        {
-            ui.Input(InputKind.NavigateNext);
-            walked.AddRange(ui.Spoken());
-        }
-        Assert.DoesNotContain(walked, s =>
-            s.Contains("Look up") || s.Contains("Site") || s.Contains("Open"));
+        ui.Press("tab");
+        ui.ExpectNoSpeech();
+        ui.Press("tab");
+        ui.ExpectNoSpeech();
 
         // Completion lands on the article and restores the controls.
-        TickUntilHeard(ui, new List<string>(), s => s.Contains("domesticated"));
-        var back = false;
-        for (var i = 0; i < 5 && !back; i++)
-        {
-            ui.Input(InputKind.NavigateNext);
-            back = ui.Spoken().Any(s => s.Contains("Look up"));
-        }
-        Assert.True(back, "the lookup field never returned");
+        ui.UntilHeard(s => s.Contains("domesticated"), "the article to load");
+        ui.Expect("edit read only multi line The cat is a small domesticated carnivorous mammal.");
+        ui.Press("tab");
+        ui.Expect("Look up edit selected Cat");
     }
 
     [Fact]
     public void AFailedLookupRestoresTheControlsOntoTheField()
     {
         using var ui = Ui(new FakeWiki());
-        ui.Shell.Spawn(WikipediaProgram.ProgramName);
-        ui.Drain();
+        ui.Spawn(WikipediaProgram.ProgramName);
 
-        foreach (var c in "Dog")
-            ui.Host.HandleInput(InputEvent.TypeChar(c));
-        ui.Input(InputKind.Activate);
-        var heard = TickUntilHeard(ui, new List<string>(),
-            s => s.Contains("No Wikipedia article named Dog"));
-        Assert.Contains(heard, s => s.Contains("No Wikipedia article named Dog"));
-
+        ui.Type("Dog");
+        ui.Press("enter");
         // Hiding the focused placeholder recovered onto the lookup
         // field, whose text survives for correction.
-        ui.Input(InputKind.SpeakFocus);
-        Assert.Contains(ui.Spoken(), s => s.Contains("Look up") && s.Contains("Dog"));
+        ui.UntilHeard(s => s.Contains("No Wikipedia article named Dog"), "the lookup to fail");
+        ui.Expect("No Wikipedia article named Dog", "Look up edit selected Dog");
     }
 
     [Fact]
     public void MissingPagesAnnounceInsteadOfLoading()
     {
         using var ui = Ui(new FakeWiki());
-        ui.Shell.Spawn(WikipediaProgram.ProgramName);
-        ui.Drain();
+        ui.Spawn(WikipediaProgram.ProgramName);
 
-        foreach (var c in "Dog")
-            ui.Host.HandleInput(InputEvent.TypeChar(c));
-        ui.Input(InputKind.Activate);
-        var heard = TickUntilHeard(
-            ui, new List<string>(), s => s.Contains("No Wikipedia article"));
-
-        Assert.Contains(heard, s => s.Contains("No Wikipedia article named Dog"));
+        ui.Type("Dog");
+        ui.Press("enter");
+        ui.UntilHeard(s => s.Contains("No Wikipedia article"), "the lookup to fail");
+        ui.Expect("No Wikipedia article named Dog", "Look up edit selected Dog");
     }
 
     [Fact]
     public void TheTaglineListsVerboselyAndMatchesQueries()
     {
         using var ui = Ui(new FakeWiki());
-        ui.Shell.Spawn("Home");
-        ui.Drain();
+        ui.Spawn("Home");
 
         // The programs list spells out what Wick is.
-        ui.Input(InputKind.NavigateNext);
-        Assert.Contains(ui.Spoken(),
-            s => s.Contains("Wick (Wikipedia and Wiktionary reader)"));
+        ui.Press("tab");
+        ui.Expect("Programs list Wick (Wikipedia and Wiktionary reader) alt p");
 
         // Back on the hub, the tagline matches: "wikipedia" finds Wick.
-        ui.Input(InputKind.NavigatePrev);
-        ui.Drain();
-        foreach (var c in "wikipedia")
-            ui.Host.HandleInput(InputEvent.TypeChar(c));
-        Assert.Contains(ui.Spoken(), s => s.Contains("Wick, program"));
+        ui.Press("shift+tab");
+        ui.Type("wikipedia");
+        ui.Expect("Wick, program 1 of 1");
     }
 
     [Fact]
@@ -266,7 +197,8 @@ public sealed class WikipediaProgramTests
     [Fact]
     public void ShortQueriesNeverReachTheWiki()
     {
-        var provider = new WikiSearchProvider(new FakeWiki(), debounceMs: 0);
+        // The length check precedes the debounce, so the real one is fine.
+        var provider = new WikiSearchProvider(new FakeWiki());
         Assert.Empty(provider.Search("ca", CancellationToken.None));
     }
 }
