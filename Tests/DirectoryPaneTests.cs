@@ -31,9 +31,9 @@ public sealed class DirectoryPaneTests : IDisposable
             Directory.Delete(_root, recursive: true);
     }
 
-    private (AppTestUi ui, DirectoryPane pane) Open(string? directory = null)
+    private (TestApp ui, DirectoryPane pane) Open(string? directory = null)
     {
-        var ui = new AppTestUi();
+        var ui = new TestApp();
         var pane = new DirectoryPane(ui.App, _index, directory ?? _root);
         pane.Clipboard = new FileClipboard();
         pane.Focus();
@@ -46,7 +46,7 @@ public sealed class DirectoryPaneTests : IDisposable
     {
         using var bare = new FileIndexService(Array.Empty<string>());
         bare.Start();
-        using var ui = new AppTestUi();
+        using var ui = new TestApp();
         var pane = new DirectoryPane(ui.App, bare, _root);
         pane.Focus();
         ui.Drain();
@@ -161,7 +161,7 @@ public sealed class DirectoryPaneTests : IDisposable
             using var fixture = new DisposableTuple(Open(Path.Combine(_root, "docs")));
             var (ui, pane) = fixture.Value;
 
-            Assert.True(ui.Combo(KeyCombo.WithCtrl(Key.Char('d'))));
+            Assert.True(ui.Raw(KeyCombo.WithCtrl(Key.Char('d'))));
             var spoken = ui.Spoken();
             // The pane's own drive is preselected.
             Assert.Contains(spoken, s => s.Contains("C:, Windows"));
@@ -200,10 +200,10 @@ public sealed class DirectoryPaneTests : IDisposable
         using var fixture = new DisposableTuple(Open());
         var (ui, pane) = fixture.Value;
 
-        Assert.True(ui.Combo(KeyCombo.WithCtrl(Key.Space)));
+        Assert.True(ui.Raw(KeyCombo.WithCtrl(Key.Space)));
         Assert.Contains("Marked", ui.Spoken());
         ui.Input(InputKind.MoveDown);
-        ui.Combo(KeyCombo.WithCtrl(Key.Space));
+        ui.Raw(KeyCombo.WithCtrl(Key.Space));
         ui.Drain();
 
         Assert.Equal(new[]
@@ -212,7 +212,7 @@ public sealed class DirectoryPaneTests : IDisposable
             Path.Combine(_root, "music"),
         }, pane.MarkedPaths());
 
-        ui.Combo(KeyCombo.CtrlShift(Key.Char('a')));
+        ui.Raw(KeyCombo.CtrlShift(Key.Char('a')));
         Assert.Contains("Marks cleared", ui.Spoken());
         Assert.Single(pane.MarkedPaths()); // falls back to the selection
     }
@@ -224,12 +224,12 @@ public sealed class DirectoryPaneTests : IDisposable
         var (ui, pane) = fixture.Value;
 
         pane.SelectedIndex = 0; // docs
-        ui.Combo(KeyCombo.WithCtrl(Key.Space));
+        ui.Raw(KeyCombo.WithCtrl(Key.Space));
         pane.SelectedIndex = 3; // zebra.txt
-        ui.Combo(KeyCombo.WithCtrl(Key.Space));
+        ui.Raw(KeyCombo.WithCtrl(Key.Space));
         ui.Drain();
 
-        Assert.True(ui.Combo(KeyCombo.CtrlShift(Key.Space)));
+        Assert.True(ui.Raw(KeyCombo.CtrlShift(Key.Space)));
         Assert.Contains("Marked 4", ui.Spoken());
         Assert.All(pane.Items, e => Assert.True(e.Marked));
     }
@@ -241,10 +241,10 @@ public sealed class DirectoryPaneTests : IDisposable
         var (ui, pane) = fixture.Value;
 
         pane.SelectedIndex = 0; // a single mark is not enough
-        ui.Combo(KeyCombo.WithCtrl(Key.Space));
+        ui.Raw(KeyCombo.WithCtrl(Key.Space));
         ui.Drain();
 
-        Assert.True(ui.Combo(KeyCombo.CtrlShift(Key.Space)));
+        Assert.True(ui.Raw(KeyCombo.CtrlShift(Key.Space)));
         Assert.Contains("Mark range needs 2 marks", ui.Spoken());
         Assert.Equal(1, pane.Items.Count(e => e.Marked));
     }
@@ -257,12 +257,12 @@ public sealed class DirectoryPaneTests : IDisposable
         pane.SelectedIndex = 3; // zebra.txt
         ui.Drain();
 
-        ui.Combo(KeyCombo.WithCtrl(Key.Char('c')));
+        ui.Raw(KeyCombo.WithCtrl(Key.Char('c')));
         Assert.Contains(ui.Spoken(), s => s.Contains("Copied zebra.txt"));
         pane.SelectedIndex = 0;
         ui.Input(InputKind.Activate); // into docs
         ui.Drain();
-        ui.Combo(KeyCombo.WithCtrl(Key.Char('v')));
+        ui.Raw(KeyCombo.WithCtrl(Key.Char('v')));
 
         Assert.Contains(ui.Spoken(), s => s.Contains("Pasted 1"));
         Assert.True(File.Exists(Path.Combine(_root, "docs", "zebra.txt")));
@@ -281,11 +281,11 @@ public sealed class DirectoryPaneTests : IDisposable
         pane.SelectedIndex = 3; // zebra.txt
         ui.Drain();
 
-        ui.Combo(KeyCombo.WithCtrl(Key.Char('x')));
+        ui.Raw(KeyCombo.WithCtrl(Key.Char('x')));
         pane.SelectedIndex = 0;
         ui.Input(InputKind.Activate);
         ui.Drain();
-        ui.Combo(KeyCombo.WithCtrl(Key.Char('v')));
+        ui.Raw(KeyCombo.WithCtrl(Key.Char('v')));
 
         Assert.Contains(ui.Spoken(), s => s.Contains("Moved 1"));
         Assert.True(File.Exists(Path.Combine(_root, "docs", "zebra.txt")));
@@ -300,10 +300,10 @@ public sealed class DirectoryPaneTests : IDisposable
         var (ui, pane) = fixture.Value;
         pane.SelectedIndex = 2; // apple.txt
         ui.Drain();
-        ui.Combo(KeyCombo.WithCtrl(Key.Char('c')));
+        ui.Raw(KeyCombo.WithCtrl(Key.Char('c')));
         ui.Drain();
 
-        ui.Combo(KeyCombo.WithCtrl(Key.Char('v'))); // same folder: name taken
+        ui.Raw(KeyCombo.WithCtrl(Key.Char('v'))); // same folder: name taken
         Assert.Contains(ui.Spoken(), s => s.Contains("already here"));
     }
 
@@ -323,7 +323,7 @@ public sealed class DirectoryPaneTests : IDisposable
         pane.SelectedIndex = 2; // apple.txt
         ui.Drain();
 
-        ui.Combo(KeyCombo.Plain(Key.Delete));
+        ui.Raw(KeyCombo.Plain(Key.Delete));
         Assert.Contains(ui.Spoken(), s => s.Contains("Delete apple.txt?") && s.Contains("No"));
 
         // Enter on the focused No cancels.
@@ -333,7 +333,7 @@ public sealed class DirectoryPaneTests : IDisposable
         Assert.True(File.Exists(Path.Combine(_root, "apple.txt")));
 
         // Again, and this time pick Yes.
-        ui.Combo(KeyCombo.Plain(Key.Delete));
+        ui.Raw(KeyCombo.Plain(Key.Delete));
         ui.Drain();
         ui.Input(InputKind.NavigateNext); // No -> Yes
         ui.Input(InputKind.Activate);
@@ -352,7 +352,7 @@ public sealed class DirectoryPaneTests : IDisposable
         pane.SelectedIndex = 3; // zebra.txt
         ui.Drain();
 
-        ui.Combo(KeyCombo.Plain(Key.F(2)));
+        ui.Raw(KeyCombo.Plain(Key.F(2)));
         ui.Drain();
         // The old name is selected; typing replaces it.
         foreach (var c in "stripes.txt")
@@ -374,7 +374,7 @@ public sealed class DirectoryPaneTests : IDisposable
         pane.SelectedIndex = 3; // zebra.txt
         ui.Drain();
 
-        ui.Combo(KeyCombo.Plain(Key.F(2)));
+        ui.Raw(KeyCombo.Plain(Key.F(2)));
         ui.Drain();
         foreach (var c in "apple.txt")
             ui.Type(c);
@@ -390,7 +390,7 @@ public sealed class DirectoryPaneTests : IDisposable
         using var fixture = new DisposableTuple(Open());
         var (ui, pane) = fixture.Value;
 
-        ui.Combo(KeyCombo.CtrlShift(Key.Char('n')));
+        ui.Raw(KeyCombo.CtrlShift(Key.Char('n')));
         ui.Drain();
         foreach (var c in "fresh")
             ui.Type(c);
@@ -407,13 +407,13 @@ public sealed class DirectoryPaneTests : IDisposable
         using var fixture = new DisposableTuple(Open());
         var (ui, pane) = fixture.Value;
 
-        ui.Combo(KeyCombo.CtrlShift(Key.Char('3')));
+        ui.Raw(KeyCombo.CtrlShift(Key.Char('3')));
         Assert.Contains(ui.Spoken(), s => s.Contains("Sorted by size"));
         // zebra.txt (1 byte) before apple.txt (2 bytes); folders stay first.
         Assert.Equal(new[] { "docs", "music", "zebra.txt", "apple.txt" },
             pane.Items.Select(e => e.Name));
 
-        ui.Combo(KeyCombo.CtrlShift(Key.Char('3')));
+        ui.Raw(KeyCombo.CtrlShift(Key.Char('3')));
         Assert.Contains(ui.Spoken(), s => s.Contains("descending"));
         Assert.Equal(new[] { "docs", "music", "apple.txt", "zebra.txt" },
             pane.Items.Select(e => e.Name));
@@ -434,9 +434,9 @@ public sealed class DirectoryPaneTests : IDisposable
     /// <summary>Wraps the (ui, pane) tuple so using disposes the app.</summary>
     private sealed class DisposableTuple : IDisposable
     {
-        public (AppTestUi ui, DirectoryPane pane) Value { get; }
+        public (TestApp ui, DirectoryPane pane) Value { get; }
 
-        public DisposableTuple((AppTestUi, DirectoryPane) value) => Value = value;
+        public DisposableTuple((TestApp, DirectoryPane) value) => Value = value;
 
         public void Dispose() => Value.ui.Dispose();
     }

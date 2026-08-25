@@ -10,12 +10,6 @@ namespace Lightspeed.Tests;
 /// it throws.</summary>
 public sealed class ProgramTickTests
 {
-    private static ProgramDefinition Dummy(string name) => new()
-    {
-        Name = name,
-        Build = context => _ = new ListBox(context.App, name + " list", Array.Empty<string>()),
-    };
-
     private static ProgramDefinition Ticking(string name, Action<Shell> tick) => new()
     {
         Name = name,
@@ -41,19 +35,18 @@ public sealed class ProgramTickTests
     {
         var calls = 0;
         using var ui = new ShellTestUi(
-            Dummy("Home"),
+            TestPrograms.Program("Home"),
             Ticking("Timer", _ =>
             {
                 calls++;
                 throw new InvalidOperationException("clock unreadable");
             }));
-        ui.Shell.Spawn("Home");
-        ui.Drain();
+        ui.Spawn("Home");
 
         ui.Tick();
-        Assert.Contains(
-            "Timer stopped its background work: clock unreadable", ui.Spoken());
+        ui.Expect("Timer stopped its background work: clock unreadable");
         ui.Tick();
+        ui.ExpectNoSpeech();
         ui.Tick();
         Assert.Equal(1, calls);
     }

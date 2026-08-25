@@ -15,6 +15,7 @@
 
   <ItemGroup>
     <Using Include="Lightspeed.Testing" />
+    <Using Include="Srui.Testing" />
   </ItemGroup>
 
   <!-- Every Lightspeed project by convention - Core, Files, the

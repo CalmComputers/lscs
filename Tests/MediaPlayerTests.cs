@@ -129,9 +129,9 @@ public sealed class MediaPlayerTests : IDisposable
         ui.Shell.Spawn(MediaPlayerProgram.ProgramName, argument: Path.Combine(_root, "tune.mp3"));
         ui.Drain();
 
-        Assert.True(ui.Combo(KeyCombo.WithCtrl(Key.Char('p'))));
+        Assert.True(ui.Raw(KeyCombo.WithCtrl(Key.Char('p'))));
         Assert.Contains("Paused", ui.Spoken());
-        ui.Combo(KeyCombo.WithCtrl(Key.Char('p')));
+        ui.Raw(KeyCombo.WithCtrl(Key.Char('p')));
         Assert.Contains("Playing tune.mp3", ui.Spoken());
     }
 
@@ -142,7 +142,7 @@ public sealed class MediaPlayerTests : IDisposable
         ui.Shell.Spawn(MediaPlayerProgram.ProgramName);
         ui.Drain();
 
-        ui.Combo(KeyCombo.WithCtrl(Key.Char('p')));
+        ui.Raw(KeyCombo.WithCtrl(Key.Char('p')));
         Assert.Contains("Playlist is empty", ui.Spoken());
     }
 
@@ -154,11 +154,11 @@ public sealed class MediaPlayerTests : IDisposable
         ui.Shell.Spawn(MediaPlayerProgram.ProgramName, argument: Path.Combine(_root, "tune.mp3"));
         ui.Drain();
 
-        ui.Combo(KeyCombo.CtrlShift(Key.Char('x')));
+        ui.Raw(KeyCombo.CtrlShift(Key.Char('x')));
         Assert.Contains("Stopped", ui.Spoken());
         Assert.Contains("stop", Audio!.Calls);
 
-        ui.Combo(KeyCombo.WithCtrl(Key.Char('p')));
+        ui.Raw(KeyCombo.WithCtrl(Key.Char('p')));
         Assert.Equal(2, Audio.Loaded.Count); // reloaded, not resumed
         Assert.Contains("Playing tune.mp3", ui.Spoken());
     }
@@ -172,11 +172,11 @@ public sealed class MediaPlayerTests : IDisposable
         ui.Shell.Spawn(MediaPlayerProgram.ProgramName, argument: _root);
         ui.Drain();
 
-        ui.Combo(KeyCombo.CtrlShift(Key.Left));
+        ui.Raw(KeyCombo.CtrlShift(Key.Left));
         Assert.Contains("first track", ui.Spoken());
-        ui.Combo(KeyCombo.CtrlShift(Key.Right));
+        ui.Raw(KeyCombo.CtrlShift(Key.Right));
         Assert.Contains("Playing b.mp3", ui.Spoken());
-        ui.Combo(KeyCombo.CtrlShift(Key.Right));
+        ui.Raw(KeyCombo.CtrlShift(Key.Right));
         Assert.Contains("last track", ui.Spoken());
     }
 
@@ -188,11 +188,11 @@ public sealed class MediaPlayerTests : IDisposable
         ui.Shell.Spawn(MediaPlayerProgram.ProgramName, argument: Path.Combine(_root, "tune.mp3"));
         ui.Drain();
 
-        ui.Combo(KeyCombo.CtrlShift(Key.Up));
+        ui.Raw(KeyCombo.CtrlShift(Key.Up));
         Assert.Contains("60%", ui.Spoken());
         Assert.Equal(60, Audio!.VolumePercent);
         for (var i = 0; i < 6; i++)
-            ui.Combo(KeyCombo.CtrlShift(Key.Up));
+            ui.Raw(KeyCombo.CtrlShift(Key.Up));
         Assert.Contains("100%", ui.Spoken());
         Assert.Equal(100, Audio.VolumePercent);
     }
@@ -276,9 +276,9 @@ public sealed class MediaPlayerTests : IDisposable
 
         // Step up to "beginning or end" (index 6), then seek forward.
         for (var i = 0; i < 6; i++)
-            ui.Combo(KeyCombo.WithCtrl(Key.Up));
+            ui.Raw(KeyCombo.WithCtrl(Key.Up));
         ui.Drain();
-        ui.Combo(KeyCombo.WithCtrl(Key.Right));
+        ui.Raw(KeyCombo.WithCtrl(Key.Right));
         ui.Drain();
 
         Audio!.AtEnd = true;
@@ -297,7 +297,7 @@ public sealed class MediaPlayerTests : IDisposable
         ui.Shell.Spawn(MediaPlayerProgram.ProgramName, argument: _root);
         ui.Drain();
 
-        ui.Combo(KeyCombo.WithCtrl(Key.Right)); // +10 s
+        ui.Raw(KeyCombo.WithCtrl(Key.Right)); // +10 s
         Assert.Contains("10 seconds of 2 minutes 0 seconds", ui.Spoken());
         Assert.Equal(10_000UL, Audio!.PositionMs);
     }
@@ -312,10 +312,10 @@ public sealed class MediaPlayerTests : IDisposable
         ui.Drain();
 
         // Step to 1 minute, seek forward: 60 s lands 45 s into b.
-        ui.Combo(KeyCombo.WithCtrl(Key.Up));
-        ui.Combo(KeyCombo.WithCtrl(Key.Up));
+        ui.Raw(KeyCombo.WithCtrl(Key.Up));
+        ui.Raw(KeyCombo.WithCtrl(Key.Up));
         ui.Drain();
-        ui.Combo(KeyCombo.WithCtrl(Key.Right));
+        ui.Raw(KeyCombo.WithCtrl(Key.Right));
 
         Assert.Equal(2, Audio!.Loaded.Count);
         Assert.EndsWith("b.mp3", Audio.Loaded[1]);
@@ -339,7 +339,7 @@ public sealed class MediaPlayerTests : IDisposable
         Player.LoadSavedPlaylist("Book");
         ui.Drain();
 
-        ui.Combo(KeyCombo.CtrlShift(Key.Right)); // next chapter
+        ui.Raw(KeyCombo.CtrlShift(Key.Right)); // next chapter
         Assert.Contains("Playing Chapter Two", ui.Spoken());
         // One load only: the chapter transition was an in-place seek
         // to the chapter's absolute offset.
@@ -357,7 +357,7 @@ public sealed class MediaPlayerTests : IDisposable
 
         Audio!.AtEnd = true; // backend position now unreliable
         Audio.PositionMs = 0;
-        ui.Combo(KeyCombo.WithCtrl(Key.Left)); // -10 s from the END
+        ui.Raw(KeyCombo.WithCtrl(Key.Left)); // -10 s from the END
 
         // 60 s (entry duration) - 10 s = 50 s, and a reload (the
         // consumed channel cannot seek in place), and playback resumed.
@@ -374,11 +374,11 @@ public sealed class MediaPlayerTests : IDisposable
         ui.Shell.Spawn(MediaPlayerProgram.ProgramName, argument: _root);
         ui.Drain();
 
-        ui.Combo(KeyCombo.WithCtrl(Key.Up));
+        ui.Raw(KeyCombo.WithCtrl(Key.Up));
         Assert.Contains("30 seconds", ui.Spoken());
-        ui.Combo(KeyCombo.WithCtrl(Key.Down));
+        ui.Raw(KeyCombo.WithCtrl(Key.Down));
         Assert.Contains("10 seconds", ui.Spoken());
-        ui.Combo(KeyCombo.WithCtrl(Key.Down)); // clamped at the bottom
+        ui.Raw(KeyCombo.WithCtrl(Key.Down)); // clamped at the bottom
         Assert.Contains("10 seconds", ui.Spoken());
     }
 
@@ -557,16 +557,16 @@ Assert.Contains(spokenOnAdd, s => s.Contains("Type"));
         ui.Input(InputKind.MoveToDocStart); // select the first effect
         ui.Drain();
 
-        ui.Combo(KeyCombo.WithShift(Key.Down));
+        ui.Raw(KeyCombo.WithShift(Key.Down));
         Assert.Contains(ui.Spoken(), s => s.Contains("Moved to 2 of 2"));
         Assert.Equal(FxKind.Lowpass, Player.FxChain[0].Kind);
         Assert.Equal(FxKind.Band, Player.FxChain[1].Kind);
 
         // The selection rode along; the boundary refuses politely.
-        ui.Combo(KeyCombo.WithShift(Key.Down));
+        ui.Raw(KeyCombo.WithShift(Key.Down));
         Assert.Contains(ui.Spoken(), s => s.Contains("Already last"));
 
-        ui.Combo(KeyCombo.WithShift(Key.Up));
+        ui.Raw(KeyCombo.WithShift(Key.Up));
         Assert.Contains(ui.Spoken(), s => s.Contains("Moved to 1 of 2"));
         Assert.Equal(FxKind.Band, Player.FxChain[0].Kind);
     }
@@ -579,21 +579,21 @@ Assert.Contains(spokenOnAdd, s => s.Contains("Type"));
         ui.Shell.Spawn(MediaPlayerProgram.ProgramName, argument: _root);
         ui.Drain();
 
-        Assert.True(ui.Combo(KeyCombo.WithAlt(Key.Char('v'))));
+        Assert.True(ui.Raw(KeyCombo.WithAlt(Key.Char('v'))));
         Assert.Contains(ui.Spoken(), s => s.Contains("Volume"));
 
-        Assert.True(ui.Combo(KeyCombo.WithAlt(Key.Char('p'))));
+        Assert.True(ui.Raw(KeyCombo.WithAlt(Key.Char('p'))));
         Assert.Contains(ui.Spoken(), s => s.Contains("Pause"));
 
         // The list jumps: seek step (still resting-named - no tick has
         // relabeled it with the position), playlist, and effects.
-        Assert.True(ui.Combo(KeyCombo.WithAlt(Key.Char('t'))));
+        Assert.True(ui.Raw(KeyCombo.WithAlt(Key.Char('t'))));
         Assert.Contains(ui.Spoken(), s => s.Contains("Seek Step"));
 
-        Assert.True(ui.Combo(KeyCombo.WithAlt(Key.Char('l'))));
+        Assert.True(ui.Raw(KeyCombo.WithAlt(Key.Char('l'))));
         Assert.Contains(ui.Spoken(), s => s.Contains("Playlist"));
 
-        Assert.True(ui.Combo(KeyCombo.WithAlt(Key.Char('f'))));
+        Assert.True(ui.Raw(KeyCombo.WithAlt(Key.Char('f'))));
         Assert.Contains(ui.Spoken(), s => s.Contains("Effects"));
     }
 
@@ -608,15 +608,15 @@ Assert.Contains(spokenOnAdd, s => s.Contains("Type"));
         ui.Host.HandleInput(InputEvent.TypeChar(' ')); // add Band, open editor
         ui.Drain();
 
-        Assert.True(ui.Combo(KeyCombo.WithAlt(Key.Char('f'))));
+        Assert.True(ui.Raw(KeyCombo.WithAlt(Key.Char('f'))));
         Assert.Contains(ui.Spoken(), s => s.Contains("Frequency"));
-        Assert.True(ui.Combo(KeyCombo.WithAlt(Key.Char('g'))));
+        Assert.True(ui.Raw(KeyCombo.WithAlt(Key.Char('g'))));
         Assert.Contains(ui.Spoken(), s => s.Contains("Gain"));
-        Assert.True(ui.Combo(KeyCombo.WithAlt(Key.Char('q'))));
+        Assert.True(ui.Raw(KeyCombo.WithAlt(Key.Char('q'))));
         Assert.Contains(ui.Spoken(), s => s.Contains("Q"));
 
         // A Band shows no wet field; its shortcut is inert.
-        ui.Combo(KeyCombo.WithAlt(Key.Char('w')));
+        ui.Raw(KeyCombo.WithAlt(Key.Char('w')));
         Assert.DoesNotContain(ui.Spoken(), s => s.Contains("Wet"));
     }
 
@@ -821,7 +821,7 @@ Assert.Contains(ui.Spoken(), s => s.Contains(Path.GetFileName(_root)));
         ui.Drain();
         Player.Settings.LastFolder = _root;
 
-        Assert.True(ui.Combo(KeyCombo.WithCtrl(Key.Char('o'))));
+        Assert.True(ui.Raw(KeyCombo.WithCtrl(Key.Char('o'))));
         ui.Drain();
         // The dialog opened in the remembered root, whose only entry
         // is the albums folder: Enter browses in, Enter picks song.mp3.

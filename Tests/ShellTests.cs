@@ -190,7 +190,7 @@ public sealed class ShellTests
         var editor = ui.Shell.Spawn("Editor")!;
         ui.Drain();
 
-        Assert.True(ui.Combo(KeyCombo.WithCtrl(Key.Char('w'))));
+        Assert.True(ui.Raw(KeyCombo.WithCtrl(Key.Char('w'))));
         ui.Tick();
 
         Assert.True(editor.IsClosed);
@@ -210,7 +210,7 @@ public sealed class ShellTests
         var hosted = ui.Shell.Spawn("Home")!;
         ui.Drain();
 
-        Assert.True(ui.Combo(KeyCombo.WithCtrl(Key.Char('w'))));
+        Assert.True(ui.Raw(KeyCombo.WithCtrl(Key.Char('w'))));
         ui.Tick();
 
         Assert.False(hosted.IsClosed);
@@ -226,7 +226,7 @@ public sealed class ShellTests
         ui.Shell.Spawn("Editor");
         ui.Drain();
 
-        Assert.True(ui.Combo(KeyCombo.CtrlShift(Key.Char('h'))));
+        Assert.True(ui.Raw(KeyCombo.CtrlShift(Key.Char('h'))));
 
         Assert.True(home.IsActive);
         Assert.Single(ui.Shell.InstancesOf("Home"));
@@ -245,14 +245,14 @@ public sealed class ShellTests
 
         // Player is active; the cycle runs Editor, then back to
         // Player, never landing on Home.
-        Assert.True(ui.Combo(KeyCombo.WithCtrl(Key.Tab)));
+        Assert.True(ui.Raw(KeyCombo.WithCtrl(Key.Tab)));
         Assert.True(editor.IsActive);
-        Assert.True(ui.Combo(KeyCombo.WithCtrl(Key.Tab)));
+        Assert.True(ui.Raw(KeyCombo.WithCtrl(Key.Tab)));
         Assert.True(player.IsActive);
 
         // From Home itself, the cycle leaves for the programs.
-        Assert.True(ui.Combo(KeyCombo.CtrlShift(Key.Char('h'))));
-        Assert.True(ui.Combo(KeyCombo.WithCtrl(Key.Tab)));
+        Assert.True(ui.Raw(KeyCombo.CtrlShift(Key.Char('h'))));
+        Assert.True(ui.Raw(KeyCombo.WithCtrl(Key.Tab)));
         Assert.True(editor.IsActive);
     }
 
@@ -266,8 +266,8 @@ public sealed class ShellTests
 
         // Consumed, but with no program open there is nowhere to go:
         // nothing is spoken and Home stays active.
-        Assert.True(ui.Combo(KeyCombo.WithCtrl(Key.Tab)));
-        Assert.True(ui.Combo(KeyCombo.CtrlShift(Key.Tab)));
+        Assert.True(ui.Raw(KeyCombo.WithCtrl(Key.Tab)));
+        Assert.True(ui.Raw(KeyCombo.CtrlShift(Key.Tab)));
         Assert.Empty(ui.Spoken());
         Assert.True(home.IsActive);
     }

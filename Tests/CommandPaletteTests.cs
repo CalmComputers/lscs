@@ -94,7 +94,7 @@ public sealed class CommandPaletteTests
         ui.Shell.Spawn("Prog");
         ui.Drain();
 
-        Assert.True(ui.Combo(KeyCombo.CtrlShift(Key.Char('p'))));
+        Assert.True(ui.Raw(KeyCombo.CtrlShift(Key.Char('p'))));
         var spoken = ui.Spoken();
         // No title label: the opening announcement is the All list.
         Assert.Contains(spoken, s => s.Contains("All"));
@@ -116,7 +116,7 @@ public sealed class CommandPaletteTests
         ui.Shell.Spawn("Prog");
         ui.Drain();
 
-        ui.Combo(KeyCombo.CtrlShift(Key.Char('p')));
+        ui.Raw(KeyCombo.CtrlShift(Key.Char('p')));
         // Focus opens on the All list.
         ui.Drain();
         ui.Input(InputKind.SpeakFocus);
@@ -142,20 +142,20 @@ public sealed class CommandPaletteTests
         ui.Shell.Spawn("Prog");
         ui.Drain();
 
-        ui.Combo(KeyCombo.CtrlShift(Key.Char('p')));
+        ui.Raw(KeyCombo.CtrlShift(Key.Char('p')));
         ui.Drain();
 
         // First free letter of each list name: All a, Edit e,
         // Playback p.
-        Assert.True(ui.Combo(KeyCombo.WithAlt(Key.Char('p'))));
+        Assert.True(ui.Raw(KeyCombo.WithAlt(Key.Char('p'))));
         var playback = ui.Spoken();
         Assert.Contains(playback, s => s.Contains("Playback"));
         Assert.Contains(playback, s => s.Contains("Transport"));
 
-        Assert.True(ui.Combo(KeyCombo.WithAlt(Key.Char('e'))));
+        Assert.True(ui.Raw(KeyCombo.WithAlt(Key.Char('e'))));
         Assert.Contains(ui.Spoken(), s => s.Contains("Edit"));
 
-        Assert.True(ui.Combo(KeyCombo.WithAlt(Key.Char('a'))));
+        Assert.True(ui.Raw(KeyCombo.WithAlt(Key.Char('a'))));
         Assert.Contains(ui.Spoken(), s => s.Contains("All"));
 
         // The jump landed somewhere activation works from.
@@ -172,7 +172,7 @@ public sealed class CommandPaletteTests
         ui.Shell.Spawn("Prog");
         ui.Drain();
 
-        ui.Combo(KeyCombo.CtrlShift(Key.Char('p')));
+        ui.Raw(KeyCombo.CtrlShift(Key.Char('p')));
         ui.Drain();
         ui.Input(InputKind.NavigateNext); // All -> Edit
         ui.Input(InputKind.NavigateNext); // Edit -> Playback
@@ -204,7 +204,7 @@ public sealed class CommandPaletteTests
 
         hosted.App.ShowMessage("Busy now");
         ui.Drain();
-        ui.Combo(KeyCombo.CtrlShift(Key.Char('p')));
+        ui.Raw(KeyCombo.CtrlShift(Key.Char('p')));
         ui.Drain();
 
         // Only the app command is visible: "1 of 1".
@@ -222,11 +222,11 @@ public sealed class CommandPaletteTests
         ui.Shell.Spawn("Prog");
         ui.Drain();
 
-        Assert.True(ui.Combo(KeyCombo.WithCtrl(Key.Char('j'))));
+        Assert.True(ui.Raw(KeyCombo.WithCtrl(Key.Char('j'))));
         Assert.Equal(1, counters.AppRuns);
 
         // Widget bindings still belong to the widget, not the shell.
-        Assert.True(ui.Combo(KeyCombo.WithCtrl(Key.Char('d'))));
+        Assert.True(ui.Raw(KeyCombo.WithCtrl(Key.Char('d'))));
         Assert.Equal(1, counters.WidgetRuns);
     }
 
@@ -240,7 +240,7 @@ public sealed class CommandPaletteTests
         var active = ui.Shell.Spawn("Prog")!;
         ui.Drain();
 
-        Assert.True(ui.Combo(KeyCombo.CtrlShift(Key.Char('9'))));
+        Assert.True(ui.Raw(KeyCombo.CtrlShift(Key.Char('9'))));
         Assert.Equal(1, playerCounters.AppRuns);
         // The user stayed where they were, and heard the answer.
         Assert.True(active.IsActive);
@@ -257,7 +257,7 @@ public sealed class CommandPaletteTests
         var active = ui.Shell.Spawn("Prog")!;
         ui.Drain();
 
-        ui.Combo(KeyCombo.CtrlShift(Key.Char('p')));
+        ui.Raw(KeyCombo.CtrlShift(Key.Char('p')));
         ui.Drain();
         // Walk down the All list: Do Thing, Transport, then the entry
         // from Player, suffixed with its source.
@@ -285,11 +285,11 @@ public sealed class CommandPaletteTests
         ui.Drain();
 
         // Bind Ping's combo onto Do Thing (first entry in the palette).
-        ui.Combo(KeyCombo.CtrlShift(Key.Char('p')));
+        ui.Raw(KeyCombo.CtrlShift(Key.Char('p')));
         ui.Drain();
-        ui.Combo(KeyCombo.WithCtrl(Key.Space));
+        ui.Raw(KeyCombo.WithCtrl(Key.Space));
         ui.Drain();
-        ui.Combo(KeyCombo.CtrlShift(Key.Char('9')));
+        ui.Raw(KeyCombo.CtrlShift(Key.Char('9')));
         Assert.Contains(ui.Spoken(), s => s.Contains(
             "is also bound to Ping from Player. Bind anyway?"));
         ui.Input(InputKind.Activate); // Yes
@@ -300,7 +300,7 @@ public sealed class CommandPaletteTests
         // Both keep the combo: the active app's own command wins here,
         // and Player still answers it from elsewhere once Do Thing is
         // out of reach.
-        ui.Combo(KeyCombo.CtrlShift(Key.Char('9')));
+        ui.Raw(KeyCombo.CtrlShift(Key.Char('9')));
         Assert.Equal(1, counters.WidgetRuns);
         Assert.Equal(0, playerCounters.AppRuns);
     }
@@ -313,7 +313,7 @@ public sealed class CommandPaletteTests
         ui.Shell.Spawn("Prog");
         ui.Drain();
 
-        ui.Combo(KeyCombo.CtrlShift(Key.Char('p')));
+        ui.Raw(KeyCombo.CtrlShift(Key.Char('p')));
         Assert.Contains(ui.Spoken(), s => s.Contains("Do Thing") && s.Contains("unavailable"));
 
         ui.Input(InputKind.Activate);
@@ -329,7 +329,7 @@ public sealed class CommandPaletteTests
         ui.Shell.Spawn("Prog");
         ui.Drain();
 
-        ui.Combo(KeyCombo.CtrlShift(Key.Char('p')));
+        ui.Raw(KeyCombo.CtrlShift(Key.Char('p')));
         ui.Drain();
         foreach (var c in "transp")
             ui.Host.HandleInput(InputEvent.TypeChar(c));
@@ -350,7 +350,7 @@ public sealed class CommandPaletteTests
         ui.Shell.Spawn("Bare");
         ui.Drain();
 
-        ui.Combo(KeyCombo.CtrlShift(Key.Char('p')));
+        ui.Raw(KeyCombo.CtrlShift(Key.Char('p')));
         Assert.Contains(ui.Spoken(), s => s.Contains("No commands here"));
     }
 }

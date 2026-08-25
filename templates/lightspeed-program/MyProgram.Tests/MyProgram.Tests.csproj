@@ -25,6 +25,7 @@
 
   <ItemGroup>
     <Using Include="Lightspeed.Testing" />
+    <Using Include="Srui.Testing" />
   </ItemGroup>
 
 </Project>

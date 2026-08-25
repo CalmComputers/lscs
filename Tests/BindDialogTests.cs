@@ -69,9 +69,9 @@ public sealed class BindDialogTests
     /// first entry selected.</summary>
     private static void OpenBind(ShellTestUi ui)
     {
-        ui.Combo(KeyCombo.CtrlShift(Key.Char('p')));
+        ui.Raw(KeyCombo.CtrlShift(Key.Char('p')));
         ui.Drain();
-        ui.Combo(KeyCombo.WithCtrl(Key.Space));
+        ui.Raw(KeyCombo.WithCtrl(Key.Space));
         ui.Drain(); // the posted bind request opens the dialog
     }
 
@@ -84,15 +84,15 @@ public sealed class BindDialogTests
         ui.Drain();
 
         OpenBind(ui);
-        ui.Combo(KeyCombo.WithCtrl(Key.Char('g')));
+        ui.Raw(KeyCombo.WithCtrl(Key.Char('g')));
         Assert.Contains(ui.Spoken(), s => s.Contains("Bound Do Thing to control g"));
         ui.Input(InputKind.Dismiss); // leave the palette
         ui.Drain();
 
         // Multibind: the new combo fires and the default still does.
-        Assert.True(ui.Combo(KeyCombo.WithCtrl(Key.Char('g'))));
+        Assert.True(ui.Raw(KeyCombo.WithCtrl(Key.Char('g'))));
         Assert.Equal(1, counters.Thing);
-        ui.Combo(KeyCombo.WithCtrl(Key.Char('d')));
+        ui.Raw(KeyCombo.WithCtrl(Key.Char('d')));
         Assert.Equal(2, counters.Thing);
 
         // And the whole list stuck in the settings document.
@@ -113,15 +113,15 @@ public sealed class BindDialogTests
             new[] { KeyCombo.WithCtrl(Key.Char('d')), KeyCombo.Plain(Key.F(6)) });
 
         OpenBind(ui);
-        ui.Combo(KeyCombo.WithCtrl(Key.Char('d')));
+        ui.Raw(KeyCombo.WithCtrl(Key.Char('d')));
         Assert.Contains(ui.Spoken(), s => s.Contains("control d unbound from Do Thing"));
         ui.Input(InputKind.Dismiss);
         ui.Drain();
 
         // The toggled combo is gone; the other survives.
-        ui.Combo(KeyCombo.WithCtrl(Key.Char('d')));
+        ui.Raw(KeyCombo.WithCtrl(Key.Char('d')));
         Assert.Equal(0, counters.Thing);
-        ui.Combo(KeyCombo.Plain(Key.F(6)));
+        ui.Raw(KeyCombo.Plain(Key.F(6)));
         Assert.Equal(1, counters.Thing);
     }
 
@@ -134,12 +134,12 @@ public sealed class BindDialogTests
         ui.Drain();
 
         OpenBind(ui);
-        ui.Combo(KeyCombo.CtrlShift(Key.Char('p')));
+        ui.Raw(KeyCombo.CtrlShift(Key.Char('p')));
         var spoken = ui.Spoken();
         Assert.Contains(spoken, s => s.Contains("reserved for the command palette"));
 
         // Still in the dialog: another capture works.
-        ui.Combo(KeyCombo.WithCtrl(Key.Char('g')));
+        ui.Raw(KeyCombo.WithCtrl(Key.Char('g')));
         Assert.Contains(ui.Spoken(), s => s.Contains("Bound Do Thing to control g"));
     }
 
@@ -152,7 +152,7 @@ public sealed class BindDialogTests
         ui.Drain();
 
         OpenBind(ui);
-        ui.Combo(KeyCombo.WithCtrl(Key.Char('j'))); // Other Thing's combo
+        ui.Raw(KeyCombo.WithCtrl(Key.Char('j'))); // Other Thing's combo
         Assert.Contains(ui.Spoken(),
             s => s.Contains("control j is bound to Other Thing. Move it to Do Thing?"));
 
@@ -161,7 +161,7 @@ public sealed class BindDialogTests
         ui.Input(InputKind.Dismiss);
         ui.Drain();
 
-        ui.Combo(KeyCombo.WithCtrl(Key.Char('j')));
+        ui.Raw(KeyCombo.WithCtrl(Key.Char('j')));
         Assert.Equal(1, counters.Thing);
         Assert.Equal(0, counters.Other); // its combo moved away
     }
@@ -175,7 +175,7 @@ public sealed class BindDialogTests
         ui.Drain();
 
         OpenBind(ui);
-        ui.Combo(KeyCombo.WithCtrl(Key.Char('j')));
+        ui.Raw(KeyCombo.WithCtrl(Key.Char('j')));
         ui.Drain();
         ui.Input(InputKind.NavigateNext); // Yes -> No
         ui.Input(InputKind.Activate);
@@ -185,7 +185,7 @@ public sealed class BindDialogTests
         ui.Input(InputKind.Dismiss);
         ui.Input(InputKind.Dismiss);
         ui.Drain();
-        ui.Combo(KeyCombo.WithCtrl(Key.Char('j')));
+        ui.Raw(KeyCombo.WithCtrl(Key.Char('j')));
         Assert.Equal(1, counters.Other);
         Assert.Equal(0, counters.Thing);
     }
@@ -207,8 +207,8 @@ public sealed class BindDialogTests
         ui.Input(InputKind.Dismiss);
         ui.Drain();
 
-        ui.Combo(KeyCombo.WithCtrl(Key.Char('d')));
-        ui.Combo(KeyCombo.Plain(Key.F(6)));
+        ui.Raw(KeyCombo.WithCtrl(Key.Char('d')));
+        ui.Raw(KeyCombo.Plain(Key.F(6)));
         Assert.Equal(0, counters.Thing);
     }
 
@@ -229,7 +229,7 @@ public sealed class BindDialogTests
         ui.Input(InputKind.Dismiss);
         ui.Drain();
 
-        ui.Combo(KeyCombo.WithCtrl(Key.Char('d')));
+        ui.Raw(KeyCombo.WithCtrl(Key.Char('d')));
         Assert.Equal(1, counters.Thing);
     }
 
@@ -245,15 +245,15 @@ public sealed class BindDialogTests
         ui.Shell.Bindings.SetOverride(DoThing, new[] { KeyCombo.WithCtrl(Key.Char('g')) });
 
         // Fires in the active (second) instance…
-        ui.Combo(KeyCombo.WithCtrl(Key.Char('g')));
+        ui.Raw(KeyCombo.WithCtrl(Key.Char('g')));
         Assert.Equal(1, counters.Thing);
         // …and in the first once it is active again.
         ui.Host.Activate(first);
         ui.Drain();
-        ui.Combo(KeyCombo.WithCtrl(Key.Char('g')));
+        ui.Raw(KeyCombo.WithCtrl(Key.Char('g')));
         Assert.Equal(2, counters.Thing);
         // The override replaced the list: the default is gone.
-        ui.Combo(KeyCombo.WithCtrl(Key.Char('d')));
+        ui.Raw(KeyCombo.WithCtrl(Key.Char('d')));
         Assert.Equal(2, counters.Thing);
         _ = second;
     }

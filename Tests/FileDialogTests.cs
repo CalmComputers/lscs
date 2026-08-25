@@ -9,7 +9,7 @@ public sealed class FileDialogTests : IDisposable
 {
     private readonly string _root;
     private readonly FileIndexService _index;
-    private readonly AppTestUi _ui = new();
+    private readonly TestApp _ui = new();
     private readonly FileDialogs _dialogs;
 
     public FileDialogTests()

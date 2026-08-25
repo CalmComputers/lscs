@@ -390,13 +390,13 @@ public sealed class HomeProgramTests
         ui.Shell.Spawn("Home");
         ui.Drain();
 
-        Assert.True(ui.Combo(KeyCombo.WithAlt(Key.Char('p'))));
+        Assert.True(ui.Raw(KeyCombo.WithAlt(Key.Char('p'))));
         Assert.Contains(ui.Spoken(), s => s.Contains("Programs"));
 
-        Assert.True(ui.Combo(KeyCombo.WithAlt(Key.Char('t'))));
+        Assert.True(ui.Raw(KeyCombo.WithAlt(Key.Char('t'))));
         Assert.Contains(ui.Spoken(), s => s.Contains("Tasks"));
 
-        Assert.True(ui.Combo(KeyCombo.WithAlt(Key.Char('s'))));
+        Assert.True(ui.Raw(KeyCombo.WithAlt(Key.Char('s'))));
         Assert.Contains(ui.Spoken(), s => s.Contains("Search"));
     }
 

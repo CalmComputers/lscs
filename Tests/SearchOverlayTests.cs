@@ -9,7 +9,7 @@ public sealed class SearchOverlayTests : IDisposable
 {
     private readonly string _root;
     private readonly FileIndexService _index;
-    private readonly AppTestUi _ui = new();
+    private readonly TestApp _ui = new();
     private readonly DirectoryPane _pane;
 
     public SearchOverlayTests()
@@ -53,7 +53,7 @@ public sealed class SearchOverlayTests : IDisposable
     [Fact]
     public void FindIsScopedToTheSubtree()
     {
-        _ui.Combo(KeyCombo.WithCtrl(Key.Char('f')));
+        _ui.Raw(KeyCombo.WithCtrl(Key.Char('f')));
 Assert.Contains(_ui.Spoken(), s => s.Contains("list"));
 
         foreach (var c in "target")
@@ -67,7 +67,7 @@ Assert.Contains(_ui.Spoken(), s => s.Contains("list"));
     [Fact]
     public void PickingARevealFocusesItInThePane()
     {
-        _ui.Combo(KeyCombo.WithCtrl(Key.Char('f')));
+        _ui.Raw(KeyCombo.WithCtrl(Key.Char('f')));
         _ui.Drain();
         foreach (var c in "target")
             _ui.Type(c);
@@ -89,12 +89,12 @@ Assert.Contains(_ui.Spoken(), s => s.Contains("list"));
         // shallow fill, and find must build its own coverage.
         using var bare = new FileIndexService(Array.Empty<string>());
         bare.Start();
-        using var ui = new AppTestUi();
+        using var ui = new TestApp();
         var pane = new DirectoryPane(ui.App, bare, Path.Combine(_root, "inside"));
         pane.Focus();
         ui.Drain();
 
-        ui.Combo(KeyCombo.WithCtrl(Key.Char('f')));
+        ui.Raw(KeyCombo.WithCtrl(Key.Char('f')));
         var opening = ui.Spoken();
 Assert.Contains(opening, s => s.Contains("list"));
         Assert.Contains(opening, s => s.Contains("Indexing inside"));
@@ -117,7 +117,7 @@ Assert.Contains(opening, s => s.Contains("list"));
     [Fact]
     public void EscapeLeavesThePaneWhereItWas()
     {
-        _ui.Combo(KeyCombo.WithCtrl(Key.Char('f')));
+        _ui.Raw(KeyCombo.WithCtrl(Key.Char('f')));
         _ui.Drain();
 
         _ui.Input(InputKind.Dismiss);

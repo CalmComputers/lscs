@@ -59,7 +59,7 @@ public sealed class EditorProgramTests : IDisposable
         using var ui = Ui();
         SpawnWith(ui, "notes.txt");
 
-        ui.Combo(KeyCombo.CtrlShift(Key.Char('p')));
+        ui.Raw(KeyCombo.CtrlShift(Key.Char('p')));
         ui.Drain();
         // Typing the exact name selects "Find" itself - the shorter
         // line outranks "Find Next" on the tied fuzzy score.
@@ -84,7 +84,7 @@ Assert.Contains(spoken, s => s.Contains("edit"));
             new EditorSettings { LastFolder = _root }, EditorJsonContext.Default.EditorSettings);
         SpawnWith(ui);
 
-        Assert.True(ui.Combo(KeyCombo.WithCtrl(Key.Char('o'))));
+        Assert.True(ui.Raw(KeyCombo.WithCtrl(Key.Char('o'))));
         ui.Drain();
         // notes.txt is the sandbox's only entry; Enter picks it.
         ui.Input(InputKind.Activate);
@@ -107,7 +107,7 @@ Assert.Contains(spoken, s => s.Contains("edit"));
         ui.Drain(); // Changed delivers at drain; the star follows it
         Assert.Equal("*notes.txt, Editor", hosted.Name);
 
-        Assert.True(ui.Combo(KeyCombo.WithCtrl(Key.Char('s'))));
+        Assert.True(ui.Raw(KeyCombo.WithCtrl(Key.Char('s'))));
         Assert.Contains(ui.Spoken(), s => s.Contains("Saved notes.txt"));
         Assert.Equal("notes.txt, Editor", hosted.Name);
         Assert.StartsWith("x", File.ReadAllText(Path.Combine(_root, "notes.txt")));
@@ -125,7 +125,7 @@ Assert.Contains(spoken, s => s.Contains("edit"));
         ui.Host.HandleInput(InputEvent.TypeChar('h'));
         ui.Drain();
 
-        Assert.True(ui.Combo(KeyCombo.WithCtrl(Key.Char('s'))));
+        Assert.True(ui.Raw(KeyCombo.WithCtrl(Key.Char('s'))));
 Assert.Contains(ui.Spoken(), s => s.Contains(Path.GetFileName(_root)));
 
         // Type a name into the name field and hit Save; the dotless
@@ -153,7 +153,7 @@ Assert.Contains(ui.Spoken(), s => s.Contains(Path.GetFileName(_root)));
         using var ui = Ui();
         SpawnWith(ui, "notes.txt");
 
-        ui.Combo(KeyCombo.WithCtrl(Key.Char('f')));
+        ui.Raw(KeyCombo.WithCtrl(Key.Char('f')));
         foreach (var c in "alpha")
             ui.Host.HandleInput(InputEvent.TypeChar(c));
         ui.Input(InputKind.Activate);
@@ -165,7 +165,7 @@ Assert.Contains(ui.Spoken(), s => s.Contains(Path.GetFileName(_root)));
         Assert.True(ui.Host.HandleInput(InputEvent.TypeChar('Z')));
         ui.Input(InputKind.SpeakFocus);
         Assert.Contains(ui.Spoken(), s => s.Contains("Z line"));
-        ui.Combo(KeyCombo.WithCtrl(Key.Char('s')));
+        ui.Raw(KeyCombo.WithCtrl(Key.Char('s')));
         ui.Drain();
         Assert.StartsWith(
             "Z line", File.ReadAllText(Path.Combine(_root, "notes.txt")));
@@ -179,7 +179,7 @@ Assert.Contains(ui.Spoken(), s => s.Contains(Path.GetFileName(_root)));
 
         ui.Host.HandleInput(InputEvent.TypeChar('x'));
         ui.Drain();
-        Assert.True(ui.Combo(KeyCombo.WithCtrl(Key.Char('s'))));
+        Assert.True(ui.Raw(KeyCombo.WithCtrl(Key.Char('s'))));
         Assert.Contains(ui.Spoken(), s => s.Contains("Saved notes.txt"));
 
         Assert.Contains(ui.Shell.Recency.RecentPaths, r =>
@@ -193,7 +193,7 @@ Assert.Contains(ui.Spoken(), s => s.Contains(Path.GetFileName(_root)));
         using var ui = Ui();
         SpawnWith(ui, "notes.txt");
 
-        Assert.True(ui.Combo(KeyCombo.WithCtrl(Key.Char('f'))));
+        Assert.True(ui.Raw(KeyCombo.WithCtrl(Key.Char('f'))));
         Assert.Contains(ui.Spoken(), s => s.Contains("edit"));
         foreach (var c in "alpha")
             ui.Host.HandleInput(InputEvent.TypeChar(c));
@@ -202,13 +202,13 @@ Assert.Contains(ui.Spoken(), s => s.Contains(Path.GetFileName(_root)));
         // Case-insensitive: two matches; the first is at the cursor (0).
         Assert.Contains(ui.Spoken(), s => s.Contains("1 of 2, alpha line"));
 
-        ui.Combo(KeyCombo.Plain(Key.F(3)));
+        ui.Raw(KeyCombo.Plain(Key.F(3)));
         Assert.Contains(ui.Spoken(), s => s.Contains("2 of 2, Alpha again"));
 
-        ui.Combo(KeyCombo.Plain(Key.F(3)));
+        ui.Raw(KeyCombo.Plain(Key.F(3)));
         Assert.Contains(ui.Spoken(), s => s.Contains("wrapped, 1 of 2, alpha line"));
 
-        ui.Combo(KeyCombo.WithShift(Key.F(3)));
+        ui.Raw(KeyCombo.WithShift(Key.F(3)));
         Assert.Contains(ui.Spoken(), s => s.Contains("wrapped, 2 of 2, Alpha again"));
     }
 
@@ -221,7 +221,7 @@ Assert.Contains(ui.Spoken(), s => s.Contains(Path.GetFileName(_root)));
         using var ui = Ui();
         SpawnWith(ui, "notes.txt");
 
-        ui.Combo(KeyCombo.WithCtrl(Key.Char('f')));
+        ui.Raw(KeyCombo.WithCtrl(Key.Char('f')));
         ui.Drain();
         foreach (var c in "beta")
             ui.Host.HandleInput(InputEvent.TypeChar(c));
@@ -241,7 +241,7 @@ Assert.Contains(ui.Spoken(), s => s.Contains(Path.GetFileName(_root)));
         using var ui = Ui();
         SpawnWith(ui, "notes.txt");
 
-        ui.Combo(KeyCombo.WithCtrl(Key.Char('f')));
+        ui.Raw(KeyCombo.WithCtrl(Key.Char('f')));
         ui.Drain();
         foreach (var c in "zzz")
             ui.Host.HandleInput(InputEvent.TypeChar(c));
@@ -258,7 +258,7 @@ Assert.Contains(ui.Spoken(), s => s.Contains(Path.GetFileName(_root)));
         ui.Host.HandleInput(InputEvent.TypeChar('x'));
         ui.Drain();
 
-        Assert.True(ui.Combo(KeyCombo.WithCtrl(Key.Char('w'))));
+        Assert.True(ui.Raw(KeyCombo.WithCtrl(Key.Char('w'))));
         ui.Tick();
         Assert.False(hosted.IsClosed);
         Assert.Contains(ui.Spoken(), s => s.Contains("unsaved changes"));
@@ -277,7 +277,7 @@ Assert.Contains(ui.Spoken(), s => s.Contains(Path.GetFileName(_root)));
         ui.Host.HandleInput(InputEvent.TypeChar('x'));
         ui.Drain();
 
-        ui.Combo(KeyCombo.WithCtrl(Key.Char('w')));
+        ui.Raw(KeyCombo.WithCtrl(Key.Char('w')));
         ui.Drain();
         ui.Input(InputKind.NavigateNext); // Save -> Don't Save
         ui.Input(InputKind.Activate);
@@ -296,7 +296,7 @@ Assert.Contains(ui.Spoken(), s => s.Contains(Path.GetFileName(_root)));
         ui.Host.HandleInput(InputEvent.TypeChar('x'));
         ui.Drain();
 
-        ui.Combo(KeyCombo.WithCtrl(Key.Char('w')));
+        ui.Raw(KeyCombo.WithCtrl(Key.Char('w')));
         ui.Drain();
         ui.Input(InputKind.Activate); // Save (primary and first focus)
         ui.Drain();
@@ -311,7 +311,7 @@ Assert.Contains(ui.Spoken(), s => s.Contains(Path.GetFileName(_root)));
         using var ui = Ui();
         var hosted = SpawnWith(ui, "notes.txt");
 
-        ui.Combo(KeyCombo.WithCtrl(Key.Char('w')));
+        ui.Raw(KeyCombo.WithCtrl(Key.Char('w')));
         ui.Tick();
         Assert.True(hosted.IsClosed);
     }

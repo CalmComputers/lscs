@@ -23,7 +23,7 @@ public sealed class GoHereTests
         ui.Shell.Spawn("Prog");
         ui.Drain();
 
-        ui.Combo(KeyCombo.CtrlShift(Key.Char('p')));
+        ui.Raw(KeyCombo.CtrlShift(Key.Char('p')));
         ui.Drain();
         foreach (var c in "go here")
             ui.Host.HandleInput(InputEvent.TypeChar(c));
@@ -48,7 +48,7 @@ public sealed class GoHereTests
             new[] { KeyCombo.WithCtrl(Key.Char('j')) });
 
         Assert.True(prog.IsActive);
-        Assert.True(ui.Combo(KeyCombo.WithCtrl(Key.Char('j'))));
+        Assert.True(ui.Raw(KeyCombo.WithCtrl(Key.Char('j'))));
         ui.Drain();
         Assert.True(player.IsActive);
     }
@@ -63,7 +63,7 @@ public sealed class GoHereTests
             new CommandIdentity(CommandScope.Global, "Player", Shell.GoHereName),
             new[] { KeyCombo.WithCtrl(Key.Char('j')) });
 
-        Assert.True(ui.Combo(KeyCombo.WithCtrl(Key.Char('j'))));
+        Assert.True(ui.Raw(KeyCombo.WithCtrl(Key.Char('j'))));
         ui.Drain();
         var player = Assert.Single(ui.Shell.InstancesOf("Player"));
         Assert.True(player.IsActive);
