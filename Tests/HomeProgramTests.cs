@@ -383,6 +383,23 @@ public sealed class HomeProgramTests
         Assert.True(editor.IsActive);
     }
 
+    [Fact]
+    public void AltMnemonicsJumpBetweenTheHomeLists()
+    {
+        using var ui = HomeWith(Dummy("Editor"));
+        ui.Shell.Spawn("Home");
+        ui.Drain();
+
+        Assert.True(ui.Combo(KeyCombo.WithAlt(Key.Char('p'))));
+        Assert.Contains(ui.Spoken(), s => s.Contains("Programs"));
+
+        Assert.True(ui.Combo(KeyCombo.WithAlt(Key.Char('t'))));
+        Assert.Contains(ui.Spoken(), s => s.Contains("Tasks"));
+
+        Assert.True(ui.Combo(KeyCombo.WithAlt(Key.Char('s'))));
+        Assert.Contains(ui.Spoken(), s => s.Contains("Search"));
+    }
+
     /// <summary>Gated fake filesystem: like the real provider it
     /// ignores short queries, so exactly one worker ever reaches the
     /// gate. Each batch waits for its own <see cref="Release"/>.</summary>

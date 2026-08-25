@@ -90,6 +90,7 @@ public static class HomeProgram
         }
 
         var hub = new SearchList(app, "Search", BuildSession());
+        hub.AddShortcut(KeyCombo.WithAlt(Key.Char('s')));
         // Cancels any stream still out, which is what lets a worker
         // release the instance. Home does not close in practice; it
         // closes clean all the same.
@@ -140,6 +141,7 @@ public static class HomeProgram
 
         var programs = new ListBox<ProgramItem>(
             app, "Programs", Array.Empty<ProgramItem>(), activateItems: true);
+        programs.AddShortcut(KeyCombo.WithAlt(Key.Char('p')));
         // Polled like the task list: the registry changes when a
         // program is dropped, and a list still naming it would keep
         // its definition - and so its assembly - alive.
@@ -165,6 +167,7 @@ public static class HomeProgram
 
         var tasks = new ListBox<TaskItem>(
             app, "Tasks", Array.Empty<TaskItem>(), activateItems: true);
+        tasks.AddShortcut(KeyCombo.WithAlt(Key.Char('t')));
         tasks.Activated += () =>
         {
             if (tasks.SelectedItem is { } item && !item.Hosted.IsClosed)
