@@ -9,7 +9,9 @@
     <ImplicitUsings>enable</ImplicitUsings>
     <Nullable>enable</Nullable>
     <IsPackable>false</IsPackable>
-    <LightspeedRoot>LIGHTSPEED_ROOT</LightspeedRoot>
+    <!-- The parent folder inside the Lightspeed repository; otherwise
+         what Directory.Build.props resolved from LIGHTSPEED_ROOT. -->
+    <LightspeedRoot Condition="'$(LightspeedRoot)' == ''">..\</LightspeedRoot>
   </PropertyGroup>
 
   <ItemGroup>

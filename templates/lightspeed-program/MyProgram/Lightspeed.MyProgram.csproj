@@ -2,8 +2,9 @@
 
   <!-- A Lightspeed program that ships as a signed assembly (Lightspeed's
        project guide, section 4). LightspeedRoot is where the Lightspeed
-       checkout is, relative to this folder: "../" when this program
-       lives inside that repository, a sibling path otherwise.
+       checkout is: the parent folder when this program lives inside
+       that repository, and otherwise whatever Directory.Build.props
+       resolved from the LIGHTSPEED_ROOT environment variable.
        Everything shared - Core, Files, the build targets, the packer,
        the test harness - is reached through it.
 
@@ -21,7 +22,7 @@
     <TargetFramework>net10.0</TargetFramework>
     <ImplicitUsings>enable</ImplicitUsings>
     <Nullable>enable</Nullable>
-    <LightspeedRoot>LIGHTSPEED_ROOT</LightspeedRoot>
+    <LightspeedRoot Condition="'$(LightspeedRoot)' == ''">..\</LightspeedRoot>
   </PropertyGroup>
 
   <!-- The key is the stable identity and never changes once shipped;
@@ -49,6 +50,9 @@
     <!--#endif -->
   </ItemGroup>
 
-  <Import Project="$(LightspeedRoot)build\Program.targets" />
+  <!-- Conditioned so a missing checkout reaches Directory.Build.props'
+       error, which names the variable, rather than an import failure. -->
+  <Import Project="$(LightspeedRoot)build\Program.targets"
+          Condition="Exists('$(LightspeedRoot)build\Program.targets')" />
 
 </Project>

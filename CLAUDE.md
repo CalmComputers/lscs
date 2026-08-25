@@ -82,12 +82,14 @@ one of them. A new program needs no registration beyond its line in
   and an instance; tests go in `Tests` against `TimerProgram.Create()`
   through `ShellTestUi`.
 - A program in a repository of its own - the larger ones will be:
-  `dotnet new lightspeed-program -n Timer --lightspeed ../../lscs/`
-  in the new repository's root, the path being from the program's
-  folder to this checkout. That makes `Timer\`, `Timer.Tests\`,
-  `Timer.slnx`, a `CLAUDE.md`, and a `.gitignore`. Both project files
-  reach Core, the build targets, the packer, and the test harness
-  through `LightspeedRoot`, so `dotnet build` there still lands in this
+  `dotnet new lightspeed-program -n Timer --standalone` in the new
+  repository's root. That makes `Timer\`, `Timer.Tests\`, `Timer.slnx`,
+  a `Directory.Build.props`, a `CLAUDE.md`, and a `.gitignore`. The
+  props file finds this checkout through the `LIGHTSPEED_ROOT`
+  environment variable, read live on every build - `c:\lscs` when it
+  is unset, a plain error naming the variable when nothing is there -
+  so both project files reach Core, the build targets, the packer, and
+  the test harness through `LightspeedRoot`, and `dotnet build` there still lands in this
   repository's `programs-dev\` and `dotnet publish` in its `artifacts\`.
   Core stays a project reference rather than a package for the reason
   section 3 gives for SRUI: while the contract moves, a project

@@ -3,7 +3,7 @@
 A Lightspeed program: PROGRAM_DESCRIPTION. It ships as a signed
 assembly the Lightspeed shell loads at startup, reloads when a new
 version is installed, and refuses if it does not verify. Lightspeed's
-own project guide (`LIGHTSPEED_ROOTCLAUDE.md`, section 4) is the
+own project guide (`CLAUDE.md` in the Lightspeed checkout, section 4) is the
 contract; this file covers what is specific to this repository.
 
 # 1. Layout
@@ -16,9 +16,11 @@ contract; this file covers what is specific to this repository.
   `scenarios\` holds recorded exchanges the tests replay.
 - `MyProgram.slnx` - both.
 
-Lightspeed is a sibling checkout, reached through the `LightspeedRoot`
-property in both project files (`LIGHTSPEED_ROOT` from this folder's
-subdirectories). `Lightspeed.Core` is a project reference with
+Lightspeed is a separate checkout, found through the `LIGHTSPEED_ROOT`
+environment variable - read live by `Directory.Build.props` on every
+build, `c:\lscs` when unset - and reached from both project files as
+`LightspeedRoot`. SRUI must sit beside it, as Lightspeed expects.
+`Lightspeed.Core` is a project reference with
 `Private=false`: it is the shell's, shared with every program, and
 never copied beside this one. The same goes for `Lightspeed.Files`,
 `Srui`, and `Srui.Audio`.
@@ -35,7 +37,8 @@ never copied beside this one. The same goes for `Lightspeed.Files`,
   `SRUI_RECORD=1 dotnet test` re-records every scenario file a run
   touches, for re-approving an intentional speech change as a diff.
 - `dotnet publish MyProgram` - packs a signed
-  `LIGHTSPEED_ROOTartifacts\myprogram-<version>.lsi`. Packing needs
+  `artifacts\myprogram-<version>.lsi` in the Lightspeed checkout.
+  Packing needs
   the machine's signing key (Lightspeed's `Tools\Pack keygen`, once);
   without it the publish fails rather than producing a package a
   shell would refuse.
