@@ -8,8 +8,8 @@ using Xunit;
 namespace Lightspeed.Tests;
 
 /// <summary>The Media Player, over a fake audio surface, which also
-/// answers the duration probe. The behavior these batches freeze is
-/// described in "devlogs/2 media player behavior.txt".</summary>
+/// answers the duration probe. These batches are the record of what
+/// the player says.</summary>
 public sealed class MediaPlayerTests : IDisposable
 {
     private readonly IndexSandbox _sandbox = new();

@@ -8,8 +8,7 @@ using Srui.Audio;
 namespace Lightspeed.MediaPlayer;
 
 /// <summary>
-/// Media Player - playlists over one merged timeline. Behavior is
-/// described in "devlogs/2 media player behavior.txt"; the exact-batch
+/// Media Player - playlists over one merged timeline. The exact-batch
 /// tests in Tests/MediaPlayerTests.cs are normative.
 /// </summary>
 public sealed class MediaPlayerEntry : IProgramEntry
