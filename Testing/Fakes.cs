@@ -1,4 +1,5 @@
 using Lightspeed.Core;
+using Srui;
 using Srui.Audio;
 
 namespace Lightspeed.Testing;
@@ -178,4 +179,39 @@ public sealed class FakeAudioChannel : IAudioChannel
     public void SetEffects(IReadOnlyList<SoundEffect> effects) => Chains.Add(effects.ToList());
 
     public void Dispose() => IsDisposed = true;
+}
+
+/// <summary>An <see cref="ISystemHotkeys"/> with no OS behind it:
+/// records what the shell registered, and refuses whatever a test puts
+/// in <see cref="Taken"/> the way another program holding the combo
+/// would.</summary>
+public sealed class FakeSystemHotkeys : ISystemHotkeys
+{
+    public Dictionary<int, KeyCombo> Registered { get; } = new();
+
+    /// <summary>Combos another program already holds.</summary>
+    public HashSet<KeyCombo> Taken { get; } = new();
+
+    public string? Register(int id, KeyCombo combo)
+    {
+        Registered.Remove(id);
+        if (Taken.Contains(combo))
+            return "is already taken by another program";
+        Registered[id] = combo;
+        return null;
+    }
+
+    public void Unregister(int id) => Registered.Remove(id);
+
+    /// <summary>Whether the combo is registered right now.</summary>
+    public bool Holds(KeyCombo combo) => Registered.ContainsValue(combo);
+
+    /// <summary>The id the combo is registered under, or null.</summary>
+    public int? IdOf(KeyCombo combo)
+    {
+        foreach (var (id, registered) in Registered)
+            if (registered == combo)
+                return id;
+        return null;
+    }
 }

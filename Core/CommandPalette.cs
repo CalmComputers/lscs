@@ -34,6 +34,13 @@ public static class CommandPalette
         /// one the palette opened on - the "from X" entries.</summary>
         public HostedApp? OtherApp { get; init; }
 
+        /// <summary>A binding as the palette and the bind dialog say
+        /// it: the combo, then "system-wide" after one the OS holds.</summary>
+        public string Describe(KeyCombo combo) =>
+            Command.SystemBindings.Contains(combo)
+                ? $"{combo.DisplayName()} system-wide"
+                : combo.DisplayName();
+
         public string Text
         {
             get
@@ -41,7 +48,7 @@ public static class CommandPalette
                 var parts = new List<string> { Command.Name };
                 if (!Command.IsEnabled)
                     parts.Add("unavailable");
-                parts.AddRange(Command.Bindings.Select(combo => combo.DisplayName()));
+                parts.AddRange(Command.Bindings.Select(Describe));
                 if (OtherApp is { } other)
                     parts.Add($"from {other.Name}");
                 if (Command.Description is { } description)
@@ -130,7 +137,7 @@ public static class CommandPalette
             if (item.OtherApp is not { } other)
                 item.Command.Execute();
             else if (item.Command.Name == Shell.GoHereName)
-                shell.Host.Activate(other);
+                shell.Activate(other);
             else
                 Shell.RunInBackground(other, item.Command.Execute);
         }
@@ -187,7 +194,11 @@ public static class CommandPalette
     /// combos are refused aloud and the dialog stays for another try.
     /// A combo bound elsewhere confirms first: a conflict inside the
     /// same app moves the combo; one with another app's global command
-    /// can coexist, so yes means both keep it. Buttons cover the rest:
+    /// can coexist, so yes means both keep it. A global command's
+    /// dialog carries a "System-wide" check: ticked, the captured
+    /// combo is also registered with the OS and fires from any program
+    /// (CLAUDE.md section 4.10); the toggle that removes a binding
+    /// removes its registration with it. Buttons cover the rest:
     /// unbind everything, and reset to the code default. Changes land
     /// everywhere at once and persist immediately.
     /// </summary>
@@ -198,10 +209,15 @@ public static class CommandPalette
         var identity = command.Identity;
         var dialog = app.OpenDialog();
         var current = command.Bindings.Count > 0
-            ? $"Currently {string.Join(", ", command.Bindings.Select(c => c.DisplayName()))}."
+            ? $"Currently {string.Join(", ", command.Bindings.Select(target.Describe))}."
             : "Currently unbound.";
         _ = new Label(dialog, $"Bind {command.Name}. {current}");
         var field = new ShortcutField(dialog, "New shortcut") { Echo = false };
+        // Only a global command can answer from anywhere; a local one
+        // has no instance to reach when the user is in another program.
+        var systemWide = command.Scope == CommandScope.Global
+            ? new CheckBox(dialog, "System-wide")
+            : null;
 
         void Finish(string announcement)
         {
@@ -211,9 +227,13 @@ public static class CommandPalette
 
         void Add(KeyCombo captured)
         {
+            var system = systemWide is { Checked: true };
             shell.Bindings.SetOverride(
-                identity, command.Bindings.Append(captured).ToList());
-            Finish($"Bound {command.Name} to {captured.DisplayName()}");
+                identity, command.Bindings.Append(captured).ToList(),
+                system ? command.SystemBindings.Append(captured).ToList() : command.SystemBindings);
+            Finish(system
+                ? $"Bound {command.Name} to {captured.DisplayName()} system-wide"
+                : $"Bound {command.Name} to {captured.DisplayName()}");
         }
 
         field.Changed += () =>
@@ -223,7 +243,8 @@ public static class CommandPalette
             if (command.Bindings.Contains(captured))
             {
                 shell.Bindings.SetOverride(
-                    identity, command.Bindings.Where(c => c != captured).ToList());
+                    identity, command.Bindings.Where(c => c != captured).ToList(),
+                    command.SystemBindings.Where(c => c != captured).ToList());
                 Finish($"{captured.DisplayName()} unbound from {command.Name}");
                 return;
             }
@@ -269,7 +290,8 @@ public static class CommandPalette
                 {
                     shell.Bindings.SetOverride(
                         conflict.Command.Identity,
-                        conflict.Command.Bindings.Where(c => c != captured).ToList());
+                        conflict.Command.Bindings.Where(c => c != captured).ToList(),
+                        conflict.Command.SystemBindings.Where(c => c != captured).ToList());
                     Add(captured);
                 },
                 onNo: () => field.Combo = null);

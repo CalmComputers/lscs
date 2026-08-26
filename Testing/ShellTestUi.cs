@@ -23,6 +23,10 @@ public class ShellTestUi : TestHost
     /// the player asked the audio stack to do.</summary>
     public FakeAudioService Audio { get; } = new();
 
+    /// <summary>The OS hotkey table, faked: what the shell registered
+    /// system-wide, and where a test presses one.</summary>
+    public FakeSystemHotkeys Hotkeys { get; } = new();
+
     private readonly string _settingsDir = Path.Combine(
         Path.GetTempPath(), "lightspeed-tests-" + Guid.NewGuid().ToString("N"));
 
@@ -36,6 +40,23 @@ public class ShellTestUi : TestHost
         Shell = new Shell(
             Host, definitions,
             new SettingsService(new SettingsStore(_settingsDir)), opener ?? Opener, Audio);
+        Shell.Hotkeys = Hotkeys;
+    }
+
+    /// <summary>Press a system-wide hotkey the way the OS delivers one:
+    /// by its registration, from wherever focus is, no key events. A
+    /// step. Fails when the combo is not registered - the press would
+    /// have gone to whatever program held it instead.</summary>
+    public void Hotkey(string combo)
+    {
+        var parsed = ComboSpec.Parse(combo);
+        if (Hotkeys.IdOf(parsed) is not { } id)
+            throw new SruiAssertException($"{parsed.DisplayName()} is not registered system-wide");
+        Step(() =>
+        {
+            Shell.HotkeyPressed(id);
+            return true;
+        });
     }
 
     public override void Dispose()

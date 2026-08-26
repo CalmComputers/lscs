@@ -91,6 +91,27 @@ public static class HomeProgram
 
         var hub = new SearchList(app, "Search", BuildSession());
         hub.AddShortcut(KeyCombo.WithAlt(Key.Char('s')));
+        // Quick Search: from anywhere - another program, or with the
+        // system-wide default, another window - to Home with an empty
+        // search box under the cursor. Ctrl+Shift+H goes home where the
+        // user left it; this one goes home to search. The jump is a
+        // task switch through the shell, which is what brings the
+        // window forward when the press came from outside it.
+        context.AppCommands.Add(new Command
+        {
+            Name = "Quick Search",
+            Category = "Navigation",
+            Description = "Go home and search",
+            Scope = CommandScope.Global,
+            Binding = KeyCombo.CtrlShift(Key.Char('f')),
+            SystemBinding = KeyCombo.WinAlt(Key.Space),
+            Execute = () =>
+            {
+                hub.Reset();
+                shell.Activate(context.Hosted, SwitchAnnouncement.FocusOnly);
+                hub.Focus();
+            },
+        });
         // Cancels any stream still out, which is what lets a worker
         // release the instance. Home does not close in practice; it
         // closes clean all the same.
@@ -171,7 +192,7 @@ public static class HomeProgram
         tasks.Activated += () =>
         {
             if (tasks.SelectedItem is { } item && !item.Hosted.IsClosed)
-                shell.Host.Activate(item.Hosted, SwitchAnnouncement.FocusOnly);
+                shell.Activate(item.Hosted, SwitchAnnouncement.FocusOnly);
         };
 
         // Names render live through IListItem.Text, so only membership

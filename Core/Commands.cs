@@ -47,10 +47,25 @@ public sealed class Command
     /// and what Reset restores.</summary>
     public KeyCombo? Binding { get; init; }
 
+    /// <summary>The code-default system-wide binding: a combo the shell
+    /// registers with the OS so the command fires wherever keyboard
+    /// focus is (SRUI's <see cref="ISystemHotkeys"/>). Exclusive across
+    /// the session, so ship one only where it is obviously right, from
+    /// the range the OS leaves free (Win+Alt). It is a binding too: a
+    /// system combo is in <see cref="Bindings"/> as well as
+    /// <see cref="SystemBindings"/>. Global commands only.</summary>
+    public KeyCombo? SystemBinding { get; init; }
+
     /// <summary>The combos that invoke the command right now: the code
     /// default until a user override replaces the whole list. Managed
     /// by <see cref="CommandBindings"/>; owners read, never write.</summary>
     public IReadOnlyList<KeyCombo> Bindings { get; internal set; } = Array.Empty<KeyCombo>();
+
+    /// <summary>The subset of <see cref="Bindings"/> the user wants to
+    /// fire from anywhere in Windows. The shell registers these with
+    /// the OS while the command can answer. Managed like
+    /// <see cref="Bindings"/>.</summary>
+    public IReadOnlyList<KeyCombo> SystemBindings { get; internal set; } = Array.Empty<KeyCombo>();
 
     /// <summary>Additional fixed combos that invoke the command (media
     /// keys beside a keyboard binding). Not user-editable and not
@@ -66,8 +81,16 @@ public sealed class Command
     /// when the command is added.</summary>
     public CommandIdentity Identity { get; internal set; }
 
-    internal void ResetBindingsToDefault() =>
-        Bindings = Binding is { } binding ? new[] { binding } : Array.Empty<KeyCombo>();
+    internal void ResetBindingsToDefault()
+    {
+        var defaults = new List<KeyCombo>();
+        if (Binding is { } binding)
+            defaults.Add(binding);
+        if (SystemBinding is { } system && !defaults.Contains(system))
+            defaults.Add(system);
+        Bindings = defaults.ToArray();
+        SystemBindings = SystemBinding is { } sys ? new[] { sys } : Array.Empty<KeyCombo>();
+    }
 
     internal bool Matches(in InputEvent input)
     {
@@ -122,18 +145,27 @@ public sealed class CommandSet
 
     public IReadOnlyList<Command> Commands => _commands;
 
+    /// <summary>Advances when the membership changes - the shell's
+    /// hotkey table polls it rather than subscribing (section 4.7).</summary>
+    public long Version { get; private set; }
+
     public Command Add(Command command)
     {
         command.Identity = new CommandIdentity(command.Scope, Owner, command.Name);
         command.ResetBindingsToDefault();
         _bindings?.ApplyTo(command);
         _commands.Add(command);
+        Version++;
         return command;
     }
 
     /// <summary>Drop every command - for owners whose set has a
     /// dynamic tail (one command per saved playlist) and rebuilds.</summary>
-    public void Clear() => _commands.Clear();
+    public void Clear()
+    {
+        _commands.Clear();
+        Version++;
+    }
 
     /// <summary>Runs the first enabled command bound to the input.
     /// A disabled command's combo falls through untouched.</summary>

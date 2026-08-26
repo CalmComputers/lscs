@@ -647,7 +647,51 @@ There is no external user yet, so the installer and the update flow can
 stay crude for a long while; the mechanism is what is being built, not
 the polish.
 
-## 4.10 Not the plan
+## 4.10 System-wide bindings
+
+A global command's binding can also be registered with the operating
+system, so it fires from any program - the launcher shape. SRUI's
+`ISystemHotkeys` (`MultiAppHost.SystemHotkeys`, null headless) is the
+registrar; `Shell.Hotkeys` is where the shell reaches it, and where
+`ShellTestUi` puts `FakeSystemHotkeys`.
+
+**It is a per-binding property, never a scope promotion.** A registered
+combo is exclusive across the session: no other program sees it while
+Lightspeed holds it. Today's Global bindings were chosen for "anywhere
+inside the window" - Play/Pause is Ctrl+P - and promoting them
+wholesale would stop Ctrl+P printing in every other program. So a
+command's `Bindings` carry a `SystemBindings` subset, the bind dialog
+offers a "System-wide" check on global commands, the `bindings`
+document stores the subset beside the combo list, and a code default
+(`Command.SystemBinding`) ships only where it is obviously right, from
+the Win+Alt range the OS leaves almost empty: Home's Quick Search on
+Win+Alt+Space (Ctrl+Shift+F in the window). A system combo is an
+ordinary binding too; `KeyCombo` carries the Windows key for it.
+
+**Registered while something can answer.** The shell keeps the OS
+table in step with the live sources - every Go Here, and the app
+commands of every running instance - once per host iteration, off a
+version sum, so a program with no instance open holds nothing from
+other programs. A combo the OS refuses (another program has it) is
+announced once, kept in `Shell.RefusedHotkeys`, and retried quietly at
+every later sync.
+
+**A press is the combo, dispatched as the window would have.** The OS
+consumed the keystroke, so `Shell.HotkeyPressed` feeds the combo
+through `MultiAppHost.HandleInput` as a `RawKey`, and the ordinary
+chain - the active app, other apps' globals, Go Here - decides what
+runs. **The window comes forward only when the dispatch tried to
+switch tasks.** Not declared per command but observed: every shell
+path that means "go there" - Go Here, a spawn's activation, a
+task-list pick, Quick Search - goes through `Shell.Activate`, which
+marks the attempt before any equality guard, so Quick Search from a
+browser raises the window even when Home is already the active app,
+while Play/Pause leaves the user in the program they were in.
+`Shell.WindowRaised` counts the raises for tests; `Tests/SystemHotkeyTests.cs`
+covers the table, the dispatch, the raise, the dialog, and
+persistence.
+
+## 4.11 Not the plan
 
 Out-of-process programs over IPC were considered and set aside. SRUI is
 a retained tree with one host, one focus, and one speech stream, so an

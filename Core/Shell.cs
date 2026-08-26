@@ -80,6 +80,46 @@ public sealed class Shell
     /// <summary>The app the user is in, if any.</summary>
     public HostedApp? Active => Host.Apps.FirstOrDefault(hosted => hosted.IsActive);
 
+    /// <summary>Where system-wide bindings are registered: the host's
+    /// window by default, null when headless, a fake in tests. Swapping
+    /// it forgets what was registered with the old one.</summary>
+    public ISystemHotkeys? Hotkeys
+    {
+        get => _hotkeys;
+        set
+        {
+            _hotkeys = value;
+            _registeredHotkeys.Clear();
+            _refusedHotkeys.Clear();
+            _refusedReasons.Clear();
+            _hotkeySetVersions = -1;
+        }
+    }
+
+    private ISystemHotkeys? _hotkeys;
+    private readonly Dictionary<KeyCombo, int> _registeredHotkeys = new();
+    private readonly HashSet<KeyCombo> _refusedHotkeys = new();
+    private readonly Dictionary<KeyCombo, string> _refusedReasons = new();
+    private int _nextHotkeyId = 1;
+    private long _hotkeySetVersions = -1;
+
+    /// <summary>The combos the OS refused, with why - announced once
+    /// each when first refused, readable here afterwards.</summary>
+    public IReadOnlyDictionary<KeyCombo, string> RefusedHotkeys => _refusedReasons;
+
+    /// <summary>Advances every time the shell brings the window
+    /// forward after a hotkey - one whose dispatch tried to switch
+    /// tasks. A headless host raises nothing, so this is what a test
+    /// reads.</summary>
+    public long WindowRaised { get; private set; }
+
+    /// <summary>Set by <see cref="Activate"/>, which every shell path
+    /// that switches tasks goes through, whether or not the switch
+    /// changed anything - the mark a hotkey dispatch reads to decide
+    /// whether the window should come forward. Set before any equality
+    /// guard, so a jump to the task the user is already in counts.</summary>
+    private bool _switchAttempted;
+
     /// <summary>Opens the command palette. Null disables the combo;
     /// a clean Alt tap opens it too.</summary>
     public KeyCombo? PaletteCombo { get; set; } = KeyCombo.CtrlShift(Key.Char('p'));
@@ -165,9 +205,119 @@ public sealed class Shell
         Host.FocusLost = SaveState;
         Host.Ticked = TickPrograms;
         Host.AppFailed = OnAppFailed;
+        Host.HotkeyPressed = HotkeyPressed;
+        _hotkeys = host.SystemHotkeys;
         foreach (var definition in definitions)
             Wire(definition);
     }
+
+    /// <summary>Switch to a running task. Every shell path that means
+    /// "go there" - Go Here, a spawn's activation, a task-list pick -
+    /// comes through here rather than calling the host directly, so
+    /// the attempt is marked (see <see cref="_switchAttempted"/>) even
+    /// when the destination is the task the user is already in.</summary>
+    public void Activate(
+        HostedApp hosted, SwitchAnnouncement announcement = SwitchAnnouncement.NameAndFocus)
+    {
+        _switchAttempted = true;
+        Host.Activate(hosted, announcement);
+    }
+
+    /// <summary>A system-wide hotkey fired, from wherever keyboard focus
+    /// was. It is dispatched exactly as the combo would have been had
+    /// the window received it - the OS consumed the keystroke, so this
+    /// is the only way it arrives - and when the dispatch tried to
+    /// switch tasks, the window comes forward: Quick Search from a
+    /// browser lands in Lightspeed, Play/Pause leaves the user where
+    /// they are.</summary>
+    public void HotkeyPressed(int id)
+    {
+        KeyCombo? fired = null;
+        foreach (var (combo, registered) in _registeredHotkeys)
+            if (registered == id)
+                fired = combo;
+        if (fired is not { } pressed)
+            return;
+        var (key, mods) = pressed.ToFlat();
+        _switchAttempted = false;
+        Host.HandleInput(InputEvent.RawKey(key, mods));
+        if (_switchAttempted)
+        {
+            WindowRaised++;
+            Host.RaiseWindow();
+        }
+    }
+
+    /// <summary>The command sets whose system-wide bindings are live:
+    /// every Go Here, and the app commands of every running instance.
+    /// A program with no instance open has nothing to answer with, so
+    /// its combos are not held from other programs meanwhile.</summary>
+    private IEnumerable<CommandSet> HotkeySources()
+    {
+        foreach (var (set, _) in _goHere.Values)
+            yield return set;
+        foreach (var instance in _instances.Values)
+            yield return instance.AppCommands;
+    }
+
+    /// <summary>Bring the OS registrations into line with the live
+    /// system-wide bindings, once per host iteration. A membership
+    /// change (a spawn, a close, a registration) invalidates the
+    /// check; a rebind, or a set rebuilt by its owner, is caught by the
+    /// versions, which between membership changes only rise, so their
+    /// sum is an exact change detector. Running on the tick rather
+    /// than inside the change keeps a refusal out of the middle of a
+    /// spawn's focus read. A refused combo is announced once and
+    /// retried on every later sync, quietly.</summary>
+    private void SyncHotkeys()
+    {
+        if (Hotkeys is not { } registrar)
+            return;
+        var versions = Bindings.Version;
+        foreach (var set in HotkeySources())
+            versions += set.Version;
+        if (versions == _hotkeySetVersions)
+            return;
+        _hotkeySetVersions = versions;
+
+        var wanted = new HashSet<KeyCombo>();
+        foreach (var set in HotkeySources())
+            foreach (var command in set.Commands)
+                if (command.Scope == CommandScope.Global)
+                    foreach (var combo in command.SystemBindings)
+                        wanted.Add(combo);
+        foreach (var (combo, id) in _registeredHotkeys.ToList())
+            if (!wanted.Contains(combo))
+            {
+                registrar.Unregister(id);
+                _registeredHotkeys.Remove(combo);
+            }
+        foreach (var combo in wanted)
+        {
+            if (_registeredHotkeys.ContainsKey(combo))
+                continue;
+            var id = _nextHotkeyId++;
+            if (registrar.Register(id, combo) is { } reason)
+            {
+                _refusedReasons[combo] = reason;
+                if (_refusedHotkeys.Add(combo))
+                    Announce($"{combo.DisplayName()} {reason}");
+                continue;
+            }
+            _registeredHotkeys[combo] = id;
+            _refusedHotkeys.Remove(combo);
+            _refusedReasons.Remove(combo);
+        }
+        // A combo no longer wanted is no longer refused either; one
+        // still wanted stays on the list and is retried next sync.
+        _refusedHotkeys.RemoveWhere(combo => !wanted.Contains(combo));
+        foreach (var combo in _refusedReasons.Keys.Where(combo => !wanted.Contains(combo)).ToList())
+            _refusedReasons.Remove(combo);
+    }
+
+    /// <summary>A membership change: the next tick resyncs from the
+    /// new sources.</summary>
+    private void HotkeySourcesChanged() => _hotkeySetVersions = -1;
 
     /// <summary>A program's code threw in one of its instances - a
     /// handler, a message, a ticker. The instance closes, since its
@@ -226,6 +376,7 @@ public sealed class Shell
         _definitions.Insert(Math.Clamp(at ?? _definitions.Count, 0, _definitions.Count), definition);
         DefinitionsVersion++;
         Wire(definition);
+        HotkeySourcesChanged();
     }
 
     /// <summary>A program's last instance closed. The loader applies a
@@ -256,6 +407,7 @@ public sealed class Shell
                 Announce($"{definition.Name} stopped its background work: {e.Message}");
             }
         }
+        SyncHotkeys();
         DrainAnnouncements();
     }
 
@@ -296,7 +448,7 @@ public sealed class Shell
             if (!hosted.IsClosed && DefinitionOf(hosted)?.Name is { } running
                 && string.Equals(running, name, StringComparison.Ordinal))
             {
-                Host.Activate(hosted);
+                Activate(hosted);
                 return hosted;
             }
         return Spawn(name);
@@ -485,7 +637,7 @@ public sealed class Shell
         {
             if (argument is not null)
                 running.Send(argument);
-            Host.Activate(running, announcement);
+            Activate(running, announcement);
             return running;
         }
 
@@ -519,6 +671,7 @@ public sealed class Shell
         {
             _instances.Remove(hosted);
             _recentApps.Remove(hosted);
+            HotkeySourcesChanged();
         };
         try
         {
@@ -547,7 +700,8 @@ public sealed class Shell
             if (!InstancesOf(definition.Name).Any())
                 LastInstanceClosed?.Invoke(definition);
         };
-        Host.Activate(hosted, announcement);
+        HotkeySourcesChanged();
+        Activate(hosted, announcement);
         DrainAnnouncements();
         return hosted;
     }
@@ -572,6 +726,7 @@ public sealed class Shell
         Audio.ReleaseOwner(definition.Name);
         if (definition.SettingsKey is { } key)
             Settings.Evict(key);
+        HotkeySourcesChanged();
         return true;
     }
 

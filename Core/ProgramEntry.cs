@@ -90,7 +90,7 @@ public sealed class ProgramAssemblyAttribute : Attribute
     /// path; scoring moved from <c>SearchScoring.MatchScore</c> to
     /// SRUI's <c>Fuzzy</c>. 4: <c>IAudioService.ProbeDurationMs</c>
     /// added.</summary>
-    public const int CurrentContractVersion = 4;
+    public const int CurrentContractVersion = 5;
 
     public ProgramAssemblyAttribute(Type entry) => Entry = entry;
 
