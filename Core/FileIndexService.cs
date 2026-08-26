@@ -819,17 +819,23 @@ public sealed class FileIndexService : IDisposable
         // it reaches zero, so a worker's own decrement comes after its
         // children are queued.
         var outstanding = 1;
+        // One permit per queued directory, so idle workers sleep
+        // instead of spinning; the count reaching zero releases every
+        // worker to notice and exit. The timed wait is the fallback
+        // for disposal and cancellation, which signal nothing.
+        using var available = new SemaphoreSlim(1);
+        var workerCount = Math.Clamp(Environment.ProcessorCount, 2, 8);
 
         void Work()
         {
-            while (Volatile.Read(ref outstanding) > 0
-                && !_disposed && !cancellation.IsCancellationRequested)
+            while (true)
             {
+                available.Wait(100);
+                if (Volatile.Read(ref outstanding) == 0
+                    || _disposed || cancellation.IsCancellationRequested)
+                    return;
                 if (!pending.TryDequeue(out var item))
-                {
-                    Thread.Yield();
                     continue;
-                }
                 List<FileSystemInfo> entries;
                 try
                 {
@@ -843,7 +849,8 @@ public sealed class FileIndexService : IDisposable
                         if (samples.Count < 5)
                             samples.Add(e.Message);
                     }
-                    Interlocked.Decrement(ref outstanding);
+                    if (Interlocked.Decrement(ref outstanding) == 0)
+                        available.Release(workerCount);
                     continue;
                 }
                 var descend = new List<(string Path, int Index)>();
@@ -878,12 +885,14 @@ public sealed class FileIndexService : IDisposable
                 {
                     Interlocked.Increment(ref outstanding);
                     pending.Enqueue(next);
+                    available.Release();
                 }
-                Interlocked.Decrement(ref outstanding);
+                if (Interlocked.Decrement(ref outstanding) == 0)
+                    available.Release(workerCount);
             }
         }
 
-        var workers = new Thread[Math.Clamp(Environment.ProcessorCount, 2, 8)];
+        var workers = new Thread[workerCount];
         for (var i = 0; i < workers.Length; i++)
         {
             workers[i] = new Thread(Work) { IsBackground = true, Name = $"file-index-walk-{i}" };

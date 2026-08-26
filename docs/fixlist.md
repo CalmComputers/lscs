@@ -48,23 +48,19 @@ The comparers construct `FileInfo` per comparison (Files/DirectoryPane.cs:534-58
 
 These are real but bounded; none is user-visible today.
 
-## 4.1 Walk workers busy-spin
-
-The worker loop does `TryDequeue` else `Thread.Yield()` (Files/FileIndexService.cs:823-831); up to eight threads burn CPU for the duration of a slow enumeration on a network share. Use a blocking handoff (`BlockingCollection` or a semaphore).
-
-## 4.2 Searches hold the read lock across the name-cache rebuild
+## 4.1 Searches hold the read lock across the name-cache rebuild
 
 The lazy cache rebuild is O(all names) and runs under the read lock along with the scan (277, 295-335); `ReaderWriterLockSlim` queues new readers behind waiting writers, so UI write-throughs can stall behind a big search. Rebuild the cache outside the lock, or move UI write-through off this lock entirely.
 
-## 4.3 Guarded swallows exceptions silently
+## 4.2 Guarded swallows exceptions silently
 
 The empty catch at 1192-1203 is right to exist (a pool-thread escape kills the process) and wrong to be silent - `_log` is a field away. An index bug currently manifests as unexplained drift. Log it.
 
-## 4.4 Dispose never joins the builder thread
+## 4.3 Dispose never joins the builder thread
 
 573-588: a walk can still be splicing after disposal returns. Join with a timeout, or document why not.
 
-## 4.5 Walk workers lack a top-level catch
+## 4.4 Walk workers lack a top-level catch
 
 823-884: safety rests on the `IOException or UnauthorizedAccessException` filter at 838 being exhaustive for `EnumerateFileSystemInfos`. One novel exception type is process death. Add the cheap insurance and route it through the (now logging) guard.
 
@@ -148,4 +144,4 @@ Tests/MediaPlayerTests.cs, `LoadFailureSpeaksAndClearsPlaying`: `"fake load fail
 
 ## 9.6 Flaky under load
 
-Three stream-backed tests (`SearchOverlayTests.FindIsScopedToTheSubtree`, `HomeProgramTests.AnEmptyPoolStaysSilentWhileStreamsStillRun`, `ProgramFeedSearchProviderTests.EnterOnAPublishedProgramInstallsItWhereTheUserStands`) have each hit `Until`'s 5 s timeout once in a full run on a busy machine and passed on every rerun. The budget is the old poll loops' budget; the cause is pool contention, not the harness. Worth a look if it recurs. Recurred 2026-08-26: the first and third failed together in one full run, then passed in isolation and on the full rerun.
+Three stream-backed tests (`SearchOverlayTests.FindIsScopedToTheSubtree`, `HomeProgramTests.AnEmptyPoolStaysSilentWhileStreamsStillRun`, `ProgramFeedSearchProviderTests.EnterOnAPublishedProgramInstallsItWhereTheUserStands`) each wait on a trivial pool work item under a 5 s real-time budget, and have rarely blown it in full parallel runs on a busy machine. Investigated 2026-08-26 - devlogs/3 has the full account. Cause: sharp process-local stall windows (GC reachability-probe storms, compounded by the walk-worker spin and machine load) starving the budget; not the harness, not the tests' subjects. The spin is fixed (the suite dropped from 7 s to 4 s); did not reproduce in 36 deliberate stress runs, including runs stretched to 119 s that still passed. Remaining remedies are devlogs/3 section 7: a self-diagnosing timeout message and a bigger budget in Srui.Testing, shared sandboxes, and serializing the GC-probe classes.
