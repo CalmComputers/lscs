@@ -177,6 +177,25 @@ public sealed class CommandPaletteTests
     }
 
     [Fact]
+    public void OpeningThePaletteTwiceIsANoOp()
+    {
+        var (definition, _) = TestProgram();
+        using var ui = new ShellTestUi(definition);
+        ui.Spawn("Prog");
+
+        ui.Press("ctrl+shift+p");
+        ui.Expect("All list Do Thing, control d, does the thing no filter alt a");
+        ui.Press("ctrl+shift+p");
+        ui.ExpectNoSpeech();
+        ui.Drain();
+        ui.Host.AltTap!.Invoke();
+        ui.ExpectNoSpeech();
+        ui.Press("escape");
+        ui.Press("ctrl+shift+p");
+        ui.Expect("All list Do Thing, control d, does the thing no filter alt a");
+    }
+
+    [Fact]
     public void DialogsHideWidgetCommandsButNotAppCommands()
     {
         var (definition, _) = TestProgram();

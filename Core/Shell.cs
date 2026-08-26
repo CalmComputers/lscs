@@ -485,6 +485,10 @@ public sealed class Shell
 
     public void OpenPalette() => CommandPalette.Push(this);
 
+    /// <summary>The open palette, if any - a second open while it is
+    /// up is a silent no-op rather than a palette inside a palette.</summary>
+    internal Dialog? Palette { get; set; }
+
     /// <summary>Why a combo cannot be user-bound in the app, if it
     /// cannot: the framework's and host's reservations, plus the
     /// shell's own combos (not yet host-registered reservations).</summary>

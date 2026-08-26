@@ -91,7 +91,7 @@ public static class CommandPalette
 
     public static void Push(Shell shell)
     {
-        if (shell.Active is not { } active)
+        if (shell.Palette is not null || shell.Active is not { } active)
             return;
         var app = active.App;
 
@@ -123,6 +123,8 @@ public static class CommandPalette
         // No title label: the opening announcement reads the All list
         // directly - the palette is self-evident.
         var dialog = app.OpenDialog();
+        shell.Palette = dialog;
+        dialog.Closed += () => shell.Palette = null;
 
         void Activate(CommandItem item)
         {
