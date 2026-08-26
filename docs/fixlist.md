@@ -95,7 +95,7 @@ The merged-timeline math (`TotalDurationMs`, `SeekToGlobal`, MediaPlayer/MediaPl
 
 # 8. Documentation
 
-- Write the real architecture doc that port-plan.md promised and never got: project layout, the program contract, the settings model, the index's threading rules, command identity. Under the dochood test in devlogs/0, it starts as a devlog and is promoted to docs when the design settles.
+- Write the real architecture doc that port-plan.md promised and never got: project layout, the program contract, the settings model, the index's threading rules, command identity. Written once the design settles; until then the code and tests are the record.
 - Playback rate for audiobooks was planned as the one new-versus-Rust feature and does not exist in the code. The feature is still wanted; it belongs on the roadmap, not forgotten.
 
 # 9. Speech the Exact-Batch Tests Froze
@@ -144,4 +144,4 @@ Tests/MediaPlayerTests.cs, `LoadFailureSpeaksAndClearsPlaying`: `"fake load fail
 
 ## 9.6 Flaky under load
 
-Three stream-backed tests (`SearchOverlayTests.FindIsScopedToTheSubtree`, `HomeProgramTests.AnEmptyPoolStaysSilentWhileStreamsStillRun`, `ProgramFeedSearchProviderTests.EnterOnAPublishedProgramInstallsItWhereTheUserStands`) each wait on a trivial pool work item under a 5 s real-time budget, and have rarely blown it in full parallel runs on a busy machine. Investigated 2026-08-26 - devlogs/3 has the full account. Cause: sharp process-local stall windows (GC reachability-probe storms, compounded by the walk-worker spin and machine load) starving the budget; not the harness, not the tests' subjects. The spin is fixed (the suite dropped from 7 s to 4 s); did not reproduce in 36 deliberate stress runs, including runs stretched to 119 s that still passed. Remaining remedies are devlogs/3 section 7: a self-diagnosing timeout message and a bigger budget in Srui.Testing, shared sandboxes, and serializing the GC-probe classes.
+Three stream-backed tests (`SearchOverlayTests.FindIsScopedToTheSubtree`, `HomeProgramTests.AnEmptyPoolStaysSilentWhileStreamsStillRun`, `ProgramFeedSearchProviderTests.EnterOnAPublishedProgramInstallsItWhereTheUserStands`) each wait on a trivial pool work item under a 5 s real-time budget, and have rarely blown it in full parallel runs on a busy machine. Investigated 2026-08-26. Cause: sharp process-local stall windows (GC reachability-probe storms, compounded by the walk-worker spin and machine load) starving the budget; not the harness, not the tests' subjects. The spin is fixed (the suite dropped from 7 s to 4 s); did not reproduce in 36 deliberate stress runs, including runs stretched to 119 s that still passed. Remaining remedies: a self-diagnosing timeout message and a bigger budget in Srui.Testing, shared sandboxes, and serializing the GC-probe classes.

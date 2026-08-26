@@ -34,7 +34,11 @@ almost entirely product code; the platform layer lives there.
 - `c:\lscs\Tests` - the whole suite, xUnit, headless.
 - `c:\lscs\docs` - `fixlist.md`, the working list of known defects.
 - `c:\lscs\devlogs` - plaintext journal posts where plans live while
-  they are still soft; `0 primer.txt` sets the conventions.
+  they are still soft; `0 primer.txt` sets the conventions. Not a
+  source of truth: they change freely and are never cited from docs,
+  ideas, the fixlist, or code comments. Material that settles moves
+  into docs or the code; a doc that needs a devlog to make sense is
+  not finished.
 - `c:\lscs\build\Program.targets` - imported by every program that
   ships as an assembly: writes its manifest, copies a Debug build into
   `c:\lscs\programs-dev\` (gitignored; the Debug shell scans it first),
