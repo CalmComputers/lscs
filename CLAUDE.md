@@ -32,8 +32,9 @@ almost entirely product code; the platform layer lives there.
   key. `Tests` uses it, and so does a program in a repository of its
   own. See section 5.
 - `c:\lscs\Tests` - the whole suite, xUnit, headless.
-- `c:\lscs\docs` - `indexing.md`, `media-player-spec.md`, and
-  `fixlist.md`, the working list of known defects.
+- `c:\lscs\docs` - `fixlist.md`, the working list of known defects.
+- `c:\lscs\devlogs` - plaintext journal posts where plans live while
+  they are still soft; `0 primer.txt` sets the conventions.
 - `c:\lscs\build\Program.targets` - imported by every program that
   ships as an assembly: writes its manifest, copies a Debug build into
   `c:\lscs\programs-dev\` (gitignored; the Debug shell scans it first),

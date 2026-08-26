@@ -7,8 +7,9 @@ using Xunit;
 
 namespace Lightspeed.Tests;
 
-/// <summary>The Media Player against docs/media-player-spec.md, over a
-/// fake audio surface, which also answers the duration probe.</summary>
+/// <summary>The Media Player, over a fake audio surface, which also
+/// answers the duration probe. The behavior these batches freeze is
+/// described in "devlogs/2 media player behavior.txt".</summary>
 public sealed class MediaPlayerTests : IDisposable
 {
     private readonly IndexSandbox _sandbox = new();

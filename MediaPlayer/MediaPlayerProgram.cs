@@ -9,8 +9,8 @@ namespace Lightspeed.MediaPlayer;
 
 /// <summary>
 /// Media Player - playlists over one merged timeline. Behavior is
-/// specified by docs/media-player-spec.md (transcribed from the Rust
-/// implementation); announcement strings there are exact.
+/// described in "devlogs/2 media player behavior.txt"; the exact-batch
+/// tests in Tests/MediaPlayerTests.cs are normative.
 /// </summary>
 public sealed class MediaPlayerEntry : IProgramEntry
 {

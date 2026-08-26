@@ -99,8 +99,8 @@ The merged-timeline math (`TotalDurationMs`, `SeekToGlobal`, MediaPlayer/MediaPl
 
 # 8. Documentation
 
-- Write the real architecture doc that port-plan.md promised and never got: project layout, the program contract, the settings model, the index's threading rules, command identity. docs/indexing.md and docs/media-player-spec.md already exist as the pattern.
-- Playback rate for audiobooks was planned as the one new-versus-Rust feature and does not exist in the code. It stops being a doc bug once port-plan.md is gone, but the feature itself is still wanted; it belongs on the roadmap, not forgotten.
+- Write the real architecture doc that port-plan.md promised and never got: project layout, the program contract, the settings model, the index's threading rules, command identity. Under the dochood test in devlogs/0, it starts as a devlog and is promoted to docs when the design settles.
+- Playback rate for audiobooks was planned as the one new-versus-Rust feature and does not exist in the code. The feature is still wanted; it belongs on the roadmap, not forgotten.
 
 # 9. Speech the Exact-Batch Tests Froze
 
@@ -148,4 +148,4 @@ Tests/MediaPlayerTests.cs, `LoadFailureSpeaksAndClearsPlaying`: `"fake load fail
 
 ## 9.6 Flaky under load
 
-Three stream-backed tests (`SearchOverlayTests.FindIsScopedToTheSubtree`, `HomeProgramTests.AnEmptyPoolStaysSilentWhileStreamsStillRun`, `ProgramFeedSearchProviderTests.EnterOnAPublishedProgramInstallsItWhereTheUserStands`) have each hit `Until`'s 5 s timeout once in a full run on a busy machine and passed on every rerun. The budget is the old poll loops' budget; the cause is pool contention, not the harness. Worth a look if it recurs.
+Three stream-backed tests (`SearchOverlayTests.FindIsScopedToTheSubtree`, `HomeProgramTests.AnEmptyPoolStaysSilentWhileStreamsStillRun`, `ProgramFeedSearchProviderTests.EnterOnAPublishedProgramInstallsItWhereTheUserStands`) have each hit `Until`'s 5 s timeout once in a full run on a busy machine and passed on every rerun. The budget is the old poll loops' budget; the cause is pool contention, not the harness. Worth a look if it recurs. Recurred 2026-08-26: the first and third failed together in one full run, then passed in isolation and on the full rerun.
