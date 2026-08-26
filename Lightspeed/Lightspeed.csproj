@@ -1,10 +1,16 @@
 <Project Sdk="Microsoft.NET.Sdk">
 
   <PropertyGroup>
-    <OutputType>Exe</OutputType>
+    <!-- WinExe: no console window. The shell speaks and writes nothing
+         to stdout; a crash before the window exists is caught in
+         Program.cs, which has nowhere else to say so. -->
+    <OutputType>WinExe</OutputType>
     <TargetFramework>net10.0</TargetFramework>
     <ImplicitUsings>enable</ImplicitUsings>
     <Nullable>enable</Nullable>
+    <!-- The crash reporter's LibraryImport marshals its strings through
+         generated unsafe code. -->
+    <AllowUnsafeBlocks>true</AllowUnsafeBlocks>
   </PropertyGroup>
 
   <!-- Deployment: self-contained, ahead-of-time compiled by ReadyToRun,
