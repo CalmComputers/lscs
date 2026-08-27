@@ -67,18 +67,25 @@ public sealed class PipeProcessSession : IProcessSession
         ChildJob.Assign(_process);
         _input = _process.StandardInput;
         _input.AutoFlush = true;
-        _ = Pump(_process.StandardOutput);
-        _ = Pump(_process.StandardError);
+        // Dedicated threads, not ReadAsync: a process pipe on Windows is
+        // not overlapped, so an "async" read parks a thread-pool thread
+        // for the life of the shell, and two per shell starve the pool
+        // that every other worker in the process shares.
+        StartPump(_process.StandardOutput, "stdout");
+        StartPump(_process.StandardError, "stderr");
     }
 
-    private async Task Pump(StreamReader reader)
+    private void StartPump(StreamReader reader, string name) =>
+        new Thread(() => Pump(reader)) { IsBackground = true, Name = $"Command Line {name}" }.Start();
+
+    private void Pump(StreamReader reader)
     {
         var buffer = new char[4096];
         try
         {
             while (true)
             {
-                var read = await reader.ReadAsync(buffer, 0, buffer.Length).ConfigureAwait(false);
+                var read = reader.Read(buffer, 0, buffer.Length);
                 if (read <= 0)
                     return;
                 _chunks.Enqueue(new string(buffer, 0, read));

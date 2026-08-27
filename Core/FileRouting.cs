@@ -97,9 +97,12 @@ public static class Executables
 
 /// <summary>
 /// Resolves how a path opens. The ladder for a file: the user's
-/// remembered per-extension choice, then the program registry by
-/// extension, then the executable rule; a folder goes to the first
-/// folder-opening program. Null means unresolved - the caller shows
+/// remembered per-extension choice, then the executable rule, then the
+/// program registry by extension; a folder goes to the first
+/// folder-opening program. Executables run on activation as they do
+/// in Windows, whatever programs claim them - a program claiming
+/// "exe" (Command Line does) is offered in Open With and becomes the
+/// default only as a remembered choice. Null means unresolved - the caller shows
 /// the Open With chooser. Extension keys are lowercase and dotless
 /// throughout.
 /// </summary>
@@ -135,17 +138,14 @@ public sealed class FileRouter
                 return route;
         }
 
+        if (Executables.IsExecutableExtension(extension))
+            return new OpenRoute.RunExecutable();
+
         var program = _programs
             .Where(p => p.CanOpen(extension))
             .OrderByDescending(p => p.FilePriority(extension))
             .FirstOrDefault();
-        if (program is not null)
-            return new OpenRoute.Internal(program.Name);
-
-        if (Executables.IsExecutableExtension(extension))
-            return new OpenRoute.RunExecutable();
-
-        return null;
+        return program is null ? null : new OpenRoute.Internal(program.Name);
     }
 
     /// <summary>The route a remembered choice denotes, or null when it

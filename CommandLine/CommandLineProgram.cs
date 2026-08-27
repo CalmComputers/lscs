@@ -38,8 +38,11 @@ public static class CommandLineProgram
             Capabilities = new Capability[]
             {
                 // Below Explorer, so a folder opens there by default and
-                // here through Open With.
+                // here through Open With. An executable or a script runs
+                // on activation as Windows would; here through Open With
+                // it runs in a shell, its output read.
                 new Capability.OpensFolders(Priority: -1),
+                new Capability.OpensFiles("exe", "com", "bat", "cmd"),
                 new Capability.DeclaresSettings(shell =>
                 {
                     var s = shell.Settings.Get("commandline", CommandLineJsonContext.Default.CommandLineSettings);
@@ -87,10 +90,15 @@ public static class CommandLineProgram
             App.StartTicker(1).Tick += OnTick;
             context.Hosted.Closed += () => _session?.Dispose();
 
-            var folder = context.Argument is { Length: > 0 } argument && Directory.Exists(argument)
-                ? argument
+            var argument = context.Argument is { Length: > 0 } a ? a : null;
+            var file = argument is not null && File.Exists(argument) ? argument : null;
+            var folder = argument is not null && Directory.Exists(argument) ? argument
+                : file is not null ? Path.GetDirectoryName(file) ?? argument
                 : Environment.GetFolderPath(Environment.SpecialFolder.UserProfile);
             Start(folder);
+            // Opened on an executable: run it, as the first command.
+            if (file is not null)
+                OnSubmitted($"\"{file}\"");
         }
 
         private void Start(string folder)
@@ -210,7 +218,11 @@ public static class CommandLineProgram
 
 public sealed class CommandLineSettings
 {
-    public const string DefaultShell = "powershell.exe";
+    /// <summary>cmd: starts in tens of milliseconds where PowerShell
+    /// takes a second, prints no banner into the transcript, and puts
+    /// its prompt and the echoed command on one line. PowerShell's
+    /// advantages are interactive ones a pipe never sees.</summary>
+    public const string DefaultShell = "cmd.exe";
 
     public string Shell { get; set; } = DefaultShell;
 }

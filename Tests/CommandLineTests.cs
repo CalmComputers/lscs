@@ -78,6 +78,27 @@ public sealed class CommandLineTests
     }
 
     [Fact]
+    public void AnExecutableArgumentRunsInItsOwnFolder()
+    {
+        var file = Path.Combine(Path.GetTempPath(), "lightspeed-commandline-test.bat");
+        File.WriteAllText(file, "@echo off\r\necho ran\r\n");
+        try
+        {
+            var (ui, launcher) = Start(file);
+            using var _ = ui;
+            Assert.Equal(Path.GetDirectoryName(file), launcher.Started.Single().Folder);
+            Assert.Equal(new[] { $"\"{file}\"\n" }, launcher.Last.Writes);
+            launcher.Last.Emit($"C:\\>\"{file}\"\r\nran\r\n");
+            ui.Wait(1);
+            ui.Expect("ran");
+        }
+        finally
+        {
+            File.Delete(file);
+        }
+    }
+
+    [Fact]
     public void ACommandIsWrittenAndItsEchoIsSilentButKept()
     {
         var (ui, launcher) = Start();
