@@ -32,10 +32,13 @@ public static class TerminalProgram
     public const int Cols = 220;
     public const int Rows = 50;
 
-    /// <summary>The longest gap, on the app clock, between the last
-    /// output and speaking the row the cursor rests on - a prompt,
-    /// waiting for its command.</summary>
-    public const int IdleFlushMs = 5;
+    /// <summary>The quiet, on the app clock, after which the screen is
+    /// read: the rows the cursor has left behind, then the row it rests
+    /// on - a prompt, waiting for its command. Nothing is read while
+    /// output is arriving, because the console draws a row in pieces -
+    /// an absolute cursor move, part of the line, another move - and a
+    /// row committed mid-draw is heard as a fragment of the command.</summary>
+    public const int IdleFlushMs = 30;
 
     public static ProgramDefinition Create(IProcessLauncher? launcher = null)
     {
@@ -89,6 +92,7 @@ public static class TerminalProgram
         private string? _tailSpoken;    // the cursor row's text last spoken as a tail
         private string? _pendingEcho;   // a submitted command, silenced when the shell echoes it
         private bool _altAnnounced;
+        private bool _harvested;        // the quiet screen has been read; nothing new since
 
         private SruiApp App => _context.App;
 
@@ -176,7 +180,10 @@ public static class TerminalProgram
                 arrived = true;
             }
             if (arrived)
+            {
                 _lastOutputAt = App.Now;
+                _harvested = false;
+            }
 
             if (_screen.IsAlternateBufferActive)
             {
@@ -190,20 +197,21 @@ public static class TerminalProgram
             }
             _altAnnounced = false;
 
-            if (arrived)
-                Harvest(idle: false);
-            else if (_tailSpoken is null && App.Now - _lastOutputAt >= IdleFlushMs)
-                Harvest(idle: true);
+            if (!_harvested && App.Now - _lastOutputAt >= IdleFlushMs)
+            {
+                _harvested = true;
+                Harvest();
+            }
 
             CheckExit();
         }
 
-        /// <summary>Emit the lines the cursor has left behind since last
-        /// time, and on an idle pass the row it now rests on - the
-        /// prompt. A committed line reads its final cell content, so a
-        /// carriage-return rewrite (a progress bar) is heard once, when
-        /// it is done, not once per update.</summary>
-        private void Harvest(bool idle)
+        /// <summary>Once the output is quiet: emit the lines the cursor
+        /// has left behind since last time, then the row it now rests on
+        /// - the prompt. A committed line reads its final cell content,
+        /// so a carriage-return rewrite (a progress bar) is heard once,
+        /// when it is done, not once per update.</summary>
+        private void Harvest()
         {
             var buffer = _screen.Buffer;
             var cursor = buffer.BaseY + buffer.Y;
@@ -211,7 +219,7 @@ public static class TerminalProgram
                 Emit(LineAt(i), committed: true);
             _emitted = cursor;
 
-            if (idle)
+            if (_tailSpoken is null)
             {
                 var tail = LineAt(cursor);
                 if (tail.Length != 0)
@@ -253,7 +261,7 @@ public static class TerminalProgram
             while (_session.TryRead(out var chunk))
                 _screen.Write(chunk);
             if (!_screen.IsAlternateBufferActive)
-                Harvest(idle: false);
+                Harvest();
             var code = _session.ExitCode;
             _session.Dispose();
             _session = null;

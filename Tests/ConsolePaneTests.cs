@@ -167,6 +167,18 @@ public sealed class ConsolePaneTests
         ui.Press("ctrl+shift+v");
         Assert.Equal("abcabc", pane.Input.Text);
         Assert.Equal(2, raw.Count);
+
+        // The output keeps its own control letters: Ctrl+C there copies.
+        pane.Append("a line");
+        ui.Drain();
+        ui.Press("tab");
+        ui.Drain();
+        pane.Output.SelectAll();
+        ui.Drain();
+        ui.Press("ctrl+c");
+        ui.Expect("Copy");
+        ui.Press("ctrl+q");
+        Assert.Equal(2, raw.Count);
     }
 
     [Fact]

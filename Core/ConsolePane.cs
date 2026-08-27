@@ -21,10 +21,12 @@ namespace Lightspeed.Core;
 /// clears the input; echoing it into the transcript is the program's
 /// call (<c>Append(line, speak: false)</c>).
 ///
-/// Control letters are the program's, not the editor's: Ctrl plus a
-/// letter is raised on <see cref="RawInput"/> in both modes, so the
-/// input's own clipboard is Ctrl+Shift+X, C, and V - except the keys
-/// <see cref="HostClaims"/> names, which pass to the host untouched. In
+/// Control letters typed in the input are the program's, not the
+/// editor's: Ctrl plus a letter there is raised on <see cref="RawInput"/>,
+/// so the input's own clipboard is Ctrl+Shift+X, C, and V - except the
+/// keys <see cref="HostClaims"/> names, which pass to the host
+/// untouched. The output is a reader's widget and keeps its own: Ctrl+C
+/// there copies. In
 /// <see cref="RawMode"/> every key the input or the output would have
 /// interpreted - typing, Enter, arrows, Backspace, the clipboard - is
 /// raised on <see cref="RawInput"/> instead of acted on, for a program
@@ -132,13 +134,16 @@ public sealed class ConsolePane : Srui.Group
         }
         switch (input.Kind)
         {
-            // Ctrl plus a letter belongs to the program.
+            // Ctrl plus a letter in the input belongs to the program;
+            // in the output it is the editor's own.
             case InputKind.Copy or InputKind.Cut or InputKind.Paste
                 or InputKind.SelectAll or InputKind.Undo or InputKind.Redo:
+                if (fromOutput)
+                    return false;
                 Raise(input);
                 return true;
-            case InputKind.RawKey when IsControlLetter(input, out var control):
-                if (control.Shift && !fromOutput && control.Key.IsChar(out var letter)
+            case InputKind.RawKey when !fromOutput && IsControlLetter(input, out var control):
+                if (control.Shift && control.Key.IsChar(out var letter)
                     && letter is 'c' or 'x' or 'v')
                 {
                     var clipboard = letter switch

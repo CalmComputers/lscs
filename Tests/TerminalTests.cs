@@ -58,6 +58,14 @@ public sealed class TerminalTests
         return (ui, launcher);
     }
 
+    /// <summary>A tick for the output to be read, then the quiet after
+    /// which the screen is spoken; what the quiet speaks is the step.</summary>
+    private static void Settle(ShellTestUi ui)
+    {
+        ui.Wait(1);
+        ui.Wait(TerminalProgram.IdleFlushMs);
+    }
+
     [Fact]
     public void SpawningStartsTheShellAndLandsOnTheInput()
     {
@@ -108,7 +116,7 @@ public sealed class TerminalTests
 
         // The console echoes "C:\>dir" on the prompt row, then the output.
         launcher.Last.Emit("C:\\lscs>dir\r\nfoo.txt\r\nbar.txt\r\n");
-        ui.Wait(1);
+        Settle(ui);
         ui.Expect("foo.txt", "bar.txt");
         // The echoed command is in the transcript, read back line by line.
         ui.Press("tab");
@@ -127,7 +135,7 @@ public sealed class TerminalTests
         launcher.Last.Emit("C:\\Users\\me>");
         ui.Wait(1);
         ui.ExpectNoSpeech();
-        ui.Wait(TerminalProgram.IdleFlushMs);
+        Settle(ui);
         ui.Expect("C:\\Users\\me>");
     }
 
@@ -137,10 +145,27 @@ public sealed class TerminalTests
         var (ui, launcher) = Start();
         using var _ = ui;
         launcher.Last.Emit("hel");
-        ui.Wait(1);
+        Settle(ui);
         launcher.Last.Emit("lo\r\n");
-        ui.Wait(1);
+        Settle(ui);
         ui.Expect("hello");
+    }
+
+    [Fact]
+    public void ARowDrawnInPiecesIsHeardOnceItIsWhole()
+    {
+        var (ui, launcher) = Start();
+        using var _ = ui;
+        ui.Type("print(1)");
+        ui.Press("enter");
+        // The console echoes the command with a cursor move in the
+        // middle of it, and then the answer; the pieces arrive apart.
+        launcher.Last.Emit("C:\\lscs>print(");
+        ui.Wait(1);
+        ui.ExpectNoSpeech();
+        launcher.Last.Emit("\x1b[1;1HC:\\lscs>print(1)\r\n1\r\n");
+        Settle(ui);
+        ui.Expect("1");
     }
 
     [Fact]
@@ -151,7 +176,7 @@ public sealed class TerminalTests
         launcher.Last.Emit("Working:   0%");
         launcher.Last.Emit("\rWorking:  50%");
         launcher.Last.Emit("\rWorking: 100%\r\n");
-        ui.Wait(1);
+        Settle(ui);
         ui.Expect("Working: 100%");
     }
 
@@ -161,7 +186,7 @@ public sealed class TerminalTests
         var (ui, launcher) = Start();
         using var _ = ui;
         launcher.Last.Emit("\x1b[32mgreen\x1b[0m\r\n");
-        ui.Wait(1);
+        Settle(ui);
         ui.Expect("green");
     }
 
@@ -178,7 +203,7 @@ public sealed class TerminalTests
         // Leaving it resumes the normal transcript.
         launcher.Last.Emit("\x1b[?1049l");
         launcher.Last.Emit("back at the prompt\r\n");
-        ui.Wait(1);
+        Settle(ui);
         ui.Expect("back at the prompt");
     }
 
