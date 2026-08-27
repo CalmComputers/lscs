@@ -46,7 +46,7 @@ public static class TerminalProgram
         return new ProgramDefinition
         {
             Name = ProgramName,
-            Tagline = "A shell, read as lines",
+            Tagline = "console emulator for arbitrary TUI programs",
             SettingsKey = "terminal",
             Capabilities = new Capability[]
             {
