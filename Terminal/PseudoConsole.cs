@@ -43,6 +43,14 @@ internal sealed class PseudoConsole : IDisposable
         if (hr != 0)
             Marshal.ThrowExceptionForHR(hr);
 
+        // A process whose Ctrl+C is switched off (SetConsoleCtrlHandler
+        // with no handler, or a CREATE_NEW_PROCESS_GROUP ancestor) hands
+        // that state to every child it creates. Ours is whatever we were
+        // launched under; clear it, or Ctrl+C reaches the console and
+        // interrupts nothing, and the lines typed after it queue up
+        // behind the command that should have died.
+        SetConsoleCtrlHandler(IntPtr.Zero, false);
+
         var attributes = new AttributeList(_console);
         try
         {
@@ -84,9 +92,9 @@ internal sealed class PseudoConsole : IDisposable
         Input = new AnonymousPipeClientStream(PipeDirection.Out, _inputOurs);
     }
 
-    public bool HasExited => WaitForSingleObject(_process, 0) == 0;
+    public bool HasExited => _disposed || WaitForSingleObject(_process, 0) == 0;
 
-    public int ExitCode => GetExitCodeProcess(_process, out var code) ? code : -1;
+    public int ExitCode => !_disposed && GetExitCodeProcess(_process, out var code) ? code : -1;
 
     public void Resize(int cols, int rows)
     {
@@ -150,6 +158,10 @@ internal sealed class PseudoConsole : IDisposable
     [DllImport("kernel32.dll", SetLastError = true)]
     [return: MarshalAs(UnmanagedType.Bool)]
     private static extern bool CloseHandle(IntPtr hObject);
+
+    [DllImport("kernel32.dll", SetLastError = true)]
+    [return: MarshalAs(UnmanagedType.Bool)]
+    private static extern bool SetConsoleCtrlHandler(IntPtr handlerRoutine, bool add);
 
     [DllImport("kernel32.dll", SetLastError = true)]
     private static extern uint WaitForSingleObject(SafeProcessHandle hHandle, uint dwMilliseconds);
