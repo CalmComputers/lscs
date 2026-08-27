@@ -132,11 +132,29 @@ public sealed class FileRoutingTests
     }
 
     [Fact]
+    public void AFileOverrideOutranksItsExtensionsAndIsCaseInsensitive()
+    {
+        var router = NewRouter();
+        router.SetOverride("txt", new SavedOpener { Kind = OpenerKind.External, Exe = @"C:\np.exe" });
+        router.SetFileOverride(@"C:\Notes.txt", new SavedOpener { Kind = OpenerKind.Internal, Program = "Editor" });
+
+        Assert.Equal(new OpenRoute.Internal("Editor"),
+            router.Resolve(@"C:\NOTES.TXT", isDirectory: false));
+        Assert.Equal(new OpenRoute.External(@"C:\np.exe"),
+            router.Resolve(@"C:\other.txt", isDirectory: false));
+
+        router.ClearFileOverride(@"c:\notes.txt");
+        Assert.Equal(new OpenRoute.External(@"C:\np.exe"),
+            router.Resolve(@"C:\Notes.txt", isDirectory: false));
+    }
+
+    [Fact]
     public void SettingsRoundTripPreservesOverrides()
     {
         var router = NewRouter();
         router.SetOverride("txt", new SavedOpener { Kind = OpenerKind.External, Exe = @"C:\np.exe" });
         router.SetOverride("ogg", new SavedOpener { Kind = OpenerKind.Internal, Program = "Editor" });
+        router.SetFileOverride(@"C:\one.txt", new SavedOpener { Kind = OpenerKind.Internal, Program = "Editor" });
 
         var restored = NewRouter();
         restored.LoadSettings(router.ToSettings());
@@ -145,6 +163,8 @@ public sealed class FileRoutingTests
             restored.Resolve(@"C:\a.txt", isDirectory: false));
         Assert.Equal(new OpenRoute.Internal("Editor"),
             restored.Resolve(@"C:\a.ogg", isDirectory: false));
+        Assert.Equal(new OpenRoute.Internal("Editor"),
+            restored.Resolve(@"C:\one.txt", isDirectory: false));
     }
 
     [Fact]

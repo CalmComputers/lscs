@@ -7,8 +7,9 @@ namespace Lightspeed.Files;
 /// The Open With chooser. For a file: run-it first when the path is
 /// itself executable, then internal programs claiming the extension,
 /// then the shell's recommended handlers, then the system dialog as
-/// the catch-all - with an "always use this" checkbox that writes the
-/// router override. For a folder: only the folder-opening programs.
+/// the catch-all - with two "always use" checkboxes, for this file
+/// and for its extension, that write the router overrides. For a
+/// folder: only the folder-opening programs.
 /// The dialog closes before dispatching, so a spawn's app switch never
 /// fights the layer pop.
 /// </summary>
@@ -39,9 +40,14 @@ public static class OpenWithDialog
         // and the first opener is the whole prompt.
         var list = new ListBox<OpenerItem>(dialog, "", items,
             numbered: true, activateItems: true);
+        CheckBox? rememberFile = null;
         CheckBox? remember = null;
-        if (!isDirectory && extension.Length > 0)
-            remember = new CheckBox(dialog, $"Always use for {extension} files");
+        if (!isDirectory)
+        {
+            rememberFile = new CheckBox(dialog, "Always use for this file");
+            if (extension.Length > 0)
+                remember = new CheckBox(dialog, $"Always use for {extension} files");
+        }
         var cancel = new Button(dialog, "Cancel");
         cancel.Activated += dialog.Close;
         app.SetCancel(cancel);
@@ -50,8 +56,13 @@ public static class OpenWithDialog
         {
             if (list.SelectedItem is not { } item)
                 return;
-            if (remember is { Checked: true } && item.Remember is { } saved)
-                shell.Router.SetOverride(extension, saved);
+            if (item.Remember is { } saved)
+            {
+                if (rememberFile is { Checked: true })
+                    shell.Router.SetFileOverride(path, saved);
+                if (remember is { Checked: true })
+                    shell.Router.SetOverride(extension, saved);
+            }
             dialog.Close();
             // A pick here is an open like any other; Shell.OpenPath is
             // bypassed, so record the recency it would have.

@@ -156,8 +156,10 @@ public sealed class OpenWithDialogTests
         OpenWithDialog.Push(hosted.App, ui.Shell, @"C:\notes.txt", isDirectory: false);
         ui.Press("down");
         ui.Press("down"); // Photos
-        ui.Press("tab"); // the remember checkbox
+        ui.Press("tab"); // this-file checkbox
+        ui.Press("tab"); // the extension checkbox
         ui.Press("space");
+        ui.Press("shift+tab");
         ui.Press("shift+tab");
         ui.Press("enter");
 
@@ -182,9 +184,13 @@ public sealed class OpenWithDialogTests
 
         OpenWithDialog.Push(hosted.App, ui.Shell, @"C:\notes.txt", isDirectory: false);
         ui.Press("down"); // Notepad
-        // Tab to the checkbox, tick it with Space, come back, pick.
+        // Tab past the this-file checkbox to the extension one, tick
+        // it with Space, come back, pick.
         ui.Press("tab");
+        ui.Press("tab");
+        ui.Expect("Always use for txt files check box not checked");
         ui.Press("space");
+        ui.Press("shift+tab");
         ui.Press("shift+tab");
         ui.Press("enter");
 
@@ -192,6 +198,35 @@ public sealed class OpenWithDialogTests
         Assert.NotNull(saved);
         Assert.Equal(OpenerKind.External, saved!.Kind);
         Assert.Equal(@"C:\notepad.exe", saved.Exe);
+        Assert.Null(ui.Shell.Router.FileOverrideFor(@"C:\notes.txt"));
+    }
+
+    [Fact]
+    public void RememberForThisFileWritesAFileOverrideOnly()
+    {
+        var (ui, opener) = Setup();
+        using var _ui = ui;
+        var hosted = ui.Spawn("Editor")!;
+
+        OpenWithDialog.Push(hosted.App, ui.Shell, @"C:\notes.txt", isDirectory: false);
+        ui.Press("down"); // Notepad
+        ui.Press("tab");
+        ui.Expect("Always use for this file check box not checked");
+        ui.Press("space");
+        ui.Press("shift+tab");
+        ui.Press("enter");
+
+        var saved = ui.Shell.Router.FileOverrideFor(@"C:\notes.txt");
+        Assert.Equal(OpenerKind.External, saved!.Kind);
+        Assert.Equal(@"C:\notepad.exe", saved.Exe);
+        Assert.Null(ui.Shell.Router.OverrideFor("txt"));
+
+        // This file goes to Notepad; another txt still takes the ladder.
+        opener.Calls.Clear();
+        ui.Shell.OpenPath(@"C:\NOTES.TXT", isDirectory: false);
+        Assert.Equal(new[] { @"exe:C:\notepad.exe:C:\NOTES.TXT" }, opener.Calls);
+        Assert.Equal(new OpenRoute.Internal("Editor"),
+            ui.Shell.Router.Resolve(@"C:\other.txt", isDirectory: false));
     }
 
     [Fact]

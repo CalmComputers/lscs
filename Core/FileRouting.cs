@@ -97,7 +97,8 @@ public static class Executables
 
 /// <summary>
 /// Resolves how a path opens. The ladder for a file: the user's
-/// remembered per-extension choice, then the executable rule, then the
+/// remembered choice for the file itself, then the remembered choice
+/// for its extension, then the executable rule, then the
 /// program registry by extension; a folder goes to the first
 /// folder-opening program. Executables run on activation as they do
 /// in Windows, whatever programs claim them - a program claiming
@@ -110,6 +111,8 @@ public sealed class FileRouter
 {
     private readonly IReadOnlyList<ProgramDefinition> _programs;
     private readonly Dictionary<string, SavedOpener> _overrides =
+        new(StringComparer.OrdinalIgnoreCase);
+    private readonly Dictionary<string, SavedOpener> _fileOverrides =
         new(StringComparer.OrdinalIgnoreCase);
 
     public FileRouter(IReadOnlyList<ProgramDefinition> programs) => _programs = programs;
@@ -130,6 +133,10 @@ public sealed class FileRouter
         }
 
         var extension = Executables.ExtensionOf(path);
+
+        if (_fileOverrides.TryGetValue(NormalizePath(path), out var forFile)
+            && RouteFor(forFile) is { } fileRoute)
+            return fileRoute;
 
         if (_overrides.TryGetValue(extension, out var saved))
         {
@@ -173,14 +180,32 @@ public sealed class FileRouter
     public SavedOpener? OverrideFor(string extension) =>
         _overrides.TryGetValue(Normalize(extension), out var saved) ? saved : null;
 
+    /// <summary>A remembered choice for one file, ahead of its
+    /// extension's.</summary>
+    public void SetFileOverride(string path, SavedOpener opener) =>
+        _fileOverrides[NormalizePath(path)] = opener;
+
+    public void ClearFileOverride(string path) =>
+        _fileOverrides.Remove(NormalizePath(path));
+
+    public SavedOpener? FileOverrideFor(string path) =>
+        _fileOverrides.TryGetValue(NormalizePath(path), out var saved) ? saved : null;
+
     private static string Normalize(string extension) =>
         extension.TrimStart('.').ToLowerInvariant();
+
+    private static string NormalizePath(string path) =>
+        Path.GetFullPath(path).TrimEnd(Path.DirectorySeparatorChar);
 
     public RoutingSettings ToSettings() => new()
     {
         Overrides = _overrides
             .OrderBy(pair => pair.Key, StringComparer.Ordinal)
             .Select(pair => new OverrideEntry { Extension = pair.Key, Opener = pair.Value })
+            .ToList(),
+        FileOverrides = _fileOverrides
+            .OrderBy(pair => pair.Key, StringComparer.Ordinal)
+            .Select(pair => new FileOverrideEntry { Path = pair.Key, Opener = pair.Value })
             .ToList(),
     };
 
@@ -189,6 +214,10 @@ public sealed class FileRouter
         _overrides.Clear();
         foreach (var entry in settings.Overrides)
             _overrides[Normalize(entry.Extension)] = entry.Opener;
+        _fileOverrides.Clear();
+        foreach (var entry in settings.FileOverrides)
+            if (entry.Path.Length > 0)
+                _fileOverrides[NormalizePath(entry.Path)] = entry.Opener;
     }
 }
 
@@ -197,6 +226,13 @@ public sealed class FileRouter
 public sealed class RoutingSettings
 {
     public List<OverrideEntry> Overrides { get; set; } = new();
+    public List<FileOverrideEntry> FileOverrides { get; set; } = new();
+}
+
+public sealed class FileOverrideEntry
+{
+    public string Path { get; set; } = "";
+    public SavedOpener Opener { get; set; } = new();
 }
 
 public sealed class OverrideEntry
