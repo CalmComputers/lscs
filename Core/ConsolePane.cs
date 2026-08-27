@@ -10,9 +10,11 @@ namespace Lightspeed.Core;
 /// "output blank".
 ///
 /// Lines appended (<see cref="Append"/>) are spoken unless the caller
-/// says otherwise, and never move the user's place in the transcript -
-/// except when their cursor sits at the very end with nothing selected,
-/// where it follows the new text. Bare typing, Backspace, and Enter in
+/// says otherwise. While the user is reading the output, their place
+/// is kept - except when the cursor is on the last line with nothing
+/// selected, where it follows the new text; while they are anywhere
+/// else, the output's cursor always seeks to the end, so tabbing in
+/// lands on the newest line. Bare typing, Backspace, and Enter in
 /// the output are forwarded to the input without moving focus, silently
 /// (the input is not focused, so nothing echoes; the reader's own key
 /// echo covers it), so a simple command can be typed while reviewing
@@ -89,14 +91,17 @@ public sealed class ConsolePane : Srui.Group
     /// <summary>Append text to the transcript, split into lines,
     /// stripped per <see cref="StripAnsi"/> and
     /// <see cref="StripBlankLines"/>, and spoken one line per utterance
-    /// unless <paramref name="speak"/> is false. The user's cursor
-    /// follows only when it was at the end with nothing selected.</summary>
+    /// unless <paramref name="speak"/> is false. The output's cursor
+    /// follows when the output is not focused, or when it is and the
+    /// cursor was on the last line with nothing selected.</summary>
     public void Append(string text, bool speak = true)
     {
         if (StripAnsi)
             text = Ansi.Replace(text, "");
         var lines = text.Replace("\r\n", "\n").Replace('\r', '\n').Split('\n');
-        var atEnd = Output.CursorPosition == Output.Length && Output.Selection is null;
+        var atEnd = !Output.IsFocused
+            || (Output.Selection is null
+                && Output.Text.IndexOf('\n', Output.CursorPosition) < 0);
         foreach (var raw in lines)
         {
             var line = raw.TrimEnd();

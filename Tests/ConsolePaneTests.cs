@@ -46,7 +46,7 @@ public sealed class ConsolePaneTests
     }
 
     [Fact]
-    public void AppendSpeaksEachLineAndFollowsOnlyFromTheEnd()
+    public void AppendSpeaksEachLineAndFollowsOnlyFromTheLastLine()
     {
         var (ui, pane) = Open();
         pane.Output.Focus();
@@ -56,12 +56,36 @@ public sealed class ConsolePaneTests
         Assert.Equal("one\ntwo", pane.Output.Text);
         Assert.Equal(pane.Output.Length, pane.Output.CursorPosition);
 
-        pane.Output.CursorPosition = 0;
+        // Anywhere on the last line follows, not only its end.
+        pane.Output.CursorPosition = 4; // "one\nt|wo"
         ui.Drain();
         pane.Append("three");
         ui.Expect("three");
+        Assert.Equal(pane.Output.Length, pane.Output.CursorPosition);
+
+        // An earlier line is a place being read; it is kept.
+        pane.Output.CursorPosition = 0;
+        ui.Drain();
+        pane.Append("four");
+        ui.Expect("four");
         Assert.Equal(0, pane.Output.CursorPosition);
-        Assert.Equal("one\ntwo\nthree", pane.Output.Text);
+        Assert.Equal("one\ntwo\nthree\nfour", pane.Output.Text);
+    }
+
+    [Fact]
+    public void AppendSeeksToTheEndWhileTheOutputIsNotFocused()
+    {
+        var (ui, pane) = Open();
+        pane.Output.Focus();
+        ui.Drain();
+        pane.Append("one\ntwo");
+        pane.Output.CursorPosition = 0;
+        pane.Input.Focus();
+        ui.Drain();
+
+        pane.Append("three");
+        ui.Expect("three");
+        Assert.Equal(pane.Output.Length, pane.Output.CursorPosition);
     }
 
     [Fact]
