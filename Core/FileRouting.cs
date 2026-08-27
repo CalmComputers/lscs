@@ -101,7 +101,7 @@ public static class Executables
 /// program registry by extension; a folder goes to the first
 /// folder-opening program. Executables run on activation as they do
 /// in Windows, whatever programs claim them - a program claiming
-/// "exe" (Command Line does) is offered in Open With and becomes the
+/// "exe" (Terminal does) is offered in Open With and becomes the
 /// default only as a remembered choice. Null means unresolved - the caller shows
 /// the Open With chooser. Extension keys are lowercase and dotless
 /// throughout.

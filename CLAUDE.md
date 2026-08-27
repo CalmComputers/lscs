@@ -27,9 +27,10 @@ almost entirely product code; the platform layer lives there.
 - `c:\lscs\Editor` - the text editor.
 - `c:\lscs\MediaPlayer` - audio playback, playlists, the FX rack.
 - `c:\lscs\Wikipedia` - the reference reader ("Wick").
-- `c:\lscs\CommandLine` - a shell behind pipes under a `ConsolePane`:
-  output is lines, input is a line, nothing redraws. Not a terminal
-  emulator; programs that need a real console do not work in it.
+- `c:\lscs\Terminal` - a shell in a Windows pseudo-console (ConPTY,
+  via Porta.Pty), its screen kept by an XTerm.NET buffer and read out
+  as lines under a `ConsolePane`. Python, git, and ssh see a real
+  console; full-screen programs (vim) are announced, not read.
 - `c:\lscs\Settings` - indexed folders, the indexing log, audio.
 - `c:\lscs\Testing` - the test harness as a library, on SRUI's
   `Srui.Testing`: `ShellTestUi` (a `TestHost` over a headless shell),

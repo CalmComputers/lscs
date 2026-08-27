@@ -12,7 +12,7 @@
        test project find this program by convention; the one step left
        is a line in Lightspeed.slnx:
 
-           <Project Path="CommandLine/Lightspeed.CommandLine.csproj" />
+           <Project Path="Terminal/Lightspeed.Terminal.csproj" />
 
        Either way, `dotnet build` copies the program into Lightspeed's
        programs-dev\ for the Debug shell, and `dotnet publish` packs a
@@ -22,17 +22,16 @@
     <TargetFramework>net10.0</TargetFramework>
     <ImplicitUsings>enable</ImplicitUsings>
     <Nullable>enable</Nullable>
-    <AllowUnsafeBlocks>true</AllowUnsafeBlocks>
     <LightspeedRoot Condition="'$(LightspeedRoot)' == ''">..\</LightspeedRoot>
   </PropertyGroup>
 
   <!-- The key is the stable identity and never changes once shipped;
        the version is what a new release bumps. -->
   <PropertyGroup>
-    <ProgramKey>commandline</ProgramKey>
-    <ProgramDisplayName>CommandLine</ProgramDisplayName>
+    <ProgramKey>terminal</ProgramKey>
+    <ProgramDisplayName>Terminal</ProgramDisplayName>
     <Version>1.0.0</Version>
-    <Description>Runs commands and shows their output</Description>
+    <Description>A terminal: runs a shell and reads its output as lines</Description>
     <ProgramPublisher>CalmComputers</ProgramPublisher>
   </PropertyGroup>
 
@@ -45,6 +44,8 @@
 
   <ItemGroup>
     <InternalsVisibleTo Include="Lightspeed.Tests" />
+    <PackageReference Include="XTerm.NET" Version="1.2.0" />
+    <PackageReference Include="Porta.Pty" Version="1.0.7" />
   </ItemGroup>
 
   <!-- Conditioned so a missing checkout reaches Directory.Build.props'

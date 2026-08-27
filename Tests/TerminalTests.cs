@@ -1,10 +1,10 @@
 using System.Collections.Concurrent;
-using Lightspeed.CommandLine;
+using Lightspeed.Terminal;
 using Xunit;
 
 namespace Lightspeed.Tests;
 
-public sealed class CommandLineTests
+public sealed class TerminalTests
 {
     private sealed class FakeSession : IProcessSession
     {
@@ -16,6 +16,7 @@ public sealed class CommandLineTests
         public bool Killed { get; private set; }
         public bool Disposed { get; private set; }
 
+        /// <summary>Feed the terminal VT, exactly as a console would.</summary>
         public void Emit(string chunk) => _chunks.Enqueue(chunk);
 
         public void Exit(int code)
@@ -41,7 +42,7 @@ public sealed class CommandLineTests
         public List<(string Shell, string Folder, FakeSession Session)> Started { get; } = new();
         public FakeSession Last => Started[^1].Session;
 
-        public IProcessSession Start(string shell, string workingDirectory)
+        public IProcessSession Start(string shell, string workingDirectory, int cols, int rows)
         {
             var session = new FakeSession();
             Started.Add((shell, workingDirectory, session));
@@ -52,8 +53,8 @@ public sealed class CommandLineTests
     private static (ShellTestUi ui, FakeLauncher launcher) Start(string? argument = null)
     {
         var launcher = new FakeLauncher();
-        var ui = new ShellTestUi(CommandLineProgram.Create(launcher));
-        ui.Spawn(CommandLineProgram.ProgramName, argument);
+        var ui = new ShellTestUi(TerminalProgram.Create(launcher));
+        ui.Spawn(TerminalProgram.ProgramName, argument);
         return (ui, launcher);
     }
 
@@ -62,9 +63,9 @@ public sealed class CommandLineTests
     {
         var (ui, launcher) = Start();
         using var _ = ui;
-        ui.Expect("Command Line", "console input blank");
+        ui.Expect("Terminal", "console input blank");
         var started = launcher.Started.Single();
-        Assert.Equal(CommandLineSettings.DefaultShell, started.Shell);
+        Assert.Equal(TerminalSettings.DefaultShell, started.Shell);
         Assert.Equal(Environment.GetFolderPath(Environment.SpecialFolder.UserProfile), started.Folder);
     }
 
@@ -80,17 +81,14 @@ public sealed class CommandLineTests
     [Fact]
     public void AnExecutableArgumentRunsInItsOwnFolder()
     {
-        var file = Path.Combine(Path.GetTempPath(), "lightspeed-commandline-test.bat");
+        var file = Path.Combine(Path.GetTempPath(), "lightspeed-terminal-test.bat");
         File.WriteAllText(file, "@echo off\r\necho ran\r\n");
         try
         {
             var (ui, launcher) = Start(file);
             using var _ = ui;
             Assert.Equal(Path.GetDirectoryName(file), launcher.Started.Single().Folder);
-            Assert.Equal(new[] { $"\"{file}\"\n" }, launcher.Last.Writes);
-            launcher.Last.Emit($"C:\\>\"{file}\"\r\nran\r\n");
-            ui.Wait(1);
-            ui.Expect("ran");
+            Assert.Equal(new[] { $"\"{file}\"\r" }, launcher.Last.Writes);
         }
         finally
         {
@@ -99,25 +97,26 @@ public sealed class CommandLineTests
     }
 
     [Fact]
-    public void ACommandIsWrittenAndItsEchoIsSilentButKept()
+    public void ACommandIsSentWithACarriageReturnAndItsEchoIsSilentButKept()
     {
         var (ui, launcher) = Start();
         using var _ = ui;
         ui.Type("dir");
         ui.Press("enter");
         ui.ExpectNoSpeech();
-        Assert.Equal(new[] { "dir\n" }, launcher.Last.Writes);
+        Assert.Equal(new[] { "dir\r" }, launcher.Last.Writes);
 
-        launcher.Last.Emit("PS C:\\> dir\r\na.txt\r\nb.txt\r\n");
+        // The console echoes "C:\>dir" on the prompt row, then the output.
+        launcher.Last.Emit("C:\\lscs>dir\r\nfoo.txt\r\nbar.txt\r\n");
         ui.Wait(1);
-        ui.Expect("a.txt", "b.txt");
-        // The echo is in the transcript, read back line by line.
+        ui.Expect("foo.txt", "bar.txt");
+        // The echoed command is in the transcript, read back line by line.
         ui.Press("tab");
-        ui.Expect("output b.txt");
+        ui.Expect("output bar.txt");
         ui.Press("up");
-        ui.Expect("a.txt");
+        ui.Expect("foo.txt");
         ui.Press("up");
-        ui.Expect("PS C:\\> dir");
+        ui.Expect("C:\\lscs>dir");
     }
 
     [Fact]
@@ -125,11 +124,11 @@ public sealed class CommandLineTests
     {
         var (ui, launcher) = Start();
         using var _ = ui;
-        launcher.Last.Emit("PS C:\\Users\\me> ");
+        launcher.Last.Emit("C:\\Users\\me>");
         ui.Wait(1);
         ui.ExpectNoSpeech();
-        ui.Wait(CommandLineProgram.IdleFlushMs);
-        ui.Expect("PS C:\\Users\\me>");
+        ui.Wait(TerminalProgram.IdleFlushMs);
+        ui.Expect("C:\\Users\\me>");
     }
 
     [Fact]
@@ -142,6 +141,57 @@ public sealed class CommandLineTests
         launcher.Last.Emit("lo\r\n");
         ui.Wait(1);
         ui.Expect("hello");
+    }
+
+    [Fact]
+    public void ACarriageReturnProgressBarIsHeardOnceAtItsFinalValue()
+    {
+        var (ui, launcher) = Start();
+        using var _ = ui;
+        launcher.Last.Emit("Working:   0%");
+        launcher.Last.Emit("\rWorking:  50%");
+        launcher.Last.Emit("\rWorking: 100%\r\n");
+        ui.Wait(1);
+        ui.Expect("Working: 100%");
+    }
+
+    [Fact]
+    public void AnsiColourIsStrippedByTheScreen()
+    {
+        var (ui, launcher) = Start();
+        using var _ = ui;
+        launcher.Last.Emit("\x1b[32mgreen\x1b[0m\r\n");
+        ui.Wait(1);
+        ui.Expect("green");
+    }
+
+    [Fact]
+    public void AFullScreenProgramIsAnnouncedAndNotRead()
+    {
+        var (ui, launcher) = Start();
+        using var _ = ui;
+        // Enter the alternate screen and draw into it.
+        launcher.Last.Emit("\x1b[?1049h");
+        launcher.Last.Emit("a whole screen of vim\r\nmore of it\r\n");
+        ui.Wait(1);
+        ui.Expect("Full-screen program; press Ctrl+C to leave it");
+        // Leaving it resumes the normal transcript.
+        launcher.Last.Emit("\x1b[?1049l");
+        launcher.Last.Emit("back at the prompt\r\n");
+        ui.Wait(1);
+        ui.Expect("back at the prompt");
+    }
+
+    [Fact]
+    public void ControlCSendsAnInterruptWithoutKilling()
+    {
+        var (ui, launcher) = Start();
+        using var _ = ui;
+        var session = launcher.Last;
+        ui.Press("ctrl+c");
+        Assert.Equal(new[] { "\x03" }, session.Writes);
+        Assert.False(session.Killed);
+        Assert.Single(launcher.Started);
     }
 
     [Fact]
@@ -160,20 +210,6 @@ public sealed class CommandLineTests
     }
 
     [Fact]
-    public void ControlCKillsTheShellAndStartsAnother()
-    {
-        var (ui, launcher) = Start();
-        using var _ = ui;
-        var first = launcher.Last;
-        ui.Press("ctrl+c");
-        ui.Expect("Interrupted");
-        Assert.True(first.Killed);
-        Assert.True(first.Disposed);
-        Assert.Equal(2, launcher.Started.Count);
-        Assert.NotSame(first, launcher.Last);
-    }
-
-    [Fact]
     public void TheShellsOwnKeysStillReachIt()
     {
         var (ui, launcher) = Start();
@@ -188,8 +224,8 @@ public sealed class CommandLineTests
     [Fact]
     public void ARealShellAnswers()
     {
-        using var ui = new ShellTestUi(CommandLineProgram.Create());
-        ui.Spawn(CommandLineProgram.ProgramName);
+        using var ui = new ShellTestUi(TerminalProgram.Create());
+        ui.Spawn(TerminalProgram.ProgramName);
         ui.Type("echo hi");
         ui.Press("enter");
         ui.UntilHeard(u => u == "hi", "the shell's answer", timeoutMs: 20000);
