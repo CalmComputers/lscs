@@ -15,7 +15,9 @@ almost entirely product code; the platform layer lives there.
   registry, one `MultiAppHost`.
 - `c:\lscs\Core` - the shell and its services: the program contract,
   commands and bindings, the palette, search, settings, audio, file
-  routing, and the index with its subscriptions and log.
+  routing, the index with its subscriptions and log, and
+  `ConsolePane`, the input-plus-transcript widget a command line, a
+  REPL, or a chat is built on.
 - `c:\lscs\Files` - the filesystem UI above the shell: `DirectoryPane`,
   the file dialogs, Open With, the clipboard, shell interop, and the
   filesystem search provider. A library, not a program.

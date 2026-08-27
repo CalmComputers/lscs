@@ -1,0 +1,269 @@
+using Srui;
+
+namespace Lightspeed.Core;
+
+/// <summary>An input line and a spoken, append-only transcript: the
+/// shape of a command line, a REPL, a chat, a MUD client, a build log.
+/// A group with role "console" holding an <see cref="Input"/> (role
+/// "input") and a read-only <see cref="Output"/> (role "output"), so
+/// entering it hears "console input blank" and the tab within hears
+/// "output blank".
+///
+/// Lines appended (<see cref="Append"/>) are spoken unless the caller
+/// says otherwise, and never move the user's place in the transcript -
+/// except when their cursor sits at the very end with nothing selected,
+/// where it follows the new text. Typing, Backspace, and Enter in the
+/// output are forwarded to the input without moving focus, silently
+/// (the input is not focused, so nothing echoes; the reader's own key
+/// echo covers it), so a simple command can be typed while reviewing
+/// the transcript. Up and Down in the input cycle the lines entered
+/// before. Enter raises <see cref="Submitted"/> with the line and
+/// clears the input; echoing it into the transcript is the program's
+/// call (<c>Append(line, speak: false)</c>).
+///
+/// Control letters are the program's, not the editor's: Ctrl plus a
+/// letter is raised on <see cref="RawInput"/> in both modes, so the
+/// input's own clipboard is Ctrl+Shift+X, C, and V. In
+/// <see cref="RawMode"/> every key the input or the output would have
+/// interpreted - typing, Enter, arrows, Backspace, the clipboard - is
+/// raised on <see cref="RawInput"/> instead of acted on, for a program
+/// driving something that reads keys rather than lines; focus keys
+/// never reach a widget, so they are unaffected.</summary>
+public sealed class ConsolePane : Srui.Group
+{
+    /// <summary>The spoken role of the group.</summary>
+    public const string Role = "console";
+
+    private readonly List<string> _history = new();
+    private int _historyCursor;
+    private string _draft = "";
+
+    public ConsolePane(IWidgetContainer parent, string? name = null)
+        : base(parent, name, Role)
+    {
+        Input = new InputBox(this);
+        Output = new OutputBox(this);
+    }
+
+    /// <summary>The line being composed.</summary>
+    public EditBox Input { get; }
+
+    /// <summary>The transcript. Read-only to the user; the program
+    /// writes it through <see cref="Append"/>.</summary>
+    public EditBox Output { get; }
+
+    /// <summary>Remove ANSI escape sequences (CSI and OSC) from appended
+    /// text. On by default.</summary>
+    public bool StripAnsi { get; set; } = true;
+
+    /// <summary>Drop blank lines from appended text. On by default.</summary>
+    public bool StripBlankLines { get; set; } = true;
+
+    /// <summary>Raise every key on <see cref="RawInput"/> instead of
+    /// interpreting it. Off by default.</summary>
+    public bool RawMode { get; set; }
+
+    /// <summary>A line was entered. Raised after dispatch settles.</summary>
+    public event Action<string>? Submitted;
+
+    /// <summary>A key the pane did not interpret: Ctrl plus a letter in
+    /// either mode, everything in <see cref="RawMode"/>. Raised after
+    /// dispatch settles, with the logical input as SRUI delivered it -
+    /// the character for typing, the combo for the rest.</summary>
+    public event Action<InputEvent>? RawInput;
+
+    /// <summary>The lines entered so far, oldest first.</summary>
+    public IReadOnlyList<string> History => _history;
+
+    /// <summary>Append text to the transcript, split into lines,
+    /// stripped per <see cref="StripAnsi"/> and
+    /// <see cref="StripBlankLines"/>, and spoken one line per utterance
+    /// unless <paramref name="speak"/> is false. The user's cursor
+    /// follows only when it was at the end with nothing selected.</summary>
+    public void Append(string text, bool speak = true)
+    {
+        if (StripAnsi)
+            text = Ansi.Replace(text, "");
+        var lines = text.Replace("\r\n", "\n").Replace('\r', '\n').Split('\n');
+        var atEnd = Output.CursorPosition == Output.Length && Output.Selection is null;
+        foreach (var raw in lines)
+        {
+            var line = raw.TrimEnd();
+            if (StripBlankLines && line.Length == 0)
+                continue;
+            var end = Output.Length;
+            Output.ReplaceRange(end, end, end == 0 ? line : "\n" + line);
+            if (speak && line.Length != 0)
+                Announce(line);
+        }
+        if (atEnd)
+            Output.SetSelectionSilently(Output.Length, Output.Length);
+    }
+
+    private static readonly System.Text.RegularExpressions.Regex Ansi = new(
+        @"\x1B(?:\[[0-?]*[ -/]*[@-~]|\][^\x07\x1B]*(?:\x07|\x1B\\)|[@-Z\\-_])",
+        System.Text.RegularExpressions.RegexOptions.Compiled);
+
+    // ── Input handling shared by both boxes ──
+
+    /// <summary>Handle an input on behalf of either box. True when the
+    /// pane took it; false hands it to the box's own editor.</summary>
+    private bool Handle(in InputEvent input, bool fromOutput)
+    {
+        if (RawMode)
+        {
+            // The input hands over everything; the output keeps its
+            // review keys and hands over what it would have forwarded.
+            if (!fromOutput || IsForwardable(input) || IsControlLetter(input))
+            {
+                Raise(input);
+                return true;
+            }
+            return false;
+        }
+        switch (input.Kind)
+        {
+            // Ctrl plus a letter belongs to the program.
+            case InputKind.Copy or InputKind.Cut or InputKind.Paste
+                or InputKind.SelectAll or InputKind.Undo or InputKind.Redo:
+                Raise(input);
+                return true;
+            case InputKind.RawKey when IsControlLetter(input, out var combo):
+                if (combo.Shift && !fromOutput && combo.Key.IsChar(out var letter)
+                    && letter is 'c' or 'x' or 'v')
+                {
+                    var clipboard = letter switch
+                    {
+                        'c' => InputKind.Copy,
+                        'x' => InputKind.Cut,
+                        _ => InputKind.Paste,
+                    };
+                    return ((InputBox)Input).Edit(InputEvent.Simple(clipboard));
+                }
+                Raise(input);
+                return true;
+            case InputKind.Activate:
+                Submit();
+                return true;
+            case InputKind.MoveUp or InputKind.MoveLineUp when !fromOutput:
+                Recall(-1);
+                return true;
+            case InputKind.MoveDown or InputKind.MoveLineDown when !fromOutput:
+                Recall(+1);
+                return true;
+            case InputKind.TypeChar or InputKind.DeleteBackward or InputKind.DeleteWordBackward
+                when fromOutput:
+                Forward(input);
+                return true;
+            default:
+                return false;
+        }
+    }
+
+    /// <summary>Keys the output forwards to the input rather than
+    /// reviewing with: typing, deleting, Enter.</summary>
+    private static bool IsForwardable(in InputEvent input) => input.Kind is
+        InputKind.TypeChar or InputKind.DeleteBackward or InputKind.DeleteWordBackward
+        or InputKind.Activate;
+
+    /// <summary>Apply a key typed in the output to the input, silently:
+    /// the input is not focused, so its own editor would echo to no
+    /// one's benefit.</summary>
+    private void Forward(in InputEvent input)
+    {
+        var cursor = Input.CursorPosition;
+        switch (input.Kind)
+        {
+            case InputKind.TypeChar:
+                Input.InsertText(((char)input.Ch).ToString());
+                break;
+            case InputKind.DeleteBackward when cursor > 0:
+                Input.ReplaceRange(cursor - 1, cursor, "");
+                break;
+            case InputKind.DeleteWordBackward when cursor > 0:
+                Input.ReplaceRange(Input.PreviousWordStart(cursor), cursor, "");
+                break;
+        }
+    }
+
+    private static bool IsControlLetter(in InputEvent input) => IsControlLetter(input, out _);
+
+    /// <summary>Ctrl (not Alt) plus a letter, arriving raw because the
+    /// mapper had no meaning for it - the shifted ones, and any letter
+    /// outside the editing set.</summary>
+    private static bool IsControlLetter(in InputEvent input, out KeyCombo combo)
+    {
+        combo = default;
+        if (input.Kind != InputKind.RawKey || KeyCombo.FromInput(input) is not { Ctrl: true, Alt: false } c)
+            return false;
+        combo = c;
+        return c.Key.IsChar(out var letter) && char.IsAsciiLetter(letter);
+    }
+
+    private void Raise(InputEvent input) => Post(() => RawInput?.Invoke(input));
+
+    private void Submit()
+    {
+        var line = Input.Text;
+        if (_history.Count == 0 || _history[^1] != line)
+            _history.Add(line);
+        _historyCursor = _history.Count;
+        _draft = "";
+        ((InputBox)Input).SetTextSilently("");
+        Post(() => Submitted?.Invoke(line));
+    }
+
+    /// <summary>Move through the entered lines; past the newest is the
+    /// draft that was being typed. Speaks the recalled line as a new
+    /// value; silent at either end.</summary>
+    private void Recall(int step)
+    {
+        var target = _historyCursor + step;
+        if (target < 0 || target > _history.Count)
+            return;
+        if (_historyCursor == _history.Count)
+            _draft = Input.Text;
+        _historyCursor = target;
+        Input.Text = target == _history.Count ? _draft : _history[target];
+    }
+
+    private sealed class InputBox : EditBox
+    {
+        private readonly ConsolePane _pane;
+
+        public InputBox(ConsolePane pane) : base(pane, null)
+        {
+            _pane = pane;
+            Role = "input";
+            SelectAllOnFocus = false;
+        }
+
+        protected override bool OnInput(in InputEvent input) =>
+            _pane.Handle(input, fromOutput: false) || base.OnInput(input);
+
+        /// <summary>Run an input against the editor itself, bypassing
+        /// the pane - the forwarding path and the shifted clipboard.</summary>
+        public bool Edit(in InputEvent input) => base.OnInput(input);
+
+        public void SetTextSilently(string text)
+        {
+            ReplaceRange(0, Length, text);
+            SetSelectionSilently(text.Length, text.Length);
+        }
+    }
+
+    private sealed class OutputBox : EditBox
+    {
+        private readonly ConsolePane _pane;
+
+        public OutputBox(ConsolePane pane) : base(pane, null, multiline: true)
+        {
+            _pane = pane;
+            Role = "output";
+            ReadOnly = true;
+        }
+
+        protected override bool OnInput(in InputEvent input) =>
+            _pane.Handle(input, fromOutput: true) || base.OnInput(input);
+    }
+}
