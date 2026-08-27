@@ -202,4 +202,9 @@ public sealed class CommandSet
 
     public bool Reserves(KeyCombo combo) =>
         _commands.Any(command => command.BindsCombo(combo));
+
+    /// <summary>Whether a global command binds the combo - what
+    /// <see cref="TryHandleGlobal"/> would act on, asked without acting.</summary>
+    public bool BindsGlobal(KeyCombo combo) =>
+        _commands.Any(command => command.Scope == CommandScope.Global && command.BindsCombo(combo));
 }

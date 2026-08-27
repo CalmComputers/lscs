@@ -84,7 +84,7 @@ public static class CommandLineProgram
             _context = context;
             _launcher = launcher;
             _settings = context.Settings(CommandLineJsonContext.Default.CommandLineSettings);
-            _pane = new ConsolePane(App);
+            _pane = new ConsolePane(App) { HostClaims = context.Shell.HostClaims };
             _pane.Submitted += OnSubmitted;
             _pane.RawInput += OnRawInput;
             App.StartTicker(1).Tick += OnTick;

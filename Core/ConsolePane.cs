@@ -23,7 +23,8 @@ namespace Lightspeed.Core;
 ///
 /// Control letters are the program's, not the editor's: Ctrl plus a
 /// letter is raised on <see cref="RawInput"/> in both modes, so the
-/// input's own clipboard is Ctrl+Shift+X, C, and V. In
+/// input's own clipboard is Ctrl+Shift+X, C, and V - except the keys
+/// <see cref="HostClaims"/> names, which pass to the host untouched. In
 /// <see cref="RawMode"/> every key the input or the output would have
 /// interpreted - typing, Enter, arrows, Backspace, the clipboard - is
 /// raised on <see cref="RawInput"/> instead of acted on, for a program
@@ -62,6 +63,12 @@ public sealed class ConsolePane : Srui.Group
     /// <summary>Raise every key on <see cref="RawInput"/> instead of
     /// interpreting it. Off by default.</summary>
     public bool RawMode { get; set; }
+
+    /// <summary>Keys the host owns, which the pane leaves alone in both
+    /// modes so they reach it: a program sets this to the shell's
+    /// answer (closing the app, going home, the palette, a global
+    /// command). Null claims nothing.</summary>
+    public Func<KeyCombo, bool>? HostClaims { get; set; }
 
     /// <summary>A line was entered. Raised after dispatch settles.</summary>
     public event Action<string>? Submitted;
@@ -110,6 +117,8 @@ public sealed class ConsolePane : Srui.Group
     /// pane took it; false hands it to the box's own editor.</summary>
     private bool Handle(in InputEvent input, bool fromOutput)
     {
+        if (HostClaims is { } host && KeyCombo.FromInput(input) is { } combo && host(combo))
+            return false;
         if (RawMode)
         {
             // The input hands over everything; the output keeps its
@@ -128,8 +137,8 @@ public sealed class ConsolePane : Srui.Group
                 or InputKind.SelectAll or InputKind.Undo or InputKind.Redo:
                 Raise(input);
                 return true;
-            case InputKind.RawKey when IsControlLetter(input, out var combo):
-                if (combo.Shift && !fromOutput && combo.Key.IsChar(out var letter)
+            case InputKind.RawKey when IsControlLetter(input, out var control):
+                if (control.Shift && !fromOutput && control.Key.IsChar(out var letter)
                     && letter is 'c' or 'x' or 'v')
                 {
                     var clipboard = letter switch

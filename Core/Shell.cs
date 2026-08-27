@@ -557,6 +557,26 @@ public sealed class Shell
         return false;
     }
 
+    /// <summary>Whether the host would act on the combo if the active
+    /// app's widgets let it through - the shell's own combos, the active
+    /// app's commands, every app's global commands, and the Go Here
+    /// bindings - asked without acting. A widget that otherwise takes
+    /// every key (a console) asks this to leave the shell's keys alone.</summary>
+    public bool HostClaims(KeyCombo combo)
+    {
+        if (combo == PaletteCombo || combo == CloseAppCombo || combo == HomeCombo)
+            return true;
+        if (Active is { } current && AppCommandsOf(current) is { } commands && commands.Reserves(combo))
+            return true;
+        foreach (var (_, appCommands) in GlobalSources())
+            if (appCommands.BindsGlobal(combo))
+                return true;
+        foreach (var (set, _) in _goHere.Values)
+            if (set.Reserves(combo))
+                return true;
+        return false;
+    }
+
     /// <summary>The definition behind a running app, or null for apps
     /// the shell did not spawn.</summary>
     public ProgramDefinition? DefinitionOf(HostedApp hosted) =>

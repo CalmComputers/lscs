@@ -169,6 +169,25 @@ public sealed class ConsolePaneTests
         Assert.Equal(2, raw.Count);
     }
 
+    [Fact]
+    public void KeysTheHostClaimsPassThroughInBothModes()
+    {
+        var (ui, pane) = Open();
+        var raw = new List<InputEvent>();
+        pane.RawInput += raw.Add;
+        pane.HostClaims = combo => combo == KeyCombo.WithCtrl(Key.Char('w'));
+        pane.Input.Focus();
+        ui.Drain();
+        Assert.False(ui.Press("ctrl+w"));
+        Assert.True(ui.Press("ctrl+q"));
+        Assert.Single(raw);
+
+        pane.RawMode = true;
+        Assert.False(ui.Press("ctrl+w"));
+        Assert.True(ui.Press("ctrl+q"));
+        Assert.Equal(2, raw.Count);
+    }
+
     private sealed class MemoryClipboard : IClipboard
     {
         private string? _text;

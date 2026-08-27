@@ -174,6 +174,18 @@ public sealed class CommandLineTests
     }
 
     [Fact]
+    public void TheShellsOwnKeysStillReachIt()
+    {
+        var (ui, launcher) = Start();
+        using var _ = ui;
+        var hosted = ui.Shell.Active!;
+        Assert.True(ui.Press("ctrl+w"));
+        ui.Tick();
+        Assert.True(hosted.IsClosed);
+        Assert.True(launcher.Last.Disposed);
+    }
+
+    [Fact]
     public void ARealShellAnswers()
     {
         using var ui = new ShellTestUi(CommandLineProgram.Create());
