@@ -1,5 +1,6 @@
 <Solution>
   <Project Path="Lightspeed/Lightspeed.csproj" />
+  <Project Path="CommandLine/Lightspeed.CommandLine.csproj" />
   <Project Path="Core/Lightspeed.Core.csproj" />
   <Project Path="Editor/Lightspeed.Editor.csproj" />
   <Project Path="Explorer/Lightspeed.Explorer.csproj" />

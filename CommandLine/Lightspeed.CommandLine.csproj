@@ -1,0 +1,55 @@
+<Project Sdk="Microsoft.NET.Sdk">
+
+  <!-- A Lightspeed program that ships as a signed assembly (Lightspeed's
+       project guide, section 4). LightspeedRoot is where the Lightspeed
+       checkout is: the parent folder when this program lives inside
+       that repository, and otherwise whatever Directory.Build.props
+       resolved from the LIGHTSPEED_ROOT environment variable.
+       Everything shared - Core, Files, the build targets, the packer,
+       the test harness - is reached through it.
+
+       Inside the Lightspeed repository, the shell's project and the
+       test project find this program by convention; the one step left
+       is a line in Lightspeed.slnx:
+
+           <Project Path="CommandLine/Lightspeed.CommandLine.csproj" />
+
+       Either way, `dotnet build` copies the program into Lightspeed's
+       programs-dev\ for the Debug shell, and `dotnet publish` packs a
+       signed .lsi into Lightspeed's artifacts\. -->
+
+  <PropertyGroup>
+    <TargetFramework>net10.0</TargetFramework>
+    <ImplicitUsings>enable</ImplicitUsings>
+    <Nullable>enable</Nullable>
+    <AllowUnsafeBlocks>true</AllowUnsafeBlocks>
+    <LightspeedRoot Condition="'$(LightspeedRoot)' == ''">..\</LightspeedRoot>
+  </PropertyGroup>
+
+  <!-- The key is the stable identity and never changes once shipped;
+       the version is what a new release bumps. -->
+  <PropertyGroup>
+    <ProgramKey>commandline</ProgramKey>
+    <ProgramDisplayName>CommandLine</ProgramDisplayName>
+    <Version>1.0.0</Version>
+    <Description>Runs commands and shows their output</Description>
+    <ProgramPublisher>CalmComputers</ProgramPublisher>
+  </PropertyGroup>
+
+  <ItemGroup>
+    <!-- Private=false: shared with the shell, never copied beside the
+         program (project guide, section 4.2). Add Files the same way
+         if the program browses the filesystem. -->
+    <ProjectReference Include="$(LightspeedRoot)Core\Lightspeed.Core.csproj" Private="false" />
+  </ItemGroup>
+
+  <ItemGroup>
+    <InternalsVisibleTo Include="Lightspeed.Tests" />
+  </ItemGroup>
+
+  <!-- Conditioned so a missing checkout reaches Directory.Build.props'
+       error, which names the variable, rather than an import failure. -->
+  <Import Project="$(LightspeedRoot)build\Program.targets"
+          Condition="Exists('$(LightspeedRoot)build\Program.targets')" />
+
+</Project>
