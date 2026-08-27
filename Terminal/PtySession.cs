@@ -1,10 +1,9 @@
 using System.Collections.Concurrent;
 using System.Text;
-using Porta.Pty;
 
 namespace Lightspeed.Terminal;
 
-/// <summary>A shell behind a Windows pseudo-console, via Porta.Pty. The
+/// <summary>A shell behind a Windows pseudo-console. The
 /// child sees a real console, so anything that checks for a TTY behaves
 /// - Python prompts, git and ssh ask for passwords, Ctrl+C interrupts
 /// the running command rather than killing the shell. What comes back is
@@ -13,31 +12,16 @@ namespace Lightspeed.Terminal;
 /// so a crash leaves no orphan and no job object is needed.</summary>
 public sealed class PtySession : IProcessSession
 {
-    private readonly IPtyConnection _pty;
+    private readonly PseudoConsole _pty;
     private readonly ConcurrentQueue<string> _chunks = new();
-    private volatile bool _exited;
-    private int _exitCode;
     private volatile bool _disposed;
 
     public PtySession(string shell, string workingDirectory, int cols, int rows)
     {
-        var options = new PtyOptions
-        {
-            Name = "Lightspeed Terminal",
-            App = shell,
-            Cwd = Directory.Exists(workingDirectory)
-                ? workingDirectory
-                : Environment.GetFolderPath(Environment.SpecialFolder.UserProfile),
-            Cols = cols,
-            Rows = rows,
-        };
-        // The launcher is synchronous; the spawn is quick.
-        _pty = PtyProvider.SpawnAsync(options, CancellationToken.None).GetAwaiter().GetResult();
-        _pty.ProcessExited += (_, e) =>
-        {
-            _exitCode = e.ExitCode;
-            _exited = true;
-        };
+        var cwd = Directory.Exists(workingDirectory)
+            ? workingDirectory
+            : Environment.GetFolderPath(Environment.SpecialFolder.UserProfile);
+        _pty = new PseudoConsole($"\"{shell}\"", cwd, cols, rows);
         new Thread(Pump) { IsBackground = true, Name = "Terminal pty reader" }.Start();
     }
 
@@ -52,7 +36,7 @@ public sealed class PtySession : IProcessSession
         {
             while (true)
             {
-                var read = _pty.ReaderStream.Read(bytes, 0, bytes.Length);
+                var read = _pty.Output.Read(bytes, 0, bytes.Length);
                 if (read <= 0)
                     return;
                 var count = decoder.GetChars(bytes, 0, read, chars, 0);
@@ -74,8 +58,8 @@ public sealed class PtySession : IProcessSession
         try
         {
             var bytes = Encoding.UTF8.GetBytes(text);
-            _pty.WriterStream.Write(bytes, 0, bytes.Length);
-            _pty.WriterStream.Flush();
+            _pty.Input.Write(bytes, 0, bytes.Length);
+            _pty.Input.Flush();
         }
         catch (Exception)
         {
@@ -84,9 +68,9 @@ public sealed class PtySession : IProcessSession
 
     public bool TryRead(out string chunk) => _chunks.TryDequeue(out chunk!);
 
-    public bool HasExited => _exited || _pty.WaitForExit(0);
+    public bool HasExited => _pty.HasExited;
 
-    public int ExitCode => _exited ? _exitCode : _pty.ExitCode;
+    public int ExitCode => _pty.ExitCode;
 
     public void Kill()
     {
