@@ -32,6 +32,12 @@
     <!-- Symbols inside the assembly: a package is the assembly, its
          deps.json and the manifest, with no .pdb to carry. -->
     <DebugType>embedded</DebugType>
+    <!-- A program is a class library, and the SDK leaves a library's
+         package assemblies in the NuGet cache. The loader resolves a
+         program's private dependencies from its own folder and nowhere
+         else, so they have to travel: copy them into the build output,
+         which is what the dev copy and the package are made from. -->
+    <CopyLocalLockFileAssemblies>true</CopyLocalLockFileAssemblies>
   </PropertyGroup>
 
   <ItemGroup>
