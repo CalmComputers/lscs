@@ -95,8 +95,12 @@ public sealed class TerminalTests
         {
             var (ui, launcher) = Start(file);
             using var _ = ui;
-            Assert.Equal(Path.GetDirectoryName(file), launcher.Started.Single().Folder);
-            Assert.Equal(new[] { $"\"{file}\"\r" }, launcher.Last.Writes);
+            // The executable is the console's own program; no shell is
+            // started first.
+            var started = launcher.Started.Single();
+            Assert.Equal(file, started.Shell);
+            Assert.Equal(Path.GetDirectoryName(file), started.Folder);
+            Assert.Empty(launcher.Last.Writes);
         }
         finally
         {
@@ -227,11 +231,11 @@ public sealed class TerminalTests
         launcher.Last.Emit("bye\r\n");
         launcher.Last.Exit(3);
         ui.Wait(1);
-        ui.Expect("bye", "Shell exited with code 3");
+        ui.Expect("bye", "cmd.exe exited with code 3");
         Assert.True(launcher.Last.Disposed);
         ui.Type("dir");
         ui.Press("enter");
-        ui.Expect("No shell running");
+        ui.Expect("cmd.exe is not running");
     }
 
     [Fact]

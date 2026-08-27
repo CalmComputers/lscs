@@ -87,6 +87,7 @@ public static class TerminalProgram
         private readonly ConsolePane _pane;
         private readonly XtermTerminal _screen;
         private IProcessSession? _session;
+        private string _program = "";   // the command line the console runs: the shell, or an executable argument
         private int _emitted;          // lines already emitted, in current buffer coordinates
         private ulong _lastOutputAt;
         private string? _tailSpoken;    // the cursor row's text last spoken as a tail
@@ -128,30 +129,36 @@ public static class TerminalProgram
             var folder = argument is not null && Directory.Exists(argument) ? argument
                 : file is not null ? Path.GetDirectoryName(file) ?? argument
                 : Environment.GetFolderPath(Environment.SpecialFolder.UserProfile);
+            // Opened on an executable: it is the console's own program,
+            // with no shell started underneath it - the session is that
+            // program's, and ends when it does.
+            _program = file ?? _settings.Shell;
             Start(folder);
-            // Opened on an executable: run it, as the first command.
-            if (file is not null)
-                OnSubmitted($"\"{file}\"");
         }
 
         private void Start(string folder)
         {
             try
             {
-                _session = _launcher.Start(_settings.Shell, folder, Cols, Rows);
+                _session = _launcher.Start(_program, folder, Cols, Rows);
             }
             catch (Exception e) when (e is not OutOfMemoryException)
             {
                 _session = null;
-                _pane.Append($"{_settings.Shell} did not start: {e.Message}");
+                _pane.Append($"{ProgramLabel} did not start: {e.Message}");
             }
         }
+
+        /// <summary>What the transcript calls the running program: the
+        /// shell as configured, or an executable's file name.</summary>
+        private string ProgramLabel =>
+            _program == _settings.Shell ? _program : Path.GetFileName(_program);
 
         private void OnSubmitted(string line)
         {
             if (_session is null || _session.HasExited)
             {
-                _pane.Append("No shell running");
+                _pane.Append($"{ProgramLabel} is not running");
                 return;
             }
             // The console echoes typed input; that echo is the
@@ -265,7 +272,7 @@ public static class TerminalProgram
             var code = _session.ExitCode;
             _session.Dispose();
             _session = null;
-            _pane.Append(code == 0 ? "Shell exited" : $"Shell exited with code {code}");
+            _pane.Append(code == 0 ? $"{ProgramLabel} exited" : $"{ProgramLabel} exited with code {code}");
         }
     }
 }
