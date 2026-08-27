@@ -199,7 +199,7 @@ public sealed class TerminalTests
         launcher.Last.Emit("\x1b[?1049h");
         launcher.Last.Emit("a whole screen of vim\r\nmore of it\r\n");
         ui.Wait(1);
-        ui.Expect("Full-screen program; press Ctrl+C to leave it");
+        ui.Expect("Full-screen");
         // Leaving it resumes the normal transcript.
         launcher.Last.Emit("\x1b[?1049l");
         launcher.Last.Emit("back at the prompt\r\n");

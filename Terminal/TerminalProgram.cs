@@ -190,7 +190,7 @@ public static class TerminalProgram
                 if (!_altAnnounced)
                 {
                     _altAnnounced = true;
-                    _pane.Append("Full-screen program; press Ctrl+C to leave it");
+                    _pane.Append("Full-screen");
                 }
                 CheckExit();
                 return;
