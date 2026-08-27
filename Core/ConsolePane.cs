@@ -12,11 +12,13 @@ namespace Lightspeed.Core;
 /// Lines appended (<see cref="Append"/>) are spoken unless the caller
 /// says otherwise, and never move the user's place in the transcript -
 /// except when their cursor sits at the very end with nothing selected,
-/// where it follows the new text. Typing, Backspace, and Enter in the
-/// output are forwarded to the input without moving focus, silently
+/// where it follows the new text. Bare typing, Backspace, and Enter in
+/// the output are forwarded to the input without moving focus, silently
 /// (the input is not focused, so nothing echoes; the reader's own key
 /// echo covers it), so a simple command can be typed while reviewing
-/// the transcript. Up and Down in the input cycle the lines entered
+/// the transcript. Nothing with a modifier is: a key with Ctrl or Alt
+/// on it works the widget the reader is in, and the program's control
+/// keys are reached by tabbing to the input. Up and Down in the input cycle the lines entered
 /// before. Enter raises <see cref="Submitted"/> with the line and
 /// clears the input; echoing it into the transcript is the program's
 /// call (<c>Append(line, speak: false)</c>).
@@ -26,12 +28,12 @@ namespace Lightspeed.Core;
 /// so the input's own clipboard is Ctrl+Shift+X, C, and V - except the
 /// keys <see cref="HostClaims"/> names, which pass to the host
 /// untouched. The output is a reader's widget and keeps its own: Ctrl+C
-/// there copies. In
-/// <see cref="RawMode"/> every key the input or the output would have
-/// interpreted - typing, Enter, arrows, Backspace, the clipboard - is
-/// raised on <see cref="RawInput"/> instead of acted on, for a program
-/// driving something that reads keys rather than lines; focus keys
-/// never reach a widget, so they are unaffected.</summary>
+/// there copies, in either mode. In <see cref="RawMode"/> every key the
+/// input would have interpreted - typing, Enter, arrows, Backspace, the
+/// clipboard - is raised on <see cref="RawInput"/> instead of acted on,
+/// for a program driving something that reads keys rather than lines,
+/// and the output hands over only what it forwards; focus keys never
+/// reach a widget, so they are unaffected.</summary>
 public sealed class ConsolePane : Srui.Group
 {
     /// <summary>The spoken role of the group.</summary>
@@ -125,7 +127,7 @@ public sealed class ConsolePane : Srui.Group
         {
             // The input hands over everything; the output keeps its
             // review keys and hands over what it would have forwarded.
-            if (!fromOutput || IsForwardable(input) || IsControlLetter(input))
+            if (!fromOutput || IsForwardable(input))
             {
                 Raise(input);
                 return true;
@@ -165,8 +167,7 @@ public sealed class ConsolePane : Srui.Group
             case InputKind.MoveDown or InputKind.MoveLineDown when !fromOutput:
                 Recall(+1);
                 return true;
-            case InputKind.TypeChar or InputKind.DeleteBackward or InputKind.DeleteWordBackward
-                when fromOutput:
+            case InputKind.TypeChar or InputKind.DeleteBackward when fromOutput:
                 Forward(input);
                 return true;
             default:
@@ -175,10 +176,10 @@ public sealed class ConsolePane : Srui.Group
     }
 
     /// <summary>Keys the output forwards to the input rather than
-    /// reviewing with: typing, deleting, Enter.</summary>
+    /// reviewing with: bare typing, Backspace, Enter. Nothing with a
+    /// modifier.</summary>
     private static bool IsForwardable(in InputEvent input) => input.Kind is
-        InputKind.TypeChar or InputKind.DeleteBackward or InputKind.DeleteWordBackward
-        or InputKind.Activate;
+        InputKind.TypeChar or InputKind.DeleteBackward or InputKind.Activate;
 
     /// <summary>Apply a key typed in the output to the input, silently:
     /// the input is not focused, so its own editor would echo to no
@@ -193,9 +194,6 @@ public sealed class ConsolePane : Srui.Group
                 break;
             case InputKind.DeleteBackward when cursor > 0:
                 Input.ReplaceRange(cursor - 1, cursor, "");
-                break;
-            case InputKind.DeleteWordBackward when cursor > 0:
-                Input.ReplaceRange(Input.PreviousWordStart(cursor), cursor, "");
                 break;
         }
     }

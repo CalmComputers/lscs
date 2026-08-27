@@ -179,6 +179,19 @@ public sealed class ConsolePaneTests
         ui.Expect("Copy");
         ui.Press("ctrl+q");
         Assert.Equal(2, raw.Count);
+        // Nor does a modified key reach the input from the output:
+        // Ctrl+Backspace there is the output's, not a word deleted.
+        Assert.Equal("abcabc", pane.Input.Text);
+        ui.Press("ctrl+backspace");
+        Assert.Equal("abcabc", pane.Input.Text);
+        Assert.Equal(2, raw.Count);
+
+        // The same holds in raw mode.
+        pane.RawMode = true;
+        ui.Press("ctrl+c");
+        ui.Expect("Copy");
+        ui.Press("ctrl+q");
+        Assert.Equal(2, raw.Count);
     }
 
     [Fact]
