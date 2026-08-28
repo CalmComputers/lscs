@@ -15,10 +15,11 @@ namespace Lightspeed.Core;
 /// selected, where it follows the new text; while they are anywhere
 /// else, the output's cursor always seeks to the end, so tabbing in
 /// lands on the newest line. Bare typing, Backspace, and Enter in
-/// the output are forwarded to the input without moving focus, silently
-/// (the input is not focused, so nothing echoes; the reader's own key
-/// echo covers it), so a simple command can be typed while reviewing
-/// the transcript. Nothing with a modifier is: a key with Ctrl or Alt
+/// the output are forwarded to the input without moving focus, so a
+/// simple command can be typed while reviewing the transcript. A
+/// forwarded key runs the input's own editor - the input does not know
+/// where it came from - so it echoes and answers exactly as it would
+/// focused. Nothing with a modifier is: a key with Ctrl or Alt
 /// on it works the widget the reader is in, and the program's control
 /// keys are reached by tabbing to the input. Up and Down in the input cycle the lines entered
 /// before. Enter raises <see cref="Submitted"/> with the line and
@@ -172,9 +173,10 @@ public sealed class ConsolePane : Srui.Group
             case InputKind.MoveDown or InputKind.MoveLineDown when !fromOutput:
                 Recall(+1);
                 return true;
+            // A forwarded key runs the input's own editor, exactly as
+            // if typed there: same insertion, same echo, same noops.
             case InputKind.TypeChar or InputKind.DeleteBackward when fromOutput:
-                Forward(input);
-                return true;
+                return ((InputBox)Input).Edit(input);
             default:
                 return false;
         }
@@ -185,23 +187,6 @@ public sealed class ConsolePane : Srui.Group
     /// modifier.</summary>
     private static bool IsForwardable(in InputEvent input) => input.Kind is
         InputKind.TypeChar or InputKind.DeleteBackward or InputKind.Activate;
-
-    /// <summary>Apply a key typed in the output to the input, silently:
-    /// the input is not focused, so its own editor would echo to no
-    /// one's benefit.</summary>
-    private void Forward(in InputEvent input)
-    {
-        var cursor = Input.CursorPosition;
-        switch (input.Kind)
-        {
-            case InputKind.TypeChar:
-                Input.InsertText(((char)input.Ch).ToString());
-                break;
-            case InputKind.DeleteBackward when cursor > 0:
-                Input.ReplaceRange(cursor - 1, cursor, "");
-                break;
-        }
-    }
 
     private static bool IsControlLetter(in InputEvent input) => IsControlLetter(input, out _);
 

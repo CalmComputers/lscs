@@ -115,7 +115,7 @@ public sealed class ConsolePaneTests
     }
 
     [Fact]
-    public void TypingInTheOutputLandsInTheInputSilently()
+    public void TypingInTheOutputLandsInTheInputAndEchoesLikeTyping()
     {
         var (ui, pane) = Open();
         var submitted = new List<string>();
@@ -124,14 +124,19 @@ public sealed class ConsolePaneTests
         pane.Output.Focus();
         ui.Drain();
         ui.Type("dirx");
-        ui.ExpectNoSpeech();
+        ui.Expect("d", "i", "r", "x");
         ui.Press("backspace");
-        ui.ExpectNoSpeech();
+        ui.Expect("x");
         Assert.Equal("dir", pane.Input.Text);
         Assert.True(pane.Output.IsFocused);
         ui.Press("enter");
         ui.ExpectNoSpeech();
         Assert.Equal(new[] { "dir" }, submitted);
+        Assert.True(pane.Output.IsFocused);
+
+        // Backspace with nothing left is the input's own answer too.
+        ui.Press("backspace");
+        ui.Expect("Nothing to delete");
         Assert.True(pane.Output.IsFocused);
     }
 
