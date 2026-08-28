@@ -1,3 +1,4 @@
+using System.Text.RegularExpressions;
 using System.Text.Json.Serialization;
 using Lightspeed.Core;
 using Srui;
@@ -94,6 +95,7 @@ public static class TerminalProgram
         private string? _pendingEcho;   // a submitted command, silenced when the shell echoes it
         private bool _altAnnounced;
         private bool _harvested;        // the quiet screen has been read; nothing new since
+        private string _title = "";     // the console title as last pushed into the task name
 
         private SruiApp App => _context.App;
 
@@ -133,8 +135,28 @@ public static class TerminalProgram
             // with no shell started underneath it - the session is that
             // program's, and ends when it does.
             _program = file ?? _settings.Shell;
+            UpdateTaskName();
             Start(folder);
         }
+
+        /// <summary>The task name is what the console says it is: the
+        /// title (OSC 0/2) every shell and full-screen program sets,
+        /// which is how Windows Terminal names its tabs too. Never
+        /// spoken on change; the task switcher reads it. cmd's idle
+        /// title is its own full path, so a title that is a path is
+        /// shown as its file name.</summary>
+        private void UpdateTaskName()
+        {
+            var title = Regex.Replace(_title.Trim(), @"\s+", " ");
+            if (title.Length > 0 && (title.Contains('\\') || title.Contains('/'))
+                && !title.Contains(' ') && Path.GetFileName(title) is { Length: > 0 } name)
+                title = name;
+            if (title.Length > MaxTitle)
+                title = title[..MaxTitle];
+            _context.Hosted.Name = $"{(title.Length > 0 ? title : ProgramLabel)}, {ProgramName}";
+        }
+
+        private const int MaxTitle = 60;
 
         private void Start(string folder)
         {
@@ -190,6 +212,7 @@ public static class TerminalProgram
             {
                 _lastOutputAt = App.Now;
                 _harvested = false;
+                SyncTitle();
             }
 
             if (_screen.IsAlternateBufferActive)
@@ -261,6 +284,15 @@ public static class TerminalProgram
             _pane.Append(line);
         }
 
+        private void SyncTitle()
+        {
+            var title = _screen.Title ?? "";
+            if (title == _title)
+                return;
+            _title = title;
+            UpdateTaskName();
+        }
+
         private void CheckExit()
         {
             if (_session is null || !_session.HasExited)
@@ -272,6 +304,8 @@ public static class TerminalProgram
             var code = _session.ExitCode;
             _session.Dispose();
             _session = null;
+            _title = "";
+            UpdateTaskName();
             _pane.Append(code == 0 ? $"{ProgramLabel} exited" : $"{ProgramLabel} exited with code {code}");
         }
     }

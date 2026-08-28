@@ -1,5 +1,6 @@
 using System.Collections.Concurrent;
 using Lightspeed.Terminal;
+using Srui;
 using Xunit;
 
 namespace Lightspeed.Tests;
@@ -52,10 +53,16 @@ public sealed class TerminalTests
 
     private static (ShellTestUi ui, FakeLauncher launcher) Start(string? argument = null)
     {
+        var (ui, launcher, _) = StartHosted(argument);
+        return (ui, launcher);
+    }
+
+    private static (ShellTestUi ui, FakeLauncher launcher, HostedApp hosted) StartHosted(string? argument = null)
+    {
         var launcher = new FakeLauncher();
         var ui = new ShellTestUi(TerminalProgram.Create(launcher));
-        ui.Spawn(TerminalProgram.ProgramName, argument);
-        return (ui, launcher);
+        var hosted = ui.Spawn(TerminalProgram.ProgramName, argument)!;
+        return (ui, launcher, hosted);
     }
 
     /// <summary>A tick for the output to be read, then the quiet after
@@ -71,7 +78,7 @@ public sealed class TerminalTests
     {
         var (ui, launcher) = Start();
         using var _ = ui;
-        ui.Expect("Terminal", "console input blank");
+        ui.Expect("cmd.exe, Terminal", "console input blank");
         var started = launcher.Started.Single();
         Assert.Equal(TerminalSettings.DefaultShell, started.Shell);
         Assert.Equal(Environment.GetFolderPath(Environment.SpecialFolder.UserProfile), started.Folder);
@@ -258,5 +265,42 @@ public sealed class TerminalTests
         ui.Type("echo hi");
         ui.Press("enter");
         ui.UntilHeard(u => u == "hi", "the shell's answer", timeoutMs: 20000);
+    }
+
+    [Fact]
+    public void TheConsoleTitleIsTheTaskName()
+    {
+        var (ui, launcher, hosted) = StartHosted();
+        using var _ = ui;
+        Assert.Equal("cmd.exe, Terminal", hosted.Name);
+
+        // A full-screen program names itself; the task switcher says
+        // which one, and nothing is spoken for the change itself.
+        launcher.Last.Emit("\x1b]2;foo.txt - VIM\x07");
+        ui.Wait(1);
+        ui.ExpectNoSpeech();
+        Assert.Equal("foo.txt - VIM, Terminal", hosted.Name);
+
+        // cmd's idle title is its own path: the file name is enough.
+        launcher.Last.Emit("\x1b]0;C:\\WINDOWS\\system32\\cmd.exe\x07");
+        ui.Wait(1);
+        Assert.Equal("cmd.exe, Terminal", hosted.Name);
+
+        launcher.Last.Emit("\x1b]2;" + new string('x', 100) + "\x07");
+        ui.Wait(1);
+        Assert.Equal(new string('x', 60) + ", Terminal", hosted.Name);
+    }
+
+    [Fact]
+    public void ExitingDropsTheTitle()
+    {
+        var (ui, launcher, hosted) = StartHosted();
+        using var _ = ui;
+        launcher.Last.Emit("\x1b]2;rory@box: ~\x07");
+        ui.Wait(1);
+        Assert.Equal("rory@box: ~, Terminal", hosted.Name);
+        launcher.Last.Exit(0);
+        ui.Wait(1);
+        Assert.Equal("cmd.exe, Terminal", hosted.Name);
     }
 }
