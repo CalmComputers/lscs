@@ -186,6 +186,33 @@ public sealed class MediaPlayerTests : IDisposable
         Assert.Equal(100, Audio.VolumePercent);
     }
 
+    [Fact]
+    public void RateStepsBySemitoneAndTenthAndResets()
+    {
+        MakeTrack("tune.mp3", 90_000);
+        using var ui = Ui();
+        ui.Spawn(MediaPlayerProgram.ProgramName, argument: _sandbox.Path("tune.mp3"));
+
+        ui.Press("ctrl+shift+equals");
+        ui.Expect("1.059 play rate");
+        Assert.Equal(1.059463f, Audio!.Pitch, 5);
+        ui.Press("ctrl+equals");
+        ui.Expect("1.066 play rate");
+        // Back down by the same steps lands on exactly 1 again,
+        // less the tenth: no drift from the multiplications.
+        for (var i = 0; i < 2; i++)
+            ui.Press("ctrl+shift+minus");
+        ui.Press("ctrl+minus");
+        ui.Expect("0.944 play rate");
+        ui.Press("ctrl+shift+equals");
+        ui.Expect("1.000 play rate");
+        Assert.Equal(1f, Audio.Pitch);
+        ui.Press("ctrl+minus");
+        ui.Press("ctrl+backspace");
+        ui.Expect("1.000 play rate");
+        Assert.Equal(1f, Audio.Pitch);
+    }
+
     // -- Auto-advance --
 
     [Fact]

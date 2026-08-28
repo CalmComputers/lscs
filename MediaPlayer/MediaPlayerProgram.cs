@@ -117,6 +117,11 @@ internal sealed partial class PlayerInstance
     private bool _playing;
     private bool _holdAtEnd;
     private int _volume;
+    /// <summary>Playback rate as a count of 2^(1/120) steps from
+    /// natural - ten cents each, ten to a semitone. An integer so
+    /// that a semitone up and a semitone down land on exactly 1 again;
+    /// the rate is derived from it, never accumulated.</summary>
+    private int _rateSteps;
     private string? _playlistId;
     /// <summary>Whether the FX chain follows the playlist across
     /// opens. It does for a collection - a folder, an m3u, a saved
@@ -424,6 +429,7 @@ internal sealed partial class PlayerInstance
         }
         _loadedPath = entry.Path;
         audio.Volume = _volume / 100f;
+        audio.Pitch = (float)Rate;
         audio.PositionMs = absolute;
         ApplyFxChain();
     }
@@ -538,6 +544,24 @@ internal sealed partial class PlayerInstance
             audio.Volume = _volume / 100f;
         _volumeSlider.Value = _volume;
         Speak($"{_volume}%");
+    }
+
+    /// <summary>Two octaves either way.</summary>
+    private const int MaxRateSteps = 240;
+
+    /// <summary>The playback rate, 1 for natural. Rounded to six
+    /// places so what is applied is what is spoken.</summary>
+    internal double Rate => Math.Round(Math.Pow(2, _rateSteps / 120.0), 6);
+
+    /// <summary>Move the playback rate by <paramref name="steps"/>
+    /// steps of 2^(1/120), or to natural when 0, and speak the
+    /// result to three places: "1.059 play rate".</summary>
+    internal void AdjustRate(int steps)
+    {
+        _rateSteps = steps == 0 ? 0 : Math.Clamp(_rateSteps + steps, -MaxRateSteps, MaxRateSteps);
+        if (_audio is { } audio)
+            audio.Pitch = (float)Rate;
+        Speak($"{Rate:0.000} play rate");
     }
 
     // -- The merged timeline --
@@ -1121,6 +1145,46 @@ internal sealed partial class PlayerInstance
             Description = "Decrease volume by 10%",
             Binding = KeyCombo.CtrlShift(Key.Down),
             Execute = () => AdjustVolume(-10),
+        });
+        commands.Add(new Command
+        {
+            Name = "Rate Up",
+            Category = "Playback",
+            Description = "Raise playback rate by a tenth of a semitone",
+            Binding = KeyCombo.WithCtrl(Key.Char('=')),
+            Execute = () => AdjustRate(1),
+        });
+        commands.Add(new Command
+        {
+            Name = "Rate Down",
+            Category = "Playback",
+            Description = "Lower playback rate by a tenth of a semitone",
+            Binding = KeyCombo.WithCtrl(Key.Char('-')),
+            Execute = () => AdjustRate(-1),
+        });
+        commands.Add(new Command
+        {
+            Name = "Rate Up a Semitone",
+            Category = "Playback",
+            Description = "Raise playback rate by a semitone",
+            Binding = KeyCombo.CtrlShift(Key.Char('=')),
+            Execute = () => AdjustRate(10),
+        });
+        commands.Add(new Command
+        {
+            Name = "Rate Down a Semitone",
+            Category = "Playback",
+            Description = "Lower playback rate by a semitone",
+            Binding = KeyCombo.CtrlShift(Key.Char('-')),
+            Execute = () => AdjustRate(-10),
+        });
+        commands.Add(new Command
+        {
+            Name = "Reset Rate",
+            Category = "Playback",
+            Description = "Return playback rate to 1",
+            Binding = KeyCombo.WithCtrl(Key.Backspace),
+            Execute = () => AdjustRate(0),
         });
         commands.Add(new Command
         {
