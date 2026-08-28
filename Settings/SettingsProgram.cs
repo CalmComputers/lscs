@@ -74,6 +74,7 @@ public static class SettingsProgram
                     SpeechSwitch(shell, "Announce other widget information",
                         "Say a widget's description and whether it has help.",
                         get: s => s.Extras, set: (s, on) => s.Extras = on),
+                    TypingEchoChoice(shell),
                     ApiKey(shell),
                     Server(shell),
                 }),
@@ -164,6 +165,28 @@ public static class SettingsProgram
             })
         {
             Keywords = new[] { "speech", "verbosity", "screen reader" },
+        };
+
+    /// <summary>The echo modes in the order the editor offers them.</summary>
+    private static readonly TypingEcho[] EchoModes =
+        { TypingEcho.Both, TypingEcho.Characters, TypingEcho.Words, TypingEcho.None };
+
+    /// <summary>What typing echoes - the same document and live
+    /// verbosity as the switches, chosen from a fixed set.</summary>
+    private static SettingDescriptor TypingEchoChoice(Shell shell) =>
+        new SettingDescriptor.Choice(
+            "Typing echo",
+            "What typing speaks: each character, each completed word, both, or nothing.",
+            Options: () => new[] { "Characters and words", "Characters", "Words", "Nothing" },
+            Get: () => Math.Max(0, Array.IndexOf(EchoModes, shell.Speech.Echo)),
+            Set: index =>
+            {
+                shell.Speech.Echo = EchoModes[index];
+                shell.Speech.Apply(shell.Host.Verbosity);
+                return null;
+            })
+        {
+            Keywords = new[] { "speech", "verbosity", "keyboard", "echo", "screen reader" },
         };
 
     /// <summary>The buffer sizes offered, matching what devices

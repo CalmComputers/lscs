@@ -96,7 +96,7 @@ public sealed class SettingsProgramTests : IDisposable
     {
         using var ui = Open();
         ui.Press("down");
-        ui.Expect("Buffer size 2 of 11");
+        ui.Expect("Buffer size 2 of 12");
     }
 
     /// <summary>The editor labels its sizes in milliseconds at the live
@@ -141,13 +141,34 @@ public sealed class SettingsProgramTests : IDisposable
     {
         using var ui = Open();
         ui.Type("verbosity");
-        ui.Expect("Announce widget type: on 1 of 3");
+        ui.Expect("Typing echo 1 of 4");
+        ui.Press("down");
+        ui.Expect("Announce widget type: on 2 of 4");
         Assert.True(ui.Shell.Speech.Roles);
 
         Assert.True(ui.Press("enter"));
         ui.Expect("Off");
         Assert.False(ui.Shell.Speech.Roles);
         Assert.True(ui.Shell.Speech.Shortcuts);
+    }
+
+    /// <summary>Typing echo is a choice over the same speech document,
+    /// applied to the host's live verbosity on selection - so the very
+    /// next keystroke follows it.</summary>
+    [Fact]
+    public void TypingEchoEditsTheDocumentAndTheLiveVerbosity()
+    {
+        using var ui = Open();
+        ui.Type("echo");
+        ui.Input(InputKind.SpeakFocus);
+        ui.Expect("Settings list Typing echo filter echo");
+        Assert.True(ui.Press("enter"));
+        ui.Expect("Typing echo list Characters and words");
+
+        ui.Press("down");
+        ui.Expect("Characters");
+        Assert.Equal(TypingEcho.Characters, ui.Shell.Speech.Echo);
+        Assert.Equal(TypingEcho.Characters, ui.Host.Verbosity.Echo);
     }
 
     [Fact]
@@ -167,6 +188,7 @@ public sealed class SettingsProgramTests : IDisposable
         ui.Press("down"); // Announce widget type
         ui.Press("down"); // Announce widget shortcut
         ui.Press("down"); // Announce other widget information
+        ui.Press("down"); // Typing echo
         ui.Press("down"); // API key
         ui.Press("down"); // Server
         ui.Press("down"); // Programs
@@ -228,7 +250,7 @@ public sealed class SettingsProgramTests : IDisposable
 
         // Search reaches the keyword, not just the name.
         ui.Type("theme");
-        ui.Expect("Dark mode: off 1 of 6");
+        ui.Expect("Dark mode: off 1 of 7");
 
         Assert.True(ui.Press("enter")); // dispatch runs the posted activation
         Assert.True(state.Dark);

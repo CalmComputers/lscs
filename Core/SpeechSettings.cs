@@ -6,11 +6,11 @@ namespace Lightspeed.Core;
 /// <summary>The shared speech reader's verbosity, as a settings
 /// document. Shell state rather than a program's: there is one speech
 /// stream for the whole window, so the switches that trim it - widget
-/// roles ("button", "list"), shortcut suffixes ("alt h"), and the
-/// extras (descriptions, "with help") - are the shell's, applied to the
-/// host's reader at startup and edited from Settings. A program that
-/// wants quieter widgets asks the user to turn these down, not its own
-/// copy of them.</summary>
+/// roles ("button", "list"), shortcut suffixes ("alt h"), the extras
+/// (descriptions, "with help"), and what typing echoes - are the
+/// shell's, applied to the host's reader at startup and edited from
+/// Settings. A program that wants quieter widgets asks the user to
+/// turn these down, not its own copy of them.</summary>
 public sealed class SpeechSettings
 {
     /// <summary>Its name in the settings store. Reserved by the shell,
@@ -21,8 +21,13 @@ public sealed class SpeechSettings
     public bool Shortcuts { get; set; } = true;
     public bool Extras { get; set; } = true;
 
-    /// <summary>Push the document onto a live verbosity. Null is a
-    /// headless host, which has no reader to trim.</summary>
+    /// <summary>What typing speaks as it lands: characters, completed
+    /// words, both, or nothing. Deletions always speak.</summary>
+    [JsonConverter(typeof(JsonStringEnumConverter<TypingEcho>))]
+    public TypingEcho Echo { get; set; } = TypingEcho.Both;
+
+    /// <summary>Push the document onto a live verbosity. Null is
+    /// tolerated for callers that may not have one.</summary>
     public void Apply(SpeechVerbosity? verbosity)
     {
         if (verbosity is null)
@@ -30,6 +35,7 @@ public sealed class SpeechSettings
         verbosity.Roles = Roles;
         verbosity.Shortcuts = Shortcuts;
         verbosity.Extras = Extras;
+        verbosity.Echo = Echo;
     }
 }
 
