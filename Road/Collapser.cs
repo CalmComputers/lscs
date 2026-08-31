@@ -204,16 +204,53 @@ internal static class Collapser
         var bits = expr is Expressions.Expr.Lit { Value: Value.Op op }
             ? builder.EmitOperator(op.Symbol)
             : builder.Emit(expr);
+        var (nodes, output) = Sweep(builder.Nodes, bits);
         return new Result(
-            new MachineCircuit(builder.Nodes, new[] { new OutputSpec("o", bits) },
+            new MachineCircuit(nodes, new[] { new OutputSpec("o", output) },
                 builder.Ports.Select(p => p.Name).ToList()),
             builder.Ports);
+    }
+
+    /// <summary>Dead-gate elimination: only what an output bit reaches
+    /// survives, so a masked-off carry chain vanishes. Ports keep
+    /// their places in the port list even when every node of theirs is
+    /// swept.</summary>
+    private static (List<MachineCircuit.Node> Nodes, int[] Output) Sweep(
+        List<MachineCircuit.Node> nodes, int[] bits)
+    {
+        var live = new bool[nodes.Count];
+        var pending = new Stack<int>(bits);
+        while (pending.Count > 0)
+        {
+            var i = pending.Pop();
+            if (live[i])
+                continue;
+            live[i] = true;
+            if (nodes[i] is MachineCircuit.Node.Gate gate)
+            {
+                pending.Push(gate.A);
+                pending.Push(gate.B);
+            }
+        }
+        var map = new int[nodes.Count];
+        var kept = new List<MachineCircuit.Node>();
+        for (var i = 0; i < nodes.Count; i++)
+        {
+            if (!live[i])
+                continue;
+            map[i] = kept.Count;
+            kept.Add(nodes[i] is MachineCircuit.Node.Gate g
+                ? new MachineCircuit.Node.Gate(map[g.A], map[g.B])
+                : nodes[i]);
+        }
+        return (kept, bits.Select(bit => map[bit]).ToArray());
     }
 
     private sealed class Builder
     {
         private readonly World _world;
         private readonly Dictionary<string, int[]> _portBits = new();
+        private readonly Dictionary<(int, int), int> _gates = new();
         private int _low = -1;
         private int _high = -1;
 
@@ -446,10 +483,33 @@ internal static class Collapser
 
         // ── The quantum, and what two of it make ──
 
+        /// <summary>The quantum, optimized as it is built: constants
+        /// fold, a double negation vanishes, and a gate already made
+        /// is reused rather than remade. The reuse is what turns the
+        /// textbook 15-nand adder bit into the textbook 9 - the carry
+        /// shares the gates its neighbouring xors already built - and
+        /// the folding is what makes a mask a width: the swept upper
+        /// chain of (x + y) and 255 never survives to be counted.
+        /// Every rule is a Boolean identity; the parity table is the
+        /// net.</summary>
         private int Nand(int a, int b)
         {
+            if (a > b)
+                (a, b) = (b, a);
+            if (a == _low || b == _low)
+                return High();
+            if (a == _high && b == _high)
+                return Low();
+            if (a == _high)
+                return Nand(b, b);
+            if (b == _high)
+                return Nand(a, a);
+            if (a == b && Nodes[a] is MachineCircuit.Node.Gate inner && inner.A == inner.B)
+                return inner.A;
+            if (_gates.TryGetValue((a, b), out var known))
+                return known;
             Nodes.Add(new MachineCircuit.Node.Gate(a, b));
-            return Nodes.Count - 1;
+            return _gates[(a, b)] = Nodes.Count - 1;
         }
 
         private int Not(int a) => Nand(a, a);

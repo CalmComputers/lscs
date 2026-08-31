@@ -325,7 +325,7 @@ public sealed class RoadTests : IDisposable
     public void ALoneOperatorCollapsesToItsGeneralMachine()
     {
         var world = new World();
-        Assert.Equal("Made adder, 960 nands.", One(world, "collapse + as adder"));
+        Assert.Equal("Made adder, 571 nands.", One(world, "collapse + as adder"));
         world.Run("a = 30");
         world.Run("b = 12");
         world.Run("link a to adder");
@@ -771,8 +771,11 @@ public sealed class RoadTests : IDisposable
     public void CollapseSpeaksTheNandCount()
     {
         var world = new World();
-        Assert.Equal("Made m, 64 nands.", One(world, "collapse 1 nand 1 as m"));
-        Assert.StartsWith("Made machine1, ", One(world, "collapse 1 + 1"));
+        world.Run("x = 1");
+        world.Run("y = 1");
+        Assert.Equal("Made m, 64 nands.", One(world, "collapse x nand y as m"));
+        // A literal-only expression folds to a constant emitter.
+        Assert.Equal("Made machine1, 0 nands.", One(world, "collapse 1 + 1"));
         Assert.Equal("2", One(world, "machine1.o"));
     }
 
@@ -825,7 +828,7 @@ public sealed class RoadTests : IDisposable
         Assert.Equal(new[] { "Transcended." }, world.Run("transcend m"));
         Assert.DoesNotContain(world.Look(), line => line.Contains("perceive"));
         Assert.Equal("2", One(world, "m.o"));
-        Assert.Equal("m, a transcended machine of 960 nands: o 2.", One(world, "look m"));
+        Assert.Equal("m, a transcended machine of 0 nands: o 2.", One(world, "look m"));
         Assert.Equal("m has already transcended.", One(world, "transcend m"));
         Assert.Equal(new[] { "Scrapped." }, world.Run("scrap m"));
     }
@@ -880,10 +883,10 @@ public sealed class RoadTests : IDisposable
         world.Run("x = 20");
         world.Run("collapse x + 1 as m");
         Assert.Equal("21", One(world, "m.o"));
-        Assert.Equal(new[] { "Made m2, 960 nands." }, world.Run("copy m as m2"));
+        Assert.Equal(new[] { "Made m2, 317 nands." }, world.Run("copy m as m2"));
         // The same circuit, the wires holding what the original's
         // held, and nothing linked.
-        Assert.Equal("m2, a machine of 960 nands: ia 20, o 21.", One(world, "look m2"));
+        Assert.Equal("m2, a machine of 317 nands: ia 20, o 21.", One(world, "look m2"));
         Assert.Equal("Nothing links to m2.", One(world, "links to m2"));
         // Independent of the original: scrap m, rewire the copy, and
         // it computes on its own.
@@ -904,7 +907,7 @@ public sealed class RoadTests : IDisposable
         Assert.Equal(new[] { "Linked p.o to q.ia." }, world.Run("link p to q"));
         // The weld: p's ports come first, q's spliced ia is gone, and
         // the outside link from a follows.
-        Assert.Equal(new[] { "Made r, 1920 nands." }, world.Run("fuse p with q as r"));
+        Assert.Equal(new[] { "Made r, 1142 nands." }, world.Run("fuse p with q as r"));
         Assert.Equal("a to r.ia.", One(world, "links to r"));
         world.Run("b = 7");
         world.Run("link b to r.ib");
@@ -915,7 +918,7 @@ public sealed class RoadTests : IDisposable
         // sum at ob, settled in one tick rather than two.
         Assert.Equal("12", One(world, "r.oa"));
         Assert.Equal("21", One(world, "r.ob"));
-        Assert.Equal("r, a machine of 1920 nands: ia 5 from a, ib 7 from b,"
+        Assert.Equal("r, a machine of 1142 nands: ia 5 from a, ib 7 from b,"
             + " ic 9 from c, oa 12, ob 21.", One(world, "l r"));
     }
 
@@ -925,7 +928,8 @@ public sealed class RoadTests : IDisposable
         var world = new World();
         world.Run("collapse 1 + 1 as m");
         world.Run("collapse 2 + 2 as k");
-        Assert.Equal(new[] { "Made u, 1920 nands." }, world.Run("fuse m with k as u"));
+        // Literal-only collapses fold to constant emitters: 0 nands.
+        Assert.Equal(new[] { "Made u, 0 nands." }, world.Run("fuse m with k as u"));
         world.Run("z");
         Assert.Equal("2", One(world, "u.oa"));
         Assert.Equal("4", One(world, "u.ob"));
@@ -1046,7 +1050,7 @@ public sealed class RoadTests : IDisposable
         world.Run("x = 20");
         world.Run("collapse x + 1 as m");
         world.Run("link x to m.ia");
-        Assert.Equal(new[] { "Scaled: 2880 nands." }, world.Run("scale m 3"));
+        Assert.Equal(new[] { "Scaled: 951 nands." }, world.Run("scale m 3"));
         // The original's link follows onto replica 1.
         Assert.Equal("x to m.ia1.", One(world, "links to m"));
         world.Run("z");
@@ -1065,7 +1069,7 @@ public sealed class RoadTests : IDisposable
     {
         var world = new World();
         Assert.Equal("Scale what, and by how much?", One(world, "scale"));
-        world.Run("collapse 1 + 1 as m");
+        world.Run("collapse + as m");
         Assert.Equal("Scale what, and by how much?", One(world, "scale m"));
         Assert.Equal("Scale by at least 2.", One(world, "scale m 1"));
         Assert.Equal("That would be too much machine.", One(world, "scale m 90000"));
@@ -1074,6 +1078,18 @@ public sealed class RoadTests : IDisposable
         Assert.Equal("You don't know the word 'ghost'.", One(world, "scale ghost 4"));
         world.Run("transcend m");
         Assert.Equal("m isn't here.", One(world, "scale m 4"));
+    }
+
+    [Fact]
+    public void MaskingIsWidth()
+    {
+        var world = new World();
+        world.Run("x = 200");
+        world.Run("y = 100");
+        // The optimizer folds the masked-off carry chain away: an
+        // 8-bit adder, against 571 for the full collapse +.
+        Assert.Equal(new[] { "Made m, 67 nands." }, world.Run("collapse (x + y) and 255 as m"));
+        Assert.Equal("44", One(world, "m.o"));
     }
 
     [Fact]
@@ -1105,7 +1121,7 @@ public sealed class RoadTests : IDisposable
         world.Run("make nand");
         Assert.Equal("You can't copy that.", One(world, "copy nand1"));
         world.Run("collapse 1 + 1 as m");
-        Assert.Equal(new[] { "Made machine1, 960 nands." }, world.Run("copy m"));
+        Assert.Equal(new[] { "Made machine1, 0 nands." }, world.Run("copy m"));
         Assert.Equal("That name is taken.", One(world, "copy m as machine1"));
     }
 

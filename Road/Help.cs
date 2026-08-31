@@ -144,8 +144,10 @@ internal static class Help
                 + " room, every operator its real nand network.",
             "Free names are sampled into ports (ia, ib, ...); dotted wires arrive"
                 + " pre-linked; literals are baked in.",
-            "A lone operator is its general machine: collapse + is the 960-nand"
+            "A lone operator is its general machine: collapse + is the 571-nand"
                 + " adder, waiting for two links.",
+            "A mask is a width: collapse (x + y) and 255 is the 67-nand 8-bit"
+                + " adder - the optimizer sweeps whatever the mask kills.",
         }, "collapse");
 
         Add(new[]
@@ -412,7 +414,7 @@ internal static class Help
             "link a to ying.ia, link b to ying.ib, link ying to yang, link b to"
                 + " yang.ib.",
             "fuse ying with yang as useless",
-            "One machine, 1984 nands, computing a minus b plus b. useless.ob"
+            "One machine, 1209 nands, computing a minus b plus b. useless.ob"
                 + " answers exactly what a holds. Perfectly balanced; entirely"
                 + " pointless.",
         }, "yin-yang", "yin yang", "yinyang");
