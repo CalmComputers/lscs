@@ -515,8 +515,9 @@ public sealed partial class World
             var inputs = new long[circuit.Ports.Count];
             for (var i = 0; i < inputs.Length; i++)
                 inputs[i] = thing.Signal(circuit.Ports[i]).Value.Bits;
-            if (circuit.Eval(inputs) is { } bits)
-                thing.Signal("o").Value = new Value.Int(bits);
+            if (circuit.Eval(inputs) is { } outs)
+                for (var i = 0; i < outs.Length; i++)
+                    thing.Signal(circuit.Outputs[i].Name).Value = new Value.Int(outs[i]);
         }
         return rang ?? new List<string>();
     }

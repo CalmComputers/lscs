@@ -1,5 +1,9 @@
 namespace Lightspeed.Road;
 
+/// <summary>A named output of a machine: the wire it lands on, and the
+/// node index of each of its 64 bits.</summary>
+internal sealed record OutputSpec(string Name, int[] Bits);
+
 /// <summary>A machine's insides: a real nand network, compiled from an
 /// expression. Nodes are in creation order and every gate references
 /// earlier nodes only, so the circuit is acyclic by construction and
@@ -15,26 +19,30 @@ internal sealed class MachineCircuit
     }
 
     private readonly IReadOnlyList<Node> _nodes;
-    private readonly int[] _output;
     private bool[]? _buffer;
     private long[]? _lastInputs;
 
-    public MachineCircuit(IReadOnlyList<Node> nodes, int[] output, IReadOnlyList<string> ports)
+    public MachineCircuit(IReadOnlyList<Node> nodes, IReadOnlyList<OutputSpec> outputs,
+        IReadOnlyList<string> ports)
     {
         _nodes = nodes;
-        _output = output;
+        Outputs = outputs;
         Ports = ports;
     }
 
     /// <summary>The input port names, in port index order.</summary>
     public IReadOnlyList<string> Ports { get; }
 
+    /// <summary>The outputs, in the order <see cref="Eval"/> answers
+    /// them. Collapse makes one, o; fusing is what makes more.</summary>
+    public IReadOnlyList<OutputSpec> Outputs { get; }
+
     public int NandCount => _nodes.Count(n => n is Node.Gate);
 
     /// <summary>The circuit as flat arrays, for the world document:
     /// two ints per node - a gate's two operands, (-1, level) for a
     /// constant, (-2, port*64+bit) for a port bit.</summary>
-    public (int[] Pairs, int[] Output, string[] Ports) Encode()
+    public (int[] Pairs, OutputSpec[] Outputs, string[] Ports) Encode()
     {
         var pairs = new int[_nodes.Count * 2];
         for (var i = 0; i < _nodes.Count; i++)
@@ -47,10 +55,14 @@ internal sealed class MachineCircuit
                 _ => (-1, 0),
             };
         }
-        return (pairs, (int[])_output.Clone(), Ports.ToArray());
+        var outputs = Outputs
+            .Select(o => new OutputSpec(o.Name, (int[])o.Bits.Clone()))
+            .ToArray();
+        return (pairs, outputs, Ports.ToArray());
     }
 
-    public static MachineCircuit Decode(int[] pairs, int[] output, string[] ports)
+    public static MachineCircuit Decode(int[] pairs, IReadOnlyList<OutputSpec> outputs,
+        string[] ports)
     {
         var nodes = new List<Node>(pairs.Length / 2);
         for (var i = 0; i < pairs.Length; i += 2)
@@ -60,13 +72,14 @@ internal sealed class MachineCircuit
                 -2 => new Node.Port(pairs[i + 1] / 64, pairs[i + 1] % 64),
                 _ => new Node.Gate(pairs[i], pairs[i + 1]),
             });
-        return new MachineCircuit(nodes, output, ports);
+        return new MachineCircuit(nodes, outputs, ports);
     }
 
-    /// <summary>Evaluate against the port values, or return null when
+    /// <summary>Evaluate against the port values - one long per
+    /// output, in <see cref="Outputs"/> order - or return null when
     /// they match the last evaluation and nothing can have
     /// changed.</summary>
-    public long? Eval(long[] inputs)
+    public long[]? Eval(long[] inputs)
     {
         if (_lastInputs is not null && inputs.SequenceEqual(_lastInputs))
             return null;
@@ -80,10 +93,14 @@ internal sealed class MachineCircuit
                 Node.Gate g => !(v[g.A] && v[g.B]),
                 _ => false,
             };
-        var result = 0L;
-        for (var bit = 0; bit < 64; bit++)
-            if (v[_output[bit]])
-                result |= 1L << bit;
+        var result = new long[Outputs.Count];
+        for (var o = 0; o < Outputs.Count; o++)
+        {
+            var bits = Outputs[o].Bits;
+            for (var bit = 0; bit < 64; bit++)
+                if (v[bits[bit]])
+                    result[o] |= 1L << bit;
+        }
         return result;
     }
 }
@@ -112,7 +129,8 @@ internal static class Collapser
             ? builder.EmitOperator(op.Symbol)
             : builder.Emit(expr);
         return new Result(
-            new MachineCircuit(builder.Nodes, bits, builder.Ports.Select(p => p.Name).ToList()),
+            new MachineCircuit(builder.Nodes, new[] { new OutputSpec("o", bits) },
+                builder.Ports.Select(p => p.Name).ToList()),
             builder.Ports);
     }
 

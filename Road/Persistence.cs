@@ -92,8 +92,22 @@ internal sealed class EndDoc
 internal sealed class CircuitDoc
 {
     public int[] Nodes { get; set; } = Array.Empty<int>();
-    public int[] Output { get; set; } = Array.Empty<int>();
+
+    /// <summary>Version 1's single anonymous output, read as o; never
+    /// written since.</summary>
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public int[]? Output { get; set; }
+
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public List<OutputDoc>? Outputs { get; set; }
+
     public string[] Ports { get; set; } = Array.Empty<string>();
+}
+
+internal sealed class OutputDoc
+{
+    public string Name { get; set; } = "o";
+    public int[] Bits { get; set; } = Array.Empty<int>();
 }
 
 [JsonSourceGenerationOptions]
@@ -109,7 +123,9 @@ internal sealed partial class WorldJsonContext : JsonSerializerContext
 /// it is, with saving disabled.</summary>
 internal static class WorldStore
 {
-    public const int CurrentVersion = 1;
+    // 2: a circuit's outputs are named (Outputs), where version 1 had
+    // the one anonymous Output.
+    public const int CurrentVersion = 2;
 
     public static (World World, string? Warning, bool CanSave) Open(string path)
     {
@@ -220,7 +236,7 @@ public sealed partial class World
             var thing = new Material(thingDoc.Key, thingDoc.Display, ParseKind(thingDoc.Kind), home)
             {
                 Circuit = thingDoc.Circuit is { } c
-                    ? MachineCircuit.Decode(c.Nodes, c.Output, c.Ports)
+                    ? MachineCircuit.Decode(c.Nodes, DecodeOutputs(c), c.Ports)
                     : null,
             };
             foreach (var signal in thingDoc.Signals)
@@ -251,8 +267,27 @@ public sealed partial class World
 
     private static CircuitDoc EncodeCircuit(MachineCircuit circuit)
     {
-        var (pairs, output, ports) = circuit.Encode();
-        return new CircuitDoc { Nodes = pairs, Output = output, Ports = ports };
+        var (pairs, outputs, ports) = circuit.Encode();
+        return new CircuitDoc
+        {
+            Nodes = pairs,
+            Outputs = outputs.Select(o => new OutputDoc { Name = o.Name, Bits = o.Bits }).ToList(),
+            Ports = ports,
+        };
+    }
+
+    /// <summary>The named outputs, or version 1's bare Output as o. A
+    /// malformed width is a FormatException, so the file is set aside
+    /// at open rather than crashing a later tick.</summary>
+    private static OutputSpec[] DecodeOutputs(CircuitDoc c)
+    {
+        var outputs = c.Outputs is { Count: > 0 }
+            ? c.Outputs.Select(o => new OutputSpec(o.Name, o.Bits)).ToArray()
+            : new[] { new OutputSpec("o", c.Output ?? Array.Empty<int>()) };
+        foreach (var output in outputs)
+            if (output.Bits.Length != 64)
+                throw new FormatException($"output '{output.Name}' is not 64 bits");
+        return outputs;
     }
 
     private static string KindName(MaterialKind kind) => kind switch

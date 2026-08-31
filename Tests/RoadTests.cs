@@ -940,4 +940,73 @@ public sealed class RoadTests : IDisposable
         using var ui = Start();
         ui.RunScenario(Path.Combine("scenarios", "road.srs"));
     }
+
+    [Fact]
+    public void ACircuitCarriesNamedOutputsThroughEncoding()
+    {
+        // One port, two named outputs: ia passed through, and inverted.
+        var nodes = new List<MachineCircuit.Node>();
+        var pass = new int[64];
+        var inverted = new int[64];
+        for (var bit = 0; bit < 64; bit++)
+        {
+            nodes.Add(new MachineCircuit.Node.Port(0, bit));
+            pass[bit] = nodes.Count - 1;
+        }
+        for (var bit = 0; bit < 64; bit++)
+        {
+            nodes.Add(new MachineCircuit.Node.Gate(pass[bit], pass[bit]));
+            inverted[bit] = nodes.Count - 1;
+        }
+        var circuit = new MachineCircuit(nodes,
+            new[] { new OutputSpec("oa", pass), new OutputSpec("ob", inverted) },
+            new[] { "ia" });
+        var (pairs, outputs, ports) = circuit.Encode();
+        var decoded = MachineCircuit.Decode(pairs, outputs, ports);
+        Assert.Equal(new[] { 12L, ~12L }, decoded.Eval(new[] { 12L }));
+        // Unchanged inputs still answer null: nothing can have moved.
+        Assert.Null(decoded.Eval(new[] { 12L }));
+    }
+
+    [Fact]
+    public void AVersionOneWorldsBareOutputStillOpens()
+    {
+        // A version 1 file spelled a machine's single output as the
+        // bare Output array; it must keep opening, read as o. The
+        // circuit here passes ia straight through.
+        var pairs = new int[128];
+        var output = new int[64];
+        for (var bit = 0; bit < 64; bit++)
+        {
+            pairs[bit * 2] = -2;
+            pairs[bit * 2 + 1] = bit;
+            output[bit] = bit;
+        }
+        var json = "{\"Version\":1,\"Ticks\":0,\"Here\":0,"
+            + "\"Rooms\":[{\"Name\":\"The Roadside\",\"Exits\":{}}],"
+            + "\"Variables\":[],"
+            + "\"Things\":[{\"Key\":\"m\",\"Display\":\"m\",\"Kind\":\"machine\",\"Home\":0,"
+            + "\"Signals\":[{\"Name\":\"ia\",\"Value\":{\"K\":\"i\",\"V\":\"7\"}},"
+            + "{\"Name\":\"o\",\"Value\":{\"K\":\"i\",\"V\":\"0\"}}],"
+            + "\"Circuit\":{\"Nodes\":[" + string.Join(',', pairs) + "],"
+            + "\"Output\":[" + string.Join(',', output) + "],"
+            + "\"Ports\":[\"ia\"]}}],"
+            + "\"Links\":[]}";
+        var folder = Path.Combine(Path.GetTempPath(), "road-test-" + Guid.NewGuid().ToString("N"));
+        var path = Path.Combine(folder, "world.road");
+        try
+        {
+            Directory.CreateDirectory(folder);
+            File.WriteAllText(path, json);
+            var (world, warning, canSave) = WorldStore.Open(path);
+            Assert.Null(warning);
+            Assert.True(canSave);
+            world.Run("z");
+            Assert.Equal(new[] { "7" }, world.Run("m.o"));
+        }
+        finally
+        {
+            Directory.Delete(folder, recursive: true);
+        }
+    }
 }
