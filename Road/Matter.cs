@@ -46,9 +46,11 @@ internal sealed class Material
             Signal("o");
     }
 
-    public string Key { get; }
+    /// <summary>Settable for rename; the world moves its dictionary
+    /// entry and relabels links in the same act.</summary>
+    public string Key { get; set; }
 
-    public string DisplayName { get; }
+    public string DisplayName { get; set; }
 
     public MaterialKind Kind { get; }
 

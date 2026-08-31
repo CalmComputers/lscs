@@ -85,6 +85,32 @@ public sealed class RoadTests : IDisposable
     }
 
     [Fact]
+    public void RenamingKeepsTheGraphAndRelabelsLinks()
+    {
+        var world = new World();
+        world.Run("make lever");
+        world.Run("make bell");
+        world.Run("link lever1 to bell1");
+        Assert.Equal(new[] { "Renamed." }, world.Run("rename lever1 to Master Switch"));
+        // The link's spoken label follows the display name, and the
+        // wiring still works under the new key.
+        Assert.Equal("Master Switch.o to bell1.ia.", One(world, "links from master switch"));
+        Assert.Equal(new[] { "On.", "bell1 rings." }, world.Run("pull master switch"));
+        // Variables rename too.
+        world.Run("profit = 5");
+        world.Run("make gauge");
+        world.Run("link profit to gauge1");
+        world.Run("rename profit to net income");
+        Assert.Equal("net income, an int: 5.", One(world, "l net income"));
+        Assert.Equal("netincome to gauge1.ia.", One(world, "links to gauge1"));
+        // Refusals.
+        Assert.Equal("Rename what to what?", One(world, "rename"));
+        Assert.Equal("You don't know the word 'ghost'.", One(world, "rename ghost to spirit"));
+        Assert.Equal("That name is taken.", One(world, "rename bell1 to gauge1"));
+        Assert.Equal("That word is already spoken for.", One(world, "rename bell1 to scale"));
+    }
+
+    [Fact]
     public void HelpAnswersStatementsTopicsAndTricks()
     {
         var world = new World();

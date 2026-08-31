@@ -22,7 +22,7 @@ internal static class Help
     {
         "Statements: look (l), north, east, south, west (n, e, s, w), wait (z),"
             + " dig, describe, echo, help, make, link, unlink, links, pull, press,"
-            + " type, collapse, copy, fuse, scale, transcend, scrap.",
+            + " type, collapse, copy, fuse, scale, rename, transcend, scrap.",
         "Anything else is an expression or a definition: 2 + 3, profit = 40 + 2,"
             + " profit > 100, lever1.o.",
         "Closer looks: help and a statement (help collapse), or help expressions,"
@@ -183,6 +183,14 @@ internal static class Help
             "Collapse is the invocation; transcend is the dismissal. scrap still"
                 + " takes it.",
         }, "transcend");
+
+        Add(new[]
+        {
+            "rename old to new - a thing or a variable takes the new name, and"
+                + " every link follows.",
+            "Naming is language, not touch: it works from anywhere, transcended"
+                + " machines included.",
+        }, "rename");
 
         Add(new[]
         {

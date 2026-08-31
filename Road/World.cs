@@ -45,7 +45,7 @@ public sealed partial class World
         "wait", "z", "dig", "describe", "echo", "scrap", "help",
         "make", "link", "unlink", "links", "pull", "to", "from",
         "collapse", "transcend", "as", "copy", "fuse", "with", "scale",
-        "press", "type", "on", "off",
+        "press", "type", "on", "off", "rename",
         "nand", "nor", "and", "or", "xor", "not",
     };
 
@@ -124,6 +124,8 @@ public sealed partial class World
                 return Spend(rest);
             case "scrap":
                 return Scrap(rest);
+            case "rename":
+                return Rename(rest);
             case "make":
                 return Make(rest);
             case "link":
@@ -277,6 +279,54 @@ public sealed partial class World
             return Spend("Scrapped.");
         }
         return Say("You have nothing by that name.");
+    }
+
+    /// <summary>rename old to new - a thing or a variable takes the
+    /// new name, and every link's spoken label follows. Naming is
+    /// language, not touch: it works from anywhere, transcended
+    /// machines included.</summary>
+    private IReadOnlyList<string> Rename(string rest)
+    {
+        var words = rest.Split(' ', StringSplitOptions.RemoveEmptyEntries);
+        var at = FindWord(words, "to");
+        if (at <= 0 || at >= words.Length - 1)
+            return Say("Rename what to what?");
+        if (!TryName(string.Join(' ', words[..at]), out var oldKey, out _))
+            return Say("You can't make sense of that.");
+        if (!TryName(string.Join(' ', words[(at + 1)..]), out var newKey, out var newDisplay))
+            return Say("You can't call something that.");
+        if (StatementWords.Contains(newKey))
+            return Say("That word is already spoken for.");
+        if (newKey != oldKey && Known(newKey))
+            return Say("That name is taken.");
+        if (_things.Remove(oldKey, out var thing))
+        {
+            thing.Key = newKey;
+            thing.DisplayName = newDisplay;
+            _things[newKey] = thing;
+            RelabelLinks();
+            return Spend("Renamed.");
+        }
+        if (_variables.Remove(oldKey, out var node))
+        {
+            _variables[newKey] = node;
+            RelabelLinks();
+            return Spend("Renamed.");
+        }
+        return Say($"You don't know the word '{oldKey}'.");
+    }
+
+    /// <summary>Labels are baked into links when they are made; a
+    /// rename rebuilds every one from the graph's current
+    /// names.</summary>
+    private void RelabelLinks()
+    {
+        string VarName(Wire node) => _variables.First(v => v.Value == node).Key;
+        End Relabel(End end) => end.Thing is { } thing
+            ? end with { Label = $"{thing.DisplayName}.{end.Signal}" }
+            : end with { Label = VarName(end.Node) };
+        for (var i = 0; i < _links.Count; i++)
+            _links[i] = new Link(Relabel(_links[i].Source), Relabel(_links[i].Target));
     }
 
     // ── Matter: make, link, pull ──
