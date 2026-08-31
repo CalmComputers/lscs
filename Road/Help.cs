@@ -275,6 +275,9 @@ internal static class Help
             "Senses are the exception: a link into a bell, gauge, or lamp copies"
                 + " after the turn has computed, so observers perceive the"
                 + " present. Computation keeps its clock.",
+            "An open input can be driven by hand: m.ia = 5 lands the value with"
+                + " nothing holding it there. Outputs refuse, and so does a wire"
+                + " something already drives.",
             "Variables are placeless wires: link profit to bell1 is legal, and a"
                 + " driven variable refuses assignment until unlinked.",
         }, "wires", "wire");

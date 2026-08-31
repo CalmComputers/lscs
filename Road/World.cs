@@ -204,7 +204,44 @@ public sealed partial class World
         var equals = TopLevelEquals(line);
         if (equals >= 0 && TryName(line[..equals], out var key, out _))
             return Define(key, line[(equals + 1)..]);
+        if (equals >= 0 && DriveWire(line[..equals], line[(equals + 1)..]) is { } drove)
+            return drove;
         return Guarded(() => Spend(Evaluate(line).Print()));
+    }
+
+    /// <summary>thing.wire = expr - drives an open input wire with an
+    /// ephemeral constant: the value lands, and nothing holds it
+    /// there. Outputs refuse, and so does a wire something already
+    /// drives. Null when the prefix is not a dotted wire at all, so
+    /// the line falls through to the expression voice.</summary>
+    private IReadOnlyList<string>? DriveWire(string prefix, string source)
+    {
+        var dot = prefix.IndexOf('.');
+        if (dot < 0)
+            return null;
+        if (!TryName(prefix[..dot], out var key, out var display))
+            return null;
+        if (!_things.TryGetValue(key, out var thing))
+            return _variables.ContainsKey(key) ? Say($"{display} has no wires.") : null;
+        var sig = string.Concat(prefix[(dot + 1)..].Split((char[]?)null,
+            StringSplitOptions.RemoveEmptyEntries)).ToLowerInvariant();
+        if (sig.Length == 0 || !char.IsAsciiLetter(sig[0])
+            || !sig.All(char.IsAsciiLetterOrDigit) || sig[0] is not ('i' or 'o'))
+            return Say("A wire's name starts with i or o.");
+        if (sig[0] == 'o')
+            return Say("You can't drive an output.");
+        var wire = thing.Signal(sig);
+        if (_links.FirstOrDefault(l => l.Target.Node == wire) is { } driver)
+            return Say($"{thing.DisplayName}.{sig} is driven by {driver.Source.Label}.");
+        return Guarded(() =>
+        {
+            var value = Evaluate(source);
+            // Two-phase like everything else, so a sense hears the
+            // write the turn it lands.
+            wire.Next = value;
+            wire.Pending = true;
+            return Spend(value.Print());
+        });
     }
 
     private IReadOnlyList<string> Define(string key, string source)
@@ -813,9 +850,15 @@ public sealed partial class World
             link.Target.Node.Pending = true;
         }
         List<string>? rang = null;
+        // Sense wires commit only in the observation phase, so even a
+        // hand-written value is heard there.
         foreach (var thing in _order)
+        {
+            if (IsSense(thing))
+                continue;
             foreach (var (_, wire) in thing.Signals)
                 Commit(wire);
+        }
         foreach (var node in _variables.Values)
             Commit(node);
         // Machines settle after everything commits: their internal

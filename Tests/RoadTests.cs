@@ -1349,6 +1349,28 @@ public sealed class RoadTests : IDisposable
     }
 
     [Fact]
+    public void AssigningAWireDrivesItEphemerally()
+    {
+        var world = new World();
+        world.Run("collapse + as m");
+        Assert.Equal(new[] { "5" }, world.Run("m.ia = 5"));
+        Assert.Equal(new[] { "7" }, world.Run("m.ib = 3 + 4"));
+        Assert.Equal("12", One(world, "m.o"));
+        // Ephemeral: no link exists, and a real driver takes over.
+        Assert.Equal("Nothing links to m.", One(world, "links to m"));
+        world.Run("x = 9");
+        world.Run("link x to m.ia");
+        Assert.Equal("m.ia is driven by x.", One(world, "m.ia = 1"));
+        Assert.Equal("You can't drive an output.", One(world, "m.o = 5"));
+        // A sense hears a hand-written value the turn it lands.
+        world.Run("make bell");
+        Assert.Equal(new[] { "3", "bell1 rings." }, world.Run("bell1.ia = 3"));
+        world.Run("v = 5");
+        Assert.Equal("v has no wires.", One(world, "v.ia = 1"));
+        Assert.Equal("A wire's name starts with i or o.", One(world, "m.qa = 1"));
+    }
+
+    [Fact]
     public void OrderArrangesSpeechAndListings()
     {
         var world = new World();
