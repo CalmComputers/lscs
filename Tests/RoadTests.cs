@@ -1,4 +1,5 @@
 using Lightspeed.Road;
+using Lightspeed.Testing;
 using Xunit;
 
 namespace Lightspeed.Tests;
@@ -6,11 +7,17 @@ namespace Lightspeed.Tests;
 /// <summary>Road speaks like interactive fiction, and these assert the
 /// exact words: arriving is a look, movement speaks the room entered,
 /// and a refusal is a sentence, not an error.</summary>
-public sealed class RoadTests
+public sealed class RoadTests : IDisposable
 {
-    private static ShellTestUi Start()
+    private readonly IndexSandbox _sandbox = new();
+
+    public void Dispose() => _sandbox.Dispose();
+
+    private ShellTestUi Ui() => new(RoadProgram.Create(_sandbox.Index));
+
+    private ShellTestUi Start()
     {
-        var ui = new ShellTestUi(RoadProgram.Create());
+        var ui = Ui();
         ui.Spawn(RoadProgram.ProgramName);
         return ui;
     }
@@ -25,7 +32,7 @@ public sealed class RoadTests
     public void ArrivingSpeaksTheStartingRoom()
     {
         using var ui = Start();
-        ui.Expect("Road", "console input blank");
+        ui.Expect("Untitled, Road", "console input blank");
         ui.Wait(1);
         ui.Expect("Trailhead", "The road starts here.", "Obvious exits: none.");
     }
@@ -729,29 +736,95 @@ public sealed class RoadTests
     }
 
     [Fact]
-    public void TheWorldSurvivesARestart()
+    public void SavingThroughTheDialogThenReopeningByArgument()
     {
-        var path = Path.Combine(Path.GetTempPath(),
-            "road-test-" + Guid.NewGuid().ToString("N"), "world.json");
-        try
+        using (var ui = Ui())
         {
-            using (var ui = new ShellTestUi(RoadProgram.Create(path)))
-            {
-                ui.Spawn(RoadProgram.ProgramName);
-                Enter(ui, "profit = 42");
-                Enter(ui, "dig north The Math Room");
-            }
-            using var revisit = new ShellTestUi(RoadProgram.Create(path));
-            revisit.Spawn(RoadProgram.ProgramName);
-            Enter(revisit, "profit");
-            revisit.Expect("42");
-            Enter(revisit, "north");
-            revisit.Expect("The Math Room", "Obvious exits: south.");
+            // Start the Save dialog in the sandbox, never real Documents.
+            ui.Shell.Settings.Replace("road",
+                new RoadSettings { LastFolder = _sandbox.Root }, RoadJsonContext.Default.RoadSettings);
+            var hosted = ui.Spawn(RoadProgram.ProgramName)!;
+            Assert.Equal("Untitled, Road", hosted.Name);
+            Enter(ui, "profit = 42");
+            // A played untitled world wears the star.
+            Assert.Equal("*Untitled, Road", hosted.Name);
+
+            Assert.True(ui.Press("ctrl+s"));
+            ui.Press("tab"); // pane -> name field
+            ui.Type("fields");
+            ui.Press("enter");
+            ui.Expect("Saved fields", "console input blank");
+            Assert.Equal("fields, Road", hosted.Name);
+            Assert.True(File.Exists(_sandbox.Path("fields.road")));
+
+            // Later turns autosave without ceremony.
+            Enter(ui, "dig north The Math Room");
+            Assert.Equal("fields, Road", hosted.Name);
         }
-        finally
-        {
-            Directory.Delete(Path.GetDirectoryName(path)!, recursive: true);
-        }
+
+        using var revisit = Ui();
+        var reopened = revisit.Spawn(RoadProgram.ProgramName, _sandbox.Path("fields.road"))!;
+        Assert.Equal("fields, Road", reopened.Name);
+        Enter(revisit, "profit");
+        revisit.Expect("42");
+        Enter(revisit, "north");
+        revisit.Expect("The Math Room", "Obvious exits: south.");
+    }
+
+    [Fact]
+    public void OpeningAWorldThroughTheDialog()
+    {
+        using var ui = Ui();
+        ui.Shell.Settings.Replace("road",
+            new RoadSettings { LastFolder = _sandbox.Root }, RoadJsonContext.Default.RoadSettings);
+        var hosted = ui.Spawn(RoadProgram.ProgramName)!;
+
+        var world = new World();
+        world.Run("dig east The Vault");
+        WorldStore.Save(world, _sandbox.Path("kept.road"));
+        // Written behind the index's back, so tell it, as a program's
+        // own save would.
+        _sandbox.Index.ApplyCreate(_sandbox.Path("kept.road"), isDirectory: false);
+
+        Assert.True(ui.Press("ctrl+o"));
+        ui.Press("enter"); // kept.road is the sandbox's only entry
+        Assert.Equal("kept, Road", hosted.Name);
+        Enter(ui, "east");
+        ui.Expect("The Vault", "Obvious exits: west.");
+    }
+
+    [Fact]
+    public void ClosingAPlayedUntitledWorldAsksFirst()
+    {
+        using var ui = Start();
+        var hosted = ui.Shell.Active!;
+        Enter(ui, "z");
+
+        Assert.True(ui.Press("ctrl+w"));
+        ui.Expect("Untitled has unsaved changes. Save button");
+        ui.Tick();
+        Assert.False(hosted.IsClosed);
+
+        ui.Press("tab"); // Save -> Don't Save
+        ui.Press("enter");
+        Assert.True(hosted.IsClosed);
+    }
+
+    [Fact]
+    public void ACleanWorldClosesWithoutCeremony()
+    {
+        using var ui = Start();
+        var hosted = ui.Shell.Active!;
+        ui.Press("ctrl+w");
+        ui.Tick();
+        Assert.True(hosted.IsClosed);
+    }
+
+    [Fact]
+    public void TheRoadExtensionIsTheDefault()
+    {
+        Assert.Equal(@"C:\x\fields.road", RoadProgram.DefaultRoadExtension(@"C:\x\fields"));
+        Assert.Equal(@"C:\x\fields.zip", RoadProgram.DefaultRoadExtension(@"C:\x\fields.zip"));
     }
 
     [Fact]

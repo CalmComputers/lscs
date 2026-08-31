@@ -40,6 +40,7 @@
          program (project guide, section 4.2). Add Files the same way
          if the program browses the filesystem. -->
     <ProjectReference Include="$(LightspeedRoot)Core\Lightspeed.Core.csproj" Private="false" />
+    <ProjectReference Include="$(LightspeedRoot)Files\Lightspeed.Files.csproj" Private="false" />
   </ItemGroup>
 
   <ItemGroup>

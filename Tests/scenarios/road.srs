@@ -2,7 +2,7 @@
 // and back, some accounting, a bell on a lever, and a refusal in the
 // fiction's voice. After an intentional speech change, re-record with
 // SRUI_RECORD=1 dotnet test and read the diff.
-say Road
+say Untitled, Road
 say console input blank
 wait 1
 say Trailhead
