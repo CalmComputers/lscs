@@ -45,7 +45,7 @@ public static class RoadProgram
     public static ProgramDefinition Create(FileIndexService index) => new()
     {
         Name = ProgramName,
-        Tagline = "A turn-based world of rooms, wires, and expressions",
+        Tagline = "Text-based logic simulator and programming playground, modeled on classic IF",
         SettingsKey = "road",
         Capabilities = new Capability[]
         {

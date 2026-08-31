@@ -31,7 +31,7 @@
     <ProgramKey>road</ProgramKey>
     <ProgramDisplayName>Road</ProgramDisplayName>
     <Version>1.0.0</Version>
-    <Description>A turn-based world of rooms, wires, and expressions</Description>
+    <Description>Text-based logic simulator and programming playground, modeled on classic IF</Description>
     <ProgramPublisher>CalmComputers</ProgramPublisher>
   </PropertyGroup>
 
