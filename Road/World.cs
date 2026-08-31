@@ -44,7 +44,7 @@ public sealed partial class World
         "look", "l", "north", "n", "east", "e", "south", "s", "west", "w",
         "wait", "z", "dig", "describe", "echo", "scrap", "help",
         "make", "link", "unlink", "links", "pull", "to", "from",
-        "collapse", "transcend", "as",
+        "collapse", "transcend", "as", "copy",
         "nand", "nor", "and", "or", "xor", "not",
     };
 
@@ -135,6 +135,8 @@ public sealed partial class World
                 return Pull(rest);
             case "collapse":
                 return Collapse(rest);
+            case "copy":
+                return Copy(rest);
             case "transcend":
                 return Transcend(rest);
             case "help":
@@ -234,7 +236,7 @@ public sealed partial class World
         });
     }
 
-    private static string LookThing(Material thing)
+    private string LookThing(Material thing)
     {
         switch (thing.Kind)
         {
@@ -244,10 +246,20 @@ public sealed partial class World
             case MaterialKind.Lever:
                 return $"{thing.DisplayName}, a lever: {(thing.Signal("o").Value.Truthy ? "on" : "off")}.";
             default:
+                // A machine's line carries its size and standing; a
+                // driven wire names its driver, the one fact a wire's
+                // value alone cannot say.
+                var kind = thing.Circuit is { } circuit
+                    ? $"a {(thing.Home is null ? "transcended " : "")}machine"
+                        + $" of {circuit.NandCount} {(circuit.NandCount == 1 ? "nand" : "nands")}"
+                    : thing.KindWord;
                 if (thing.Signals.Count == 0)
-                    return $"{thing.DisplayName}, {thing.KindWord}: no wires yet.";
-                var wires = thing.Signals.Select(s => $"{s.Key} {s.Value.Value.Print()}");
-                return $"{thing.DisplayName}, {thing.KindWord}: {string.Join(", ", wires)}.";
+                    return $"{thing.DisplayName}, {kind}: no wires yet.";
+                var wires = thing.Signals.Select(s =>
+                    _links.FirstOrDefault(l => l.Target.Node == s.Value) is { } driver
+                        ? $"{s.Key} {s.Value.Value.Print()} from {driver.Source.Label}"
+                        : $"{s.Key} {s.Value.Value.Print()}");
+                return $"{thing.DisplayName}, {kind}: {string.Join(", ", wires)}.";
         }
     }
 
@@ -287,24 +299,8 @@ public sealed partial class World
             default:
                 return Say("You can't make that.");
         }
-        string key;
-        string display;
-        if (name.Length == 0)
-        {
-            var n = 1;
-            while (Known(kindWord + n))
-                n++;
-            key = display = kindWord + n;
-        }
-        else
-        {
-            if (!TryName(name, out key, out display))
-                return Say("You can't call something that.");
-            if (StatementWords.Contains(key))
-                return Say("That word is already spoken for.");
-            if (Known(key))
-                return Say("That name is taken.");
-        }
+        if (MintName(name, kindWord, out var key, out var display) is { } refusal)
+            return Say(refusal);
         var thing = new Material(key, display, kind, _here);
         _things[key] = thing;
         _order.Add(thing);
@@ -403,24 +399,8 @@ public sealed partial class World
         var name = at > 0 ? string.Join(' ', words[(at + 1)..]) : "";
         if (rest.Length == 0 || at == 0)
             return Say("Collapse what?");
-        string key;
-        string display;
-        if (name.Length == 0)
-        {
-            var n = 1;
-            while (Known("machine" + n))
-                n++;
-            key = display = "machine" + n;
-        }
-        else
-        {
-            if (!TryName(name, out key, out display))
-                return Say("You can't call something that.");
-            if (StatementWords.Contains(key))
-                return Say("That word is already spoken for.");
-            if (Known(key))
-                return Say("That name is taken.");
-        }
+        if (MintName(name, "machine", out var key, out var display) is { } refusal)
+            return Say(refusal);
         return Guarded(() =>
         {
             var built = Collapser.Build(exprText, this);
@@ -445,6 +425,43 @@ public sealed partial class World
             var nands = built.Circuit.NandCount;
             return Spend($"Made {display}, {nands} {(nands == 1 ? "nand" : "nands")}.");
         });
+    }
+
+    /// <summary>copy thing [as name] - a duplicate of a machine: the
+    /// same circuit, wires holding what the original's hold, linked to
+    /// nothing. It appears here, wherever the original sits.</summary>
+    private IReadOnlyList<string> Copy(string rest)
+    {
+        var words = rest.Split(' ', StringSplitOptions.RemoveEmptyEntries);
+        var at = Array.FindLastIndex(words, w =>
+            string.Equals(w, "as", StringComparison.OrdinalIgnoreCase));
+        var sourceText = at > 0 ? string.Join(' ', words[..at]) : rest;
+        var name = at > 0 ? string.Join(' ', words[(at + 1)..]) : "";
+        if (rest.Length == 0 || at == 0)
+            return Say("Copy what?");
+        if (!TryName(sourceText, out var sourceKey, out _))
+            return Say("You can't make sense of that.");
+        if (!_things.TryGetValue(sourceKey, out var original))
+            return Say(_variables.ContainsKey(sourceKey)
+                ? "You can't copy that."
+                : $"You don't know the word '{sourceKey}'.");
+        if (original.Circuit is not { } circuit)
+            return Say("You can't copy that.");
+        if (MintName(name, "machine", out var key, out var display) is { } refusal)
+            return Say(refusal);
+        var (pairs, outputs, ports) = circuit.Encode();
+        var clone = MachineCircuit.Decode(pairs, outputs, ports);
+        var thing = new Material(key, display, MaterialKind.Machine, _here)
+        {
+            Circuit = clone,
+        };
+        foreach (var (signalName, wire) in original.Signals)
+            thing.Signal(signalName).Value = wire.Value;
+        _things[key] = thing;
+        _order.Add(thing);
+        _here.Things.Add(thing);
+        var nands = clone.NandCount;
+        return Spend($"Made {display}, {nands} {(nands == 1 ? "nand" : "nands")}.");
     }
 
     /// <summary>transcend name - the inverse of collapse: the machine
@@ -539,6 +556,28 @@ public sealed partial class World
 
     private bool Known(string key) =>
         _variables.ContainsKey(key) || _things.ContainsKey(key);
+
+    /// <summary>The name a new thing takes: the given one, or prefixN,
+    /// first free. The refusal, or null with the key and display
+    /// set.</summary>
+    private string? MintName(string name, string prefix, out string key, out string display)
+    {
+        if (name.Length == 0)
+        {
+            var n = 1;
+            while (Known(prefix + n))
+                n++;
+            key = display = prefix + n;
+            return null;
+        }
+        if (!TryName(name, out key, out display))
+            return "You can't call something that.";
+        if (StatementWords.Contains(key))
+            return "That word is already spoken for.";
+        if (Known(key))
+            return "That name is taken.";
+        return null;
+    }
 
     /// <summary>An endpoint as parsed: a thing with an optional dotted
     /// signal, or a variable's node.</summary>

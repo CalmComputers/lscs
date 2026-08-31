@@ -713,7 +713,7 @@ public sealed class RoadTests : IDisposable
         Assert.Equal(new[] { "Transcended." }, world.Run("transcend m"));
         Assert.DoesNotContain(world.Look(), line => line.Contains("perceive"));
         Assert.Equal("2", One(world, "m.o"));
-        Assert.Equal("m, a machine: o 2.", One(world, "look m"));
+        Assert.Equal("m, a transcended machine of 960 nands: o 2.", One(world, "look m"));
         Assert.Equal("m has already transcended.", One(world, "transcend m"));
         Assert.Equal(new[] { "Scrapped." }, world.Run("scrap m"));
     }
@@ -754,10 +754,46 @@ public sealed class RoadTests : IDisposable
         world.Run("link lever1 to nand1");
         world.Run("link nand1 to nand1.ib");
         world.Run("z");
-        // ia from the lever (off): 0. ib fed back from o. o settles to
-        // whatever the last tick computed; just assert the shape.
+        // ia from the lever (off): 0. ib fed back from o, and each
+        // driven wire names its driver. o settles to whatever the last
+        // tick computed; just assert the shape.
         var line = One(world, "look nand1");
-        Assert.StartsWith("nand1, a nand: ia 0, ib ", line);
+        Assert.StartsWith("nand1, a nand: ia 0 from lever1.o, ib ", line);
+    }
+
+    [Fact]
+    public void CopyingAMachineDuplicatesItUnwired()
+    {
+        var world = new World();
+        world.Run("x = 20");
+        world.Run("collapse x + 1 as m");
+        Assert.Equal("21", One(world, "m.o"));
+        Assert.Equal(new[] { "Made m2, 960 nands." }, world.Run("copy m as m2"));
+        // The same circuit, the wires holding what the original's
+        // held, and nothing linked.
+        Assert.Equal("m2, a machine of 960 nands: ia 20, o 21.", One(world, "look m2"));
+        Assert.Equal("Nothing links to m2.", One(world, "links to m2"));
+        // Independent of the original: scrap m, rewire the copy, and
+        // it computes on its own.
+        world.Run("scrap m");
+        world.Run("y = 4");
+        world.Run("link y to m2.ia");
+        Assert.Equal("5", One(world, "m2.o"));
+    }
+
+    [Fact]
+    public void CopyTakesTheDefaultNameAndRefusesTheUncopyable()
+    {
+        var world = new World();
+        Assert.Equal("Copy what?", One(world, "copy"));
+        Assert.Equal("You don't know the word 'ghost'.", One(world, "copy ghost"));
+        world.Run("x = 5");
+        Assert.Equal("You can't copy that.", One(world, "copy x"));
+        world.Run("make nand");
+        Assert.Equal("You can't copy that.", One(world, "copy nand1"));
+        world.Run("collapse 1 + 1 as m");
+        Assert.Equal(new[] { "Made machine1, 960 nands." }, world.Run("copy m"));
+        Assert.Equal("That name is taken.", One(world, "copy m as machine1"));
     }
 
     // ── Persistence ──
