@@ -20,6 +20,18 @@ enter
 say Trailhead
 say The road starts here.
 say Obvious exits: north.
+type profit = 40 + 2
+enter
+say 42
+type profit + 1
+enter
+say 43
+type look
+enter
+say Trailhead
+say The road starts here.
+say You perceive profit here.
+say Obvious exits: north.
 type xyzzy
 enter
-say That's not a verb you know.
+say You don't know the word 'xyzzy'.

@@ -21,6 +21,27 @@ public sealed class Room
     public string? Description { get; set; }
 
     public Dictionary<Direction, Room> Exits { get; } = new();
+
+    internal List<RoadObject> Objects { get; } = new();
+}
+
+/// <summary>A named thing in the world. Its name is global; where it
+/// sits is not - it lives in the room it was made in, and assignment
+/// updates it there without moving it.</summary>
+internal sealed class RoadObject
+{
+    public RoadObject(string displayName, Value value, Room home)
+    {
+        DisplayName = displayName;
+        Value = value;
+        Home = home;
+    }
+
+    public string DisplayName { get; }
+
+    public Value Value { get; set; }
+
+    public Room Home { get; }
 }
 
 /// <summary>The world and its clock: rooms joined by exits, walked one
@@ -30,6 +51,16 @@ public sealed class Room
 /// ticks once; a refusal costs nothing.</summary>
 public sealed class World
 {
+    /// <summary>Words a statement begins with, which a name may not
+    /// claim: the language got there first.</summary>
+    private static readonly string[] StatementWords =
+    {
+        "look", "l", "north", "n", "east", "e", "south", "s", "west", "w",
+        "wait", "z", "dig", "describe", "echo", "scrap",
+        "nand", "nor", "and", "or", "xor", "not",
+    };
+
+    private readonly Dictionary<string, RoadObject> _objects = new();
     private Room _here;
     private ulong _ticks;
 
@@ -50,6 +81,8 @@ public sealed class World
         var lines = new List<string> { _here.Name };
         if (_here.Description is { Length: > 0 } description)
             lines.Add(description);
+        if (_here.Objects.Count > 0)
+            lines.Add($"You perceive {EnglishList(_here.Objects.Select(o => o.DisplayName).ToList())} here.");
         var exits = _here.Exits.Keys.OrderBy(d => d).Select(Word).ToList();
         lines.Add($"Obvious exits: {(exits.Count == 0 ? "none" : EnglishList(exits))}.");
         return lines;
@@ -63,10 +96,16 @@ public sealed class World
         var space = trimmed.IndexOf(' ');
         var verb = (space < 0 ? trimmed : trimmed[..space]).ToLowerInvariant();
         var rest = space < 0 ? "" : trimmed[(space + 1)..].TrimStart();
+        // A definition outranks a statement - "north = 5" is a naming
+        // attempt to refuse, not a walk - except under the verbs that
+        // take raw text, where = is just a character.
+        if (verb is not ("echo" or "describe") && TopLevelEquals(trimmed) is var eq and >= 0
+            && TryName(trimmed[..eq], out _, out _))
+            return NonStatement(trimmed);
         switch (verb)
         {
             case "look" or "l":
-                return Spend(Look());
+                return rest.Length == 0 ? Spend(Look()) : LookAt(rest);
             case "north" or "n":
                 return Go(Direction.North);
             case "east" or "e":
@@ -84,9 +123,113 @@ public sealed class World
                 return Spend("Described.");
             case "echo":
                 return Spend(rest);
+            case "scrap":
+                return Scrap(rest);
             default:
-                return Say("That's not a verb you know.");
+                return NonStatement(trimmed);
         }
+    }
+
+    /// <summary>A line that starts no statement: a definition when a
+    /// top-level = follows a usable name, an expression otherwise -
+    /// evaluated, printed, and discarded.</summary>
+    private IReadOnlyList<string> NonStatement(string line)
+    {
+        var equals = TopLevelEquals(line);
+        if (equals >= 0 && TryName(line[..equals], out var key, out var display))
+            return Define(key, display, line[(equals + 1)..]);
+        return Guarded(() => Spend(Evaluate(line).Print()));
+    }
+
+    private IReadOnlyList<string> Define(string key, string display, string source)
+    {
+        if (StatementWords.Contains(key))
+            return Say("That word is already spoken for.");
+        return Guarded(() =>
+        {
+            var value = Evaluate(source);
+            if (_objects.TryGetValue(key, out var existing))
+            {
+                // Updated where it lives, never relocated: yesterday's
+                // math stays in yesterday's room.
+                existing.Value = value;
+            }
+            else
+            {
+                var made = new RoadObject(display, value, _here);
+                _objects[key] = made;
+                _here.Objects.Add(made);
+            }
+            return Spend(value.Print());
+        });
+    }
+
+    private IReadOnlyList<string> LookAt(string rest)
+    {
+        return Guarded(() =>
+        {
+            var value = Evaluate(rest);
+            var named = TryName(rest, out var key, out _)
+                && _objects.TryGetValue(key, out var obj) ? obj : null;
+            return Spend(named is not null
+                ? $"{named.DisplayName}, {value.Kind}: {value.Print()}."
+                : $"{char.ToUpperInvariant(value.Kind[0])}{value.Kind[1..]}: {value.Print()}.");
+        });
+    }
+
+    private IReadOnlyList<string> Scrap(string rest)
+    {
+        if (!TryName(rest, out var key, out _))
+            return Say("Scrap what?");
+        if (!_objects.Remove(key, out var gone))
+            return Say("You have nothing by that name.");
+        gone.Home.Objects.Remove(gone);
+        return Spend("Scrapped.");
+    }
+
+    private Value Evaluate(string source) =>
+        Expressions.Evaluate(source,
+            key => _objects.TryGetValue(key, out var obj) ? obj.Value : null,
+            _objects.Keys);
+
+    /// <summary>Run a piece of the language; a <see cref="RoadError"/>
+    /// becomes the refusal it carries, spending nothing.</summary>
+    private IReadOnlyList<string> Guarded(Func<IReadOnlyList<string>> act)
+    {
+        try
+        {
+            return act();
+        }
+        catch (RoadError error)
+        {
+            return Say(error.Message);
+        }
+    }
+
+    /// <summary>The first = outside any quoted text.</summary>
+    private static int TopLevelEquals(string line)
+    {
+        var quoted = false;
+        for (var i = 0; i < line.Length; i++)
+        {
+            if (line[i] == '"')
+                quoted = !quoted;
+            else if (line[i] == '=' && !quoted)
+                return i;
+        }
+        return -1;
+    }
+
+    /// <summary>A usable name: letters and digits once spaces vanish,
+    /// starting with a letter. The key is lowercased and spaceless; the
+    /// display keeps the typed words, one space apart.</summary>
+    private static bool TryName(string text, out string key, out string display)
+    {
+        var words = text.Split((char[]?)null, StringSplitOptions.RemoveEmptyEntries);
+        key = string.Concat(words).ToLowerInvariant();
+        display = string.Join(' ', words);
+        return key.Length > 0 && char.IsAsciiLetter(key[0])
+            && key.All(char.IsAsciiLetterOrDigit);
     }
 
     private IReadOnlyList<string> Go(Direction direction)
