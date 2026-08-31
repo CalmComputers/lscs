@@ -3,8 +3,8 @@ namespace Lightspeed.Road;
 /// <summary>What a material thing can be. A closed set, switched
 /// exhaustively: the nand is the quantum, and the lever, bell, and
 /// lamp are the I/O vocabulary - a lever drives a wire, a bell
-/// announces when its wire changes, a lamp reports its level when
-/// looked at.</summary>
+/// announces when a watched node changes, a lamp reports its level
+/// when looked at.</summary>
 internal enum MaterialKind
 {
     Nand,
@@ -13,13 +13,15 @@ internal enum MaterialKind
     Lamp,
 }
 
-/// <summary>One signal: a 64-wire bundle. Two-phase - during a tick
-/// everything reads before anything commits, so feedback settles or
-/// oscillates and both are legitimate.</summary>
+/// <summary>One node of the world's dataflow graph: a thing's wire or
+/// a variable. It carries a value - on a wire usually an int, read as
+/// a 64-wire bundle - and commits two-phase: during a tick everything
+/// reads before anything lands, so feedback settles or oscillates and
+/// both are legitimate.</summary>
 internal sealed class Wire
 {
-    public long Value;
-    public long Next;
+    public Value Value = new Value.Int(0);
+    public Value? Next;
     public bool Pending;
 }
 
@@ -61,20 +63,12 @@ internal sealed class Material
         MaterialKind.Bell => "a bell",
         _ => "a lamp",
     };
-
-    /// <summary>Every input wire folded together with or - what a lamp
-    /// shows and a look reports as the thing's input level.</summary>
-    public long InputsOr()
-    {
-        var fold = 0L;
-        foreach (var (name, wire) in Signals)
-            if (name[0] == 'i')
-                fold |= wire.Value;
-        return fold;
-    }
 }
 
-/// <summary>One wire of the world: a source signal feeding a target
-/// signal, copied every tick. A target signal takes one link at
-/// most.</summary>
-internal sealed record Link(Material Source, string SourceSignal, Material Target, string TargetSignal);
+/// <summary>One end of a link: the node, and how to say it - a wire as
+/// thing.signal, a variable as its bare name.</summary>
+internal sealed record End(Wire Node, Material? Thing, string? Signal, string Label);
+
+/// <summary>A wire of the world: a source node feeding a target node,
+/// copied every tick. A target node takes one link at most.</summary>
+internal sealed record Link(End Source, End Target);

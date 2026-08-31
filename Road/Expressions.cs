@@ -45,6 +45,7 @@ internal static class Expressions
         public sealed record Word(string Name, bool IsReserved) : Token;
         public sealed record Sig(string Name) : Token;
         public sealed record Punct(char Char) : Token;
+        public sealed record Cmp(string Op) : Token;
     }
 
     private static List<Token> Lex(string source, IReadOnlyCollection<string> names)
@@ -78,6 +79,23 @@ internal static class Expressions
                     i++;
                 if (i > start)
                     tokens.Add(new Token.Sig(source[start..i].ToLowerInvariant()));
+            }
+            else if (c is '<' or '>' or '=')
+            {
+                // Two-character comparisons must touch: >=, <=, <>, ==.
+                var next = i + 1 < source.Length ? source[i + 1] : '\0';
+                var op = (c, next) switch
+                {
+                    ('<', '=') => "<=",
+                    ('<', '>') => "<>",
+                    ('>', '=') => ">=",
+                    ('=', '=') => "==",
+                    ('<', _) => "<",
+                    ('>', _) => ">",
+                    _ => throw new RoadError("You can't make sense of that."),
+                };
+                tokens.Add(new Token.Cmp(op));
+                i += op.Length;
             }
             else if (c is '+' or '-' or '*' or '/' or '(' or ')')
             {
@@ -218,13 +236,24 @@ internal static class Expressions
 
     private static Expr ParseGates(List<Token> tokens, ref int cursor)
     {
-        var left = ParseSum(tokens, ref cursor);
+        var left = ParseCompare(tokens, ref cursor);
         while (cursor < tokens.Count
             && tokens[cursor] is Token.Word { IsReserved: true } word
             && GateWords.Contains(word.Name))
         {
             cursor++;
-            left = new Expr.Binary(word.Name, left, ParseSum(tokens, ref cursor));
+            left = new Expr.Binary(word.Name, left, ParseCompare(tokens, ref cursor));
+        }
+        return left;
+    }
+
+    private static Expr ParseCompare(List<Token> tokens, ref int cursor)
+    {
+        var left = ParseSum(tokens, ref cursor);
+        while (cursor < tokens.Count && tokens[cursor] is Token.Cmp cmp)
+        {
+            cursor++;
+            left = new Expr.Binary(cmp.Op, left, ParseSum(tokens, ref cursor));
         }
         return left;
     }
@@ -323,10 +352,14 @@ internal static class Expressions
         _ => throw new RoadError("You can't make sense of that."),
     };
 
+    private static readonly string[] CompareOps = { ">", "<", ">=", "<=", "==", "<>" };
+
     private static Value Binary(string op, Value left, Value right)
     {
         if (GateWords.Contains(op))
             return Gate(op, left, right);
+        if (CompareOps.Contains(op))
+            return Compare(op, left, right);
         if (left is Value.Text a && right is Value.Text b)
             return op == "+"
                 ? new Value.Text(a.Content + b.Content)
@@ -359,6 +392,32 @@ internal static class Expressions
                 ? throw new RoadError("You can't divide by zero.")
                 : l / r,
         });
+    }
+
+    /// <summary>Comparisons answer in the material convention: -1 (all
+    /// 64 wires high) for true, 0 for false, so gates combine them -
+    /// (a &gt; 5) and (b &lt; 3) is logic, and not flips it. Numbers
+    /// compare as numbers, texts compare to texts in ordinal order, and
+    /// the kinds do not cross.</summary>
+    private static Value Compare(string op, Value left, Value right)
+    {
+        int order;
+        if (left is Value.Text a && right is Value.Text b)
+            order = Math.Sign(string.CompareOrdinal(a.Content, b.Content));
+        else if (left is Value.Text || right is Value.Text)
+            throw new RoadError($"You can't compare {left.Kind} to {right.Kind}.");
+        else
+            order = AsReal(left).CompareTo(AsReal(right));
+        var truth = op switch
+        {
+            ">" => order > 0,
+            "<" => order < 0,
+            ">=" => order >= 0,
+            "<=" => order <= 0,
+            "==" => order == 0,
+            _ => order != 0,
+        };
+        return new Value.Int(truth ? -1L : 0L);
     }
 
     /// <summary>The gate words act bitwise on ints - a bundle fans out

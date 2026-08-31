@@ -341,7 +341,10 @@ public sealed class RoadTests
         Assert.Equal("You can't drive an output.", One(world, "link lever1 to nand1.o"));
         Assert.Equal("You don't know the word 'ghost'.", One(world, "link ghost to nand1"));
         world.Run("profit = 1");
-        Assert.Equal("profit has no wires.", One(world, "link profit to nand1"));
+        // A variable is a node like any other; only the dotted form is
+        // nonsense on one.
+        Assert.Equal("Linked profit to nand1.ic.", One(world, "link profit to nand1"));
+        Assert.Equal("profit has no wires.", One(world, "link profit.o to nand1"));
     }
 
     [Fact]
@@ -387,7 +390,7 @@ public sealed class RoadTests
     }
 
     [Fact]
-    public void ADistantBellIsHeardFarOff()
+    public void ABellInAnotherRoomRingsUnheard()
     {
         var world = new World();
         world.Run("make lever");
@@ -396,8 +399,7 @@ public sealed class RoadTests
         world.Run("make bell");
         world.Run("link lever1 to bell1");
         world.Run("south");
-        Assert.Equal(new[] { "On.", "Somewhere far off, a bell rings." },
-            world.Run("pull lever1"));
+        Assert.Equal(new[] { "On." }, world.Run("pull lever1"));
     }
 
     [Fact]
@@ -446,6 +448,106 @@ public sealed class RoadTests
         Assert.Equal(new[] { "Scrapped." }, world.Run("scrap lever1"));
         Assert.Equal("Nothing links to bell1.", One(world, "links to bell1"));
         Assert.DoesNotContain(world.Look(), line => line.Contains("lever1"));
+    }
+
+    // ── Comparisons ──
+
+    [Fact]
+    public void ComparisonsAnswerInTheMaterialConvention()
+    {
+        var world = new World();
+        Assert.Equal("-1", One(world, "3 > 2"));
+        Assert.Equal("0", One(world, "2 > 3"));
+        Assert.Equal("-1", One(world, "2 >= 2"));
+        Assert.Equal("-1", One(world, "2 <= 3"));
+        Assert.Equal("-1", One(world, "2 <> 3"));
+        Assert.Equal("-1", One(world, "2 == 2"));
+        Assert.Equal("-1", One(world, "1.5 < 2"));
+        Assert.Equal("-1", One(world, "\"apple\" < \"banana\""));
+        Assert.Equal("You can't compare a text to an int.", One(world, "\"a\" > 1"));
+    }
+
+    [Fact]
+    public void ComparisonsSitBetweenSumsAndGates()
+    {
+        var world = new World();
+        // Sums bind tighter: (1+2) > 2.
+        Assert.Equal("-1", One(world, "1 + 2 > 2"));
+        // Gates bind looser: (3>2) and (5>4).
+        Assert.Equal("-1", One(world, "3 > 2 and 5 > 4"));
+        Assert.Equal("0", One(world, "not (3 > 2)"));
+    }
+
+    [Fact]
+    public void DoubleEqualsIsAComparisonNotADefinition()
+    {
+        var world = new World();
+        world.Run("profit = 42");
+        Assert.Equal("-1", One(world, "profit == 42"));
+        Assert.Equal("0", One(world, "profit <> 42"));
+        // Still a variable holding 42, not redefined.
+        Assert.Equal("42", One(world, "profit"));
+    }
+
+    // ── Variables in the graph ──
+
+    [Fact]
+    public void AVariableLinksToABellAndChangesRingIt()
+    {
+        var world = new World();
+        world.Run("make bell");
+        world.Run("profit = 0");
+        Assert.Equal("Linked profit to bell1.ia.", One(world, "link profit to bell1"));
+        Assert.Equal(new[] { "5", "bell1 rings." }, world.Run("profit = 5"));
+        Assert.Equal(new[] { "Time passes." }, world.Run("z"));
+    }
+
+    [Fact]
+    public void ADrivenVariableRefusesAssignmentUntilUnlinked()
+    {
+        var world = new World();
+        world.Run("make lever");
+        world.Run("profit = 1");
+        Assert.Equal("Linked lever1.o to profit.", One(world, "link lever1 to profit"));
+        Assert.Equal("profit is driven by lever1.o.", One(world, "profit = 2"));
+        world.Run("pull lever1");
+        Assert.Equal("-1", One(world, "profit"));
+        Assert.Equal("Unlinked.", One(world, "unlink lever1 from profit"));
+        Assert.Equal("2", One(world, "profit = 2"));
+    }
+
+    [Fact]
+    public void AVariableLightsALamp()
+    {
+        var world = new World();
+        world.Run("make lamp");
+        world.Run("profit = 0");
+        world.Run("link profit to lamp1");
+        world.Run("z");
+        Assert.Equal("lamp1 is dark.", One(world, "look lamp1"));
+        world.Run("profit = 7");
+        Assert.Equal("lamp1 is lit.", One(world, "look lamp1"));
+    }
+
+    [Fact]
+    public void ScrappingALinkedVariableDropsItsLinks()
+    {
+        var world = new World();
+        world.Run("make bell");
+        world.Run("profit = 0");
+        world.Run("link profit to bell1");
+        Assert.Equal(new[] { "Scrapped." }, world.Run("scrap profit"));
+        Assert.Equal("Nothing links to bell1.", One(world, "links to bell1"));
+    }
+
+    [Fact]
+    public void VariableLinksAreListedByName()
+    {
+        var world = new World();
+        world.Run("make bell");
+        world.Run("profit = 0");
+        world.Run("link profit to bell1");
+        Assert.Equal("profit to bell1.ia.", One(world, "links from profit"));
     }
 
     [Fact]

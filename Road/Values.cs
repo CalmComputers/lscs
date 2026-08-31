@@ -30,6 +30,19 @@ internal abstract record Value
         Real r => r.Number.ToString(CultureInfo.InvariantCulture),
         _ => ((Text)this).Content,
     };
+
+    /// <summary>The value as a gate sees it: an int is its 64-wire
+    /// bundle; anything else reads as all-low.</summary>
+    public long Bits => this is Int i ? i.Number : 0L;
+
+    /// <summary>What a lamp lights on: a nonzero number, a nonempty
+    /// text.</summary>
+    public bool Truthy => this switch
+    {
+        Int i => i.Number != 0,
+        Real r => r.Number != 0,
+        _ => ((Text)this).Content.Length > 0,
+    };
 }
 
 /// <summary>A refusal, in the fiction's voice: thrown from lexing,

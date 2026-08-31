@@ -27,10 +27,13 @@ public sealed class Room
 }
 
 /// <summary>The world and its clock: rooms joined by exits, walked one
-/// statement at a time. <see cref="Run"/> takes the line the user
-/// entered and returns what the world says back, one utterance per
-/// line. A statement that does something spends the turn and the world
-/// ticks once - the live circuit advances - while a refusal costs
+/// statement at a time, over one dataflow graph - a thing's wire is a
+/// located node carrying a bundle, a variable a placeless node
+/// carrying any value, and links copy node to node without caring
+/// which is which. <see cref="Run"/> takes the line the user entered
+/// and returns what the world says back, one utterance per line. A
+/// statement that does something spends the turn and the world ticks
+/// once - the live circuit advances - while a refusal costs
 /// nothing.</summary>
 public sealed class World
 {
@@ -44,7 +47,7 @@ public sealed class World
         "nand", "nor", "and", "or", "xor", "not",
     };
 
-    private readonly Dictionary<string, Value> _variables = new();
+    private readonly Dictionary<string, Wire> _variables = new();
     private readonly Dictionary<string, Material> _things = new();
     private readonly List<Material> _order = new();
     private readonly List<Link> _links = new();
@@ -115,9 +118,9 @@ public sealed class World
             case "make":
                 return Make(rest);
             case "link":
-                return LinkThings(rest);
+                return LinkNodes(rest);
             case "unlink":
-                return UnlinkThings(rest);
+                return UnlinkNodes(rest);
             case "links":
                 return LinksListing(rest);
             case "pull":
@@ -176,7 +179,14 @@ public sealed class World
         return Guarded(() =>
         {
             var value = Evaluate(source);
-            _variables[key] = value;
+            if (_variables.TryGetValue(key, out var node))
+            {
+                if (_links.FirstOrDefault(l => l.Target.Node == node) is { } driver)
+                    return Say($"{key} is driven by {driver.Source.Label}.");
+                node.Value = value;
+            }
+            else
+                _variables[key] = new Wire { Value = value };
             return Spend(value.Print());
         });
     }
@@ -201,15 +211,14 @@ public sealed class World
         switch (thing.Kind)
         {
             case MaterialKind.Lamp:
-                return thing.InputsOr() != 0
-                    ? $"{thing.DisplayName} is lit."
-                    : $"{thing.DisplayName} is dark.";
+                var lit = thing.Signals.Any(s => s.Key[0] == 'i' && s.Value.Value.Truthy);
+                return lit ? $"{thing.DisplayName} is lit." : $"{thing.DisplayName} is dark.";
             case MaterialKind.Lever:
-                return $"{thing.DisplayName}, a lever: {(thing.Signal("o").Value != 0 ? "on" : "off")}.";
+                return $"{thing.DisplayName}, a lever: {(thing.Signal("o").Value.Truthy ? "on" : "off")}.";
             default:
                 if (thing.Signals.Count == 0)
                     return $"{thing.DisplayName}, {thing.KindWord}: no wires yet.";
-                var wires = thing.Signals.Select(s => $"{s.Key} {s.Value.Value}");
+                var wires = thing.Signals.Select(s => $"{s.Key} {s.Value.Value.Print()}");
                 return $"{thing.DisplayName}, {thing.KindWord}: {string.Join(", ", wires)}.";
         }
     }
@@ -220,13 +229,16 @@ public sealed class World
             return Say("Scrap what?");
         if (_things.Remove(key, out var thing))
         {
-            _links.RemoveAll(l => l.Source == thing || l.Target == thing);
+            _links.RemoveAll(l => l.Source.Thing == thing || l.Target.Thing == thing);
             thing.Home.Things.Remove(thing);
             _order.Remove(thing);
             return Spend("Scrapped.");
         }
-        if (_variables.Remove(key))
+        if (_variables.Remove(key, out var node))
+        {
+            _links.RemoveAll(l => l.Source.Node == node || l.Target.Node == node);
             return Spend("Scrapped.");
+        }
         return Say("You have nothing by that name.");
     }
 
@@ -272,49 +284,44 @@ public sealed class World
         return Spend($"Made {display}.");
     }
 
-    private IReadOnlyList<string> LinkThings(string rest)
+    private IReadOnlyList<string> LinkNodes(string rest)
     {
         var words = rest.Split(' ', StringSplitOptions.RemoveEmptyEntries);
         var at = FindWord(words, "to");
         if (at <= 0 || at >= words.Length - 1)
             return Say("Link what to what?");
-        if (!TryEndpoint(string.Join(' ', words[..at]), out var src, out var srcSig, out var refusal)
-            || !TryEndpoint(string.Join(' ', words[(at + 1)..]), out var dst, out var dstSig, out refusal))
+        if (!TryEndpoint(string.Join(' ', words[..at]), out var src, out var refusal)
+            || !TryEndpoint(string.Join(' ', words[(at + 1)..]), out var dst, out refusal))
             return Say(refusal);
-        srcSig ??= "o";
-        dstSig ??= FirstOpenInput(dst);
-        if (dstSig is null)
-            return Say($"{dst.DisplayName} has no open input.");
-        if (dstSig[0] == 'o')
+        var source = ResolveEnd(src, "o");
+        var targetSignal = dst.Thing is null ? null : dst.Signal ?? FirstOpenInput(dst.Thing);
+        if (dst.Thing is not null && targetSignal is null)
+            return Say($"{dst.Thing.DisplayName} has no open input.");
+        if (targetSignal is not null && targetSignal[0] == 'o')
             return Say("You can't drive an output.");
-        if (_links.Any(l => l.Target == dst && l.TargetSignal == dstSig))
-            return Say($"{dst.DisplayName}.{dstSig} is already driven.");
-        src.Signal(srcSig);
-        dst.Signal(dstSig);
-        _links.Add(new Link(src, srcSig, dst, dstSig));
-        // The line names the wires, so an auto-chosen or newly made one
-        // is heard the moment it exists.
-        return Spend($"Linked {src.DisplayName}.{srcSig} to {dst.DisplayName}.{dstSig}.");
+        var target = ResolveEnd(dst, targetSignal);
+        if (_links.Any(l => l.Target.Node == target.Node))
+            return Say($"{target.Label} is already driven.");
+        _links.Add(new Link(source, target));
+        // The line names both ends as resolved, so an auto-chosen or
+        // newly made wire is heard the moment it exists.
+        return Spend($"Linked {source.Label} to {target.Label}.");
     }
 
-    private IReadOnlyList<string> UnlinkThings(string rest)
+    private IReadOnlyList<string> UnlinkNodes(string rest)
     {
         var words = rest.Split(' ', StringSplitOptions.RemoveEmptyEntries);
         var at = FindWord(words, "from");
         if (at <= 0 || at >= words.Length - 1)
             return Say("Unlink what from what?");
-        if (!TryEndpoint(string.Join(' ', words[..at]), out var a, out var aSig, out var refusal)
-            || !TryEndpoint(string.Join(' ', words[(at + 1)..]), out var b, out var bSig, out refusal))
+        if (!TryEndpoint(string.Join(' ', words[..at]), out var a, out var refusal)
+            || !TryEndpoint(string.Join(' ', words[(at + 1)..]), out var b, out refusal))
             return Say(refusal);
         // Either orientation: the wire between the two, whichever way
         // it was strung.
         var removed = _links.RemoveAll(l =>
-            (l.Source == a && l.Target == b
-                && (aSig is null || l.SourceSignal == aSig)
-                && (bSig is null || l.TargetSignal == bSig))
-            || (l.Source == b && l.Target == a
-                && (bSig is null || l.SourceSignal == bSig)
-                && (aSig is null || l.TargetSignal == aSig)));
+            (Matches(a, l.Source) && Matches(b, l.Target))
+            || (Matches(b, l.Source) && Matches(a, l.Target)));
         return removed == 0 ? Say("They're not linked.") : Spend("Unlinked.");
     }
 
@@ -325,16 +332,17 @@ public sealed class World
         var target = space < 0 ? "" : rest[(space + 1)..].TrimStart();
         if (word is not ("from" or "to") || target.Length == 0)
             return Say("Links from what, or to what?");
-        if (!TryEndpoint(target, out var thing, out var signal, out var refusal))
+        if (!TryEndpoint(target, out var spec, out var refusal))
             return Say(refusal);
-        var matches = _links.Where(l => word == "from"
-                ? l.Source == thing && (signal is null || l.SourceSignal == signal)
-                : l.Target == thing && (signal is null || l.TargetSignal == signal))
-            .Select(l => $"{l.Source.DisplayName}.{l.SourceSignal} to {l.Target.DisplayName}.{l.TargetSignal}.")
+        var matches = _links.Where(l => Matches(spec, word == "from" ? l.Source : l.Target))
+            .Select(l => $"{l.Source.Label} to {l.Target.Label}.")
             .ToList();
-        return matches.Count == 0
-            ? Spend($"Nothing links {word} {thing.DisplayName}{(signal is null ? "" : "." + signal)}.")
-            : Spend(matches);
+        if (matches.Count > 0)
+            return Spend(matches);
+        var label = spec.Thing is null ? spec.Key
+            : spec.Signal is null ? spec.Thing.DisplayName
+            : $"{spec.Thing.DisplayName}.{spec.Signal}";
+        return Spend($"Nothing links {word} {label}.");
     }
 
     private IReadOnlyList<string> Pull(string rest)
@@ -350,15 +358,15 @@ public sealed class World
         if (thing.Home != _here)
             return Say($"{thing.DisplayName} isn't here.");
         var wire = thing.Signal("o");
-        wire.Value = wire.Value == 0 ? -1L : 0L;
-        return Spend(wire.Value == 0 ? "Off." : "On.");
+        wire.Value = new Value.Int(wire.Value.Bits == 0 ? -1L : 0L);
+        return Spend(wire.Value.Bits == 0 ? "Off." : "On.");
     }
 
-    /// <summary>One tick of the live circuit, two-phase: every gate
+    /// <summary>One tick of the live graph, two-phase: every gate
     /// computes from current inputs and every link copies its current
     /// source, then everything commits at once. Returns what is heard -
-    /// each bell whose input changed, distant ones as one far-off
-    /// line.</summary>
+    /// each bell in this room whose watched wire changed; a bell
+    /// elsewhere rings unheard.</summary>
     private List<string> Tick()
     {
         foreach (var thing in _order)
@@ -368,45 +376,45 @@ public sealed class World
             var fold = -1L;
             foreach (var (name, wire) in thing.Signals)
                 if (name[0] == 'i')
-                    fold &= wire.Value;
+                    fold &= wire.Value.Bits;
             foreach (var (name, wire) in thing.Signals)
                 if (name[0] == 'o')
                 {
-                    wire.Next = ~fold;
+                    wire.Next = new Value.Int(~fold);
                     wire.Pending = true;
                 }
         }
         foreach (var link in _links)
         {
-            var wire = link.Target.Signal(link.TargetSignal);
-            wire.Next = link.Source.Signal(link.SourceSignal).Value;
-            wire.Pending = true;
+            link.Target.Node.Next = link.Source.Node.Value;
+            link.Target.Node.Pending = true;
         }
-        List<Material>? rang = null;
+        List<string>? rang = null;
         foreach (var thing in _order)
+        {
+            var heard = false;
             foreach (var (name, wire) in thing.Signals)
-            {
-                if (!wire.Pending)
-                    continue;
-                wire.Pending = false;
-                if (wire.Value == wire.Next)
-                    continue;
-                wire.Value = wire.Next;
-                if (thing.Kind == MaterialKind.Bell && name[0] == 'i')
-                    (rang ??= new List<Material>()).Add(thing);
-            }
-        var lines = new List<string>();
-        if (rang is null)
-            return lines;
-        var distant = false;
-        foreach (var bell in rang.Distinct())
-            if (bell.Home == _here)
-                lines.Add($"{bell.DisplayName} rings.");
-            else
-                distant = true;
-        if (distant)
-            lines.Add("Somewhere far off, a bell rings.");
-        return lines;
+                if (Commit(wire) && thing.Kind == MaterialKind.Bell && name[0] == 'i')
+                    heard = true;
+            if (heard && thing.Home == _here)
+                (rang ??= new List<string>()).Add($"{thing.DisplayName} rings.");
+        }
+        foreach (var node in _variables.Values)
+            Commit(node);
+        return rang ?? new List<string>();
+    }
+
+    private static bool Commit(Wire wire)
+    {
+        if (!wire.Pending)
+            return false;
+        wire.Pending = false;
+        var next = wire.Next!;
+        wire.Next = null;
+        if (wire.Value.Equals(next))
+            return false;
+        wire.Value = next;
+        return true;
     }
 
     // ── Plumbing ──
@@ -414,13 +422,16 @@ public sealed class World
     private bool Known(string key) =>
         _variables.ContainsKey(key) || _things.ContainsKey(key);
 
-    /// <summary>An endpoint of link, unlink, or links: a thing, with an
-    /// optional dotted signal. Signals name wires: they start with i or
-    /// o.</summary>
-    private bool TryEndpoint(string text, out Material thing, out string? signal, out string refusal)
+    /// <summary>An endpoint as parsed: a thing with an optional dotted
+    /// signal, or a variable's node.</summary>
+    private sealed record EndSpec(Material? Thing, string? Signal, Wire? VarNode, string Key);
+
+    /// <summary>An endpoint of link, unlink, or links: a thing with an
+    /// optional dotted signal (wires start with i or o), or a bare
+    /// variable - one namespace, so nothing needs disambiguating.</summary>
+    private bool TryEndpoint(string text, out EndSpec spec, out string refusal)
     {
-        thing = null!;
-        signal = null;
+        spec = null!;
         refusal = "";
         var dot = text.IndexOf('.');
         var namePart = dot < 0 ? text : text[..dot];
@@ -430,27 +441,55 @@ public sealed class World
             refusal = "You can't make sense of that.";
             return false;
         }
-        if (!_things.TryGetValue(key, out thing!))
+        if (_things.TryGetValue(key, out var thing))
         {
-            refusal = _variables.ContainsKey(key)
-                ? $"{display} has no wires."
-                : $"You don't know the word '{key}'.";
-            return false;
-        }
-        if (signalPart is not null)
-        {
-            var sig = string.Concat(signalPart.Split((char[]?)null,
-                StringSplitOptions.RemoveEmptyEntries)).ToLowerInvariant();
-            if (sig.Length == 0 || !char.IsAsciiLetter(sig[0])
-                || !sig.All(char.IsAsciiLetterOrDigit) || sig[0] is not ('i' or 'o'))
+            string? signal = null;
+            if (signalPart is not null)
             {
-                refusal = "A wire's name starts with i or o.";
+                var sig = string.Concat(signalPart.Split((char[]?)null,
+                    StringSplitOptions.RemoveEmptyEntries)).ToLowerInvariant();
+                if (sig.Length == 0 || !char.IsAsciiLetter(sig[0])
+                    || !sig.All(char.IsAsciiLetterOrDigit) || sig[0] is not ('i' or 'o'))
+                {
+                    refusal = "A wire's name starts with i or o.";
+                    return false;
+                }
+                signal = sig;
+            }
+            spec = new EndSpec(thing, signal, null, key);
+            return true;
+        }
+        if (_variables.TryGetValue(key, out var node))
+        {
+            if (signalPart is not null)
+            {
+                refusal = $"{display} has no wires.";
                 return false;
             }
-            signal = sig;
+            spec = new EndSpec(null, null, node, key);
+            return true;
         }
-        return true;
+        refusal = $"You don't know the word '{key}'.";
+        return false;
     }
+
+    /// <summary>The spec as a concrete end: a thing's wire (created
+    /// now, per create-on-link) with the given fallback signal, or the
+    /// variable's own node.</summary>
+    private static End ResolveEnd(EndSpec spec, string? fallbackSignal)
+    {
+        if (spec.Thing is null)
+            return new End(spec.VarNode!, null, null, spec.Key);
+        var signal = spec.Signal ?? fallbackSignal!;
+        return new End(spec.Thing.Signal(signal), spec.Thing, signal,
+            $"{spec.Thing.DisplayName}.{signal}");
+    }
+
+    /// <summary>Whether a parsed endpoint means this end of a link. A
+    /// thing without a signal means any of its wires.</summary>
+    private static bool Matches(EndSpec spec, End end) => spec.Thing is null
+        ? end.Node == spec.VarNode
+        : end.Thing == spec.Thing && (spec.Signal is null || end.Signal == spec.Signal);
 
     /// <summary>The first input slot nothing drives yet: ia, then ib,
     /// and so on.</summary>
@@ -459,7 +498,7 @@ public sealed class World
         for (var c = 'a'; c <= 'z'; c++)
         {
             var sig = "i" + c;
-            if (!_links.Any(l => l.Target == thing && l.TargetSignal == sig))
+            if (!_links.Any(l => l.Target.Thing == thing && l.Target.Signal == sig))
                 return sig;
         }
         return null;
@@ -481,8 +520,8 @@ public sealed class World
     /// thing refuses - its wires are read, not it.</summary>
     internal Value? ResolveWord(string key)
     {
-        if (_variables.TryGetValue(key, out var value))
-            return value;
+        if (_variables.TryGetValue(key, out var node))
+            return node.Value;
         if (_things.TryGetValue(key, out var thing))
             throw new RoadError($"{thing.DisplayName} is a thing, not a value.");
         return null;
@@ -494,7 +533,7 @@ public sealed class World
     internal Value ReadSignal(string key, string signal) =>
         _things.TryGetValue(key, out var thing)
             && thing.Signals.TryGetValue(signal, out var wire)
-            ? new Value.Int(wire.Value)
+            ? wire.Value
             : throw new RoadError("You see no such wire.");
 
     internal IReadOnlyCollection<string> WordKeys()
@@ -532,15 +571,23 @@ public sealed class World
         }
     }
 
-    /// <summary>The first = outside any quoted text.</summary>
+    /// <summary>The first = outside any quoted text that is a
+    /// definition's =, not half of a comparison (==, &gt;=, &lt;=).</summary>
     private static int TopLevelEquals(string line)
     {
         var quoted = false;
         for (var i = 0; i < line.Length; i++)
         {
             if (line[i] == '"')
+            {
                 quoted = !quoted;
-            else if (line[i] == '=' && !quoted)
+                continue;
+            }
+            if (line[i] != '=' || quoted)
+                continue;
+            var operatorHalf = (i + 1 < line.Length && line[i + 1] == '=')
+                || (i > 0 && line[i - 1] is '=' or '<' or '>');
+            if (!operatorHalf)
                 return i;
         }
         return -1;
