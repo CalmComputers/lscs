@@ -116,10 +116,66 @@ internal sealed class OutputDoc
     public int[] Bits { get; set; } = Array.Empty<int>();
 }
 
+/// <summary>A machine alone, as a .rm file carries it: circuit,
+/// wires, memory. Links stay behind - they are the world's, not the
+/// machine's.</summary>
+internal sealed class MachineDoc
+{
+    public int Version { get; set; } = MachineStore.CurrentVersion;
+    public string Name { get; set; } = "machine";
+    public CircuitDoc Circuit { get; set; } = new();
+    public List<SignalDoc> Signals { get; set; } = new();
+}
+
 [JsonSourceGenerationOptions]
 [JsonSerializable(typeof(WorldDoc))]
+[JsonSerializable(typeof(MachineDoc))]
 internal sealed partial class WorldJsonContext : JsonSerializerContext
 {
+}
+
+/// <summary>Reads and writes .rm machine files, atomically, the way
+/// worlds are written. Also the shelf's cheap gate count, read
+/// straight off a document.</summary>
+internal static class MachineStore
+{
+    public const int CurrentVersion = 1;
+
+    public static void Save(MachineDoc doc, string path)
+    {
+        Directory.CreateDirectory(Path.GetDirectoryName(path)!);
+        var json = JsonSerializer.Serialize(doc, WorldJsonContext.Default.MachineDoc);
+        var staging = path + ".tmp";
+        File.WriteAllText(staging, json);
+        File.Move(staging, path, overwrite: true);
+    }
+
+    public static (MachineDoc? Doc, string? Refusal) Open(string path)
+    {
+        try
+        {
+            var doc = JsonSerializer.Deserialize(File.ReadAllText(path),
+                WorldJsonContext.Default.MachineDoc) ?? throw new FormatException("empty file");
+            if (doc.Version > CurrentVersion)
+                return (null, "That machine was written by a newer Road.");
+            return (doc, null);
+        }
+        catch (Exception)
+        {
+            return (null, "That file couldn't be read as a machine.");
+        }
+    }
+
+    /// <summary>Gates are the node pairs whose first half is a node
+    /// index rather than a marker.</summary>
+    public static int GateCount(CircuitDoc circuit)
+    {
+        var count = 0;
+        for (var i = 0; i < circuit.Nodes.Length; i += 2)
+            if (circuit.Nodes[i] >= 0)
+                count++;
+        return count;
+    }
 }
 
 /// <summary>Reads and writes world files. A save is atomic - written
@@ -287,6 +343,58 @@ public sealed partial class World
         if (c.State is { } packed)
             circuit.Seed(UnpackState(packed, c.Nodes.Length / 2));
         return circuit;
+    }
+
+    /// <summary>The machine as a document to carry out of the world -
+    /// or the refusal, in the asking verb's words. The snapshot is
+    /// taken now; a dialog between here and the file changes
+    /// nothing.</summary>
+    internal (MachineDoc? Doc, string? Refusal) ExportMachine(string rest, string verb)
+    {
+        if (!TryName(rest, out var key, out _))
+            return (null, $"{verb} what?");
+        if (!_things.TryGetValue(key, out var thing))
+            return (null, _variables.ContainsKey(key)
+                ? $"You can't {verb.ToLowerInvariant()} that."
+                : $"You don't know the word '{key}'.");
+        if (thing.Circuit is not { } circuit)
+            return (null, $"You can't {verb.ToLowerInvariant()} that.");
+        return (new MachineDoc
+        {
+            Name = thing.DisplayName,
+            Circuit = EncodeCircuit(circuit),
+            Signals = thing.Signals
+                .Select(s => new SignalDoc { Name = s.Key, Value = ValueDoc.From(s.Value.Value) })
+                .ToList(),
+        }, null);
+    }
+
+    /// <summary>A carried machine appears here, linked to nothing,
+    /// under its own name when it is free and a minted one when not.
+    /// Spends the turn - matter arrived.</summary>
+    internal IReadOnlyList<string> ImportMachine(MachineDoc doc)
+    {
+        if (MintName(doc.Name, "machine", out var key, out var display) is not null)
+            MintName("", "machine", out key, out display);
+        Material thing;
+        try
+        {
+            thing = new Material(key, display, MaterialKind.Machine, _here)
+            {
+                Circuit = DecodeCircuit(doc.Circuit),
+            };
+            foreach (var signal in doc.Signals)
+                thing.Signal(signal.Name).Value = signal.Value.ToValue();
+        }
+        catch (Exception e) when (e is FormatException or OverflowException)
+        {
+            return Say("That machine doesn't make sense.");
+        }
+        _things[key] = thing;
+        _order.Add(thing);
+        _here.Things.Add(thing);
+        var nands = thing.Circuit!.NandCount;
+        return Spend($"Imported {display}, {nands} {(nands == 1 ? "nand" : "nands")}.");
     }
 
     private static string PackState(bool[] state)

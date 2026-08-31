@@ -22,7 +22,8 @@ internal static class Help
     {
         "Statements: look (l), north, east, south, west (n, e, s, w), wait (z),"
             + " dig, describe, echo, help, make, link, unlink, links, pull, press,"
-            + " type, collapse, copy, fuse, scale, rename, know, transcend, scrap.",
+            + " type, collapse, copy, fuse, scale, rename, know, export, import,"
+            + " keep, transcend, scrap.",
         "Anything else is an expression or a definition: 2 + 3, profit = 40 + 2,"
             + " profit > 100, lever1.o.",
         "Closer looks: help and a statement (help collapse), or help expressions,"
@@ -201,6 +202,28 @@ internal static class Help
             "Naming is language, not touch: it works from anywhere, transcended"
                 + " machines included.",
         }, "rename");
+
+        Add(new[]
+        {
+            "export machine - writes it to a .rm file through the save dialog:"
+                + " circuit, wires, memory. Links stay behind.",
+            "Spends no turn; files are outside the world.",
+        }, "export");
+
+        Add(new[]
+        {
+            "import - picks a .rm file, and the machine in it appears here."
+                + " Activating a .rm file anywhere does the same.",
+        }, "import");
+
+        Add(new[]
+        {
+            "keep machine [as name] - saves it to your presets, beside the"
+                + " built-in ones.",
+            "The Presets list (alt p, or tab over) is both shelves together:"
+                + " Enter materializes the one under the cursor here, Delete"
+                + " removes a kept one.",
+        }, "keep", "presets", "preset");
 
         Add(new[]
         {

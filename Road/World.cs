@@ -46,6 +46,10 @@ public sealed partial class World
         "make", "link", "unlink", "links", "pull", "to", "from",
         "collapse", "transcend", "as", "copy", "fuse", "with", "scale",
         "press", "type", "on", "off", "rename", "know",
+        // The shell's verbs: files and presets are outside the world,
+        // so the instance intercepts these before Run ever sees them.
+        // Reserved here so no name can claim them.
+        "export", "import", "keep",
         "nand", "nor", "and", "or", "xor", "not",
     };
 

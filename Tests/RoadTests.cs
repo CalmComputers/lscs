@@ -21,7 +21,8 @@ public sealed class RoadTests : IDisposable
 
     public void Dispose() => _sandbox.Dispose();
 
-    private ShellTestUi Ui() => new(RoadProgram.Create(_sandbox.Index));
+    private ShellTestUi Ui() =>
+        new(RoadProgram.Create(_sandbox.Index, _sandbox.Path("presets")));
 
     private ShellTestUi Start()
     {
@@ -1343,6 +1344,103 @@ public sealed class RoadTests : IDisposable
         {
             Directory.Delete(folder, recursive: true);
         }
+    }
+
+    [Fact]
+    public void AMachineRoundTripsThroughAFile()
+    {
+        var world = new World();
+        world.Run("x = 1");
+        world.Run("y = 1");
+        world.Run("collapse x nand y as m");
+        var (doc, refusal) = world.ExportMachine("m", "Export");
+        Assert.Null(refusal);
+        var folder = Path.Combine(Path.GetTempPath(), "road-test-" + Guid.NewGuid().ToString("N"));
+        var path = Path.Combine(folder, "m.rm");
+        try
+        {
+            MachineStore.Save(doc!, path);
+            var (loaded, openRefusal) = MachineStore.Open(path);
+            Assert.Null(openRefusal);
+            var world2 = new World();
+            Assert.Equal(new[] { "Imported m, 64 nands." }, world2.ImportMachine(loaded!));
+            // The circuit, the wires, and nothing linked.
+            Assert.Equal(new[] { "o = a nand b." }, world2.Run("know m"));
+            Assert.Equal("1", One(world2, "m.ia"));
+            Assert.Equal("Nothing links to m.", One(world2, "links to m"));
+        }
+        finally
+        {
+            Directory.Delete(folder, recursive: true);
+        }
+    }
+
+    [Fact]
+    public void AnExportedLatchCarriesItsMemory()
+    {
+        var world = new World();
+        world.Run("make nand x");
+        world.Run("make nand y");
+        world.Run("make lever st");
+        world.Run("make lever rt");
+        world.Run("link st to x.ia");
+        world.Run("link rt to y.ia");
+        world.Run("link x to y.ib");
+        world.Run("link y to x.ib");
+        world.Run("pull rt");
+        world.Run("z");
+        world.Run("z");
+        world.Run("pull st");
+        world.Run("z");
+        world.Run("z");
+        world.Run("fuse x with y as latch");
+        var (doc, _) = world.ExportMachine("latch", "Export");
+        var world2 = new World();
+        world2.ImportMachine(doc!);
+        // Held state crossed the file boundary: a quiet turn, still set.
+        Assert.Equal(new[] { "Time passes." }, world2.Run("z"));
+        Assert.Equal("-1", One(world2, "latch.oa"));
+    }
+
+    [Fact]
+    public void TheShellVerbsAndTheShelfWork()
+    {
+        using var ui = Start();
+        Enter(ui, "export");
+        ui.Expect("Export what?");
+        Enter(ui, "export ghost");
+        ui.Expect("You don't know the word 'ghost'.");
+        Enter(ui, "x = 1");
+        ui.Drain();
+        Enter(ui, "export x");
+        ui.Expect("You can't export that.");
+        Enter(ui, "y = 1");
+        ui.Drain();
+        Enter(ui, "collapse x nand y as m");
+        ui.Drain();
+        Enter(ui, "keep m as my gate");
+        ui.Expect("Kept.");
+        // The shelf: built-ins first, the kept one among them.
+        Assert.True(ui.Press("alt+p"));
+        ui.Expect("Presets list adder, 571 nands alt p");
+        ui.Press("end");
+        ui.Expect("my gate, 64 nands, saved");
+        ui.Press("enter");
+        ui.Expect("Imported my gate, 64 nands.");
+        // A built-in refuses deletion; the kept one goes behind a
+        // confirm.
+        ui.Press("home");
+        ui.Expect("adder, 571 nands");
+        ui.Press("delete");
+        ui.Expect("That one is built in.");
+        ui.Press("end");
+        ui.Expect("my gate, 64 nands, saved");
+        ui.Press("delete");
+        ui.Expect("Delete my gate? Delete button");
+        ui.Press("enter");
+        // The shelf refreshed before the dialog closed, so the focus
+        // lands on a list already telling the truth.
+        ui.Expect("Deleted.", "Presets list latch, 128 nands alt p");
     }
 
     [Fact]
