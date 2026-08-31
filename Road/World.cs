@@ -44,6 +44,7 @@ public sealed class World
         "look", "l", "north", "n", "east", "e", "south", "s", "west", "w",
         "wait", "z", "dig", "describe", "echo", "scrap",
         "make", "link", "unlink", "links", "pull", "to", "from",
+        "collapse", "transcend", "as",
         "nand", "nor", "and", "or", "xor", "not",
     };
 
@@ -125,6 +126,10 @@ public sealed class World
                 return LinksListing(rest);
             case "pull":
                 return Pull(rest);
+            case "collapse":
+                return Collapse(rest);
+            case "transcend":
+                return Transcend(rest);
             default:
                 return NonStatement(trimmed);
         }
@@ -230,7 +235,7 @@ public sealed class World
         if (_things.Remove(key, out var thing))
         {
             _links.RemoveAll(l => l.Source.Thing == thing || l.Target.Thing == thing);
-            thing.Home.Things.Remove(thing);
+            thing.Home?.Things.Remove(thing);
             _order.Remove(thing);
             return Spend("Scrapped.");
         }
@@ -362,6 +367,83 @@ public sealed class World
         return Spend(wire.Value.Bits == 0 ? "Off." : "On.");
     }
 
+    /// <summary>collapse expr [as name] - an invocation out of
+    /// computational space: the expression becomes a machine in the
+    /// room, its operators real nand networks, its free names sampled
+    /// into ports and its dotted wires pre-linked to them.</summary>
+    private IReadOnlyList<string> Collapse(string rest)
+    {
+        var words = rest.Split(' ', StringSplitOptions.RemoveEmptyEntries);
+        var at = Array.FindLastIndex(words, w =>
+            string.Equals(w, "as", StringComparison.OrdinalIgnoreCase));
+        var exprText = at > 0 ? string.Join(' ', words[..at]) : rest;
+        var name = at > 0 ? string.Join(' ', words[(at + 1)..]) : "";
+        if (rest.Length == 0 || at == 0)
+            return Say("Collapse what?");
+        string key;
+        string display;
+        if (name.Length == 0)
+        {
+            var n = 1;
+            while (Known("machine" + n))
+                n++;
+            key = display = "machine" + n;
+        }
+        else
+        {
+            if (!TryName(name, out key, out display))
+                return Say("You can't call something that.");
+            if (StatementWords.Contains(key))
+                return Say("That word is already spoken for.");
+            if (Known(key))
+                return Say("That name is taken.");
+        }
+        return Guarded(() =>
+        {
+            var built = Collapser.Build(exprText, this);
+            var thing = new Material(key, display, MaterialKind.Machine, _here)
+            {
+                Circuit = built.Circuit,
+            };
+            thing.Signal("o");
+            foreach (var port in built.Ports)
+            {
+                var wire = thing.Signal(port.Name);
+                wire.Value = port.Sample;
+                if (port.WireThing is not null && _things.TryGetValue(port.WireThing, out var source))
+                    _links.Add(new Link(
+                        new End(source.Signal(port.WireSignal!), source, port.WireSignal,
+                            $"{source.DisplayName}.{port.WireSignal}"),
+                        new End(wire, thing, port.Name, $"{display}.{port.Name}")));
+            }
+            _things[key] = thing;
+            _order.Add(thing);
+            _here.Things.Add(thing);
+            var nands = built.Circuit.NandCount;
+            return Spend($"Made {display}, {nands} {(nands == 1 ? "nand" : "nands")}.");
+        });
+    }
+
+    /// <summary>transcend name - the inverse of collapse: the machine
+    /// leaves physical space and keeps running in computational space,
+    /// in no room, reached only by its name.</summary>
+    private IReadOnlyList<string> Transcend(string rest)
+    {
+        if (!TryName(rest, out var key, out _))
+            return Say("Transcend what?");
+        if (!_things.TryGetValue(key, out var thing))
+            return Say(_variables.ContainsKey(key)
+                ? "You can't transcend that."
+                : $"You don't know the word '{key}'.");
+        if (thing.Kind != MaterialKind.Machine)
+            return Say("You can't transcend that.");
+        if (thing.Home is null)
+            return Say($"{thing.DisplayName} has already transcended.");
+        thing.Home.Things.Remove(thing);
+        thing.Home = null;
+        return Spend("Transcended.");
+    }
+
     /// <summary>One tick of the live graph, two-phase: every gate
     /// computes from current inputs and every link copies its current
     /// source, then everything commits at once. Returns what is heard -
@@ -401,6 +483,18 @@ public sealed class World
         }
         foreach (var node in _variables.Values)
             Commit(node);
+        // Machines settle after everything commits: their internal
+        // ticks are free, and their outputs reach links next tick.
+        foreach (var thing in _order)
+        {
+            if (thing.Circuit is not { } circuit)
+                continue;
+            var inputs = new long[circuit.Ports.Count];
+            for (var i = 0; i < inputs.Length; i++)
+                inputs[i] = thing.Signal(circuit.Ports[i]).Value.Bits;
+            if (circuit.Eval(inputs) is { } bits)
+                thing.Signal("o").Value = new Value.Int(bits);
+        }
         return rang ?? new List<string>();
     }
 
@@ -535,6 +629,10 @@ public sealed class World
             && thing.Signals.TryGetValue(signal, out var wire)
             ? wire.Value
             : throw new RoadError("You see no such wire.");
+
+    internal Material? Thing(string key) => _things.GetValueOrDefault(key);
+
+    internal bool HasVariable(string key) => _variables.ContainsKey(key);
 
     internal IReadOnlyCollection<string> WordKeys()
     {

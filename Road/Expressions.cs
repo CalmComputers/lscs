@@ -13,7 +13,7 @@ namespace Lightspeed.Road;
 /// is a <see cref="RoadError"/> in the fiction's voice.</summary>
 internal static class Expressions
 {
-    private static readonly string[] GateWords = { "nand", "nor", "and", "or", "xor" };
+    internal static readonly string[] GateWords = { "nand", "nor", "and", "or", "xor" };
     private static readonly string[] Reserved = { "nand", "nor", "xor", "and", "not", "or" };
 
     /// <summary>Evaluate a whole expression against the world's names
@@ -21,11 +21,7 @@ internal static class Expressions
     /// lex, parse, or compute.</summary>
     public static Value Evaluate(string source, World world)
     {
-        var tokens = Lex(source, world.WordKeys());
-        var cursor = 0;
-        var expr = ParseGates(tokens, ref cursor);
-        if (cursor < tokens.Count)
-            throw new RoadError("You can't make sense of that.");
+        var expr = Parse(source, world);
         try
         {
             return Eval(expr, world);
@@ -34,6 +30,18 @@ internal static class Expressions
         {
             throw new RoadError("That number is too big to hold.");
         }
+    }
+
+    /// <summary>Parse without evaluating - what the collapser compiles
+    /// from.</summary>
+    internal static Expr Parse(string source, World world)
+    {
+        var tokens = Lex(source, world.WordKeys());
+        var cursor = 0;
+        var expr = ParseGates(tokens, ref cursor);
+        if (cursor < tokens.Count)
+            throw new RoadError("You can't make sense of that.");
+        return expr;
     }
 
     // ── Tokens ──
@@ -224,7 +232,7 @@ internal static class Expressions
 
     // ── Grammar ──
 
-    private abstract record Expr
+    internal abstract record Expr
     {
         public sealed record Lit(Value Value) : Expr;
         public sealed record Name(string Key) : Expr;
@@ -352,7 +360,7 @@ internal static class Expressions
         _ => throw new RoadError("You can't make sense of that."),
     };
 
-    private static readonly string[] CompareOps = { ">", "<", ">=", "<=", "==", "<>" };
+    internal static readonly string[] CompareOps = { ">", "<", ">=", "<=", "==", "<>" };
 
     private static Value Binary(string op, Value left, Value right)
     {

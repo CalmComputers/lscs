@@ -1,0 +1,336 @@
+namespace Lightspeed.Road;
+
+/// <summary>A machine's insides: a real nand network, compiled from an
+/// expression. Nodes are in creation order and every gate references
+/// earlier nodes only, so the circuit is acyclic by construction and
+/// one index-order pass settles it - a machine burns its internal
+/// ticks without spending world time, as any expression may.</summary>
+internal sealed class MachineCircuit
+{
+    internal abstract record Node
+    {
+        public sealed record Const(bool High) : Node;
+        public sealed record Port(int Index, int Bit) : Node;
+        public sealed record Gate(int A, int B) : Node;
+    }
+
+    private readonly IReadOnlyList<Node> _nodes;
+    private readonly int[] _output;
+    private bool[]? _buffer;
+    private long[]? _lastInputs;
+
+    public MachineCircuit(IReadOnlyList<Node> nodes, int[] output, IReadOnlyList<string> ports)
+    {
+        _nodes = nodes;
+        _output = output;
+        Ports = ports;
+    }
+
+    /// <summary>The input port names, in port index order.</summary>
+    public IReadOnlyList<string> Ports { get; }
+
+    public int NandCount => _nodes.Count(n => n is Node.Gate);
+
+    /// <summary>Evaluate against the port values, or return null when
+    /// they match the last evaluation and nothing can have
+    /// changed.</summary>
+    public long? Eval(long[] inputs)
+    {
+        if (_lastInputs is not null && inputs.SequenceEqual(_lastInputs))
+            return null;
+        _lastInputs = inputs;
+        var v = _buffer ??= new bool[_nodes.Count];
+        for (var i = 0; i < _nodes.Count; i++)
+            v[i] = _nodes[i] switch
+            {
+                Node.Const c => c.High,
+                Node.Port p => ((inputs[p.Index] >> p.Bit) & 1) != 0,
+                Node.Gate g => !(v[g.A] && v[g.B]),
+                _ => false,
+            };
+        var result = 0L;
+        for (var bit = 0; bit < 64; bit++)
+            if (v[_output[bit]])
+                result |= 1L << bit;
+        return result;
+    }
+}
+
+/// <summary>Compiles an expression into a machine. Every operator
+/// becomes its textbook nand network - the ripple-carry adder, the
+/// shift-add multiplier, the restoring divider with its sign handling,
+/// the comparators - and only ints may enter: a real or a text refuses,
+/// as decimal never collapses. Each distinct free name or dotted wire
+/// becomes an input port (ia, ib, ... by first appearance): a name's
+/// port holds the value sampled now, per independence; a dotted wire's
+/// port arrives pre-linked to that wire instead.</summary>
+internal static class Collapser
+{
+    internal sealed record PortSpec(string Name, Value Sample, string? WireThing, string? WireSignal);
+
+    internal sealed record Result(MachineCircuit Circuit, IReadOnlyList<PortSpec> Ports);
+
+    public static Result Build(string source, World world)
+    {
+        var expr = Expressions.Parse(source, world);
+        var builder = new Builder(world);
+        var bits = builder.Emit(expr);
+        return new Result(
+            new MachineCircuit(builder.Nodes, bits, builder.Ports.Select(p => p.Name).ToList()),
+            builder.Ports);
+    }
+
+    private sealed class Builder
+    {
+        private readonly World _world;
+        private readonly Dictionary<string, int[]> _portBits = new();
+        private int _low = -1;
+        private int _high = -1;
+
+        public Builder(World world) => _world = world;
+
+        public List<MachineCircuit.Node> Nodes { get; } = new();
+
+        public List<PortSpec> Ports { get; } = new();
+
+        // ── The expression, bit by bit ──
+
+        public int[] Emit(Expressions.Expr expr)
+        {
+            switch (expr)
+            {
+                case Expressions.Expr.Lit lit:
+                    if (lit.Value is not Value.Int number)
+                        throw new RoadError($"You can't collapse {lit.Value.Kind}.");
+                    return ConstBits(number.Number);
+                case Expressions.Expr.Name name:
+                    return PortFor(name.Key, null);
+                case Expressions.Expr.Signal signal:
+                    return PortFor(signal.ThingKey, signal.Wire);
+                case Expressions.Expr.Negate negate:
+                    return Negate(Emit(negate.Operand));
+                case Expressions.Expr.Invert invert:
+                    return Emit(invert.Operand).Select(Not).ToArray();
+                case Expressions.Expr.Binary binary:
+                    var left = Emit(binary.Left);
+                    var right = Emit(binary.Right);
+                    return binary.Op switch
+                    {
+                        "+" => Add(left, right, Low()).Sum,
+                        "-" => Add(left, right.Select(Not).ToArray(), High()).Sum,
+                        "*" => Multiply(left, right),
+                        "/" => Divide(left, right),
+                        "nand" => Zip(left, right, Nand),
+                        "nor" => Zip(left, right, Nor),
+                        "and" => Zip(left, right, And),
+                        "or" => Zip(left, right, Or),
+                        "xor" => Zip(left, right, Xor),
+                        _ => Compare(binary.Op, left, right),
+                    };
+                default:
+                    throw new RoadError("You can't make sense of that.");
+            }
+        }
+
+        private int[] PortFor(string key, string? signal)
+        {
+            var id = signal is null ? key : key + "." + signal;
+            if (_portBits.TryGetValue(id, out var known))
+                return known;
+            if (Ports.Count == 26)
+                throw new RoadError("That has too many inputs to collapse.");
+            Value sample;
+            string? wireThing = null;
+            string? wireSignal = null;
+            if (signal is null)
+            {
+                sample = _world.ResolveWord(key)
+                    ?? throw new RoadError($"You don't know the word '{key}'.");
+                if (sample is not Value.Int)
+                    throw new RoadError($"You can't collapse {sample.Kind}.");
+            }
+            else if (_world.Thing(key) is { } thing)
+            {
+                wireThing = key;
+                wireSignal = signal;
+                sample = new Value.Int(thing.Signals.TryGetValue(signal, out var wire)
+                    ? wire.Value.Bits : 0L);
+            }
+            else
+                throw new RoadError(_world.HasVariable(key)
+                    ? $"{key} has no wires."
+                    : $"You don't know the word '{key}'.");
+            var index = Ports.Count;
+            Ports.Add(new PortSpec("i" + (char)('a' + index), sample, wireThing, wireSignal));
+            var bits = new int[64];
+            for (var bit = 0; bit < 64; bit++)
+            {
+                Nodes.Add(new MachineCircuit.Node.Port(index, bit));
+                bits[bit] = Nodes.Count - 1;
+            }
+            _portBits[id] = bits;
+            return bits;
+        }
+
+        // ── Arithmetic as circuits ──
+
+        /// <summary>Ripple-carry, any width; carry out is no-borrow
+        /// when used as a subtractor.</summary>
+        private (int[] Sum, int Carry) Add(int[] a, int[] b, int carryIn)
+        {
+            var sum = new int[a.Length];
+            var carry = carryIn;
+            for (var i = 0; i < a.Length; i++)
+            {
+                var half = Xor(a[i], b[i]);
+                sum[i] = Xor(half, carry);
+                carry = Or(And(a[i], b[i]), And(carry, half));
+            }
+            return (sum, carry);
+        }
+
+        private int[] Negate(int[] a) =>
+            Add(a.Select(Not).ToArray(), ConstBits(0), High()).Sum;
+
+        /// <summary>Shift-add: the low 64 bits of the product, where
+        /// signed and unsigned agree.</summary>
+        private int[] Multiply(int[] a, int[] b)
+        {
+            var acc = ConstBits(0);
+            for (var i = 0; i < 64; i++)
+            {
+                var row = new int[64];
+                for (var j = 0; j < 64; j++)
+                    row[j] = j < i ? Low() : And(b[i], a[j - i]);
+                acc = Add(acc, row, Low()).Sum;
+            }
+            return acc;
+        }
+
+        /// <summary>Signs off, restoring division on 65-bit remainders,
+        /// signs back on - truncation toward zero, as the host divides.
+        /// A zero divisor forces all ones, the defined garbage.</summary>
+        private int[] Divide(int[] a, int[] b)
+        {
+            var signA = a[63];
+            var signB = b[63];
+            var absA = CondNegate(a, signA);
+            var absB = CondNegate(b, signB);
+            var absB65 = absB.Append(Low()).ToArray();
+            var remainder = Enumerable.Repeat(Low(), 65).ToArray();
+            var quotient = new int[64];
+            for (var i = 63; i >= 0; i--)
+            {
+                var shifted = new int[65];
+                shifted[0] = absA[i];
+                for (var j = 1; j < 65; j++)
+                    shifted[j] = remainder[j - 1];
+                var (difference, fits) = Add(shifted, absB65.Select(Not).ToArray(), High());
+                quotient[i] = fits;
+                remainder = Mux(fits, difference, shifted);
+            }
+            var signed = CondNegate(quotient, Xor(signA, signB));
+            var divisorZero = Not(OrFold(b));
+            return signed.Select(bit => Or(bit, divisorZero)).ToArray();
+        }
+
+        /// <summary>Signed comparison: when the signs differ the
+        /// negative one is less; otherwise the difference's sign says.
+        /// The one answer bit fills all 64 wires - the material
+        /// convention, -1 or 0.</summary>
+        private int[] Compare(string op, int[] a, int[] b)
+        {
+            var difference = Add(a, b.Select(Not).ToArray(), High()).Sum;
+            var less = MuxBit(Xor(a[63], b[63]), a[63], difference[63]);
+            var equal = AndFold(Zip(a, b, Xnor));
+            var answer = op switch
+            {
+                ">" => And(Not(less), Not(equal)),
+                "<" => less,
+                ">=" => Not(less),
+                "<=" => Or(less, equal),
+                "==" => equal,
+                _ => Not(equal),
+            };
+            return Enumerable.Repeat(answer, 64).ToArray();
+        }
+
+        private int[] CondNegate(int[] a, int sign) => Mux(sign, Negate(a), a);
+
+        private int[] Mux(int select, int[] whenHigh, int[] whenLow)
+        {
+            var inverse = Not(select);
+            var result = new int[whenHigh.Length];
+            for (var i = 0; i < whenHigh.Length; i++)
+                result[i] = Or(And(select, whenHigh[i]), And(inverse, whenLow[i]));
+            return result;
+        }
+
+        private int MuxBit(int select, int whenHigh, int whenLow) =>
+            Or(And(select, whenHigh), And(Not(select), whenLow));
+
+        private int OrFold(int[] bits) => bits.Aggregate(Or);
+
+        private int AndFold(int[] bits) => bits.Aggregate(And);
+
+        private static int[] Zip(int[] a, int[] b, Func<int, int, int> gate)
+        {
+            var result = new int[a.Length];
+            for (var i = 0; i < a.Length; i++)
+                result[i] = gate(a[i], b[i]);
+            return result;
+        }
+
+        // ── The quantum, and what two of it make ──
+
+        private int Nand(int a, int b)
+        {
+            Nodes.Add(new MachineCircuit.Node.Gate(a, b));
+            return Nodes.Count - 1;
+        }
+
+        private int Not(int a) => Nand(a, a);
+
+        private int And(int a, int b) => Not(Nand(a, b));
+
+        private int Or(int a, int b) => Nand(Not(a), Not(b));
+
+        private int Nor(int a, int b) => Not(Or(a, b));
+
+        private int Xor(int a, int b)
+        {
+            var shared = Nand(a, b);
+            return Nand(Nand(a, shared), Nand(b, shared));
+        }
+
+        private int Xnor(int a, int b) => Not(Xor(a, b));
+
+        private int Low()
+        {
+            if (_low < 0)
+            {
+                Nodes.Add(new MachineCircuit.Node.Const(false));
+                _low = Nodes.Count - 1;
+            }
+            return _low;
+        }
+
+        private int High()
+        {
+            if (_high < 0)
+            {
+                Nodes.Add(new MachineCircuit.Node.Const(true));
+                _high = Nodes.Count - 1;
+            }
+            return _high;
+        }
+
+        private int[] ConstBits(long value)
+        {
+            var bits = new int[64];
+            for (var bit = 0; bit < 64; bit++)
+                bits[bit] = ((value >> bit) & 1) != 0 ? High() : Low();
+            return bits;
+        }
+    }
+}

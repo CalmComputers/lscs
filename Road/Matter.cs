@@ -11,6 +11,7 @@ internal enum MaterialKind
     Lever,
     Bell,
     Lamp,
+    Machine,
 }
 
 /// <summary>One node of the world's dataflow graph: a thing's wire or
@@ -47,7 +48,13 @@ internal sealed class Material
 
     public MaterialKind Kind { get; }
 
-    public Room Home { get; }
+    /// <summary>Where it sits - null once transcended: dismissed back
+    /// into computational space, in no room, still running.</summary>
+    public Room? Home { get; set; }
+
+    /// <summary>A machine's compiled insides; null for every other
+    /// kind.</summary>
+    public MachineCircuit? Circuit { get; init; }
 
     /// <summary>Sorted so listings and computations read in one stable
     /// order: the inputs, then the outputs.</summary>
@@ -61,7 +68,8 @@ internal sealed class Material
         MaterialKind.Nand => "a nand",
         MaterialKind.Lever => "a lever",
         MaterialKind.Bell => "a bell",
-        _ => "a lamp",
+        MaterialKind.Lamp => "a lamp",
+        _ => "a machine",
     };
 }
 

@@ -550,6 +550,131 @@ public sealed class RoadTests
         Assert.Equal("profit to bell1.ia.", One(world, "links from profit"));
     }
 
+    // ── Machines: collapse and transcend ──
+
+    [Fact]
+    public void CollapsedOperatorsMatchTheBehavioralAnswers()
+    {
+        var pairs = new (long A, long B)[]
+        {
+            (7, 3), (-7, 3), (7, -3), (-7, -3), (0, 9), (123456789, -987), (-1, 1),
+        };
+        var ops = new[]
+        {
+            "+", "-", "*", "/", "nand", "nor", "and", "or", "xor",
+            ">", "<", ">=", "<=", "==", "<>",
+        };
+        foreach (var (a, b) in pairs)
+            foreach (var op in ops)
+            {
+                var world = new World();
+                world.Run($"a = {a}");
+                world.Run($"b = {b}");
+                var expected = Assert.Single(world.Run($"a {op} b"));
+                world.Run($"collapse a {op} b as m");
+                Assert.Equal(expected, Assert.Single(world.Run("m.o")));
+            }
+    }
+
+    [Fact]
+    public void AMaterialDividerAnswersAllOnesForZero()
+    {
+        var world = new World();
+        world.Run("a = 5");
+        world.Run("b = 0");
+        world.Run("collapse a / b as m");
+        Assert.Equal("-1", One(world, "m.o"));
+    }
+
+    [Fact]
+    public void CollapseSpeaksTheNandCount()
+    {
+        var world = new World();
+        Assert.Equal("Made m, 64 nands.", One(world, "collapse 1 nand 1 as m"));
+        Assert.StartsWith("Made machine1, ", One(world, "collapse 1 + 1"));
+        Assert.Equal("2", One(world, "machine1.o"));
+    }
+
+    [Fact]
+    public void AMachineSamplesItsPortsAndCanBeRewired()
+    {
+        var world = new World();
+        world.Run("profit = 10");
+        world.Run("collapse profit + 1 as m");
+        Assert.Equal("11", One(world, "m.o"));
+        // Independence: the machine holds the sample, not the variable.
+        world.Run("profit = 99");
+        world.Run("z");
+        Assert.Equal("11", One(world, "m.o"));
+        // Messing with its inputs is the ordinary object command.
+        Assert.Equal("Linked profit to m.ia.", One(world, "link profit to m"));
+        Assert.Equal("100", One(world, "m.o"));
+    }
+
+    [Fact]
+    public void ADottedReferenceCollapsesPreLinked()
+    {
+        var world = new World();
+        world.Run("make lever");
+        world.Run("collapse lever1.o + 1 as m");
+        Assert.Equal("lever1.o to m.ia.", One(world, "links from lever1"));
+        Assert.Equal("1", One(world, "m.o"));
+        world.Run("pull lever1");
+        Assert.Equal("0", One(world, "m.o"));
+    }
+
+    [Fact]
+    public void OnlyIntsCollapse()
+    {
+        var world = new World();
+        Assert.Equal("You can't collapse a real.", One(world, "collapse 1.5"));
+        Assert.Equal("You can't collapse a text.", One(world, "collapse \"hi\""));
+        world.Run("r = 2.5");
+        Assert.Equal("You can't collapse a real.", One(world, "collapse r + 1"));
+        world.Run("make lever");
+        Assert.Equal("lever1 is a thing, not a value.", One(world, "collapse lever1 + 1"));
+    }
+
+    [Fact]
+    public void TranscendingLeavesTheMachineRunningNowhere()
+    {
+        var world = new World();
+        world.Run("collapse 1 + 1 as m");
+        Assert.Contains("You perceive m here.", world.Look());
+        Assert.Equal(new[] { "Transcended." }, world.Run("transcend m"));
+        Assert.DoesNotContain(world.Look(), line => line.Contains("perceive"));
+        Assert.Equal("2", One(world, "m.o"));
+        Assert.Equal("m, a machine: o 2.", One(world, "look m"));
+        Assert.Equal("m has already transcended.", One(world, "transcend m"));
+        Assert.Equal(new[] { "Scrapped." }, world.Run("scrap m"));
+    }
+
+    [Fact]
+    public void OnlyMachinesTranscend()
+    {
+        var world = new World();
+        world.Run("make nand");
+        Assert.Equal("You can't transcend that.", One(world, "transcend nand1"));
+        world.Run("x = 5");
+        Assert.Equal("You can't transcend that.", One(world, "transcend x"));
+        Assert.Equal("You don't know the word 'ghost'.", One(world, "transcend ghost"));
+    }
+
+    [Fact]
+    public void TheAlarmRingsWhenProfitCrossesTheThreshold()
+    {
+        var world = new World();
+        world.Run("make bell");
+        world.Run("profit = 0");
+        world.Run("collapse profit > 100 as alarm");
+        world.Run("link profit to alarm");
+        world.Run("link alarm to bell1");
+        Assert.Equal(new[] { "50" }, world.Run("profit = 50"));
+        Assert.Equal(new[] { "Time passes." }, world.Run("z"));
+        Assert.Equal(new[] { "150" }, world.Run("profit = 150"));
+        Assert.Equal(new[] { "Time passes.", "bell1 rings." }, world.Run("z"));
+    }
+
     [Fact]
     public void LookingAtAThingReadsItsWires()
     {
