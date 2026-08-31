@@ -856,6 +856,13 @@ public sealed class RoadTests : IDisposable
         world.Run("z");
         Assert.Equal("0", One(world, "latch.oa"));
         Assert.Equal("-1", One(world, "latch.ob"));
+        // Scaled, the latch is two: replica wires are numbered, the
+        // levers follow onto replica 1, and both replicas hold the
+        // reset state.
+        Assert.Equal(new[] { "Scaled: 256 nands." }, world.Run("scale latch 2"));
+        world.Run("z");
+        Assert.Equal("0", One(world, "latch.oa1"));
+        Assert.Equal("0", One(world, "latch.oa2"));
     }
 
     [Fact]
@@ -918,6 +925,43 @@ public sealed class RoadTests : IDisposable
         // Still churning, but the hum is spoken only when it changes.
         Assert.Equal(new[] { "Time passes." }, world.Run("z"));
         Assert.StartsWith("osc, a humming machine of 192 nands: oa ", One(world, "l osc"));
+    }
+
+    [Fact]
+    public void ScalingReplicatesAMachine()
+    {
+        var world = new World();
+        world.Run("x = 20");
+        world.Run("collapse x + 1 as m");
+        world.Run("link x to m.ia");
+        Assert.Equal(new[] { "Scaled: 2880 nands." }, world.Run("scale m 3"));
+        // The original's link follows onto replica 1.
+        Assert.Equal("x to m.ia1.", One(world, "links to m"));
+        world.Run("z");
+        Assert.Equal("21", One(world, "m.oa1"));
+        // The other replicas hold the same sample and compute on
+        // their own wires.
+        Assert.Equal("21", One(world, "m.oa2"));
+        world.Run("y = 4");
+        world.Run("link y to m.ia3");
+        Assert.Equal("5", One(world, "m.oa3"));
+        Assert.Equal("21", One(world, "m.oa2"));
+    }
+
+    [Fact]
+    public void ScaleRefusesTheUnscalable()
+    {
+        var world = new World();
+        Assert.Equal("Scale what, and by how much?", One(world, "scale"));
+        world.Run("collapse 1 + 1 as m");
+        Assert.Equal("Scale what, and by how much?", One(world, "scale m"));
+        Assert.Equal("Scale by at least 2.", One(world, "scale m 1"));
+        Assert.Equal("That would be too much machine.", One(world, "scale m 90000"));
+        world.Run("make nand");
+        Assert.Equal("You can't scale that.", One(world, "scale nand1 4"));
+        Assert.Equal("You don't know the word 'ghost'.", One(world, "scale ghost 4"));
+        world.Run("transcend m");
+        Assert.Equal("m isn't here.", One(world, "scale m 4"));
     }
 
     [Fact]

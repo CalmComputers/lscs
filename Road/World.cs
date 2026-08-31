@@ -44,7 +44,7 @@ public sealed partial class World
         "look", "l", "north", "n", "east", "e", "south", "s", "west", "w",
         "wait", "z", "dig", "describe", "echo", "scrap", "help",
         "make", "link", "unlink", "links", "pull", "to", "from",
-        "collapse", "transcend", "as", "copy", "fuse", "with",
+        "collapse", "transcend", "as", "copy", "fuse", "with", "scale",
         "nand", "nor", "and", "or", "xor", "not",
     };
 
@@ -139,6 +139,8 @@ public sealed partial class World
                 return Copy(rest);
             case "fuse":
                 return Fuse(rest);
+            case "scale":
+                return Scale(rest);
             case "transcend":
                 return Transcend(rest);
             case "help":
@@ -154,7 +156,7 @@ public sealed partial class World
     {
         "Statements: look (l), north, east, south, west (n, e, s, w), wait (z),"
             + " dig, describe, echo, help, make, link, unlink, links, pull,"
-            + " collapse, transcend, scrap.",
+            + " collapse, copy, fuse, scale, transcend, scrap.",
         "Anything else is an expression or a definition: 2 + 3, profit = 40 + 2,"
             + " profit > 100, lever1.o.",
         "Tricks: make lever, make bell, link lever1 to bell1, pull lever1.",
@@ -525,6 +527,64 @@ public sealed partial class World
             var nands = result.Circuit.NandCount;
             return Spend($"Made {display}, {nands} {(nands == 1 ? "nand" : "nands")}.");
         });
+    }
+
+    /// <summary>scale name n - the machine again, n times over: n
+    /// independent replicas in one shell, in place. Replica r's wires
+    /// are numbered (ia1, oa1); the original's wires become replica
+    /// 1's, links following, and the other replicas arrive as copies -
+    /// values, memory and all.</summary>
+    private IReadOnlyList<string> Scale(string rest)
+    {
+        var words = rest.Split(' ', StringSplitOptions.RemoveEmptyEntries);
+        if (words.Length < 2 || words[^1].Length == 0 || !words[^1].All(char.IsAsciiDigit))
+            return Say("Scale what, and by how much?");
+        if (!long.TryParse(words[^1], out var factor) || factor > int.MaxValue)
+            return Say("That would be too much machine.");
+        if (!TryName(string.Join(' ', words[..^1]), out var key, out _))
+            return Say("Scale what, and by how much?");
+        if (!_things.TryGetValue(key, out var original))
+            return Say(_variables.ContainsKey(key)
+                ? "You can't scale that."
+                : $"You don't know the word '{key}'.");
+        if (original.Circuit is not { } circuit)
+            return Say("You can't scale that.");
+        if (original.Home != _here)
+            return Say($"{original.DisplayName} isn't here.");
+        if (factor < 2)
+            return Say("Scale by at least 2.");
+        if (circuit.NandCount * factor > 1_000_000)
+            return Say("That would be too much machine.");
+        var result = Scaler.Scale(original, circuit, (int)factor);
+        var thing = new Material(original.Key, original.DisplayName, MaterialKind.Machine, _here)
+        {
+            Circuit = result.Circuit,
+        };
+        foreach (var (wireName, value) in result.WireValues)
+            thing.Signal(wireName).Value = value;
+        if (result.Seed is { } seed)
+            result.Circuit.Seed(seed);
+        // Links follow onto replica 1.
+        var rewired = _links.Select(l => new Link(
+            Rescale(l.Source, original, thing, result.Renames),
+            Rescale(l.Target, original, thing, result.Renames))).ToList();
+        _links.Clear();
+        _links.AddRange(rewired);
+        Consume(original);
+        _things[thing.Key] = thing;
+        _order.Add(thing);
+        _here.Things.Add(thing);
+        var nands = result.Circuit.NandCount;
+        return Spend($"Scaled: {nands} {(nands == 1 ? "nand" : "nands")}.");
+    }
+
+    private static End Rescale(End end, Material original, Material scaled,
+        IReadOnlyDictionary<string, string> renames)
+    {
+        if (end.Thing != original)
+            return end;
+        var wire = renames[end.Signal!];
+        return new End(scaled.Signal(wire), scaled, wire, $"{scaled.DisplayName}.{wire}");
     }
 
     /// <summary>One half of a weld: a machine or a nand, present in

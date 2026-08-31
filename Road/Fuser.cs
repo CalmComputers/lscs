@@ -277,3 +277,85 @@ internal static class Fuser
             outs.Select(o => new OutputSpec(o, outputBits)).ToList(), seed);
     }
 }
+
+/// <summary>The machine n times over: n independent replicas of its
+/// circuit in one shell. Replica r's wires are numbered - its first
+/// input ia-r, its first output oa-r (ia1, oa1, and from the
+/// twenty-seventh port onward iaa-r, spreadsheet style) - so scaling a
+/// scaled machine stays unambiguous. The original's wires become
+/// replica 1's, and every replica starts as a copy: the same port
+/// values, the same internal state, a held bit held n times.</summary>
+internal static class Scaler
+{
+    internal sealed record Result(
+        MachineCircuit Circuit,
+        bool[]? Seed,
+        IReadOnlyDictionary<string, string> Renames,
+        IReadOnlyList<(string Wire, Value Value)> WireValues);
+
+    public static Result Scale(Material thing, MachineCircuit circuit, int n)
+    {
+        var ports = circuit.Ports;
+        var outputs = circuit.Outputs;
+        var state = circuit.State;
+        var nodeCount = circuit.Nodes.Count;
+        var nodes = new List<MachineCircuit.Node>(nodeCount * n);
+        var seed = state is null ? null : new bool[nodeCount * n];
+        var portNames = new List<string>(ports.Count * n);
+        var outputSpecs = new List<OutputSpec>(outputs.Count * n);
+        var renames = new Dictionary<string, string>();
+        var wireValues = new List<(string, Value)>();
+        for (var r = 1; r <= n; r++)
+        {
+            var offset = (r - 1) * nodeCount;
+            var portBase = (r - 1) * ports.Count;
+            foreach (var node in circuit.Nodes)
+                nodes.Add(node switch
+                {
+                    MachineCircuit.Node.Gate g =>
+                        new MachineCircuit.Node.Gate(g.A + offset, g.B + offset),
+                    MachineCircuit.Node.Port p =>
+                        new MachineCircuit.Node.Port(p.Index + portBase, p.Bit),
+                    var other => other,
+                });
+            if (seed is not null)
+                Array.Copy(state!, 0, seed, offset, nodeCount);
+            for (var i = 0; i < ports.Count; i++)
+            {
+                var name = "i" + Letters(i) + r;
+                portNames.Add(name);
+                if (r == 1)
+                    renames[ports[i]] = name;
+                wireValues.Add((name, thing.Signal(ports[i]).Value));
+            }
+            for (var i = 0; i < outputs.Count; i++)
+            {
+                var name = "o" + Letters(i) + r;
+                outputSpecs.Add(new OutputSpec(name,
+                    outputs[i].Bits.Select(bit => bit + offset).ToArray()));
+                if (r == 1)
+                    renames[outputs[i].Name] = name;
+                wireValues.Add((name, thing.Signal(outputs[i].Name).Value));
+            }
+        }
+        // Inert wires carry over as they are.
+        foreach (var wireName in thing.Signals.Keys)
+            if (!renames.ContainsKey(wireName))
+            {
+                renames[wireName] = wireName;
+                wireValues.Add((wireName, thing.Signals[wireName].Value));
+            }
+        return new Result(new MachineCircuit(nodes, outputSpecs, portNames),
+            seed, renames, wireValues);
+    }
+
+    /// <summary>0 to a, 25 to z, 26 to aa: the spreadsheet
+    /// letters.</summary>
+    private static string Letters(int index)
+    {
+        var s = "";
+        for (var i = index; i >= 0; i = i / 26 - 1)
+            s = (char)('a' + i % 26) + s;
+        return s;
+    }
+}
