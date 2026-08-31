@@ -102,6 +102,12 @@ internal sealed class CircuitDoc
     public List<OutputDoc>? Outputs { get; set; }
 
     public string[] Ports { get; set; } = Array.Empty<string>();
+
+    /// <summary>A cyclic circuit's node state, packed bit per node,
+    /// base64 - where a latch's memory lives between sessions. Absent
+    /// for acyclic circuits, whose state is recomputed.</summary>
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public string? State { get; set; }
 }
 
 internal sealed class OutputDoc
@@ -235,9 +241,7 @@ public sealed partial class World
             var home = thingDoc.Home is { } h ? rooms[h] : null;
             var thing = new Material(thingDoc.Key, thingDoc.Display, ParseKind(thingDoc.Kind), home)
             {
-                Circuit = thingDoc.Circuit is { } c
-                    ? MachineCircuit.Decode(c.Nodes, DecodeOutputs(c), c.Ports)
-                    : null,
+                Circuit = thingDoc.Circuit is { } c ? DecodeCircuit(c) : null,
             };
             foreach (var signal in thingDoc.Signals)
                 thing.Signal(signal.Name).Value = signal.Value.ToValue();
@@ -273,7 +277,34 @@ public sealed partial class World
             Nodes = pairs,
             Outputs = outputs.Select(o => new OutputDoc { Name = o.Name, Bits = o.Bits }).ToList(),
             Ports = ports,
+            State = circuit.Cyclic && circuit.State is { } state ? PackState(state) : null,
         };
+    }
+
+    private static MachineCircuit DecodeCircuit(CircuitDoc c)
+    {
+        var circuit = MachineCircuit.Decode(c.Nodes, DecodeOutputs(c), c.Ports);
+        if (c.State is { } packed)
+            circuit.Seed(UnpackState(packed, c.Nodes.Length / 2));
+        return circuit;
+    }
+
+    private static string PackState(bool[] state)
+    {
+        var bytes = new byte[(state.Length + 7) / 8];
+        for (var i = 0; i < state.Length; i++)
+            if (state[i])
+                bytes[i / 8] |= (byte)(1 << (i % 8));
+        return Convert.ToBase64String(bytes);
+    }
+
+    private static bool[] UnpackState(string packed, int count)
+    {
+        var bytes = Convert.FromBase64String(packed);
+        var state = new bool[count];
+        for (var i = 0; i < count; i++)
+            state[i] = i / 8 < bytes.Length && (bytes[i / 8] & (1 << (i % 8))) != 0;
+        return state;
     }
 
     /// <summary>The named outputs, or version 1's bare Output as o. A

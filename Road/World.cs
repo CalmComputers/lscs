@@ -44,7 +44,7 @@ public sealed partial class World
         "look", "l", "north", "n", "east", "e", "south", "s", "west", "w",
         "wait", "z", "dig", "describe", "echo", "scrap", "help",
         "make", "link", "unlink", "links", "pull", "to", "from",
-        "collapse", "transcend", "as", "copy",
+        "collapse", "transcend", "as", "copy", "fuse", "with",
         "nand", "nor", "and", "or", "xor", "not",
     };
 
@@ -137,6 +137,8 @@ public sealed partial class World
                 return Collapse(rest);
             case "copy":
                 return Copy(rest);
+            case "fuse":
+                return Fuse(rest);
             case "transcend":
                 return Transcend(rest);
             case "help":
@@ -250,7 +252,8 @@ public sealed partial class World
                 // driven wire names its driver, the one fact a wire's
                 // value alone cannot say.
                 var kind = thing.Circuit is { } circuit
-                    ? $"a {(thing.Home is null ? "transcended " : "")}machine"
+                    ? $"a {(thing.Home is null ? "transcended " : "")}"
+                        + $"{(circuit.Humming ? "humming " : "")}machine"
                         + $" of {circuit.NandCount} {(circuit.NandCount == 1 ? "nand" : "nands")}"
                     : thing.KindWord;
                 if (thing.Signals.Count == 0)
@@ -451,6 +454,9 @@ public sealed partial class World
             return Say(refusal);
         var (pairs, outputs, ports) = circuit.Encode();
         var clone = MachineCircuit.Decode(pairs, outputs, ports);
+        // The copy holds what the original holds, its memory included.
+        if (circuit.State is { } state)
+            clone.Seed(state);
         var thing = new Material(key, display, MaterialKind.Machine, _here)
         {
             Circuit = clone,
@@ -462,6 +468,109 @@ public sealed partial class World
         _here.Things.Add(thing);
         var nands = clone.NandCount;
         return Spend($"Made {display}, {nands} {(nands == 1 ? "nand" : "nands")}.");
+    }
+
+    /// <summary>fuse a with b [as name] - welds two linked things into
+    /// one machine: every link between them becomes internal wiring,
+    /// free of tick delay, and a loop between them becomes memory. The
+    /// parts are consumed, their state carries, and every outside link
+    /// follows onto the weld's renamed wires.</summary>
+    private IReadOnlyList<string> Fuse(string rest)
+    {
+        var words = rest.Split(' ', StringSplitOptions.RemoveEmptyEntries);
+        var at = FindWord(words, "with");
+        if (at <= 0 || at >= words.Length - 1)
+            return Say("Fuse what with what?");
+        var asAt = Array.FindLastIndex(words, w =>
+            string.Equals(w, "as", StringComparison.OrdinalIgnoreCase));
+        var secondWords = asAt > at ? words[(at + 1)..asAt] : words[(at + 1)..];
+        var name = asAt > at ? string.Join(' ', words[(asAt + 1)..]) : "";
+        if (secondWords.Length == 0 || (asAt > at && name.Length == 0))
+            return Say("Fuse what with what?");
+        var a = Fusable(string.Join(' ', words[..at]), out var refusal);
+        if (a is null)
+            return Say(refusal);
+        var b = Fusable(string.Join(' ', secondWords), out refusal);
+        if (b is null)
+            return Say(refusal);
+        if (a == b)
+            return Say("You can't fuse something with itself.");
+        if (MintName(name, "machine", out var key, out var display) is { } nameRefusal)
+            return Say(nameRefusal);
+        return Guarded(() =>
+        {
+            var result = Fuser.Fuse(a, b, _links);
+            var thing = new Material(key, display, MaterialKind.Machine, _here)
+            {
+                Circuit = result.Circuit,
+            };
+            foreach (var (wireName, value) in result.WireValues)
+                thing.Signal(wireName).Value = value;
+            result.Circuit.Seed(result.Seed);
+            // Outside links follow onto the weld; the welded ones are
+            // gone.
+            var rewired = _links
+                .Where(l => !result.Spliced.Contains(l))
+                .Select(l => new Link(
+                    Reend(l.Source, a, b, thing, result),
+                    Reend(l.Target, a, b, thing, result)))
+                .ToList();
+            _links.Clear();
+            _links.AddRange(rewired);
+            Consume(a);
+            Consume(b);
+            _things[key] = thing;
+            _order.Add(thing);
+            _here.Things.Add(thing);
+            var nands = result.Circuit.NandCount;
+            return Spend($"Made {display}, {nands} {(nands == 1 ? "nand" : "nands")}.");
+        });
+    }
+
+    /// <summary>One half of a weld: a machine or a nand, present in
+    /// this room.</summary>
+    private Material? Fusable(string text, out string refusal)
+    {
+        refusal = "";
+        if (!TryName(text, out var key, out _))
+        {
+            refusal = "You can't make sense of that.";
+            return null;
+        }
+        if (!_things.TryGetValue(key, out var thing))
+        {
+            refusal = _variables.ContainsKey(key)
+                ? $"You can't fuse {key}."
+                : $"You don't know the word '{key}'.";
+            return null;
+        }
+        if (thing.Kind is not (MaterialKind.Machine or MaterialKind.Nand))
+        {
+            refusal = $"You can't fuse {thing.DisplayName}.";
+            return null;
+        }
+        if (thing.Home != _here)
+        {
+            refusal = $"{thing.DisplayName} isn't here.";
+            return null;
+        }
+        return thing;
+    }
+
+    private void Consume(Material thing)
+    {
+        _things.Remove(thing.Key);
+        _order.Remove(thing);
+        thing.Home?.Things.Remove(thing);
+    }
+
+    private static End Reend(End end, Material a, Material b, Material fused,
+        Fuser.Result result)
+    {
+        if (end.Thing != a && end.Thing != b)
+            return end;
+        var wire = result.Renames[(end.Thing!, end.Signal!)];
+        return new End(fused.Signal(wire), fused, wire, $"{fused.DisplayName}.{wire}");
     }
 
     /// <summary>transcend name - the inverse of collapse: the machine
@@ -535,6 +644,16 @@ public sealed partial class World
             if (circuit.Eval(inputs) is { } outs)
                 for (var i = 0; i < outs.Length; i++)
                     thing.Signal(circuit.Outputs[i].Name).Value = new Value.Int(outs[i]);
+            // An oscillator inside is heard starting and stopping, in
+            // its own room, like the bell.
+            if (circuit.Humming != thing.Humming)
+            {
+                thing.Humming = circuit.Humming;
+                if (thing.Home == _here)
+                    (rang ??= new List<string>()).Add(circuit.Humming
+                        ? $"{thing.DisplayName} hums."
+                        : $"{thing.DisplayName} falls silent.");
+            }
         }
         return rang ?? new List<string>();
     }

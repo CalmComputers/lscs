@@ -56,6 +56,10 @@ internal sealed class Material
     /// kind.</summary>
     public MachineCircuit? Circuit { get; init; }
 
+    /// <summary>Whether its circuit was heard humming last tick, so
+    /// the change is spoken once.</summary>
+    public bool Humming;
+
     /// <summary>Sorted so listings and computations read in one stable
     /// order: the inputs, then the outputs.</summary>
     public SortedDictionary<string, Wire> Signals { get; } = new(StringComparer.Ordinal);

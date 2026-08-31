@@ -4,11 +4,12 @@ namespace Lightspeed.Road;
 /// node index of each of its 64 bits.</summary>
 internal sealed record OutputSpec(string Name, int[] Bits);
 
-/// <summary>A machine's insides: a real nand network, compiled from an
-/// expression. Nodes are in creation order and every gate references
-/// earlier nodes only, so the circuit is acyclic by construction and
-/// one index-order pass settles it - a machine burns its internal
-/// ticks without spending world time, as any expression may.</summary>
+/// <summary>A machine's insides: a real nand network. Collapse builds
+/// it acyclic - nodes in creation order, every gate referencing
+/// earlier ones, one index-order sweep settling it - while a weld may
+/// close a loop, which is how memory and oscillators get inside.
+/// Either way a machine burns its internal ticks without spending
+/// world time, as any expression may.</summary>
 internal sealed class MachineCircuit
 {
     internal abstract record Node
@@ -18,8 +19,12 @@ internal sealed class MachineCircuit
         public sealed record Gate(int A, int B) : Node;
     }
 
+    private const int SettleCap = 256;
+
     private readonly IReadOnlyList<Node> _nodes;
+    private readonly bool _cyclic;
     private bool[]? _buffer;
+    private bool[]? _next;
     private long[]? _lastInputs;
 
     public MachineCircuit(IReadOnlyList<Node> nodes, IReadOnlyList<OutputSpec> outputs,
@@ -28,10 +33,38 @@ internal sealed class MachineCircuit
         _nodes = nodes;
         Outputs = outputs;
         Ports = ports;
+        for (var i = 0; i < nodes.Count; i++)
+            if (nodes[i] is Node.Gate gate && (gate.A >= i || gate.B >= i))
+                _cyclic = true;
     }
 
     /// <summary>The input port names, in port index order.</summary>
     public IReadOnlyList<string> Ports { get; }
+
+    /// <summary>The nodes, for welding into a larger machine.</summary>
+    public IReadOnlyList<Node> Nodes => _nodes;
+
+    /// <summary>Whether a gate feeds an earlier one - the welded shape
+    /// that can hold memory, settled by passes rather than one
+    /// sweep.</summary>
+    public bool Cyclic => _cyclic;
+
+    /// <summary>True after an evaluation hit the settle cap: an
+    /// oscillator is inside, churning on from where it stopped.</summary>
+    public bool Humming { get; private set; }
+
+    /// <summary>The internal node state - where a cyclic circuit's
+    /// memory lives; recomputable for an acyclic one. Null before the
+    /// first evaluation or seeding.</summary>
+    public bool[]? State => _buffer;
+
+    /// <summary>Adopt internal state: a loaded latch's held bit, a
+    /// copy's, a weld's. Ignored when it does not fit the nodes.</summary>
+    public void Seed(bool[] state)
+    {
+        if (state.Length == _nodes.Count)
+            _buffer = (bool[])state.Clone();
+    }
 
     /// <summary>The outputs, in the order <see cref="Eval"/> answers
     /// them. Collapse makes one, o; fusing is what makes more.</summary>
@@ -77,22 +110,65 @@ internal sealed class MachineCircuit
 
     /// <summary>Evaluate against the port values - one long per
     /// output, in <see cref="Outputs"/> order - or return null when
-    /// they match the last evaluation and nothing can have
-    /// changed.</summary>
+    /// they match the last evaluation and nothing can have changed. An
+    /// acyclic circuit settles in one index-order sweep. A cyclic one
+    /// runs passes - each is one two-phase tick of the hand-wired
+    /// original, time compressed - until a pass changes nothing;
+    /// hitting the cap instead is the hum, and the churn resumes from
+    /// here next tick, so a humming circuit is never skipped.</summary>
     public long[]? Eval(long[] inputs)
     {
-        if (_lastInputs is not null && inputs.SequenceEqual(_lastInputs))
+        if (!Humming && _lastInputs is not null && inputs.SequenceEqual(_lastInputs))
             return null;
         _lastInputs = inputs;
         var v = _buffer ??= new bool[_nodes.Count];
-        for (var i = 0; i < _nodes.Count; i++)
-            v[i] = _nodes[i] switch
+        if (!_cyclic)
+        {
+            for (var i = 0; i < _nodes.Count; i++)
+                v[i] = Compute(_nodes[i], v, inputs);
+            return Read(v);
+        }
+        var next = _next ??= new bool[_nodes.Count];
+        var passes = 0;
+        bool changed;
+        do
+        {
+            changed = false;
+            for (var i = 0; i < _nodes.Count; i++)
             {
-                Node.Const c => c.High,
-                Node.Port p => ((inputs[p.Index] >> p.Bit) & 1) != 0,
-                Node.Gate g => !(v[g.A] && v[g.B]),
-                _ => false,
-            };
+                var value = Compute(_nodes[i], v, inputs);
+                next[i] = value;
+                changed |= value != v[i];
+            }
+            (v, next) = (next, v);
+            passes++;
+        }
+        while (changed && passes < SettleCap);
+        (_buffer, _next) = (v, next);
+        Humming = changed;
+        return Read(v);
+    }
+
+    /// <summary>One settling sweep from the given port values, off the
+    /// live state: the seed of a machine that has never run.</summary>
+    public bool[] ComputePass(long[] inputs)
+    {
+        var v = new bool[_nodes.Count];
+        for (var i = 0; i < _nodes.Count; i++)
+            v[i] = Compute(_nodes[i], v, inputs);
+        return v;
+    }
+
+    private static bool Compute(Node node, bool[] v, long[] inputs) => node switch
+    {
+        Node.Const c => c.High,
+        Node.Port p => ((inputs[p.Index] >> p.Bit) & 1) != 0,
+        Node.Gate g => !(v[g.A] && v[g.B]),
+        _ => false,
+    };
+
+    private long[] Read(bool[] v)
+    {
         var result = new long[Outputs.Count];
         for (var o = 0; o < Outputs.Count; o++)
         {

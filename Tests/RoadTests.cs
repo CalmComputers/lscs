@@ -782,6 +782,163 @@ public sealed class RoadTests : IDisposable
     }
 
     [Fact]
+    public void FusingAPipelineWeldsTheSeam()
+    {
+        var world = new World();
+        world.Run("collapse + as p");
+        world.Run("collapse + as q");
+        world.Run("a = 5");
+        world.Run("link a to p.ia");
+        Assert.Equal(new[] { "Linked p.o to q.ia." }, world.Run("link p to q"));
+        // The weld: p's ports come first, q's spliced ia is gone, and
+        // the outside link from a follows.
+        Assert.Equal(new[] { "Made r, 1920 nands." }, world.Run("fuse p with q as r"));
+        Assert.Equal("a to r.ia.", One(world, "links to r"));
+        world.Run("b = 7");
+        world.Run("link b to r.ib");
+        world.Run("c = 9");
+        world.Run("link c to r.ic");
+        world.Run("z");
+        // Both terminals are kept: the seam's value at oa, the whole
+        // sum at ob, settled in one tick rather than two.
+        Assert.Equal("12", One(world, "r.oa"));
+        Assert.Equal("21", One(world, "r.ob"));
+        Assert.Equal("r, a machine of 1920 nands: ia 5 from a, ib 7 from b,"
+            + " ic 9 from c, oa 12, ob 21.", One(world, "l r"));
+    }
+
+    [Fact]
+    public void AnUnlinkedFuseIsAUnion()
+    {
+        var world = new World();
+        world.Run("collapse 1 + 1 as m");
+        world.Run("collapse 2 + 2 as k");
+        Assert.Equal(new[] { "Made u, 1920 nands." }, world.Run("fuse m with k as u"));
+        world.Run("z");
+        Assert.Equal("2", One(world, "u.oa"));
+        Assert.Equal("4", One(world, "u.ob"));
+    }
+
+    [Fact]
+    public void AFusedLoopIsMemory()
+    {
+        var world = new World();
+        // The classic SR nand latch: x is Q, st and rt the active-low
+        // set and reset levers (s alone is reserved by south).
+        world.Run("make nand x");
+        world.Run("make nand y");
+        world.Run("make lever st");
+        world.Run("make lever rt");
+        world.Run("link st to x.ia");
+        world.Run("link rt to y.ia");
+        world.Run("link x to y.ib");
+        world.Run("link y to x.ib");
+        // Both levers off is both asserted; release reset, then set:
+        // the latch lands set (Q = -1).
+        world.Run("pull rt");
+        world.Run("z");
+        world.Run("z");
+        world.Run("pull st");
+        world.Run("z");
+        world.Run("z");
+        Assert.Equal("-1", One(world, "x.o"));
+        Assert.Equal("0", One(world, "y.o"));
+        // The weld carries the held bit, and the loop settles inside
+        // the tick instead of across ticks.
+        Assert.Equal(new[] { "Made latch, 128 nands." }, world.Run("fuse x with y as latch"));
+        Assert.Equal("-1", One(world, "latch.oa"));
+        world.Run("z");
+        world.Run("z");
+        Assert.Equal("-1", One(world, "latch.oa"));
+        Assert.Equal("0", One(world, "latch.ob"));
+        // Reset still works through the re-pointed lever.
+        world.Run("pull rt");
+        world.Run("z");
+        Assert.Equal("0", One(world, "latch.oa"));
+        Assert.Equal("-1", One(world, "latch.ob"));
+    }
+
+    [Fact]
+    public void FusedMemorySurvivesCopyAndTheDocument()
+    {
+        var world = new World();
+        world.Run("make nand x");
+        world.Run("make nand y");
+        world.Run("make lever st");
+        world.Run("make lever rt");
+        world.Run("link st to x.ia");
+        world.Run("link rt to y.ia");
+        world.Run("link x to y.ib");
+        world.Run("link y to x.ib");
+        world.Run("pull rt");
+        world.Run("z");
+        world.Run("z");
+        world.Run("pull st");
+        world.Run("z");
+        world.Run("z");
+        world.Run("fuse x with y as latch");
+        // A copy carries the memory.
+        world.Run("copy latch as twin");
+        Assert.Equal(new[] { "Time passes." }, world.Run("z"));
+        Assert.Equal("-1", One(world, "twin.oa"));
+        // And so does the file: a state-stripped latch would wobble or
+        // hum from a cold start, so a quiet turn holding -1 is proof.
+        var folder = Path.Combine(Path.GetTempPath(), "road-test-" + Guid.NewGuid().ToString("N"));
+        var path = Path.Combine(folder, "latch.road");
+        try
+        {
+            WorldStore.Save(world, path);
+            var (loaded, warning, _) = WorldStore.Open(path);
+            Assert.Null(warning);
+            Assert.Equal(new[] { "Time passes." }, loaded.Run("z"));
+            Assert.Equal("-1", One(loaded, "latch.oa"));
+        }
+        finally
+        {
+            Directory.Delete(folder, recursive: true);
+        }
+    }
+
+    [Fact]
+    public void AFusedOscillatorHums()
+    {
+        var world = new World();
+        // A ring of three inverters, welded in two steps.
+        world.Run("make nand na");
+        world.Run("make nand nb");
+        world.Run("make nand nc");
+        world.Run("link na to nb");
+        world.Run("link nb to nc");
+        world.Run("link nc to na");
+        Assert.Equal(new[] { "Made m, 128 nands." }, world.Run("fuse na with nb as m"));
+        // Closing the ring makes the loop internal: it can't settle,
+        // and the hum starts on the same turn.
+        Assert.Equal(new[] { "Made osc, 192 nands.", "osc hums." },
+            world.Run("fuse m with nc as osc"));
+        // Still churning, but the hum is spoken only when it changes.
+        Assert.Equal(new[] { "Time passes." }, world.Run("z"));
+        Assert.StartsWith("osc, a humming machine of 192 nands: oa ", One(world, "l osc"));
+    }
+
+    [Fact]
+    public void FuseRefusesTheUnweldable()
+    {
+        var world = new World();
+        Assert.Equal("Fuse what with what?", One(world, "fuse"));
+        world.Run("collapse 1 + 1 as m");
+        Assert.Equal("Fuse what with what?", One(world, "fuse m"));
+        Assert.Equal("You can't fuse something with itself.", One(world, "fuse m with m"));
+        Assert.Equal("You don't know the word 'ghost'.", One(world, "fuse m with ghost"));
+        world.Run("make lever");
+        Assert.Equal("You can't fuse lever1.", One(world, "fuse m with lever1"));
+        world.Run("x = 5");
+        Assert.Equal("You can't fuse x.", One(world, "fuse m with x"));
+        world.Run("collapse 2 + 2 as k");
+        world.Run("transcend k");
+        Assert.Equal("k isn't here.", One(world, "fuse m with k"));
+    }
+
+    [Fact]
     public void CopyTakesTheDefaultNameAndRefusesTheUncopyable()
     {
         var world = new World();
