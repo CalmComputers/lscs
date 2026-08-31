@@ -238,29 +238,26 @@ public sealed class RoadTests
     }
 
     [Fact]
-    public void ADefinedObjectIsPerceivedInItsRoom()
+    public void AVariableIsAPlacelessName()
     {
         using var ui = Start();
+        // Variables are not things: nothing to perceive.
         Enter(ui, "profit = 42");
         Enter(ui, "look");
-        ui.Expect("Trailhead", "The road starts here.",
-            "You perceive profit here.", "Obvious exits: none.");
+        ui.Expect("Trailhead", "The road starts here.", "Obvious exits: none.");
     }
 
     [Fact]
-    public void NamesAreGlobalButObjectsStayHome()
+    public void NamesAreGlobalAcrossRooms()
     {
         var world = new World();
         world.Run("profit = 42");
         world.Run("dig north");
         world.Run("north");
-        // Readable and assignable from another room...
         Assert.Equal("42", One(world, "profit"));
         Assert.Equal("50", One(world, "profit = 50"));
-        // ...but not perceived here, and not relocated by assignment.
-        Assert.DoesNotContain(world.Look(), line => line.Contains("perceive"));
         world.Run("south");
-        Assert.Contains("You perceive profit here.", world.Look());
+        Assert.Equal("50", One(world, "profit"));
     }
 
     [Fact]
@@ -302,6 +299,169 @@ public sealed class RoadTests
         // "netincome" prefers the longer name over "net" + unknown.
         Assert.Equal("5", One(world, "net income"));
         Assert.Equal("1", One(world, "net"));
+    }
+
+    // ── Matter ──
+
+    [Fact]
+    public void MakingThingsNamesThemAndTheRoomPerceivesThem()
+    {
+        using var ui = Start();
+        Enter(ui, "make nand");
+        ui.Expect("Made nand1.");
+        Enter(ui, "make nand");
+        ui.Expect("Made nand2.");
+        Enter(ui, "look");
+        ui.Expect("Trailhead", "The road starts here.",
+            "You perceive nand1 and nand2 here.", "Obvious exits: none.");
+    }
+
+    [Fact]
+    public void MakingWithACustomName()
+    {
+        var world = new World();
+        Assert.Equal("Made the big lever.", One(world, "make lever the big lever"));
+        Assert.Equal(new[] { "On." }, world.Run("pull the big lever"));
+        Assert.Equal("the big lever, a lever: on.", One(world, "look the big lever"));
+        Assert.Equal("You can't make that.", One(world, "make sandwich"));
+        Assert.Equal("That name is taken.", One(world, "make bell the big lever"));
+        Assert.Equal("That word is already spoken for.", One(world, "make bell north"));
+    }
+
+    [Fact]
+    public void LinkingDefaultsToOutputAndFirstOpenInput()
+    {
+        var world = new World();
+        world.Run("make lever");
+        world.Run("make lever");
+        world.Run("make nand");
+        Assert.Equal("Linked lever1.o to nand1.ia.", One(world, "link lever1 to nand1"));
+        Assert.Equal("Linked lever2.o to nand1.ib.", One(world, "link lever2 to nand1"));
+        Assert.Equal("nand1.ia is already driven.", One(world, "link lever2.o to nand1.ia"));
+        Assert.Equal("You can't drive an output.", One(world, "link lever1 to nand1.o"));
+        Assert.Equal("You don't know the word 'ghost'.", One(world, "link ghost to nand1"));
+        world.Run("profit = 1");
+        Assert.Equal("profit has no wires.", One(world, "link profit to nand1"));
+    }
+
+    [Fact]
+    public void LinksAreListedFromEitherEnd()
+    {
+        var world = new World();
+        world.Run("make lever");
+        world.Run("make bell");
+        world.Run("link lever1 to bell1");
+        Assert.Equal("lever1.o to bell1.ia.", One(world, "links from lever1"));
+        Assert.Equal("lever1.o to bell1.ia.", One(world, "links to bell1"));
+        Assert.Equal("Nothing links to lever1.", One(world, "links to lever1"));
+        Assert.Equal("Unlinked.", One(world, "unlink lever1 from bell1"));
+        Assert.Equal("They're not linked.", One(world, "unlink lever1 from bell1"));
+        Assert.Equal("Nothing links from lever1.", One(world, "links from lever1"));
+    }
+
+    [Fact]
+    public void PullingIsForLeversInTheRoom()
+    {
+        var world = new World();
+        world.Run("make lever");
+        world.Run("make nand");
+        Assert.Equal(new[] { "On." }, world.Run("pull lever1"));
+        Assert.Equal(new[] { "Off." }, world.Run("pull lever1"));
+        Assert.Equal("You can't pull that.", One(world, "pull nand1"));
+        Assert.Equal("You don't know the word 'ghost'.", One(world, "pull ghost"));
+        world.Run("dig north");
+        world.Run("north");
+        Assert.Equal("lever1 isn't here.", One(world, "pull lever1"));
+    }
+
+    [Fact]
+    public void ABellRingsWhenItsWireChanges()
+    {
+        var world = new World();
+        world.Run("make lever");
+        world.Run("make bell");
+        world.Run("link lever1 to bell1");
+        Assert.Equal(new[] { "On.", "bell1 rings." }, world.Run("pull lever1"));
+        Assert.Equal(new[] { "Time passes." }, world.Run("z"));
+        Assert.Equal(new[] { "Off.", "bell1 rings." }, world.Run("pull lever1"));
+    }
+
+    [Fact]
+    public void ADistantBellIsHeardFarOff()
+    {
+        var world = new World();
+        world.Run("make lever");
+        world.Run("dig north");
+        world.Run("north");
+        world.Run("make bell");
+        world.Run("link lever1 to bell1");
+        world.Run("south");
+        Assert.Equal(new[] { "On.", "Somewhere far off, a bell rings." },
+            world.Run("pull lever1"));
+    }
+
+    [Fact]
+    public void AOneInputNandIsAnInverter()
+    {
+        var world = new World();
+        world.Run("make lever");
+        world.Run("make nand");
+        world.Run("make lamp");
+        world.Run("link lever1 to nand1");
+        world.Run("link nand1 to lamp1");
+        world.Run("z");
+        world.Run("z");
+        world.Run("z");
+        // Lever off: the inverter lights the lamp.
+        Assert.Equal("lamp1 is lit.", One(world, "look lamp1"));
+        world.Run("pull lever1");
+        world.Run("z");
+        world.Run("z");
+        world.Run("z");
+        Assert.Equal("lamp1 is dark.", One(world, "look lamp1"));
+    }
+
+    [Fact]
+    public void WiresAreReadableInExpressionsButNeverCreatedByReading()
+    {
+        var world = new World();
+        world.Run("make lever");
+        Assert.Equal("0", One(world, "lever1.o"));
+        world.Run("pull lever1");
+        Assert.Equal("-1", One(world, "lever1.o"));
+        Assert.Equal("-2", One(world, "lever1.o + lever1.o"));
+        Assert.Equal("You see no such wire.", One(world, "lever1.ox"));
+        Assert.Equal("lever1 is a thing, not a value.", One(world, "lever1 + 1"));
+        world.Run("profit = 1");
+        Assert.Equal("You see no such wire.", One(world, "profit.o"));
+    }
+
+    [Fact]
+    public void ScrappingAThingTakesItsWiresWithIt()
+    {
+        var world = new World();
+        world.Run("make lever");
+        world.Run("make bell");
+        world.Run("link lever1 to bell1");
+        Assert.Equal(new[] { "Scrapped." }, world.Run("scrap lever1"));
+        Assert.Equal("Nothing links to bell1.", One(world, "links to bell1"));
+        Assert.DoesNotContain(world.Look(), line => line.Contains("lever1"));
+    }
+
+    [Fact]
+    public void LookingAtAThingReadsItsWires()
+    {
+        var world = new World();
+        world.Run("make nand");
+        Assert.Equal("nand1, a nand: no wires yet.", One(world, "look nand1"));
+        world.Run("make lever");
+        world.Run("link lever1 to nand1");
+        world.Run("link nand1 to nand1.ib");
+        world.Run("z");
+        // ia from the lever (off): 0. ib fed back from o. o settles to
+        // whatever the last tick computed; just assert the shape.
+        var line = One(world, "look nand1");
+        Assert.StartsWith("nand1, a nand: ia 0, ib ", line);
     }
 
     [Fact]

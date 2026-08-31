@@ -16,20 +16,19 @@ internal static class Expressions
     private static readonly string[] GateWords = { "nand", "nor", "and", "or", "xor" };
     private static readonly string[] Reserved = { "nand", "nor", "xor", "and", "not", "or" };
 
-    /// <summary>Evaluate a whole expression against the world's names.
-    /// Throws <see cref="RoadError"/> for anything it cannot lex,
-    /// parse, or compute.</summary>
-    public static Value Evaluate(string source, Func<string, Value?> resolve,
-        IReadOnlyCollection<string> names)
+    /// <summary>Evaluate a whole expression against the world's names
+    /// and wires. Throws <see cref="RoadError"/> for anything it cannot
+    /// lex, parse, or compute.</summary>
+    public static Value Evaluate(string source, World world)
     {
-        var tokens = Lex(source, names);
+        var tokens = Lex(source, world.WordKeys());
         var cursor = 0;
         var expr = ParseGates(tokens, ref cursor);
         if (cursor < tokens.Count)
             throw new RoadError("You can't make sense of that.");
         try
         {
-            return Eval(expr, resolve);
+            return Eval(expr, world);
         }
         catch (OverflowException)
         {
@@ -44,6 +43,7 @@ internal static class Expressions
         public sealed record Number(Value Value) : Token;
         public sealed record Str(string Content) : Token;
         public sealed record Word(string Name, bool IsReserved) : Token;
+        public sealed record Sig(string Name) : Token;
         public sealed record Punct(char Char) : Token;
     }
 
@@ -64,6 +64,21 @@ internal static class Expressions
                 tokens.Add(ReadText(source, ref i));
             else if (char.IsAsciiLetter(c))
                 ReadWords(source, ref i, names, tokens);
+            else if (c == '.')
+            {
+                // A dotted signal: the run after the dot is a wire's
+                // own name, never vocabulary - nand1.ia works before
+                // anyone has heard of ia.
+                tokens.Add(new Token.Punct('.'));
+                i++;
+                while (i < source.Length && char.IsWhiteSpace(source[i]))
+                    i++;
+                var start = i;
+                while (i < source.Length && char.IsAsciiLetterOrDigit(source[i]))
+                    i++;
+                if (i > start)
+                    tokens.Add(new Token.Sig(source[start..i].ToLowerInvariant()));
+            }
             else if (c is '+' or '-' or '*' or '/' or '(' or ')')
             {
                 tokens.Add(new Token.Punct(c));
@@ -195,6 +210,7 @@ internal static class Expressions
     {
         public sealed record Lit(Value Value) : Expr;
         public sealed record Name(string Key) : Expr;
+        public sealed record Signal(string ThingKey, string Wire) : Expr;
         public sealed record Negate(Expr Operand) : Expr;
         public sealed record Invert(Expr Operand) : Expr;
         public sealed record Binary(string Op, Expr Left, Expr Right) : Expr;
@@ -264,6 +280,12 @@ internal static class Expressions
                 return new Expr.Lit(new Value.Text(str.Content));
             case Token.Word { IsReserved: false } word:
                 cursor++;
+                if (cursor + 1 < tokens.Count && tokens[cursor] is Token.Punct { Char: '.' }
+                    && tokens[cursor + 1] is Token.Sig sig)
+                {
+                    cursor += 2;
+                    return new Expr.Signal(word.Name, sig.Name);
+                }
                 return new Expr.Name(word.Name);
             case Token.Punct { Char: '(' }:
                 cursor++;
@@ -279,24 +301,25 @@ internal static class Expressions
 
     // ── Evaluation ──
 
-    private static Value Eval(Expr expr, Func<string, Value?> resolve) => expr switch
+    private static Value Eval(Expr expr, World world) => expr switch
     {
         Expr.Lit lit => lit.Value,
-        Expr.Name name => resolve(name.Key)
+        Expr.Name name => world.ResolveWord(name.Key)
             ?? throw new RoadError($"You don't know the word '{name.Key}'."),
-        Expr.Negate negate => Eval(negate.Operand, resolve) switch
+        Expr.Signal signal => world.ReadSignal(signal.ThingKey, signal.Wire),
+        Expr.Negate negate => Eval(negate.Operand, world) switch
         {
             Value.Int i => new Value.Int(-i.Number),
             Value.Real r => new Value.Real(-r.Number),
             var v => throw new RoadError($"You can't negate {v.Kind}."),
         },
-        Expr.Invert invert => Eval(invert.Operand, resolve) switch
+        Expr.Invert invert => Eval(invert.Operand, world) switch
         {
             Value.Int i => new Value.Int(~i.Number),
             var v => throw new RoadError($"You can't invert {v.Kind}."),
         },
         Expr.Binary binary => Binary(binary.Op,
-            Eval(binary.Left, resolve), Eval(binary.Right, resolve)),
+            Eval(binary.Left, world), Eval(binary.Right, world)),
         _ => throw new RoadError("You can't make sense of that."),
     };
 

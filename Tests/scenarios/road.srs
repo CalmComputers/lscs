@@ -1,7 +1,7 @@
 // The first exchange, frozen: arrival is a look, a dig, a walk there
-// and back, and a refusal in the fiction's voice. After an intentional
-// speech change, re-record with SRUI_RECORD=1 dotnet test and read the
-// diff.
+// and back, some accounting, a bell on a lever, and a refusal in the
+// fiction's voice. After an intentional speech change, re-record with
+// SRUI_RECORD=1 dotnet test and read the diff.
 say Road
 say console input blank
 wait 1
@@ -26,11 +26,24 @@ say 42
 type profit + 1
 enter
 say 43
+type make bell
+enter
+say Made bell1.
+type make lever
+enter
+say Made lever1.
+type link lever1 to bell1
+enter
+say Linked lever1.o to bell1.ia.
+type pull lever1
+enter
+say On.
+say bell1 rings.
 type look
 enter
 say Trailhead
 say The road starts here.
-say You perceive profit here.
+say You perceive bell1 and lever1 here.
 say Obvious exits: north.
 type xyzzy
 enter
