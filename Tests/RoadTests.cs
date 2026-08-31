@@ -858,8 +858,10 @@ public sealed class RoadTests : IDisposable
         world.Run("link alarm to bell1");
         Assert.Equal(new[] { "50" }, world.Run("profit = 50"));
         Assert.Equal(new[] { "Time passes." }, world.Run("z"));
-        Assert.Equal(new[] { "150" }, world.Run("profit = 150"));
-        Assert.Equal(new[] { "Time passes.", "bell1 rings." }, world.Run("z"));
+        // Senses perceive the end of the turn: the bell rings the
+        // turn profit truly crossed the line, machine or no machine.
+        Assert.Equal(new[] { "150", "bell1 rings." }, world.Run("profit = 150"));
+        Assert.Equal(new[] { "Time passes." }, world.Run("z"));
     }
 
     [Fact]

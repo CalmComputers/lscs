@@ -262,6 +262,9 @@ internal static class Help
                 + " anywhere an operand goes: adder.o + 1.",
             "A link copies its source once per tick, so distance is time; links"
                 + " span rooms.",
+            "Senses are the exception: a link into a bell, gauge, or lamp copies"
+                + " after the turn has computed, so observers perceive the"
+                + " present. Computation keeps its clock.",
             "Variables are placeless wires: link profit to bell1 is legal, and a"
                 + " driven variable refuses assignment until unlinked.",
         }, "wires", "wire");
@@ -344,7 +347,7 @@ internal static class Help
             "make bell",
             "link button1 to d1, link d1 to d2, link d2 to d3, link d3 to bell1.",
             "A passthrough is zero nands, but the link into it still costs a"
-                + " tick: press, and the bell rings three turns later. Fuse the"
+                + " tick: press, and the bell rings two turns later. Fuse the"
                 + " stages together and the delay is gone - welds are free of"
                 + " time.",
         }, "burning fuse", "burn");
@@ -360,10 +363,10 @@ internal static class Help
             "link a to s2.ib",
             "make gauge",
             "link s2 to gauge1",
-            "Now a = 10, and wait: the gauge says 13 - the old sum plus the new"
-                + " a - and only then 22. That wrong number is a propagation"
-                + " hazard, hardware's oldest gremlin. fuse s1 with s2 and it can"
-                + " never speak again.",
+            "Now a = 10: the gauge says 13 in the same breath - the old sum plus"
+                + " the new a - and 22 a turn later. That wrong number is a"
+                + " propagation hazard, hardware's oldest gremlin. fuse s1 with"
+                + " s2 and it can never speak again.",
         }, "glitch");
 
         Add(new[]
@@ -431,9 +434,9 @@ internal static class Help
             "link panel1 to square.ia",
             "link square to gauge1",
             "type 12 on panel1",
-            "A turn later the gauge says 144. Every type-in-hear-out instrument"
-                + " is this shape: a panel for fingers, a machine for thought, a"
-                + " gauge for the answer.",
+            "The gauge answers 144 in the same breath. Every type-in-hear-out"
+                + " instrument is this shape: a panel for fingers, a machine for"
+                + " thought, a gauge for the answer.",
         }, "squaring desk", "desk");
 
         Add(new[]
@@ -460,7 +463,7 @@ internal static class Help
             "make gauge",
             "link fib to gauge1",
             "Each tick the pair (ia, ib) becomes (ib, o), which is the recurrence"
-                + " itself: the gauge counts 5, 8, 13, 21 - the setup turns"
+                + " itself: the gauge counts 8, 13, 21, 34 - the setup turns"
                 + " ticked too - one term per turn, for as long as you can wait.",
         }, "fibonacci", "fib");
 

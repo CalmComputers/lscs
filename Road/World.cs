@@ -802,29 +802,17 @@ public sealed partial class World
         }
         foreach (var link in _links)
         {
+            // A sense's links wait for the observation phase below:
+            // observers hear the turn's finished state, not its start.
+            if (link.Target.Thing is { } observer && IsSense(observer))
+                continue;
             link.Target.Node.Next = link.Source.Node.Value;
             link.Target.Node.Pending = true;
         }
         List<string>? rang = null;
         foreach (var thing in _order)
-        {
-            var heard = false;
-            foreach (var (name, wire) in thing.Signals)
-            {
-                if (!Commit(wire) || name[0] != 'i' || thing.Home != _here)
-                    continue;
-                // A bell rings - once - when a watched wire lands on
-                // nonzero; falling silent to zero is not news. A gauge
-                // speaks what a wire became, zero included.
-                if (thing.Kind == MaterialKind.Bell && wire.Value.Truthy && !heard)
-                {
-                    heard = true;
-                    (rang ??= new List<string>()).Add($"{thing.DisplayName} rings.");
-                }
-                else if (thing.Kind == MaterialKind.Gauge)
-                    (rang ??= new List<string>()).Add($"{thing.DisplayName}: {wire.Value.Print()}.");
-            }
-        }
+            foreach (var (_, wire) in thing.Signals)
+                Commit(wire);
         foreach (var node in _variables.Values)
             Commit(node);
         // Machines settle after everything commits: their internal
@@ -850,8 +838,43 @@ public sealed partial class World
                         : $"{thing.DisplayName} falls silent.");
             }
         }
+        // Senses perceive the end of the turn: bells, gauges, and
+        // lamps are observers, not circuit elements, so their links
+        // copy only now, after everything has computed - a bell rings
+        // the turn its wire truly changed, wherever in the graph the
+        // change came from, and a gauge speaks what is, not what was.
+        // Computation keeps its one-hop-per-tick clock.
+        foreach (var link in _links)
+        {
+            if (link.Target.Thing is not { } observer || !IsSense(observer))
+                continue;
+            link.Target.Node.Next = link.Source.Node.Value;
+            link.Target.Node.Pending = true;
+        }
+        foreach (var thing in _order)
+        {
+            if (!IsSense(thing))
+                continue;
+            var heard = false;
+            foreach (var (name, wire) in thing.Signals)
+            {
+                if (!Commit(wire) || name[0] != 'i' || thing.Home != _here)
+                    continue;
+                // A bell rings - once - when a watched wire lands on
+                // nonzero; falling silent to zero is not news. A gauge
+                // speaks what a wire became, zero included.
+                if (thing.Kind == MaterialKind.Bell && wire.Value.Truthy && !heard)
+                {
+                    heard = true;
+                    (rang ??= new List<string>()).Add($"{thing.DisplayName} rings.");
+                }
+                else if (thing.Kind == MaterialKind.Gauge)
+                    (rang ??= new List<string>()).Add($"{thing.DisplayName}: {wire.Value.Print()}.");
+            }
+        }
         // A button's pulse ends with its turn: the release lands here,
-        // after every read, so the next tick copies the 0.
+        // after every read - the observation included, so a bell on a
+        // button still rings - and the next tick copies the 0.
         foreach (var thing in _order)
             if (thing.Kind == MaterialKind.Button && thing.Pressed)
             {
@@ -860,6 +883,11 @@ public sealed partial class World
             }
         return rang ?? new List<string>();
     }
+
+    /// <summary>A sense is an observer, not a circuit element: it
+    /// perceives the end of the turn.</summary>
+    private static bool IsSense(Material thing) =>
+        thing.Kind is MaterialKind.Bell or MaterialKind.Gauge or MaterialKind.Lamp;
 
     private static bool Commit(Wire wire)
     {
