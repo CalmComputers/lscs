@@ -22,8 +22,8 @@ internal static class Help
     {
         "Statements: look (l), north, east, south, west (n, e, s, w), wait (z),"
             + " dig, describe, echo, help, make, link, unlink, links, pull, press,"
-            + " type, collapse, copy, fuse, scale, rename, know, export, import,"
-            + " keep, transcend, scrap.",
+            + " type, collapse, copy, fuse, scale, rename, know, order, export,"
+            + " import, keep, transcend, scrap.",
         "Anything else is an expression or a definition: 2 + 3, profit = 40 + 2,"
             + " profit > 100, lever1.o.",
         "Closer looks: help and a statement (help collapse), or help expressions,"
@@ -202,6 +202,16 @@ internal static class Help
             "Naming is language, not touch: it works from anywhere, transcended"
                 + " machines included.",
         }, "rename");
+
+        Add(new[]
+        {
+            "order a before b / order a after b - moves a thing in the world's"
+                + " running order.",
+            "The circuit is indifferent - signals cross links one tick per hop"
+                + " regardless - but order decides what speaks first when several"
+                + " senses have news in one turn, and how a room lists its"
+                + " things.",
+        }, "order");
 
         Add(new[]
         {

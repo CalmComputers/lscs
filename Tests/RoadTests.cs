@@ -1349,6 +1349,29 @@ public sealed class RoadTests : IDisposable
     }
 
     [Fact]
+    public void OrderArrangesSpeechAndListings()
+    {
+        var world = new World();
+        world.Run("make gauge");
+        world.Run("make gauge");
+        world.Run("x = 1");
+        world.Run("link x to gauge1");
+        world.Run("link x to gauge2");
+        Assert.Equal(new[] { "5", "gauge1: 5.", "gauge2: 5." }, world.Run("x = 5"));
+        Assert.Equal(new[] { "Ordered." }, world.Run("order gauge2 before gauge1"));
+        Assert.Equal(new[] { "9", "gauge2: 9.", "gauge1: 9." }, world.Run("x = 9"));
+        Assert.Contains("You perceive gauge2 and gauge1 here.", world.Run("look"));
+        Assert.Equal(new[] { "Ordered." }, world.Run("order gauge2 after gauge1"));
+        Assert.Equal(new[] { "0", "gauge1: 0.", "gauge2: 0." }, world.Run("x = 0"));
+        Assert.Equal("Order what, before or after what?", One(world, "order"));
+        Assert.Equal("You can't order something against itself.",
+            One(world, "order gauge1 before gauge1"));
+        Assert.Equal("You can't order that.", One(world, "order x before gauge1"));
+        Assert.Equal("You don't know the word 'ghost'.",
+            One(world, "order ghost before gauge1"));
+    }
+
+    [Fact]
     public void AMachineRoundTripsThroughAFile()
     {
         var world = new World();

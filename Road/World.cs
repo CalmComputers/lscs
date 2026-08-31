@@ -46,6 +46,7 @@ public sealed partial class World
         "make", "link", "unlink", "links", "pull", "to", "from",
         "collapse", "transcend", "as", "copy", "fuse", "with", "scale",
         "press", "type", "on", "off", "rename", "know",
+        "order", "before", "after",
         // The shell's verbs: files and presets are outside the world,
         // so the instance intercepts these before Run ever sees them.
         // Reserved here so no name can claim them.
@@ -132,6 +133,8 @@ public sealed partial class World
                 return Rename(rest);
             case "know":
                 return Know(rest);
+            case "order":
+                return Order(rest);
             case "make":
                 return Make(rest);
             case "link":
@@ -882,6 +885,59 @@ public sealed partial class World
                 thing.Signal("o").Value = new Value.Int(0L);
             }
         return rang ?? new List<string>();
+    }
+
+    /// <summary>order a before b / order a after b - repositions a
+    /// thing in the world's running order. The circuit is indifferent
+    /// - signals cross links one tick per hop regardless - but the
+    /// order decides what speaks first when several senses have news
+    /// in one turn, and how a room lists its things.</summary>
+    private IReadOnlyList<string> Order(string rest)
+    {
+        var words = rest.Split(' ', StringSplitOptions.RemoveEmptyEntries);
+        var at = FindWord(words, "before");
+        var after = false;
+        if (at < 0)
+        {
+            at = FindWord(words, "after");
+            after = true;
+        }
+        if (at <= 0 || at >= words.Length - 1)
+            return Say("Order what, before or after what?");
+        var a = Orderable(string.Join(' ', words[..at]), out var refusal);
+        if (a is null)
+            return Say(refusal);
+        var b = Orderable(string.Join(' ', words[(at + 1)..]), out refusal);
+        if (b is null)
+            return Say(refusal);
+        if (a == b)
+            return Say("You can't order something against itself.");
+        _order.Remove(a);
+        _order.Insert(_order.IndexOf(b) + (after ? 1 : 0), a);
+        // The room's listing follows the world's order, exactly as a
+        // reload would rebuild it.
+        if (a.Home is { } home)
+        {
+            home.Things.Clear();
+            home.Things.AddRange(_order.Where(t => t.Home == home));
+        }
+        return Spend("Ordered.");
+    }
+
+    private Material? Orderable(string text, out string refusal)
+    {
+        refusal = "";
+        if (!TryName(text, out var key, out _))
+        {
+            refusal = "You can't make sense of that.";
+            return null;
+        }
+        if (_things.TryGetValue(key, out var thing))
+            return thing;
+        refusal = _variables.ContainsKey(key)
+            ? "You can't order that."
+            : $"You don't know the word '{key}'.";
+        return null;
     }
 
     /// <summary>A sense is an observer, not a circuit element: it
