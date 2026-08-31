@@ -12,6 +12,9 @@ internal enum MaterialKind
     Bell,
     Lamp,
     Machine,
+    Button,
+    Panel,
+    Gauge,
 }
 
 /// <summary>One node of the world's dataflow graph: a thing's wire or
@@ -37,8 +40,9 @@ internal sealed class Material
         DisplayName = displayName;
         Kind = kind;
         Home = home;
-        // A lever always has its handle.
-        if (kind == MaterialKind.Lever)
+        // A lever has its handle, a button its contact, a panel its
+        // readout: born with o.
+        if (kind is MaterialKind.Lever or MaterialKind.Button or MaterialKind.Panel)
             Signal("o");
     }
 
@@ -60,6 +64,11 @@ internal sealed class Material
     /// the change is spoken once.</summary>
     public bool Humming;
 
+    /// <summary>A pressed button's pulse is live this turn; the tick's
+    /// end releases it. Never saved - a pulse cannot outlast its
+    /// turn.</summary>
+    public bool Pressed;
+
     /// <summary>Sorted so listings and computations read in one stable
     /// order: the inputs, then the outputs.</summary>
     public SortedDictionary<string, Wire> Signals { get; } = new(StringComparer.Ordinal);
@@ -73,6 +82,9 @@ internal sealed class Material
         MaterialKind.Lever => "a lever",
         MaterialKind.Bell => "a bell",
         MaterialKind.Lamp => "a lamp",
+        MaterialKind.Button => "a button",
+        MaterialKind.Panel => "a panel",
+        MaterialKind.Gauge => "a gauge",
         _ => "a machine",
     };
 }

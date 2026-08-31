@@ -45,6 +45,7 @@ public sealed partial class World
         "wait", "z", "dig", "describe", "echo", "scrap", "help",
         "make", "link", "unlink", "links", "pull", "to", "from",
         "collapse", "transcend", "as", "copy", "fuse", "with", "scale",
+        "press", "type", "on", "off",
         "nand", "nor", "and", "or", "xor", "not",
     };
 
@@ -133,6 +134,10 @@ public sealed partial class World
                 return LinksListing(rest);
             case "pull":
                 return Pull(rest);
+            case "press":
+                return Press(rest);
+            case "type":
+                return TypeOn(rest);
             case "collapse":
                 return Collapse(rest);
             case "copy":
@@ -155,8 +160,8 @@ public sealed partial class World
     private static readonly string[] Help =
     {
         "Statements: look (l), north, east, south, west (n, e, s, w), wait (z),"
-            + " dig, describe, echo, help, make, link, unlink, links, pull,"
-            + " collapse, copy, fuse, scale, transcend, scrap.",
+            + " dig, describe, echo, help, make, link, unlink, links, pull, press,"
+            + " type, collapse, copy, fuse, scale, transcend, scrap.",
         "Anything else is an expression or a definition: 2 + 3, profit = 40 + 2,"
             + " profit > 100, lever1.o.",
         "Tricks: make lever, make bell, link lever1 to bell1, pull lever1.",
@@ -301,6 +306,9 @@ public sealed partial class World
             case "lever": kind = MaterialKind.Lever; break;
             case "bell": kind = MaterialKind.Bell; break;
             case "lamp": kind = MaterialKind.Lamp; break;
+            case "button": kind = MaterialKind.Button; break;
+            case "panel": kind = MaterialKind.Panel; break;
+            case "gauge": kind = MaterialKind.Gauge; break;
             default:
                 return Say("You can't make that.");
         }
@@ -389,6 +397,56 @@ public sealed partial class World
         var wire = thing.Signal("o");
         wire.Value = new Value.Int(wire.Value.Bits == 0 ? -1L : 0L);
         return Spend(wire.Value.Bits == 0 ? "Off." : "On.");
+    }
+
+    /// <summary>press button - the one-tick pulse: o goes to -1 for
+    /// this turn's tick, and the release lands before the next tick
+    /// reads. The clock's edge.</summary>
+    private IReadOnlyList<string> Press(string rest)
+    {
+        if (!TryName(rest, out var key, out _))
+            return Say("Press what?");
+        if (!_things.TryGetValue(key, out var thing))
+            return Say(_variables.ContainsKey(key)
+                ? "You can't press that."
+                : $"You don't know the word '{key}'.");
+        if (thing.Kind != MaterialKind.Button)
+            return Say("You can't press that.");
+        if (thing.Home != _here)
+            return Say($"{thing.DisplayName} isn't here.");
+        thing.Signal("o").Value = new Value.Int(-1L);
+        thing.Pressed = true;
+        return Spend("Click.");
+    }
+
+    /// <summary>type expr on panel - the material keyboard: the value
+    /// lands on the panel's o wire and is spoken. Ints only; the
+    /// material world is bundles.</summary>
+    private IReadOnlyList<string> TypeOn(string rest)
+    {
+        var words = rest.Split(' ', StringSplitOptions.RemoveEmptyEntries);
+        var at = FindWord(words, "on");
+        if (at <= 0 || at >= words.Length - 1)
+            return Say("Type what on what?");
+        var exprText = string.Join(' ', words[..at]);
+        if (!TryName(string.Join(' ', words[(at + 1)..]), out var key, out _))
+            return Say("Type what on what?");
+        if (!_things.TryGetValue(key, out var thing))
+            return Say(_variables.ContainsKey(key)
+                ? "You can't type on that."
+                : $"You don't know the word '{key}'.");
+        if (thing.Kind != MaterialKind.Panel)
+            return Say("You can't type on that.");
+        if (thing.Home != _here)
+            return Say($"{thing.DisplayName} isn't here.");
+        return Guarded(() =>
+        {
+            var value = Evaluate(exprText);
+            if (value is not Value.Int)
+                return Say($"You can't put {value.Kind} on a panel.");
+            thing.Signal("o").Value = value;
+            return Spend(value.Print());
+        });
     }
 
     /// <summary>collapse expr [as name] - an invocation out of
@@ -685,10 +743,20 @@ public sealed partial class World
         {
             var heard = false;
             foreach (var (name, wire) in thing.Signals)
-                if (Commit(wire) && thing.Kind == MaterialKind.Bell && name[0] == 'i')
+            {
+                if (!Commit(wire) || name[0] != 'i' || thing.Home != _here)
+                    continue;
+                // A bell rings - once - when a watched wire lands on
+                // nonzero; falling silent to zero is not news. A gauge
+                // speaks what a wire became, zero included.
+                if (thing.Kind == MaterialKind.Bell && wire.Value.Truthy && !heard)
+                {
                     heard = true;
-            if (heard && thing.Home == _here)
-                (rang ??= new List<string>()).Add($"{thing.DisplayName} rings.");
+                    (rang ??= new List<string>()).Add($"{thing.DisplayName} rings.");
+                }
+                else if (thing.Kind == MaterialKind.Gauge)
+                    (rang ??= new List<string>()).Add($"{thing.DisplayName}: {wire.Value.Print()}.");
+            }
         }
         foreach (var node in _variables.Values)
             Commit(node);
@@ -715,6 +783,14 @@ public sealed partial class World
                         : $"{thing.DisplayName} falls silent.");
             }
         }
+        // A button's pulse ends with its turn: the release lands here,
+        // after every read, so the next tick copies the 0.
+        foreach (var thing in _order)
+            if (thing.Kind == MaterialKind.Button && thing.Pressed)
+            {
+                thing.Pressed = false;
+                thing.Signal("o").Value = new Value.Int(0L);
+            }
         return rang ?? new List<string>();
     }
 

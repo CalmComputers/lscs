@@ -447,7 +447,7 @@ public sealed class RoadTests : IDisposable
     }
 
     [Fact]
-    public void ABellRingsWhenItsWireChanges()
+    public void ABellRingsWhenItsWireLandsOnNonzero()
     {
         var world = new World();
         world.Run("make lever");
@@ -455,7 +455,69 @@ public sealed class RoadTests : IDisposable
         world.Run("link lever1 to bell1");
         Assert.Equal(new[] { "On.", "bell1 rings." }, world.Run("pull lever1"));
         Assert.Equal(new[] { "Time passes." }, world.Run("z"));
-        Assert.Equal(new[] { "Off.", "bell1 rings." }, world.Run("pull lever1"));
+        // Falling silent to zero is not news.
+        Assert.Equal(new[] { "Off." }, world.Run("pull lever1"));
+        // One nonzero to another rings again.
+        world.Run("profit = 1");
+        world.Run("make bell");
+        Assert.Equal(new[] { "Linked profit to bell2.ia.", "bell2 rings." },
+            world.Run("link profit to bell2"));
+        Assert.Equal(new[] { "2", "bell2 rings." }, world.Run("profit = 2"));
+        Assert.Equal(new[] { "0" }, world.Run("profit = 0"));
+    }
+
+    [Fact]
+    public void AButtonReleasesAOneTurnPulse()
+    {
+        var world = new World();
+        world.Run("make button");
+        world.Run("make bell");
+        world.Run("link button1 to bell1");
+        Assert.Equal(new[] { "Click.", "bell1 rings." }, world.Run("press button1"));
+        // The pulse ends with its turn; the release is not news.
+        Assert.Equal("0", One(world, "button1.o"));
+        Assert.Equal(new[] { "Time passes." }, world.Run("z"));
+        Assert.Equal("Press what?", One(world, "press"));
+        world.Run("make lever");
+        Assert.Equal("You can't press that.", One(world, "press lever1"));
+        Assert.Equal("You don't know the word 'ghost'.", One(world, "press ghost"));
+    }
+
+    [Fact]
+    public void APanelIsTheMaterialKeyboard()
+    {
+        var world = new World();
+        world.Run("make panel");
+        world.Run("collapse + as m");
+        world.Run("link panel1 to m.ia");
+        Assert.Equal(new[] { "42" }, world.Run("type 6 * 7 on panel1"));
+        Assert.Equal("panel1, a panel: o 42.", One(world, "l panel1"));
+        Assert.Equal("42", One(world, "m.o"));
+        Assert.Equal("You can't put a text on a panel.", One(world, "type \"hi\" on panel1"));
+        Assert.Equal("You can't put a real on a panel.", One(world, "type 1.5 on panel1"));
+        world.Run("make lever");
+        Assert.Equal("You can't type on that.", One(world, "type 5 on lever1"));
+        Assert.Equal("Type what on what?", One(world, "type 5"));
+        Assert.Equal("You don't know the word 'ghost'.", One(world, "type 5 on ghost"));
+    }
+
+    [Fact]
+    public void AGaugeSpeaksWhatItsWireBecomes()
+    {
+        var world = new World();
+        world.Run("make gauge");
+        world.Run("x = 1");
+        Assert.Equal(new[] { "Linked x to gauge1.ia.", "gauge1: 1." },
+            world.Run("link x to gauge1"));
+        Assert.Equal(new[] { "5", "gauge1: 5." }, world.Run("x = 5"));
+        // The same value again is no change.
+        Assert.Equal(new[] { "5" }, world.Run("x = 5"));
+        // Unlike the bell, zero is news.
+        Assert.Equal(new[] { "0", "gauge1: 0." }, world.Run("x = 0"));
+        // Heard in its own room only.
+        world.Run("dig north");
+        world.Run("north");
+        Assert.Equal(new[] { "9" }, world.Run("x = 9"));
     }
 
     [Fact]

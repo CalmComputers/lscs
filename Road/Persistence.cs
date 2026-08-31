@@ -327,6 +327,9 @@ public sealed partial class World
         MaterialKind.Lever => "lever",
         MaterialKind.Bell => "bell",
         MaterialKind.Lamp => "lamp",
+        MaterialKind.Button => "button",
+        MaterialKind.Panel => "panel",
+        MaterialKind.Gauge => "gauge",
         _ => "machine",
     };
 
@@ -336,6 +339,9 @@ public sealed partial class World
         "lever" => MaterialKind.Lever,
         "bell" => MaterialKind.Bell,
         "lamp" => MaterialKind.Lamp,
+        "button" => MaterialKind.Button,
+        "panel" => MaterialKind.Panel,
+        "gauge" => MaterialKind.Gauge,
         "machine" => MaterialKind.Machine,
         _ => throw new FormatException($"unknown kind '{name}'"),
     };
