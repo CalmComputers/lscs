@@ -1,0 +1,25 @@
+// The first exchange, frozen: arrival is a look, a dig, a walk there
+// and back, and a refusal in the fiction's voice. After an intentional
+// speech change, re-record with SRUI_RECORD=1 dotnet test and read the
+// diff.
+say Road
+say console input blank
+wait 1
+say Trailhead
+say The road starts here.
+say Obvious exits: none.
+type dig north The Math Room
+enter
+say Dug north.
+type north
+enter
+say The Math Room
+say Obvious exits: south.
+type south
+enter
+say Trailhead
+say The road starts here.
+say Obvious exits: north.
+type xyzzy
+enter
+say That's not a verb you know.
