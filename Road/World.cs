@@ -41,8 +41,8 @@ public sealed partial class World
     /// claim.</summary>
     private static readonly string[] StatementWords =
     {
-        "look", "l", "north", "n", "east", "e", "south", "s", "west", "w",
-        "wait", "z", "dig", "describe", "echo", "scrap", "help",
+        "look", "north", "east", "south", "west",
+        "wait", "dig", "describe", "echo", "scrap", "help",
         "make", "link", "unlink", "links", "pull", "to", "from",
         "collapse", "transcend", "as", "copy", "fuse", "with", "scale",
         "press", "type", "on", "off", "rename", "know",
@@ -52,6 +52,40 @@ public sealed partial class World
         // Reserved here so no name can claim them.
         "export", "import", "keep",
         "nand", "nor", "and", "or", "xor", "not",
+    };
+
+    /// <summary>Alias to statement. An alias is a convenience, not the
+    /// statement's name, so unlike the words above it is free to take:
+    /// a definition (s = 0) or a thing (collapse x as m) that claims
+    /// one shadows it - the full word still runs - and scrap gives it
+    /// back. echo and describe carry raw text, where an abbreviation
+    /// would fight the definition voice, so they have none; nor do the
+    /// shell's verbs, which never reach Run.</summary>
+    private static readonly Dictionary<string, string> Aliases = new()
+    {
+        ["l"] = "look",
+        ["n"] = "north",
+        ["e"] = "east",
+        ["s"] = "south",
+        ["w"] = "west",
+        ["z"] = "wait",
+        ["d"] = "dig",
+        ["h"] = "help",
+        ["m"] = "make",
+        ["li"] = "link",
+        ["u"] = "unlink",
+        ["pu"] = "pull",
+        ["pr"] = "press",
+        ["t"] = "type",
+        ["c"] = "collapse",
+        ["co"] = "copy",
+        ["f"] = "fuse",
+        ["sca"] = "scale",
+        ["tr"] = "transcend",
+        ["k"] = "know",
+        ["r"] = "rename",
+        ["o"] = "order",
+        ["sc"] = "scrap",
     };
 
     private readonly Dictionary<string, Wire> _variables = new();
@@ -106,19 +140,23 @@ public sealed partial class World
         if (verb is not ("echo" or "describe") && TopLevelEquals(trimmed) is var eq and >= 0
             && TryName(trimmed[..eq], out _, out _))
             return NonStatement(trimmed);
+        // An alias speaks for its statement - unless a name has taken
+        // it, in which case the line is that name's.
+        if (Aliases.TryGetValue(verb, out var statement) && !Known(verb))
+            verb = statement;
         switch (verb)
         {
-            case "look" or "l":
+            case "look":
                 return rest.Length == 0 ? Spend(Look()) : LookAt(rest);
-            case "north" or "n":
+            case "north":
                 return Go(Direction.North);
-            case "east" or "e":
+            case "east":
                 return Go(Direction.East);
-            case "south" or "s":
+            case "south":
                 return Go(Direction.South);
-            case "west" or "w":
+            case "west":
                 return Go(Direction.West);
-            case "wait" or "z":
+            case "wait":
                 return Spend("Time passes.");
             case "dig":
                 return Dig(rest);

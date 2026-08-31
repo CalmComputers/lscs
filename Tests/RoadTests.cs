@@ -77,11 +77,12 @@ public sealed class RoadTests : IDisposable
     {
         var world = new World();
         var lines = world.Run("help");
-        Assert.Equal(4, lines.Count);
+        Assert.Equal(5, lines.Count);
         Assert.StartsWith("Statements: look (l), north, east, south, west", lines[0]);
         Assert.StartsWith("Anything else is an expression or a definition", lines[1]);
-        Assert.StartsWith("Closer looks: help and a statement", lines[2]);
-        Assert.StartsWith("help tricks is the recipe book", lines[3]);
+        Assert.StartsWith("An alias yields to a name", lines[2]);
+        Assert.StartsWith("Closer looks: help and a statement", lines[3]);
+        Assert.StartsWith("help tricks is the recipe book", lines[4]);
         Assert.Equal(0UL, world.Ticks);
     }
 
@@ -119,7 +120,7 @@ public sealed class RoadTests : IDisposable
         Assert.Equal(world.Run("help look"), world.Run("help l"));
         Assert.Equal(world.Run("help north"), world.Run("help w"));
         Assert.Equal(world.Run("help wait"), world.Run("help z"));
-        Assert.StartsWith("fuse a with b [as name]", world.Run("help fuse")[0]);
+        Assert.StartsWith("fuse (f) a with b [as name]", world.Run("help fuse")[0]);
         Assert.StartsWith("Truth is material", world.Run("help expressions")[3]);
         // The recipe book: a header and fourteen named tricks, each of
         // which answers with its wiring.
@@ -387,6 +388,45 @@ public sealed class RoadTests : IDisposable
         var world = new World();
         Assert.Equal("That word is already spoken for.", One(world, "and = 5"));
         Assert.Equal("That word is already spoken for.", One(world, "north = 5"));
+    }
+
+    [Fact]
+    public void AnAliasRunsItsStatement()
+    {
+        var world = new World();
+        Assert.Equal("Made lever1.", One(world, "m lever"));
+        Assert.Equal(new[] { "On." }, world.Run("pu lever1"));
+        Assert.Equal("Dug north.", One(world, "d north"));
+        Assert.StartsWith("Made adder", world.Run("c 2 + 3 as adder")[0]);
+        Assert.Equal("Scrapped.", One(world, "sc lever1"));
+        // The manual answers the alias too, still turnless.
+        var before = world.Ticks;
+        Assert.Equal(world.Run("help collapse"), world.Run("help c"));
+        Assert.Equal(world.Run("help"), world.Run("h"));
+        Assert.Equal(before, world.Ticks);
+    }
+
+    [Fact]
+    public void AnAliasYieldsToANameAndScrapGivesItBack()
+    {
+        var world = new World();
+        Assert.Equal("You can't go south.", One(world, "s"));
+        // A proper definition takes the alias; the full word still
+        // walks, and still refuses as a name.
+        Assert.Equal("0", One(world, "s = 0"));
+        Assert.Equal("0", One(world, "s"));
+        Assert.Equal("4", One(world, "s + 4"));
+        Assert.Equal("You can't go south.", One(world, "south"));
+        Assert.Equal("That word is already spoken for.", One(world, "south = 5"));
+        Assert.Equal("Scrapped.", One(world, "scrap s"));
+        Assert.Equal("You can't go south.", One(world, "s"));
+        // A thing takes an alias too - collapse x as m is the house
+        // style - and shadows it the same way while it lives.
+        Assert.Equal("Made m.", One(world, "make bell m"));
+        Assert.Equal("m is a thing, not a value.", One(world, "m"));
+        Assert.Equal("Made lever1.", One(world, "make lever"));
+        Assert.Equal("Scrapped.", One(world, "scrap m"));
+        Assert.Equal("Made lamp1.", One(world, "m lamp"));
     }
 
     [Fact]

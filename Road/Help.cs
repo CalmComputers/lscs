@@ -21,11 +21,14 @@ internal static class Help
     private static readonly string[] Overview =
     {
         "Statements: look (l), north, east, south, west (n, e, s, w), wait (z),"
-            + " dig, describe, echo, help, make, link, unlink, links, pull, press,"
-            + " type, collapse, copy, fuse, scale, rename, know, order, export,"
-            + " import, keep, transcend, scrap.",
+            + " dig (d), describe, echo, help (h), make (m), link (li), unlink (u),"
+            + " links, pull (pu), press (pr), type (t), collapse (c), copy (co),"
+            + " fuse (f), scale (sca), rename (r), know (k), order (o), export,"
+            + " import, keep, transcend (tr), scrap (sc).",
         "Anything else is an expression or a definition: 2 + 3, profit = 40 + 2,"
             + " profit > 100, lever1.o.",
+        "An alias yields to a name: after s = 0, s is the variable and south"
+            + " still walks; scrap s and s walks again.",
         "Closer looks: help and a statement (help collapse), or help expressions,"
             + " help wires, help machines.",
         "help tricks is the recipe book: fourteen contraptions, from a turn"
@@ -68,10 +71,10 @@ internal static class Help
 
         Add(new[]
         {
-            "dig direction [name] - makes the room on the other side, joined both"
-                + " ways, without stepping in.",
+            "dig (d) direction [name] - makes the room on the other side, joined"
+                + " both ways, without stepping in.",
             "dig north The Math Room",
-        }, "dig");
+        }, "dig", "d");
 
         Add(new[]
         {
@@ -86,33 +89,33 @@ internal static class Help
 
         Add(new[]
         {
-            "help [statement or topic] - this manual. It never spends a turn.",
+            "help (h) [statement or topic] - this manual. It never spends a turn.",
             "Topics: expressions, wires, machines, tricks.",
-        }, "help");
+        }, "help", "h");
 
         Add(new[]
         {
-            "make kind [name] - mints a thing here: nand, lever, bell, lamp,"
+            "make (m) kind [name] - mints a thing here: nand, lever, bell, lamp,"
                 + " button, panel, gauge.",
             "Left unnamed it numbers itself: make nand is nand1.",
             "The nand computes; the rest are hands, eyes, and ears: pull a lever,"
                 + " press a button, type on a panel; a lamp shows a level, a bell"
                 + " rings on an edge, a gauge speaks a value.",
-        }, "make");
+        }, "make", "m");
 
         Add(new[]
         {
-            "link a to b - wires a's output to b's first open input. Dotted names"
-                + " address wires exactly: link lever1 to adder.ib.",
+            "link (li) a to b - wires a's output to b's first open input. Dotted"
+                + " names address wires exactly: link lever1 to adder.ib.",
             "A wire that doesn't exist is created by linking; a wire takes one"
                 + " driver; links span rooms; a link copies once per tick.",
-        }, "link");
+        }, "link", "li");
 
         Add(new[]
         {
-            "unlink a from b - takes the wire between them away, whichever way"
-                + " it ran.",
-        }, "unlink");
+            "unlink (u) a from b - takes the wire between them away, whichever"
+                + " way it ran.",
+        }, "unlink", "u");
 
         Add(new[]
         {
@@ -121,97 +124,99 @@ internal static class Help
 
         Add(new[]
         {
-            "pull lever - flips it between off (0) and on (-1), all 64 wires as"
-                + " one. In its room only.",
-        }, "pull");
+            "pull (pu) lever - flips it between off (0) and on (-1), all 64 wires"
+                + " as one. In its room only.",
+        }, "pull", "pu");
 
         Add(new[]
         {
-            "press button - the one-tick pulse: o goes to -1 for this turn and"
-                + " lets go by the next.",
+            "press (pr) button - the one-tick pulse: o goes to -1 for this turn"
+                + " and lets go by the next.",
             "The clock's edge. Pressing again while it's live holds it down.",
-        }, "press");
+        }, "press", "pr");
 
         Add(new[]
         {
-            "type expr on panel - puts the value on the panel's o wire and speaks"
-                + " it. Ints only.",
+            "type (t) expr on panel - puts the value on the panel's o wire and"
+                + " speaks it. Ints only.",
             "type 6 * 7 on panel1",
-        }, "type");
+        }, "type", "t");
 
         Add(new[]
         {
-            "collapse expr [as name] - the expression becomes a machine in the"
-                + " room, every operator its real nand network.",
+            "collapse (c) expr [as name] - the expression becomes a machine in"
+                + " the room, every operator its real nand network.",
             "Free names are sampled into ports (ia, ib, ...); dotted wires arrive"
                 + " pre-linked; literals are baked in.",
             "A lone operator is its general machine: collapse + is the 571-nand"
                 + " adder, waiting for two links.",
             "A mask is a width: collapse (x + y) and 255 is the 67-nand 8-bit"
                 + " adder - the optimizer sweeps whatever the mask kills.",
-        }, "collapse");
+        }, "collapse", "c");
 
         Add(new[]
         {
-            "copy machine [as name] - a duplicate, here: the same circuit, wires"
-                + " holding what the original's hold, memory included, linked to"
-                + " nothing.",
-        }, "copy");
+            "copy (co) machine [as name] - a duplicate, here: the same circuit,"
+                + " wires holding what the original's hold, memory included,"
+                + " linked to nothing.",
+        }, "copy", "co");
 
         Add(new[]
         {
-            "fuse a with b [as name] - welds two machines or nands into one."
+            "fuse (f) a with b [as name] - welds two machines or nands into one."
                 + " Every link between them becomes internal wiring, free of tick"
                 + " delay; outside links follow onto the weld.",
             "Inputs are renamed ia onward, outputs oa onward, and both parts'"
                 + " outputs are kept. Their state carries: a set latch stays set.",
             "A loop between the parts becomes memory - or an oscillator, which"
                 + " hums.",
-        }, "fuse");
+        }, "fuse", "f");
 
         Add(new[]
         {
-            "scale machine n - the machine again, n times over: n independent"
-                + " replicas in one shell, in place.",
+            "scale (sca) machine n - the machine again, n times over: n"
+                + " independent replicas in one shell, in place.",
             "Replica wires are numbered - replica 3's first input is ia3, its"
                 + " first output oa3. Links follow onto replica 1; every replica"
                 + " starts as a copy, memory included.",
-        }, "scale");
+        }, "scale", "sca");
 
         Add(new[]
         {
-            "transcend machine - dismisses it from physical space: in no room,"
+            "transcend (tr) machine - dismisses it from physical space: in no"
+                + " room,"
                 + " perceived nowhere, still running, still linked, reached by"
                 + " name.",
             "Collapse is the invocation; transcend is the dismissal. scrap still"
                 + " takes it.",
-        }, "transcend");
+        }, "transcend", "tr");
 
         Add(new[]
         {
-            "know machine - reads its behaviour back as logic over its inputs,"
+            "know (k) machine - reads its behaviour back as logic over its"
+                + " inputs,"
                 + " one line per output: know on a fused latch says oa = a nand ob.",
             "Constants read as themselves. Arithmetic - bits that don't rhyme -"
                 + " and anything too deep is beyond knowing.",
-        }, "know");
+        }, "know", "k");
 
         Add(new[]
         {
-            "rename old to new - a thing or a variable takes the new name, and"
-                + " every link follows.",
+            "rename (r) old to new - a thing or a variable takes the new name,"
+                + " and every link follows.",
             "Naming is language, not touch: it works from anywhere, transcended"
                 + " machines included.",
-        }, "rename");
+        }, "rename", "r");
 
         Add(new[]
         {
-            "order a before b / order a after b - moves a thing in the world's"
-                + " running order.",
+            "order (o) a before b / order a after b - moves a thing in the"
+                + " world's running order.",
             "The circuit is indifferent - signals cross links one tick per hop"
                 + " regardless - but order decides what speaks first when several"
                 + " senses have news in one turn, and how a room lists its"
                 + " things.",
-        }, "order");
+        }, "order", "o");
 
         Add(new[]
         {
@@ -237,9 +242,11 @@ internal static class Help
 
         Add(new[]
         {
-            "scrap name - unmakes a thing or a variable, and every link touching"
-                + " it.",
-        }, "scrap");
+            "scrap (sc) name - unmakes a thing or a variable, and every link"
+                + " touching it.",
+            "Scrapping what took an alias's name (s = 0) gives the alias back"
+                + " to its statement.",
+        }, "scrap", "sc");
 
         // ── Topics ──
 
@@ -260,6 +267,8 @@ internal static class Help
             "The gate words are bitwise, 64 wires in parallel, which is why"
                 + " 1 nand 1 is -2.",
             "Spaces vanish: net income reaches netincome.",
+            "A statement's full word refuses as a name; its alias (s, c, li) is"
+                + " free to take, yields while taken, and scrap gives it back.",
         }, "expressions", "expression");
 
         Add(new[]
