@@ -22,7 +22,7 @@ internal static class Help
     {
         "Statements: look (l), north, east, south, west (n, e, s, w), wait (z),"
             + " dig, describe, echo, help, make, link, unlink, links, pull, press,"
-            + " type, collapse, copy, fuse, scale, rename, transcend, scrap.",
+            + " type, collapse, copy, fuse, scale, rename, know, transcend, scrap.",
         "Anything else is an expression or a definition: 2 + 3, profit = 40 + 2,"
             + " profit > 100, lever1.o.",
         "Closer looks: help and a statement (help collapse), or help expressions,"
@@ -185,6 +185,14 @@ internal static class Help
             "Collapse is the invocation; transcend is the dismissal. scrap still"
                 + " takes it.",
         }, "transcend");
+
+        Add(new[]
+        {
+            "know machine - reads its behaviour back as logic over its inputs,"
+                + " one line per output: know on a fused latch says oa = a nand ob.",
+            "Constants read as themselves. Arithmetic - bits that don't rhyme -"
+                + " and anything too deep is beyond knowing.",
+        }, "know");
 
         Add(new[]
         {

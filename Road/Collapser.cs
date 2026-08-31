@@ -193,7 +193,11 @@ internal static class Collapser
 {
     internal sealed record PortSpec(string Name, Value Sample, string? WireThing, string? WireSignal);
 
-    internal sealed record Result(MachineCircuit Circuit, IReadOnlyList<PortSpec> Ports);
+    /// <summary>Requested counts the gates a naive build would have
+    /// laid; the speech reads the optimizer's work out of the
+    /// difference.</summary>
+    internal sealed record Result(MachineCircuit Circuit, IReadOnlyList<PortSpec> Ports,
+        int Requested);
 
     public static Result Build(string source, World world)
     {
@@ -208,7 +212,7 @@ internal static class Collapser
         return new Result(
             new MachineCircuit(nodes, new[] { new OutputSpec("o", output) },
                 builder.Ports.Select(p => p.Name).ToList()),
-            builder.Ports);
+            builder.Ports, builder.Requested);
     }
 
     /// <summary>Dead-gate elimination: only what an output bit reaches
@@ -259,6 +263,10 @@ internal static class Collapser
         public List<MachineCircuit.Node> Nodes { get; } = new();
 
         public List<PortSpec> Ports { get; } = new();
+
+        /// <summary>Gates requested of the quantum - what a naive
+        /// build would have laid, one per call.</summary>
+        public int Requested { get; private set; }
 
         // ── The expression, bit by bit ──
 
@@ -494,6 +502,12 @@ internal static class Collapser
         /// net.</summary>
         private int Nand(int a, int b)
         {
+            Requested++;
+            return Weave(a, b);
+        }
+
+        private int Weave(int a, int b)
+        {
             if (a > b)
                 (a, b) = (b, a);
             if (a == _low || b == _low)
@@ -501,9 +515,9 @@ internal static class Collapser
             if (a == _high && b == _high)
                 return Low();
             if (a == _high)
-                return Nand(b, b);
+                return Weave(b, b);
             if (b == _high)
-                return Nand(a, a);
+                return Weave(a, a);
             if (a == b && Nodes[a] is MachineCircuit.Node.Gate inner && inner.A == inner.B)
                 return inner.A;
             if (_gates.TryGetValue((a, b), out var known))

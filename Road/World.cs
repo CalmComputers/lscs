@@ -45,7 +45,7 @@ public sealed partial class World
         "wait", "z", "dig", "describe", "echo", "scrap", "help",
         "make", "link", "unlink", "links", "pull", "to", "from",
         "collapse", "transcend", "as", "copy", "fuse", "with", "scale",
-        "press", "type", "on", "off", "rename",
+        "press", "type", "on", "off", "rename", "know",
         "nand", "nor", "and", "or", "xor", "not",
     };
 
@@ -126,6 +126,8 @@ public sealed partial class World
                 return Scrap(rest);
             case "rename":
                 return Rename(rest);
+            case "know":
+                return Know(rest);
             case "make":
                 return Make(rest);
             case "link":
@@ -522,8 +524,14 @@ public sealed partial class World
             _things[key] = thing;
             _order.Add(thing);
             _here.Things.Add(thing);
+            // The optimizer's work is read out of the difference
+            // between the gates a naive build would lay and the gates
+            // that survived.
             var nands = built.Circuit.NandCount;
-            return Spend($"Made {display}, {nands} {(nands == 1 ? "nand" : "nands")}.");
+            var count = $"Made {display}, {nands} {(nands == 1 ? "nand" : "nands")}";
+            return Spend(built.Requested > nands
+                ? $"{count}, distilled from {built.Requested}."
+                : $"{count}.");
         });
     }
 
@@ -726,6 +734,24 @@ public sealed partial class World
             return end;
         var wire = result.Renames[(end.Thing!, end.Signal!)];
         return new End(fused.Signal(wire), fused, wire, $"{fused.DisplayName}.{wire}");
+    }
+
+    /// <summary>know machine - reads its behaviour back as logic over
+    /// its inputs, one line per output, best effort: constants read as
+    /// themselves, a latch reads as its own recurrence, and what
+    /// doesn't rhyme across the bundle - arithmetic - is honestly
+    /// beyond knowing.</summary>
+    private IReadOnlyList<string> Know(string rest)
+    {
+        if (!TryName(rest, out var key, out _))
+            return Say("Know what?");
+        if (!_things.TryGetValue(key, out var thing))
+            return Say(_variables.ContainsKey(key)
+                ? "You can't know that."
+                : $"You don't know the word '{key}'.");
+        if (thing.Circuit is not { } circuit)
+            return Say("You can't know that.");
+        return Spend(Knower.Know(circuit));
     }
 
     /// <summary>transcend name - the inverse of collapse: the machine

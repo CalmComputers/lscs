@@ -325,7 +325,8 @@ public sealed class RoadTests : IDisposable
     public void ALoneOperatorCollapsesToItsGeneralMachine()
     {
         var world = new World();
-        Assert.Equal("Made adder, 571 nands.", One(world, "collapse + as adder"));
+        Assert.Equal("Made adder, 571 nands, distilled from 960.",
+            One(world, "collapse + as adder"));
         world.Run("a = 30");
         world.Run("b = 12");
         world.Run("link a to adder");
@@ -775,7 +776,8 @@ public sealed class RoadTests : IDisposable
         world.Run("y = 1");
         Assert.Equal("Made m, 64 nands.", One(world, "collapse x nand y as m"));
         // A literal-only expression folds to a constant emitter.
-        Assert.Equal("Made machine1, 0 nands.", One(world, "collapse 1 + 1"));
+        Assert.Equal("Made machine1, 0 nands, distilled from 960.",
+            One(world, "collapse 1 + 1"));
         Assert.Equal("2", One(world, "machine1.o"));
     }
 
@@ -1088,8 +1090,52 @@ public sealed class RoadTests : IDisposable
         world.Run("y = 100");
         // The optimizer folds the masked-off carry chain away: an
         // 8-bit adder, against 571 for the full collapse +.
-        Assert.Equal(new[] { "Made m, 67 nands." }, world.Run("collapse (x + y) and 255 as m"));
+        Assert.Equal(new[] { "Made m, 67 nands, distilled from 1088." },
+            world.Run("collapse (x + y) and 255 as m"));
         Assert.Equal("44", One(world, "m.o"));
+    }
+
+    [Fact]
+    public void KnowReadsSimpleMachinesBack()
+    {
+        var world = new World();
+        world.Run("x = 1");
+        world.Run("y = 1");
+        world.Run("collapse x nand y as m");
+        Assert.Equal(new[] { "o = a nand b." }, world.Run("know m"));
+        world.Run("collapse x xor y as m2");
+        Assert.Equal(new[] { "o = a xor b." }, world.Run("know m2"));
+        world.Run("collapse not x as m3");
+        Assert.Equal(new[] { "o = not a." }, world.Run("know m3"));
+        world.Run("collapse x and y or x as m4");
+        Assert.Equal(new[] { "o = (a and b) or a." }, world.Run("know m4"));
+        world.Run("collapse 1 + 1 as m5");
+        Assert.Equal(new[] { "o = 2." }, world.Run("know m5"));
+        // Arithmetic's bits don't rhyme; the honest answer.
+        world.Run("collapse + as m6");
+        Assert.Equal(new[] { "o is beyond knowing." }, world.Run("know m6"));
+        Assert.Equal("Know what?", One(world, "know"));
+        Assert.Equal("You can't know that.", One(world, "know x"));
+        world.Run("make lever");
+        Assert.Equal("You can't know that.", One(world, "know lever1"));
+        Assert.Equal("You don't know the word 'ghost'.", One(world, "know ghost"));
+    }
+
+    [Fact]
+    public void KnowReadsALatchAsItsOwnRecurrence()
+    {
+        var world = new World();
+        world.Run("make nand x");
+        world.Run("make nand y");
+        world.Run("make lever st");
+        world.Run("make lever rt");
+        world.Run("link st to x.ia");
+        world.Run("link rt to y.ia");
+        world.Run("link x to y.ib");
+        world.Run("link y to x.ib");
+        world.Run("fuse x with y as latch");
+        Assert.Equal(new[] { "oa = a nand ob.", "ob = b nand oa." },
+            world.Run("know latch"));
     }
 
     [Fact]
