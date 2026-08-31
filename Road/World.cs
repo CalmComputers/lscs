@@ -149,25 +149,12 @@ public sealed partial class World
             case "transcend":
                 return Transcend(rest);
             case "help":
-                return Help;
+                // Meta, not action: reading the manual spends no turn.
+                return Help.For(rest);
             default:
                 return NonStatement(trimmed);
         }
     }
-
-    /// <summary>Meta, not action: reading the manual spends no
-    /// turn.</summary>
-    private static readonly string[] Help =
-    {
-        "Statements: look (l), north, east, south, west (n, e, s, w), wait (z),"
-            + " dig, describe, echo, help, make, link, unlink, links, pull, press,"
-            + " type, collapse, copy, fuse, scale, transcend, scrap.",
-        "Anything else is an expression or a definition: 2 + 3, profit = 40 + 2,"
-            + " profit > 100, lever1.o.",
-        "Tricks: make lever, make bell, link lever1 to bell1, pull lever1.",
-        "Collapse an expression into a machine and wire it: collapse profit > 100"
-            + " as alarm, link profit to alarm, link alarm to bell1.",
-    };
 
     // ── Movement and rooms ──
 

@@ -79,8 +79,32 @@ public sealed class RoadTests : IDisposable
         Assert.Equal(4, lines.Count);
         Assert.StartsWith("Statements: look (l), north, east, south, west", lines[0]);
         Assert.StartsWith("Anything else is an expression or a definition", lines[1]);
-        Assert.StartsWith("Tricks: make lever, make bell", lines[2]);
-        Assert.StartsWith("Collapse an expression into a machine", lines[3]);
+        Assert.StartsWith("Closer looks: help and a statement", lines[2]);
+        Assert.StartsWith("help tricks is the recipe book", lines[3]);
+        Assert.Equal(0UL, world.Ticks);
+    }
+
+    [Fact]
+    public void HelpAnswersStatementsTopicsAndTricks()
+    {
+        var world = new World();
+        // Aliases reach the same entries.
+        Assert.Equal(world.Run("help look"), world.Run("help l"));
+        Assert.Equal(world.Run("help north"), world.Run("help w"));
+        Assert.Equal(world.Run("help wait"), world.Run("help z"));
+        Assert.StartsWith("fuse a with b [as name]", world.Run("help fuse")[0]);
+        Assert.StartsWith("Truth is material", world.Run("help expressions")[3]);
+        // The recipe book: a header and fourteen named tricks, each of
+        // which answers with its wiring.
+        var tricks = world.Run("help tricks");
+        Assert.Equal(15, tricks.Count);
+        foreach (var line in tricks.Skip(1))
+        {
+            var name = line[..line.IndexOf(" - ", StringComparison.Ordinal)];
+            Assert.True(world.Run("help " + name).Count > 1, name);
+        }
+        Assert.Equal(new[] { "There's no help for that." }, world.Run("help xyzzy"));
+        // The whole manual is turnless.
         Assert.Equal(0UL, world.Ticks);
     }
 
