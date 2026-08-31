@@ -35,7 +35,7 @@ public sealed class Room
 /// statement that does something spends the turn and the world ticks
 /// once - the live circuit advances - while a refusal costs
 /// nothing.</summary>
-public sealed class World
+public sealed partial class World
 {
     /// <summary>Words the language got to first, which a name may not
     /// claim.</summary>

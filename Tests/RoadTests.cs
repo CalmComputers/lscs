@@ -691,6 +691,114 @@ public sealed class RoadTests
         Assert.StartsWith("nand1, a nand: ia 0, ib ", line);
     }
 
+    // ── Persistence ──
+
+    [Fact]
+    public void EverythingRoundTripsThroughTheDocument()
+    {
+        var world = new World();
+        world.Run("dig north The Math Room");
+        world.Run("describe A place for numbers.");
+        world.Run("profit = 2.50");
+        world.Run("motto = \"onward\"");
+        world.Run("count = 0");
+        world.Run("make lever");
+        world.Run("make bell");
+        world.Run("link lever1 to bell1");
+        world.Run("collapse count + 1 as adder");
+        world.Run("link count to adder");
+        world.Run("collapse 1 + 1 as ghost");
+        world.Run("transcend ghost");
+
+        var copy = World.FromDoc(world.ToDoc());
+        Assert.Equal(world.Ticks, copy.Ticks);
+        Assert.Equal(world.Look(), copy.Look());
+        Assert.Equal("2.50", One(copy, "profit"));
+        Assert.Equal("onward", One(copy, "motto"));
+        Assert.Equal("lever1.o to bell1.ia.", One(copy, "links from lever1"));
+        // The bell still rings: links and wires survived.
+        Assert.Equal(new[] { "On.", "bell1 rings." }, copy.Run("pull lever1"));
+        // The machine still computes: the circuit was decoded, and its
+        // input link is live.
+        copy.Run("count = 41");
+        copy.Run("z");
+        Assert.Equal("42", One(copy, "adder.o"));
+        // The transcended machine is still nowhere, still running.
+        Assert.DoesNotContain(copy.Look(), line => line.Contains("ghost"));
+        Assert.Equal("2", One(copy, "ghost.o"));
+    }
+
+    [Fact]
+    public void TheWorldSurvivesARestart()
+    {
+        var path = Path.Combine(Path.GetTempPath(),
+            "road-test-" + Guid.NewGuid().ToString("N"), "world.json");
+        try
+        {
+            using (var ui = new ShellTestUi(RoadProgram.Create(path)))
+            {
+                ui.Spawn(RoadProgram.ProgramName);
+                Enter(ui, "profit = 42");
+                Enter(ui, "dig north The Math Room");
+            }
+            using var revisit = new ShellTestUi(RoadProgram.Create(path));
+            revisit.Spawn(RoadProgram.ProgramName);
+            Enter(revisit, "profit");
+            revisit.Expect("42");
+            Enter(revisit, "north");
+            revisit.Expect("The Math Room", "Obvious exits: south.");
+        }
+        finally
+        {
+            Directory.Delete(Path.GetDirectoryName(path)!, recursive: true);
+        }
+    }
+
+    [Fact]
+    public void ACorruptWorldFileIsSetAsideNotClobbered()
+    {
+        var folder = Path.Combine(Path.GetTempPath(), "road-test-" + Guid.NewGuid().ToString("N"));
+        var path = Path.Combine(folder, "world.json");
+        try
+        {
+            Directory.CreateDirectory(folder);
+            File.WriteAllText(path, "not json at all {");
+            var (world, warning, canSave) = WorldStore.Open(path);
+            Assert.Equal("The world file couldn't be read; it was set aside, and this is a fresh one.",
+                warning);
+            Assert.True(canSave);
+            Assert.Equal(0UL, world.Ticks);
+            Assert.False(File.Exists(path));
+            Assert.Single(Directory.GetFiles(folder, "world.json.bad-*"));
+        }
+        finally
+        {
+            Directory.Delete(folder, recursive: true);
+        }
+    }
+
+    [Fact]
+    public void ANewerWorldFileIsLeftAloneAndNeverSavedOver()
+    {
+        var folder = Path.Combine(Path.GetTempPath(), "road-test-" + Guid.NewGuid().ToString("N"));
+        var path = Path.Combine(folder, "world.json");
+        try
+        {
+            Directory.CreateDirectory(folder);
+            var futureWorld = "{\"Version\":99}";
+            File.WriteAllText(path, futureWorld);
+            var (_, warning, canSave) = WorldStore.Open(path);
+            Assert.Equal("This world was written by a newer Road; nothing here will be saved.",
+                warning);
+            Assert.False(canSave);
+            Assert.Equal(futureWorld, File.ReadAllText(path));
+        }
+        finally
+        {
+            Directory.Delete(folder, recursive: true);
+        }
+    }
+
     [Fact]
     public void TheRecordedExchangeStillHolds()
     {

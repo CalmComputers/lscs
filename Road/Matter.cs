@@ -31,7 +31,7 @@ internal sealed class Wire
 /// i, outputs with o - created by linking, never by reading.</summary>
 internal sealed class Material
 {
-    public Material(string key, string displayName, MaterialKind kind, Room home)
+    public Material(string key, string displayName, MaterialKind kind, Room? home)
     {
         Key = key;
         DisplayName = displayName;

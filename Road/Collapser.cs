@@ -31,6 +31,38 @@ internal sealed class MachineCircuit
 
     public int NandCount => _nodes.Count(n => n is Node.Gate);
 
+    /// <summary>The circuit as flat arrays, for the world document:
+    /// two ints per node - a gate's two operands, (-1, level) for a
+    /// constant, (-2, port*64+bit) for a port bit.</summary>
+    public (int[] Pairs, int[] Output, string[] Ports) Encode()
+    {
+        var pairs = new int[_nodes.Count * 2];
+        for (var i = 0; i < _nodes.Count; i++)
+        {
+            (pairs[i * 2], pairs[i * 2 + 1]) = _nodes[i] switch
+            {
+                Node.Const c => (-1, c.High ? 1 : 0),
+                Node.Port p => (-2, p.Index * 64 + p.Bit),
+                Node.Gate g => (g.A, g.B),
+                _ => (-1, 0),
+            };
+        }
+        return (pairs, (int[])_output.Clone(), Ports.ToArray());
+    }
+
+    public static MachineCircuit Decode(int[] pairs, int[] output, string[] ports)
+    {
+        var nodes = new List<Node>(pairs.Length / 2);
+        for (var i = 0; i < pairs.Length; i += 2)
+            nodes.Add(pairs[i] switch
+            {
+                -1 => new Node.Const(pairs[i + 1] != 0),
+                -2 => new Node.Port(pairs[i + 1] / 64, pairs[i + 1] % 64),
+                _ => new Node.Gate(pairs[i], pairs[i + 1]),
+            });
+        return new MachineCircuit(nodes, output, ports);
+    }
+
     /// <summary>Evaluate against the port values, or return null when
     /// they match the last evaluation and nothing can have
     /// changed.</summary>
