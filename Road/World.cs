@@ -42,7 +42,7 @@ public sealed partial class World
     private static readonly string[] StatementWords =
     {
         "look", "l", "north", "n", "east", "e", "south", "s", "west", "w",
-        "wait", "z", "dig", "describe", "echo", "scrap",
+        "wait", "z", "dig", "describe", "echo", "scrap", "help",
         "make", "link", "unlink", "links", "pull", "to", "from",
         "collapse", "transcend", "as",
         "nand", "nor", "and", "or", "xor", "not",
@@ -57,7 +57,14 @@ public sealed partial class World
 
     public World()
     {
-        _here = new Room("Trailhead") { Description = "The road starts here." };
+        _here = new Room("The Roadside")
+        {
+            Description = "Welcome to your new pocket dimension! This is colloquially known"
+                + " as the roadside, but the technical term is (of course) realspace. It is"
+                + " the physical abstraction over the computational wiring that sits at the"
+                + " core of ROAD. Type `help' for a list of commands, as well as some tricks"
+                + " to try.",
+        };
     }
 
     /// <summary>Ticks elapsed since the world began.</summary>
@@ -130,10 +137,26 @@ public sealed partial class World
                 return Collapse(rest);
             case "transcend":
                 return Transcend(rest);
+            case "help":
+                return Help;
             default:
                 return NonStatement(trimmed);
         }
     }
+
+    /// <summary>Meta, not action: reading the manual spends no
+    /// turn.</summary>
+    private static readonly string[] Help =
+    {
+        "Statements: look (l), north, east, south, west (n, e, s, w), wait (z),"
+            + " dig, describe, echo, help, make, link, unlink, links, pull,"
+            + " collapse, transcend, scrap.",
+        "Anything else is an expression or a definition: 2 + 3, profit = 40 + 2,"
+            + " profit > 100, lever1.o.",
+        "Tricks: make lever, make bell, link lever1 to bell1, pull lever1.",
+        "Collapse an expression into a machine and wire it: collapse profit > 100"
+            + " as alarm, link profit to alarm, link alarm to bell1.",
+    };
 
     // ── Movement and rooms ──
 

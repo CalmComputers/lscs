@@ -33,16 +33,29 @@ internal static class Expressions
     }
 
     /// <summary>Parse without evaluating - what the collapser compiles
-    /// from.</summary>
+    /// from. A lone operator is a valid expression: it evaluates to
+    /// itself, to be printed, looked at, or collapsed.</summary>
     internal static Expr Parse(string source, World world)
     {
         var tokens = Lex(source, world.WordKeys());
+        if (LoneOperator(tokens) is { } symbol)
+            return new Expr.Lit(new Value.Op(symbol));
         var cursor = 0;
         var expr = ParseGates(tokens, ref cursor);
         if (cursor < tokens.Count)
             throw new RoadError("You can't make sense of that.");
         return expr;
     }
+
+    private static string? LoneOperator(List<Token> tokens) => tokens.Count != 1
+        ? null
+        : tokens[0] switch
+        {
+            Token.Punct { Char: '+' or '-' or '*' or '/' } punct => punct.Char.ToString(),
+            Token.Cmp cmp => cmp.Op,
+            Token.Word { IsReserved: true } word => word.Name,
+            _ => null,
+        };
 
     // ── Tokens ──
 
@@ -372,7 +385,7 @@ internal static class Expressions
             return op == "+"
                 ? new Value.Text(a.Content + b.Content)
                 : throw new RoadError($"You can't {ArithmeticWord(op)} a text.");
-        if (left is Value.Text || right is Value.Text)
+        if (left is not (Value.Int or Value.Real) || right is not (Value.Int or Value.Real))
             throw new RoadError(op switch
             {
                 "+" => $"You can't add {left.Kind} to {right.Kind}.",
@@ -412,7 +425,7 @@ internal static class Expressions
         int order;
         if (left is Value.Text a && right is Value.Text b)
             order = Math.Sign(string.CompareOrdinal(a.Content, b.Content));
-        else if (left is Value.Text || right is Value.Text)
+        else if (left is not (Value.Int or Value.Real) || right is not (Value.Int or Value.Real))
             throw new RoadError($"You can't compare {left.Kind} to {right.Kind}.");
         else
             order = AsReal(left).CompareTo(AsReal(right));

@@ -61,7 +61,8 @@ internal sealed class ValueDoc
     {
         Value.Int i => new ValueDoc { K = "i", V = i.Number.ToString(CultureInfo.InvariantCulture) },
         Value.Real r => new ValueDoc { K = "r", V = r.Number.ToString(CultureInfo.InvariantCulture) },
-        _ => new ValueDoc { K = "t", V = ((Value.Text)value).Content },
+        Value.Text t => new ValueDoc { K = "t", V = t.Content },
+        _ => new ValueDoc { K = "op", V = ((Value.Op)value).Symbol },
     };
 
     public Value ToValue() => K switch
@@ -69,6 +70,7 @@ internal sealed class ValueDoc
         "i" => new Value.Int(long.Parse(V, CultureInfo.InvariantCulture)),
         "r" => new Value.Real(decimal.Parse(V, CultureInfo.InvariantCulture)),
         "t" => new Value.Text(V),
+        "op" => new Value.Op(V),
         _ => throw new FormatException($"unknown value kind '{K}'"),
     };
 }

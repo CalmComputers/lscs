@@ -9,6 +9,14 @@ namespace Lightspeed.Tests;
 /// and a refusal is a sentence, not an error.</summary>
 public sealed class RoadTests : IDisposable
 {
+    private const string Roadside = "The Roadside";
+
+    private const string RoadsideBlurb =
+        "Welcome to your new pocket dimension! This is colloquially known as the"
+        + " roadside, but the technical term is (of course) realspace. It is the"
+        + " physical abstraction over the computational wiring that sits at the core"
+        + " of ROAD. Type `help' for a list of commands, as well as some tricks to try.";
+
     private readonly IndexSandbox _sandbox = new();
 
     public void Dispose() => _sandbox.Dispose();
@@ -34,7 +42,7 @@ public sealed class RoadTests : IDisposable
         using var ui = Start();
         ui.Expect("Untitled, Road", "console input blank");
         ui.Wait(1);
-        ui.Expect("Trailhead", "The road starts here.", "Obvious exits: none.");
+        ui.Expect(Roadside, RoadsideBlurb, "Obvious exits: none.");
     }
 
     [Fact]
@@ -42,7 +50,7 @@ public sealed class RoadTests : IDisposable
     {
         using var ui = Start();
         Enter(ui, "look");
-        ui.Expect("Trailhead", "The road starts here.", "Obvious exits: none.");
+        ui.Expect(Roadside, RoadsideBlurb, "Obvious exits: none.");
     }
 
     [Fact]
@@ -50,7 +58,30 @@ public sealed class RoadTests : IDisposable
     {
         using var ui = Start();
         Enter(ui, "l");
-        ui.Expect("Trailhead", "The road starts here.", "Obvious exits: none.");
+        ui.Expect(Roadside, RoadsideBlurb, "Obvious exits: none.");
+    }
+
+    [Fact]
+    public void TheShortLookTakesAnArgumentToo()
+    {
+        var world = new World();
+        world.Run("profit = 42");
+        world.Run("make lever");
+        Assert.Equal("profit, an int: 42.", One(world, "l profit"));
+        Assert.Equal("lever1, a lever: off.", One(world, "l lever1"));
+    }
+
+    [Fact]
+    public void HelpListsTheStatementsAndSpendsNoTurn()
+    {
+        var world = new World();
+        var lines = world.Run("help");
+        Assert.Equal(4, lines.Count);
+        Assert.StartsWith("Statements: look (l), north, east, south, west", lines[0]);
+        Assert.StartsWith("Anything else is an expression or a definition", lines[1]);
+        Assert.StartsWith("Tricks: make lever, make bell", lines[2]);
+        Assert.StartsWith("Collapse an expression into a machine", lines[3]);
+        Assert.Equal(0UL, world.Ticks);
     }
 
     [Fact]
@@ -70,7 +101,7 @@ public sealed class RoadTests : IDisposable
         Enter(ui, "north");
         ui.Expect("Math Lab", "Obvious exits: south.");
         Enter(ui, "s");
-        ui.Expect("Trailhead", "The road starts here.", "Obvious exits: north.");
+        ui.Expect(Roadside, RoadsideBlurb, "Obvious exits: north.");
     }
 
     [Fact]
@@ -111,7 +142,7 @@ public sealed class RoadTests : IDisposable
         Enter(ui, "dig east");
         Enter(ui, "dig west");
         Enter(ui, "look");
-        ui.Expect("Trailhead", "The road starts here.",
+        ui.Expect(Roadside, RoadsideBlurb,
             "Obvious exits: north, east, and west.");
     }
 
@@ -132,7 +163,7 @@ public sealed class RoadTests : IDisposable
         Enter(ui, "describe The math from yesterday is stacked in a corner.");
         ui.Expect("Described.");
         Enter(ui, "look");
-        ui.Expect("Trailhead", "The math from yesterday is stacked in a corner.",
+        ui.Expect(Roadside, "The math from yesterday is stacked in a corner.",
             "Obvious exits: none.");
     }
 
@@ -223,6 +254,37 @@ public sealed class RoadTests : IDisposable
         Assert.Equal("You don't know the word 'worth'.", One(world, "net worth"));
     }
 
+    [Fact]
+    public void ALoneOperatorIsAValue()
+    {
+        var world = new World();
+        Assert.Equal("+", One(world, "+"));
+        Assert.Equal("nand", One(world, "nand"));
+        Assert.Equal(">=", One(world, ">="));
+        Assert.Equal("not", One(world, "not"));
+        Assert.Equal("An operator: *.", One(world, "look *"));
+        // Storable like any value, and refused in arithmetic.
+        Assert.Equal("+", One(world, "plus = +"));
+        Assert.Equal("+", One(world, "plus"));
+        Assert.Equal("You can't add an operator to an int.", One(world, "plus + 1"));
+        Assert.Equal("You can't compare an operator to an int.", One(world, "plus > 1"));
+        Assert.Equal("You can't nand an operator.", One(world, "1 nand plus"));
+    }
+
+    [Fact]
+    public void ALoneOperatorCollapsesToItsGeneralMachine()
+    {
+        var world = new World();
+        Assert.Equal("Made adder, 960 nands.", One(world, "collapse + as adder"));
+        world.Run("a = 30");
+        world.Run("b = 12");
+        world.Run("link a to adder");
+        world.Run("link b to adder");
+        Assert.Equal("42", One(world, "adder.o"));
+        world.Run("collapse not as inverter");
+        Assert.Equal("-1", One(world, "inverter.o"));
+    }
+
     // ── Definitions ──
 
     [Fact]
@@ -251,7 +313,7 @@ public sealed class RoadTests : IDisposable
         // Variables are not things: nothing to perceive.
         Enter(ui, "profit = 42");
         Enter(ui, "look");
-        ui.Expect("Trailhead", "The road starts here.", "Obvious exits: none.");
+        ui.Expect(Roadside, RoadsideBlurb, "Obvious exits: none.");
     }
 
     [Fact]
@@ -319,7 +381,7 @@ public sealed class RoadTests : IDisposable
         Enter(ui, "make nand");
         ui.Expect("Made nand2.");
         Enter(ui, "look");
-        ui.Expect("Trailhead", "The road starts here.",
+        ui.Expect(Roadside, RoadsideBlurb,
             "You perceive nand1 and nand2 here.", "Obvious exits: none.");
     }
 

@@ -5,8 +5,8 @@
 say Untitled, Road
 say console input blank
 wait 1
-say Trailhead
-say The road starts here.
+say The Roadside
+say Welcome to your new pocket dimension! This is colloquially known as the roadside, but the technical term is (of course) realspace. It is the physical abstraction over the computational wiring that sits at the core of ROAD. Type `help' for a list of commands, as well as some tricks to try.
 say Obvious exits: none.
 type dig north The Math Room
 enter
@@ -17,8 +17,8 @@ say The Math Room
 say Obvious exits: south.
 type south
 enter
-say Trailhead
-say The road starts here.
+say The Roadside
+say Welcome to your new pocket dimension! This is colloquially known as the roadside, but the technical term is (of course) realspace. It is the physical abstraction over the computational wiring that sits at the core of ROAD. Type `help' for a list of commands, as well as some tricks to try.
 say Obvious exits: north.
 type profit = 40 + 2
 enter
@@ -41,8 +41,8 @@ say On.
 say bell1 rings.
 type look
 enter
-say Trailhead
-say The road starts here.
+say The Roadside
+say Welcome to your new pocket dimension! This is colloquially known as the roadside, but the technical term is (of course) realspace. It is the physical abstraction over the computational wiring that sits at the core of ROAD. Type `help' for a list of commands, as well as some tricks to try.
 say You perceive bell1 and lever1 here.
 say Obvious exits: north.
 type xyzzy

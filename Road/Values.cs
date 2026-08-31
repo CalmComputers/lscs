@@ -13,13 +13,18 @@ internal abstract record Value
 
     public sealed record Text(string Content) : Value;
 
+    /// <summary>An operator as a value: what a bare +, nand, or &gt;
+    /// evaluates to. Mostly for looking at and collapsing.</summary>
+    public sealed record Op(string Symbol) : Value;
+
     /// <summary>The kind with its article, as refusals and look speak
-    /// it: "an int", "a real", "a text".</summary>
+    /// it: "an int", "a real", "a text", "an operator".</summary>
     public string Kind => this switch
     {
         Int => "an int",
         Real => "a real",
-        _ => "a text",
+        Text => "a text",
+        _ => "an operator",
     };
 
     /// <summary>The value as printed and spoken. Text prints bare -
@@ -28,7 +33,8 @@ internal abstract record Value
     {
         Int i => i.Number.ToString(CultureInfo.InvariantCulture),
         Real r => r.Number.ToString(CultureInfo.InvariantCulture),
-        _ => ((Text)this).Content,
+        Text t => t.Content,
+        _ => ((Op)this).Symbol,
     };
 
     /// <summary>The value as a gate sees it: an int is its 64-wire
@@ -36,12 +42,13 @@ internal abstract record Value
     public long Bits => this is Int i ? i.Number : 0L;
 
     /// <summary>What a lamp lights on: a nonzero number, a nonempty
-    /// text.</summary>
+    /// text, anything that is not a value at all.</summary>
     public bool Truthy => this switch
     {
         Int i => i.Number != 0,
         Real r => r.Number != 0,
-        _ => ((Text)this).Content.Length > 0,
+        Text t => t.Content.Length > 0,
+        _ => true,
     };
 }
 

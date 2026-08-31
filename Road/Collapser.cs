@@ -106,7 +106,11 @@ internal static class Collapser
     {
         var expr = Expressions.Parse(source, world);
         var builder = new Builder(world);
-        var bits = builder.Emit(expr);
+        // A lone operator collapses to its general machine: fresh
+        // ports for its operands, nothing sampled.
+        var bits = expr is Expressions.Expr.Lit { Value: Value.Op op }
+            ? builder.EmitOperator(op.Symbol)
+            : builder.Emit(expr);
         return new Result(
             new MachineCircuit(builder.Nodes, bits, builder.Ports.Select(p => p.Name).ToList()),
             builder.Ports);
@@ -164,6 +168,45 @@ internal static class Collapser
             }
         }
 
+        /// <summary>The circuit of a bare operator: its operands as
+        /// fresh, unsampled ports.</summary>
+        public int[] EmitOperator(string symbol)
+        {
+            var a = FreePort();
+            if (symbol == "not")
+                return a.Select(Not).ToArray();
+            var b = FreePort();
+            return symbol switch
+            {
+                "+" => Add(a, b, Low()).Sum,
+                "-" => Add(a, b.Select(Not).ToArray(), High()).Sum,
+                "*" => Multiply(a, b),
+                "/" => Divide(a, b),
+                "nand" => Zip(a, b, Nand),
+                "nor" => Zip(a, b, Nor),
+                "and" => Zip(a, b, And),
+                "or" => Zip(a, b, Or),
+                "xor" => Zip(a, b, Xor),
+                _ => Compare(symbol, a, b),
+            };
+        }
+
+        private int[] FreePort() =>
+            MintPort(new PortSpec("i" + (char)('a' + Ports.Count), new Value.Int(0), null, null));
+
+        private int[] MintPort(PortSpec spec)
+        {
+            var index = Ports.Count;
+            Ports.Add(spec);
+            var bits = new int[64];
+            for (var bit = 0; bit < 64; bit++)
+            {
+                Nodes.Add(new MachineCircuit.Node.Port(index, bit));
+                bits[bit] = Nodes.Count - 1;
+            }
+            return bits;
+        }
+
         private int[] PortFor(string key, string? signal)
         {
             var id = signal is null ? key : key + "." + signal;
@@ -192,14 +235,8 @@ internal static class Collapser
                 throw new RoadError(_world.HasVariable(key)
                     ? $"{key} has no wires."
                     : $"You don't know the word '{key}'.");
-            var index = Ports.Count;
-            Ports.Add(new PortSpec("i" + (char)('a' + index), sample, wireThing, wireSignal));
-            var bits = new int[64];
-            for (var bit = 0; bit < 64; bit++)
-            {
-                Nodes.Add(new MachineCircuit.Node.Port(index, bit));
-                bits[bit] = Nodes.Count - 1;
-            }
+            var bits = MintPort(new PortSpec(
+                "i" + (char)('a' + Ports.Count), sample, wireThing, wireSignal));
             _portBits[id] = bits;
             return bits;
         }
