@@ -306,4 +306,25 @@ public sealed class ConsolePaneTests
         Assert.Equal(5, raw.Count);
         Assert.Equal("", pane.Input.Text);
     }
+
+    [Fact]
+    public void RawModeCapturesTheFocusKeys()
+    {
+        var (ui, pane) = Open();
+        _ = new Button(ui.App, "Clear");
+        var raw = new List<InputEvent>();
+        pane.RawInput += raw.Add;
+        pane.RawMode = true;
+        pane.Input.Focus();
+        ui.Drain();
+        ui.Press("tab");
+        ui.Press("shift+tab");
+        ui.Press("alt+up");
+        ui.Press("escape");
+        ui.ExpectNoSpeech();
+        Assert.True(pane.Input.IsFocused);
+        Assert.Equal(
+            new[] { InputKind.NavigateNext, InputKind.NavigatePrev, InputKind.TreeUp, InputKind.Dismiss },
+            raw.Select(r => r.Kind));
+    }
 }

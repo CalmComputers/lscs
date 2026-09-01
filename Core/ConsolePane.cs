@@ -34,12 +34,13 @@ namespace Lightspeed.Core;
 /// Ctrl+Shift+X, C, and V - except the keys <see cref="HostClaims"/>
 /// names, which pass to the host untouched. The output is a reader's
 /// widget and keeps its own in every mode: Ctrl+C there copies. In
-/// <see cref="RawMode"/> every key the
-/// input would have interpreted - typing, Enter, arrows, Backspace, the
-/// clipboard - is raised on <see cref="RawInput"/> instead of acted on,
-/// for a program driving something that reads keys rather than lines,
-/// and the output hands over only what it forwards; focus keys never
-/// reach a widget, so they are unaffected.</summary>
+/// <see cref="RawMode"/> every key the input receives - typing, Enter,
+/// arrows, Backspace, the clipboard, and the focus keys too (Tab, tree
+/// navigation, Escape), since the focused widget has first claim in
+/// dispatch - is raised on <see cref="RawInput"/> instead of acted on,
+/// for a program driving something that reads keys rather than lines.
+/// The output keeps its review keys and focus navigation in every mode
+/// and hands over only what it forwards.</summary>
 public sealed class ConsolePane : Srui.Group
 {
     /// <summary>The spoken role of the group.</summary>
