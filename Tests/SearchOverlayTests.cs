@@ -51,8 +51,9 @@ public sealed class SearchOverlayTests : IDisposable
 
         Assert.Equal(_sandbox.Path(Path.Combine("inside", "deeper")), _pane.CurrentDirectory);
         Assert.Equal("target.txt", _pane.SelectedItem?.Name);
-        // The close's focus restore reads the revealed selection.
-        _ui.Expect("target.txt 1 of 1");
+        // The close's focus restore reads the pane - now the revealed
+        // folder - at the revealed selection.
+        _ui.Expect("deeper list target.txt 1 of 1");
     }
 
     [Fact]

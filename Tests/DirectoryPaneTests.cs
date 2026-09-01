@@ -306,9 +306,11 @@ public sealed class DirectoryPaneTests : IDisposable
         ui.Press("tab"); // No -> Yes
         ui.Press("enter");
 
-        // The closing restore speaks where the selection landed: the
-        // next surviving entry, file-manager style.
-        ui.Expect("apple.txt moved to the recycle bin", "zebra.txt 3 of 3");
+        // The closing restore re-reads the pane with the selection
+        // where it landed: the next surviving entry, file-manager
+        // style.
+        ui.Expect("apple.txt moved to the recycle bin",
+            $"{Path.GetFileName(_sandbox.Root)} list zebra.txt 3 of 3");
         Assert.Equal(new[] { _sandbox.Path("apple.txt") }, recycled);
         Assert.False(File.Exists(_sandbox.Path("apple.txt")));
         Assert.DoesNotContain(pane.Items, e => e.Name == "apple.txt");
@@ -326,9 +328,10 @@ public sealed class DirectoryPaneTests : IDisposable
         ui.Type("stripes.txt");
         ui.Press("enter"); // primary: Rename
 
-        // The closing restore speaks the changed line alone - the
-        // pane's name and role, which the user never left, stay quiet.
-        ui.Expect("Renamed to stripes.txt", "stripes.txt 4 of 4");
+        // The closing restore re-reads the pane, its line carrying the
+        // new name.
+        ui.Expect("Renamed to stripes.txt",
+            $"{Path.GetFileName(_sandbox.Root)} list stripes.txt 4 of 4");
         Assert.True(File.Exists(_sandbox.Path("stripes.txt")));
         Assert.False(File.Exists(_sandbox.Path("zebra.txt")));
         Assert.Single(_sandbox.Index.Search("stripes", 10, CancellationToken.None));
@@ -360,7 +363,8 @@ public sealed class DirectoryPaneTests : IDisposable
         ui.Type("fresh");
         ui.Press("enter");
 
-        ui.Expect("Created fresh", "fresh 2 of 5");
+        ui.Expect("Created fresh",
+            $"{Path.GetFileName(_sandbox.Root)} list fresh 2 of 5");
         Assert.True(Directory.Exists(_sandbox.Path("fresh")));
         Assert.Equal("fresh", pane.SelectedItem?.Name);
     }

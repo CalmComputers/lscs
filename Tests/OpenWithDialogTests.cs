@@ -110,9 +110,9 @@ public sealed class OpenWithDialogTests
         ui.Press("enter");
 
         Assert.Contains(opener.Calls, c => c.StartsWith("exe:"));
-        // Nothing under the dialog changed, so the failure is the
-        // whole batch.
-        ui.Expect("Could not start notepad");
+        // The failure leads; the close then re-reads the ground the
+        // user is back on.
+        ui.Expect("Could not start notepad", "Editor list list empty");
     }
 
     [Fact]

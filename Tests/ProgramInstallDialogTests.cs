@@ -81,7 +81,7 @@ public sealed class ProgramInstallDialogTests : IDisposable
 
         // Enter anywhere in the dialog is Install, the primary.
         ui.Press("enter");
-        ui.Expect("Installed. Restart Lightspeed to use it.");
+        ui.Expect("Installed. Restart Lightspeed to use it.", "Explorer list list empty");
         Assert.True(File.Exists(Path.Combine(
             _root, "wikipedia", "1.2.3", ProgramPackage.ManifestFileName)));
         Assert.True(explorer.IsActive);
@@ -123,7 +123,7 @@ public sealed class ProgramInstallDialogTests : IDisposable
         ui.Press("tab");
         ui.Expect("Cancel button");
         ui.Press("enter");
-        ui.ExpectNoSpeech();
+        ui.Expect("Home list list empty");
         Assert.False(Directory.Exists(_root));
     }
 

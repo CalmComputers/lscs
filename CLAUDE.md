@@ -735,10 +735,13 @@ can be added to any one program at any time.
   confirmation, unsaved changes, a bind dialog's current binding -
   keeps its line, because that line is the content, not a heading.
 - A dialog delivers its result before it closes: mutate, announce,
-  then `Close`. The closing restore speaks only what changed under
-  the dialog - never the name and role of a widget the user never
-  left - and a dialog the delivery opens defers the close until it
-  dies (SRUI's cascade), so follow-up UI needs no ceremony.
+  then `Close`. What the closing restore speaks is the user's
+  "Returning from dialogs" setting (SRUI's
+  `SpeechVerbosity.Restore`): the full focus announcement by default,
+  only what changed under the dialog, or nothing - so a program never
+  speaks the return itself, it leaves the ground correct and lets the
+  restore read it. A dialog the delivery opens defers the close until
+  it dies (SRUI's cascade), so follow-up UI needs no ceremony.
 - Tests assert what a reader hears, through SRUI's harness
   (`Srui.Testing`; SRUI's `docs/architecture.md`, section 12).
   `ShellTestUi` (`Testing/ShellTestUi.cs`) is a headless shell;

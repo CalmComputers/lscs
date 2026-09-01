@@ -72,14 +72,15 @@ public sealed class SettingsProgramTests : IDisposable
         Assert.True(ui.Press("enter"));
         ui.Type(_sandbox.Root);
         Assert.True(ui.Press("enter"));
-        ui.Expect($"Added {_sandbox.Root}");
+        ui.Expect($"Added {_sandbox.Root}", "Add folder button");
         Assert.Contains(_sandbox.Root, _subscriptions.Folders);
 
         ui.Until(() => _index.IsCovered(_sandbox.Root), "the index to cover the folder");
         Assert.True(_index.IsCovered(_sandbox.Root));
 
-        // The add prompt closed onto the Add button; the refreshed
-        // list is one step back, Remove one step forward.
+        // The add prompt closed onto the Add button (re-announced by
+        // the restore); the refreshed list is one step back, Remove
+        // one step forward.
         Assert.True(ui.Press("shift+tab"));
         ui.Expect($"list {_sandbox.Root}");
         Assert.True(ui.Press("tab")); // Add folder
@@ -95,7 +96,7 @@ public sealed class SettingsProgramTests : IDisposable
     {
         using var ui = Open();
         ui.Press("down");
-        ui.Expect("Buffer size 2 of 12");
+        ui.Expect("Buffer size 2 of 13");
     }
 
     /// <summary>The editor labels its sizes in milliseconds at the live
@@ -140,9 +141,11 @@ public sealed class SettingsProgramTests : IDisposable
     {
         using var ui = Open();
         ui.Type("verbosity");
-        ui.Expect("Typing echo 1 of 4");
+        ui.Expect("Typing echo 1 of 5");
         ui.Press("down");
-        ui.Expect("Announce widget type: on 2 of 4");
+        ui.Expect("Returning from dialogs 2 of 5");
+        ui.Press("down");
+        ui.Expect("Announce widget type: on 3 of 5");
         Assert.True(ui.Shell.Speech.Roles);
 
         Assert.True(ui.Press("enter"));
@@ -170,6 +173,30 @@ public sealed class SettingsProgramTests : IDisposable
         Assert.Equal(TypingEcho.Characters, ui.Host.Verbosity.Echo);
     }
 
+    /// <summary>The restore mode is the same document and live
+    /// verbosity - and its own editor closes under it: the pick
+    /// applies on selection, so picking "Changes only" makes that very
+    /// close a delta restore over an unchanged line, which is
+    /// silence.</summary>
+    [Fact]
+    public void TheRestoreModeEditsTheDocumentAndItsOwnCloseObeysIt()
+    {
+        using var ui = Open();
+        ui.Type("dialogs");
+        ui.Input(InputKind.SpeakFocus);
+        ui.Expect("list Returning from dialogs filter dialogs");
+        Assert.True(ui.Press("enter"));
+        ui.Expect("list Full announcement");
+
+        ui.Press("down");
+        ui.Expect("Changes only");
+        Assert.Equal(RestoreAnnouncement.Changes, ui.Shell.Speech.Restore);
+        Assert.Equal(RestoreAnnouncement.Changes, ui.Host.Verbosity.Restore);
+
+        ui.Press("escape");
+        ui.ExpectNoSpeech();
+    }
+
     [Fact]
     public void TheBufferDefaultsToFiveHundredTwelveFrames()
     {
@@ -188,6 +215,7 @@ public sealed class SettingsProgramTests : IDisposable
         ui.Press("down"); // Announce widget shortcut
         ui.Press("down"); // Announce other widget information
         ui.Press("down"); // Typing echo
+        ui.Press("down"); // Returning from dialogs
         ui.Press("down"); // API key
         ui.Press("down"); // Server
         ui.Press("down"); // Programs
@@ -249,7 +277,7 @@ public sealed class SettingsProgramTests : IDisposable
 
         // Search reaches the keyword, not just the name.
         ui.Type("theme");
-        ui.Expect("Dark mode: off 1 of 7");
+        ui.Expect("Dark mode: off 1 of 8");
 
         Assert.True(ui.Press("enter")); // dispatch runs the posted activation
         Assert.True(state.Dark);
@@ -288,10 +316,10 @@ public sealed class SettingsProgramTests : IDisposable
         ui.Expect("edit blank");
         ui.Type(@"C:\Things");
         Assert.True(ui.Press("enter")); // the dialog primary, Save
-        // The closing restore speaks the changed line; the doubled value
-        // is this fixture's own setter announcing it (real descriptors
-        // return null and let the line speak alone).
-        ui.Expect(@"Library at C:\Things", @"Library folder: C:\Things filter library");
+        // The closing restore re-announces the list line; the doubled
+        // value is this fixture's own setter announcing it (real
+        // descriptors return null and let the line speak alone).
+        ui.Expect(@"Library at C:\Things", @"list Library folder: C:\Things filter library");
 
         Assert.Equal(@"C:\Things", state.Library);
         ui.Input(InputKind.SpeakFocus);

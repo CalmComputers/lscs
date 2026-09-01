@@ -75,6 +75,7 @@ public static class SettingsProgram
                         "Say a widget's description and whether it has help.",
                         get: s => s.Extras, set: (s, on) => s.Extras = on),
                     TypingEchoChoice(shell),
+                    RestoreChoice(shell),
                     ApiKey(shell),
                     Server(shell),
                 }),
@@ -187,6 +188,32 @@ public static class SettingsProgram
             })
         {
             Keywords = new[] { "speech", "verbosity", "keyboard", "echo", "screen reader" },
+        };
+
+    /// <summary>The restore modes in the order the editor offers them.</summary>
+    private static readonly RestoreAnnouncement[] RestoreModes =
+        { RestoreAnnouncement.Full, RestoreAnnouncement.Changes, RestoreAnnouncement.None };
+
+    /// <summary>What the widget under a closed dialog announces when
+    /// focus returns to it - the experience curve: the full
+    /// announcement re-anchors a newcomer, the delta serves a user who
+    /// trusts silence, nothing serves the expert who knows where they
+    /// are. The same document and live verbosity as the
+    /// switches.</summary>
+    private static SettingDescriptor RestoreChoice(Shell shell) =>
+        new SettingDescriptor.Choice(
+            "Returning from dialogs",
+            "What the widget under a closed dialog says: its full announcement, only what changed, or nothing.",
+            Options: () => new[] { "Full announcement", "Changes only", "Nothing" },
+            Get: () => Math.Max(0, Array.IndexOf(RestoreModes, shell.Speech.Restore)),
+            Set: index =>
+            {
+                shell.Speech.Restore = RestoreModes[index];
+                shell.Speech.Apply(shell.Host.Verbosity);
+                return null;
+            })
+        {
+            Keywords = new[] { "speech", "verbosity", "dialog", "restore", "focus", "screen reader" },
         };
 
     /// <summary>The buffer sizes offered, matching what devices

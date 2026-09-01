@@ -84,9 +84,10 @@ public sealed class BindDialogTests
 
         OpenBind(ui);
         ui.Press("ctrl+g");
-        // The closing restore speaks the palette line the bind just
-        // changed - the line alone, not the list's identity.
-        ui.Expect("Bound Do Thing to control g", "Do Thing, control d, control g no filter");
+        // The closing restore re-announces the palette list, its line
+        // carrying the combo the bind just added.
+        ui.Expect("Bound Do Thing to control g",
+            "All list Do Thing, control d, control g no filter alt a");
         ui.Press("escape"); // leave the palette
 
         // Multibind: the new combo fires and the default still does.
@@ -113,7 +114,7 @@ public sealed class BindDialogTests
 
         OpenBind(ui);
         ui.Press("ctrl+d");
-        ui.Expect("control d unbound from Do Thing", "Do Thing, f6 no filter");
+        ui.Expect("control d unbound from Do Thing", "All list Do Thing, f6 no filter alt a");
         ui.Press("escape");
 
         // The toggled combo is gone; the other survives.
@@ -137,7 +138,8 @@ public sealed class BindDialogTests
 
         // Still in the dialog: another capture works.
         ui.Press("ctrl+g");
-        ui.Expect("Bound Do Thing to control g", "Do Thing, control d, control g no filter");
+        ui.Expect("Bound Do Thing to control g",
+            "All list Do Thing, control d, control g no filter alt a");
     }
 
     [Fact]
@@ -152,7 +154,8 @@ public sealed class BindDialogTests
         ui.Expect("control j is bound to Other Thing. Move it to Do Thing? Yes button alt y");
 
         ui.Press("enter"); // Yes is the primary
-        ui.Expect("Bound Do Thing to control j", "Do Thing, control d, control j no filter");
+        ui.Expect("Bound Do Thing to control j",
+            "All list Do Thing, control d, control j no filter alt a");
         ui.Press("escape");
 
         ui.Press("ctrl+j");
@@ -192,7 +195,7 @@ public sealed class BindDialogTests
         OpenBind(ui);
         ui.Press("tab"); // field -> Unbind All
         ui.Press("enter");
-        ui.Expect("Unbound Do Thing", "Do Thing no filter");
+        ui.Expect("Unbound Do Thing", "All list Do Thing no filter alt a");
         ui.Press("escape");
 
         ui.Press("ctrl+d");
@@ -212,7 +215,7 @@ public sealed class BindDialogTests
         ui.Press("tab"); // field -> Unbind All
         ui.Press("tab"); // Unbind All -> Reset to Default
         ui.Press("enter");
-        ui.Expect("Reset Do Thing to control d", "Do Thing, control d no filter");
+        ui.Expect("Reset Do Thing to control d", "All list Do Thing, control d no filter alt a");
         ui.Press("escape");
 
         ui.Press("ctrl+d");

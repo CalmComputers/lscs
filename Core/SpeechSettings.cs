@@ -26,6 +26,12 @@ public sealed class SpeechSettings
     [JsonConverter(typeof(JsonStringEnumConverter<TypingEcho>))]
     public TypingEcho Echo { get; set; } = TypingEcho.Both;
 
+    /// <summary>What the widget under a closed dialog announces when
+    /// focus returns to it: its full announcement, only what changed,
+    /// or nothing.</summary>
+    [JsonConverter(typeof(JsonStringEnumConverter<RestoreAnnouncement>))]
+    public RestoreAnnouncement Restore { get; set; } = RestoreAnnouncement.Full;
+
     /// <summary>Push the document onto a live verbosity. Null is
     /// tolerated for callers that may not have one.</summary>
     public void Apply(SpeechVerbosity? verbosity)
@@ -36,6 +42,7 @@ public sealed class SpeechSettings
         verbosity.Shortcuts = Shortcuts;
         verbosity.Extras = Extras;
         verbosity.Echo = Echo;
+        verbosity.Restore = Restore;
     }
 }
 
