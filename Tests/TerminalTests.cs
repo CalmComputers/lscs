@@ -202,20 +202,114 @@ public sealed class TerminalTests
     }
 
     [Fact]
-    public void AFullScreenProgramIsAnnouncedAndNotRead()
+    public void AFullScreenProgramLocksAndItsFirstFrameSpeaksTheCursorRow()
     {
         var (ui, launcher) = Start();
         using var _ = ui;
-        // Enter the alternate screen and draw into it.
         launcher.Last.Emit("\x1b[?1049h");
-        launcher.Last.Emit("a whole screen of vim\r\nmore of it\r\n");
         ui.Wait(1);
-        ui.Expect("Full-screen");
-        // Leaving it resumes the normal transcript.
+        ui.Expect("Full-screen, locked; control shift space releases");
+        // The program draws its screen and parks the cursor on line one:
+        // the first frame reads like an opened document.
+        launcher.Last.Emit("alpha line\r\nbeta line\x1b[1;1H");
+        Settle(ui);
+        ui.Expect("alpha line");
+        // Leaving restores the lock and the transcript, and the line
+        // world resumes.
         launcher.Last.Emit("\x1b[?1049l");
+        ui.Wait(1);
+        ui.Expect("Release");
         launcher.Last.Emit("back at the prompt\r\n");
         Settle(ui);
         ui.Expect("back at the prompt");
+    }
+
+    [Fact]
+    public void APagersFirstFrameReadsTheWholePage()
+    {
+        var (ui, launcher) = Start();
+        using var _ = ui;
+        // A pager parks its cursor on the bottom row's prompt.
+        launcher.Last.Emit("\x1b[?1049h\x1b[1;1Hpage one line\x1b[50;1H:");
+        Settle(ui);
+        ui.Expect("page one line", ":");
+    }
+
+    [Fact]
+    public void ArrowsOnTheAltScreenSpeakWhereTheCursorLandsAndSuppressTheRuler()
+    {
+        var (ui, launcher) = Start();
+        using var _ = ui;
+        var session = launcher.Last;
+        session.Emit("\x1b[?1049halpha line\r\nbeta line\x1b[1;1H");
+        Settle(ui);
+        ui.Expect("alpha line");
+        // The program answers a Down with a cursor move plus a ruler
+        // repaint on the bottom row; the landing row alone is spoken.
+        ui.Press("down");
+        Assert.Equal("\x1b[B", session.Writes[^1]);
+        session.Emit("\x1b[50;1H2,1 All\x1b[2;1H");
+        Settle(ui);
+        ui.Expect("beta line");
+    }
+
+    [Fact]
+    public void TypingOnTheAltScreenEchoesWhatActuallyAppeared()
+    {
+        var (ui, launcher) = Start();
+        using var _ = ui;
+        var session = launcher.Last;
+        session.Emit("\x1b[?1049halpha line\x1b[1;1H");
+        Settle(ui);
+        ui.Expect("alpha line");
+        ui.Type("x");
+        Assert.Equal("x", session.Writes[^1]);
+        // The program redraws the row with the insertion; the insertion
+        // is the echo.
+        session.Emit("\x1b[1;1Hxalpha line\x1b[1;2H");
+        Settle(ui);
+        ui.Expect("x");
+    }
+
+    [Fact]
+    public void ReleasingOverTheAltScreenLeavesTheMirrorForReview()
+    {
+        var (ui, launcher) = Start();
+        using var _ = ui;
+        launcher.Last.Emit("\x1b[?1049halpha line\r\nbeta line\x1b[1;1H");
+        Settle(ui);
+        ui.Expect("alpha line");
+        ui.Press("ctrl+shift+space");
+        ui.Expect("Release");
+        // Released, Tab is SRUI's again and the output box holds the
+        // screen, one row per line, readable in place.
+        ui.Press("tab");
+        ui.Expect("output alpha line");
+        ui.Press("down");
+        ui.Expect("beta line");
+        // Locking again pins the input and interaction resumes; the
+        // outcome first, the landing after.
+        ui.Press("ctrl+shift+space");
+        ui.Expect("Lock", "input blank");
+    }
+
+    [Fact]
+    public void ASessionDyingOnTheAltScreenRestoresTheTranscript()
+    {
+        var (ui, launcher) = Start();
+        using var _ = ui;
+        launcher.Last.Emit("hello\r\n");
+        Settle(ui);
+        ui.Expect("hello");
+        launcher.Last.Emit("\x1b[?1049hvim screen\x1b[1;1H");
+        Settle(ui);
+        ui.Expect("vim screen");
+        launcher.Last.Exit(1);
+        ui.Wait(1);
+        ui.Expect("cmd.exe exited with code 1", "Release");
+        // The transcript is back, with the exit appended to it.
+        ui.Press("tab");
+        ui.Expect("output cmd.exe exited with code 1");
     }
 
     [Fact]

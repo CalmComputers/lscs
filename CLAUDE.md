@@ -31,7 +31,10 @@ almost entirely product code; the platform layer lives there.
   through `PseudoConsole.cs`, the kernel32 calls vendored from
   Microsoft's Pty.Net), its screen kept by an XTerm.NET buffer and read out
   as lines under a `ConsolePane`. Python, git, and ssh see a real
-  console; full-screen programs (vim) are announced, not read.
+  console. A keyboard lock (Ctrl+Shift+Space) sends every key to the
+  console until the same combo releases; full-screen programs (vim,
+  nano) lock by themselves and are read by frame diffing, with the
+  screen mirrored into the output box for review while released.
 - `c:\lscs\Settings` - indexed folders, the indexing log, audio.
 - `c:\lscs\Testing` - the test harness as a library, on SRUI's
   `Srui.Testing`: `ShellTestUi` (a `TestHost` over a headless shell),

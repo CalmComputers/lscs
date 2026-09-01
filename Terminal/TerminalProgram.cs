@@ -21,9 +21,13 @@ public sealed class TerminalEntry : IProgramEntry
 /// kept by an XTerm.NET buffer and read out as lines. The buffer does
 /// what a pipe could not - Python and git and ssh see a real console, a
 /// progress bar that rewrites its line is heard once at its final value,
-/// and Ctrl+C interrupts the running command. Full-screen programs
-/// (vim, htop) switch to the alternate screen, which is announced and
-/// not read; everything line-oriented is.</summary>
+/// and Ctrl+C interrupts the running command. A keyboard lock
+/// (Ctrl+Shift+Space) sends every key to the console - Tab, Ctrl+W,
+/// all of it - until the same combo releases. Full-screen programs
+/// (vim, nano) take the alternate screen, which locks by itself and is
+/// read by comparing settled frames: navigation speaks where the
+/// cursor lands, typing echoes what appeared, redraws speak their new
+/// lines, and released, the output box holds the screen for review.</summary>
 public static class TerminalProgram
 {
     public const string ProgramName = "Terminal";
@@ -97,8 +101,16 @@ public static class TerminalProgram
         private ulong _lastOutputAt;
         private string? _tailSpoken;    // the cursor row's text last spoken as a tail
         private string? _pendingEcho;   // a submitted command, silenced when the shell echoes it
-        private bool _altAnnounced;
         private bool _harvested;        // the quiet screen has been read; nothing new since
+
+        // ── Alternate-screen state ──
+        private string[]? _mirror;      // the alt screen as last settled, one right-trimmed string per row; null in line mode
+        private int _mirrorX, _mirrorY; // the console cursor at the last settle
+        private bool _mirrorFresh;      // no settle yet since the alt screen opened
+        private string _transcript = ""; // the line transcript set aside while the output box mirrors the screen
+        private int _transcriptCursor;
+        private bool _autoLocked;       // the alt screen took the lock, so leaving it releases
+        private readonly List<(SentKey Kind, ulong At)> _sent = new(); // keys forwarded since the last settle
         private string _title = "";     // the console title as last pushed into the task name
 
         private SruiApp App => _context.App;
@@ -218,6 +230,7 @@ public static class TerminalProgram
                 return;
             if (input.Kind == InputKind.TypeChar)
             {
+                RecordSent(SentKey.Typed);
                 _session.Write(input.Ch > 0xFFFF
                     ? char.ConvertFromUtf32((int)input.Ch)
                     : _screen.GenerateCharInput((char)input.Ch, XMods.None));
@@ -225,6 +238,7 @@ public static class TerminalProgram
             }
             if (KeyCombo.FromInput(input) is not { } combo || combo.Win)
                 return;
+            RecordSent(Classify(combo));
             var mods = (combo.Ctrl ? XMods.Control : XMods.None)
                 | (combo.Alt ? XMods.Alt : XMods.None)
                 | (combo.Shift ? XMods.Shift : XMods.None);
@@ -248,6 +262,45 @@ public static class TerminalProgram
             }
             if (encoded.Length != 0)
                 _session.Write(encoded);
+        }
+
+        /// <summary>What a forwarded key was, as far as the speech
+        /// policy cares: the arrow cluster's unit of speech is known
+        /// from the key itself; everything else defers to what the
+        /// cursor actually did.</summary>
+        private enum SentKey
+        {
+            Vertical,       // up, down, page up, page down
+            Horizontal,     // left, right, home, end
+            WordHorizontal, // ctrl+left, ctrl+right
+            Typed,          // a character, backspace, delete
+            Other,
+        }
+
+        private void RecordSent(SentKey kind)
+        {
+            if (_mirror is null)
+                return;
+            if (_sent.Count >= 128)
+                _sent.RemoveAt(0);
+            _sent.Add((kind, App.Now));
+        }
+
+        private static SentKey Classify(KeyCombo combo)
+        {
+            var key = combo.Key;
+            if (key == Key.Up || key == Key.Down || key == Key.PageUp || key == Key.PageDown)
+                return combo.Ctrl || combo.Alt ? SentKey.Other : SentKey.Vertical;
+            if (key == Key.Left || key == Key.Right)
+                return combo.Alt ? SentKey.Other
+                    : combo.Ctrl ? SentKey.WordHorizontal : SentKey.Horizontal;
+            if (key == Key.Home || key == Key.End)
+                return combo.Ctrl || combo.Alt ? SentKey.Other : SentKey.Horizontal;
+            if (key == Key.Backspace || key == Key.Delete || key == Key.Space)
+                return combo.Ctrl || combo.Alt ? SentKey.Other : SentKey.Typed;
+            if (key.IsChar(out _))
+                return combo.Ctrl || combo.Alt ? SentKey.Other : SentKey.Typed;
+            return SentKey.Other;
         }
 
         private static XKey? SpecialKey(Key key)
@@ -286,15 +339,17 @@ public static class TerminalProgram
                 Lock();
         }
 
-        private void Lock()
+        private void Lock(bool announce = true)
         {
             if (_locked || _session is null)
                 return;
             _locked = true;
+            _autoLocked = false;
             _pane.Input.Focus();
             _pane.RawMode = true;
             _pane.HostClaims = combo => _lockCommand.Bindings.Contains(combo);
-            App.Announce("Lock");
+            if (announce)
+                App.Announce("Lock");
         }
 
         private void Release()
@@ -326,15 +381,18 @@ public static class TerminalProgram
 
             if (_screen.IsAlternateBufferActive)
             {
-                if (!_altAnnounced)
+                if (_mirror is null)
+                    EnterAltScreen();
+                if (!_harvested && App.Now - _lastOutputAt >= IdleFlushMs)
                 {
-                    _altAnnounced = true;
-                    _pane.Append("Full-screen");
+                    _harvested = true;
+                    SettleAlt();
                 }
                 CheckExit();
                 return;
             }
-            _altAnnounced = false;
+            if (_mirror is not null)
+                LeaveAltScreen(releaseAuto: true);
 
             if (!_harvested && App.Now - _lastOutputAt >= IdleFlushMs)
             {
@@ -372,6 +430,289 @@ public static class TerminalProgram
         private string LineAt(int index) =>
             _screen.Buffer.GetLine(index)?.TranslateToString(true, 0, -1) ?? "";
 
+        // ── The alternate screen ──
+        // A full-screen program draws on a grid rather than appending
+        // lines, so the transcript model stops here: the output box
+        // becomes a mirror of the screen, maintained by in-place row
+        // edits so a reviewing cursor keeps its row, and speech comes
+        // from comparing each settled frame with the last. The console's
+        // cursor is the program's own - every frame parks it with CUP -
+        // so Buffer.X/Y is exact, never inferred.
+
+        private void EnterAltScreen()
+        {
+            _transcript = _pane.Output.Text;
+            _transcriptCursor = _pane.Output.CursorPosition;
+            _pane.Output.ReplaceRange(0, _pane.Output.Length, new string('\n', Rows - 1));
+            _pane.Output.SetSelectionSilently(0, 0);
+            _mirror = new string[Rows];
+            Array.Fill(_mirror, "");
+            _mirrorX = 0;
+            _mirrorY = 0;
+            _mirrorFresh = true;
+            _sent.Clear();
+            if (_locked)
+            {
+                App.Announce("Full-screen");
+            }
+            else if (_session is not null)
+            {
+                var release = _lockCommand.Bindings.Count > 0
+                    ? _lockCommand.Bindings[0].DisplayName() : null;
+                App.Announce(release is null
+                    ? "Full-screen, locked"
+                    : $"Full-screen, locked; {release} releases");
+                Lock(announce: false);
+                _autoLocked = true;
+            }
+        }
+
+        /// <summary>Back to the line world: the transcript returns to
+        /// the box, and a lock the alt screen took goes with it - a lock
+        /// the user chose stays theirs.</summary>
+        private void LeaveAltScreen(bool releaseAuto)
+        {
+            _mirror = null;
+            _pane.Output.ReplaceRange(0, _pane.Output.Length, _transcript);
+            _pane.Output.SetSelectionSilently(_transcriptCursor, _transcriptCursor);
+            _transcript = "";
+            var wasAuto = _autoLocked;
+            _autoLocked = false;
+            if (releaseAuto && wasAuto)
+                Release();
+        }
+
+        /// <summary>One settled frame of the alternate screen: read the
+        /// grid and cursor, speak what the change means (locked, with a
+        /// visible cursor - a hidden cursor is a program painting a
+        /// dashboard, spoken never and reviewed instead), and fold the
+        /// changed rows into the mirror bottom-up so earlier offsets
+        /// hold. Row edits are in place and the grid never gains or
+        /// loses a line, so a reviewing cursor's row index is stable.</summary>
+        private void SettleAlt()
+        {
+            var buffer = _screen.Buffer;
+            var prev = _mirror!;
+            var rows = new string[Rows];
+            for (var i = 0; i < Rows; i++)
+                rows[i] = LineAt(buffer.BaseY + i);
+            var x = buffer.X;
+            var y = Math.Clamp(buffer.Y, 0, Rows - 1); // the alt buffer has no scrollback: BaseY is 0
+
+            if (_locked && _screen.CursorVisible)
+                SpeakAltDelta(prev, rows, y, x);
+            _sent.Clear();
+            _mirrorFresh = false;
+
+            var offset = new int[Rows];
+            var at = 0;
+            for (var i = 0; i < Rows; i++)
+            {
+                offset[i] = at;
+                at += prev[i].Length + 1;
+            }
+            for (var i = Rows - 1; i >= 0; i--)
+                if (rows[i] != prev[i])
+                    _pane.Output.ReplaceRange(offset[i], offset[i] + prev[i].Length, rows[i]);
+            _mirror = rows;
+            _mirrorX = x;
+            _mirrorY = y;
+        }
+
+        /// <summary>Keys this old are not what the current output is
+        /// answering; a frame arriving later is the program's own.</summary>
+        private const int NavAttributionMs = 2000;
+
+        /// <summary>The speech policy of devlog 36 section 5, one frame
+        /// at a time. The caret suppresses the diff, as NVDA's does: a
+        /// frame that answers navigation reads from where the cursor
+        /// landed, and the rows that changed alongside it - vim's ruler
+        /// on every motion - stay quiet. Keys we forwarded ourselves
+        /// decide granularity outright; motions a program defines (vim's
+        /// w is a plain letter) fall back to what the cursor actually
+        /// did.</summary>
+        private void SpeakAltDelta(string[] prev, string[] now, int y, int x)
+        {
+            var changed = new List<int>();
+            for (var i = 0; i < Rows; i++)
+                if (now[i] != prev[i])
+                    changed.Add(i);
+
+            // The first frame reads like an opened document: the row the
+            // cursor sits on. A cursor parked on the bottom row is a
+            // pager's, and its first frame is the page.
+            if (_mirrorFresh)
+            {
+                if (y == Rows - 1)
+                    SpeakRows(now, Enumerable.Range(0, Rows));
+                else
+                    App.Announce(RowText(now, y));
+                return;
+            }
+
+            var cutoff = App.Now >= (ulong)NavAttributionMs ? App.Now - (ulong)NavAttributionMs : 0;
+            bool any = false, vertical = false, word = false, typedOrOther = false;
+            foreach (var (kind, sentAt) in _sent)
+            {
+                if (sentAt < cutoff)
+                    continue;
+                any = true;
+                switch (kind)
+                {
+                    case SentKey.Vertical: vertical = true; break;
+                    case SentKey.WordHorizontal: word = true; break;
+                    case SentKey.Horizontal: break;
+                    default: typedOrOther = true; break;
+                }
+            }
+
+            // The arrow cluster is deterministic: we sent it, so the
+            // unit of speech is known, and the frame is its answer.
+            if (any && !typedOrOther)
+            {
+                if (vertical)
+                    App.Announce(RowText(now, y));
+                else if (word)
+                    App.Announce(WordAt(now, y, x));
+                else
+                    App.Announce(CharAt(now, y, x));
+                return;
+            }
+
+            if (changed.Count == 0)
+            {
+                if (y != _mirrorY)
+                    App.Announce(RowText(now, y));
+                else if (x != _mirrorX)
+                    App.Announce(CharAt(now, y, x));
+                return;
+            }
+
+            // The cursor changed rows: it landed somewhere, and that row
+            // is the answer whatever else repainted.
+            if (y != _mirrorY)
+            {
+                App.Announce(RowText(now, y));
+                return;
+            }
+
+            // An in-place edit of the cursor row: a clean insertion is
+            // the echo of what was typed, a clean removal is what a
+            // delete took. A wholesale rewrite falls through.
+            if (changed.Contains(y))
+            {
+                var (inserted, removed) = RowDelta(prev[y], now[y]);
+                if (inserted.Length != 0 && removed.Length == 0)
+                {
+                    App.Announce(inserted);
+                    return;
+                }
+                if (removed.Length != 0 && inserted.Length == 0)
+                {
+                    App.Announce(removed);
+                    return;
+                }
+            }
+            else if (x != _mirrorX)
+            {
+                App.Announce(CharAt(now, y, x));
+                return;
+            }
+
+            // A redraw: the genuinely new lines - an LCS against the
+            // previous frame, so a scroll's surviving lines stay quiet -
+            // then the cursor's row when it changed and was not just
+            // spoken (a deleted line speaks its successor).
+            var last = -1;
+            foreach (var i in InsertedRows(prev, now))
+            {
+                if (now[i].Length == 0)
+                    continue;
+                App.Announce(now[i]);
+                last = i;
+            }
+            if (changed.Contains(y) && last != y)
+                App.Announce(RowText(now, y));
+        }
+
+        private void SpeakRows(string[] rows, IEnumerable<int> indices)
+        {
+            foreach (var i in indices)
+                if (rows[i].Length != 0)
+                    App.Announce(rows[i]);
+        }
+
+        private static string RowText(string[] rows, int y) =>
+            rows[y].Length == 0 ? "blank" : rows[y];
+
+        private static string CharAt(string[] rows, int y, int x)
+        {
+            var row = rows[y];
+            if (x >= row.Length)
+                return "blank";
+            return row[x] == ' ' ? "space" : row[x].ToString();
+        }
+
+        private static string WordAt(string[] rows, int y, int x)
+        {
+            var row = rows[y];
+            if (x >= row.Length)
+                return "blank";
+            var end = row.IndexOf(' ', x);
+            var wordText = end < 0 ? row[x..] : row[x..end];
+            return wordText.Length == 0 ? "space" : wordText;
+        }
+
+        /// <summary>Common-prefix, common-suffix split of one row's
+        /// change: what the new text gained and what the old lost.</summary>
+        private static (string Inserted, string Removed) RowDelta(string prev, string now)
+        {
+            var limit = Math.Min(prev.Length, now.Length);
+            var p = 0;
+            while (p < limit && prev[p] == now[p])
+                p++;
+            var s = 0;
+            while (s < limit - p && prev[prev.Length - 1 - s] == now[now.Length - 1 - s])
+                s++;
+            return (now[p..(now.Length - s)], prev[p..(prev.Length - s)]);
+        }
+
+        /// <summary>The rows of the new frame with no match in the old,
+        /// by longest common subsequence - so a one-line scroll inserts
+        /// one line, not fifty shifted ones.</summary>
+        private static IEnumerable<int> InsertedRows(string[] prev, string[] now)
+        {
+            var m = prev.Length;
+            var n = now.Length;
+            var dp = new int[m + 1, n + 1];
+            for (var i = m - 1; i >= 0; i--)
+                for (var j = n - 1; j >= 0; j--)
+                    dp[i, j] = prev[i] == now[j]
+                        ? dp[i + 1, j + 1] + 1
+                        : Math.Max(dp[i + 1, j], dp[i, j + 1]);
+            var inserted = new List<int>();
+            int a = 0, b = 0;
+            while (a < m && b < n)
+            {
+                if (prev[a] == now[b])
+                {
+                    a++;
+                    b++;
+                }
+                else if (dp[a + 1, b] >= dp[a, b + 1])
+                {
+                    a++;
+                }
+                else
+                {
+                    inserted.Add(b++);
+                }
+            }
+            while (b < n)
+                inserted.Add(b++);
+            return inserted;
+        }
+
         private void Emit(string line, bool committed)
         {
             // A committed line the idle pass already spoke as a tail is
@@ -408,6 +749,11 @@ public static class TerminalProgram
                 return;
             while (_session.TryRead(out var chunk))
                 _screen.Write(chunk);
+            // A program that died on the alternate screen never sent the
+            // switch back; the transcript returns before the exit lands
+            // in it. The trailing Release below covers the lock.
+            if (_mirror is not null)
+                LeaveAltScreen(releaseAuto: false);
             if (!_screen.IsAlternateBufferActive)
                 Harvest();
             var code = _session.ExitCode;
