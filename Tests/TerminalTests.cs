@@ -258,6 +258,62 @@ public sealed class TerminalTests
     }
 
     [Fact]
+    public void LockingForwardsEveryKeyAndReleasingRestoresTheLine()
+    {
+        var (ui, launcher) = Start();
+        using var _ = ui;
+        var session = launcher.Last;
+        ui.Press("ctrl+shift+space");
+        ui.Expect("Lock");
+
+        ui.Type("a");
+        ui.Press("tab");
+        ui.Press("up");
+        ui.Press("escape");
+        ui.Press("ctrl+w");
+        Assert.Equal(new[] { "a", "\t", "\x1b[A", "\x1b", "\x17" }, session.Writes);
+        // Ctrl+W went to the console, not the shell: nothing closed.
+        Assert.False(ui.Shell.Active!.IsClosed);
+
+        ui.Press("ctrl+shift+space");
+        ui.Expect("Release");
+        ui.Type("d");
+        ui.Press("enter");
+        Assert.Equal("d\r", session.Writes[^1]);
+    }
+
+    [Fact]
+    public void TheLockHonoursApplicationCursorKeys()
+    {
+        var (ui, launcher) = Start();
+        using var _ = ui;
+        var session = launcher.Last;
+        session.Emit("\x1b[?1h");
+        ui.Wait(1);
+        ui.Press("ctrl+shift+space");
+        ui.Expect("Lock");
+        ui.Press("up");
+        Assert.Equal("\x1bOA", session.Writes[^1]);
+    }
+
+    [Fact]
+    public void TheLockReleasesWhenTheSessionExits()
+    {
+        var (ui, launcher) = Start();
+        using var _ = ui;
+        ui.Press("ctrl+shift+space");
+        ui.Expect("Lock");
+        launcher.Last.Exit(0);
+        ui.Wait(1);
+        ui.Expect("cmd.exe exited", "Release");
+        // The line editor is back: a submitted line is refused in words,
+        // not swallowed by a dead console's lock.
+        ui.Type("x");
+        ui.Press("enter");
+        ui.Expect("cmd.exe is not running");
+    }
+
+    [Fact]
     public void ARealShellAnswers()
     {
         using var ui = new ShellTestUi(TerminalProgram.Create());

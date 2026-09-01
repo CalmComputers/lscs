@@ -4,6 +4,8 @@ using Lightspeed.Core;
 using Srui;
 using XtermTerminal = XTerm.Terminal;
 using XTerm.Options;
+using XKey = XTerm.Input.Key;
+using XMods = XTerm.Input.KeyModifiers;
 
 [assembly: ProgramAssembly(typeof(Lightspeed.Terminal.TerminalEntry))]
 
@@ -88,6 +90,8 @@ public static class TerminalProgram
         private readonly ConsolePane _pane;
         private readonly XtermTerminal _screen;
         private IProcessSession? _session;
+        private Command _lockCommand = null!;
+        private bool _locked;
         private string _program = "";   // the command line the console runs: the shell, or an executable argument
         private int _emitted;          // lines already emitted, in current buffer coordinates
         private ulong _lastOutputAt;
@@ -116,6 +120,16 @@ public static class TerminalProgram
             };
             _pane.Submitted += OnSubmitted;
             _pane.RawInput += OnRawInput;
+
+            _lockCommand = context.AppCommands.Add(new Command
+            {
+                Name = "Lock Keys",
+                Category = "Terminal",
+                Description = "Every key goes to the console, Tab and shortcuts included, until the combo releases it",
+                Binding = KeyCombo.CtrlShift(Key.Space),
+                Execute = ToggleLock,
+                Enabled = () => _locked || _session is not null,
+            });
 
             _screen = new XtermTerminal(new TerminalOptions
             {
@@ -191,13 +205,106 @@ public static class TerminalProgram
             _session.Write(line + "\r");
         }
 
-        /// <summary>Ctrl+C is a real interrupt now: the byte goes to the
-        /// console, which raises it in the running command. Nothing is
-        /// killed; at an idle prompt the shell just takes a new line.</summary>
+        /// <summary>A key the pane hands over - every key while locked,
+        /// the control letters otherwise - encoded by the emulator's own
+        /// keyboard layer, which owns the terminal's input modes
+        /// (application cursor keys and their kin), and written to the
+        /// console. Ctrl+C is a real interrupt this way: the 0x03 byte
+        /// raises it in the running command, and at an idle prompt the
+        /// shell just takes a new line.</summary>
         private void OnRawInput(InputEvent input)
         {
-            if (input.Kind == InputKind.Copy)
-                _session?.Write("\x03");
+            if (_session is null)
+                return;
+            if (input.Kind == InputKind.TypeChar)
+            {
+                _session.Write(input.Ch > 0xFFFF
+                    ? char.ConvertFromUtf32((int)input.Ch)
+                    : _screen.GenerateCharInput((char)input.Ch, XMods.None));
+                return;
+            }
+            if (KeyCombo.FromInput(input) is not { } combo || combo.Win)
+                return;
+            var mods = (combo.Ctrl ? XMods.Control : XMods.None)
+                | (combo.Alt ? XMods.Alt : XMods.None)
+                | (combo.Shift ? XMods.Shift : XMods.None);
+            string encoded;
+            if (SpecialKey(combo.Key) is { } special)
+                encoded = _screen.GenerateKeyInput(special, mods);
+            else if (combo.Key == Key.Space)
+                encoded = _screen.GenerateCharInput(' ', mods);
+            else if (combo.Key.IsChar(out var ch))
+            {
+                if (combo.Shift)
+                {
+                    ch = char.ToUpperInvariant(ch);
+                    mods &= ~XMods.Shift;
+                }
+                encoded = _screen.GenerateCharInput(ch, mods);
+            }
+            else
+            {
+                return; // media keys and bare modifiers have no console form
+            }
+            if (encoded.Length != 0)
+                _session.Write(encoded);
+        }
+
+        private static XKey? SpecialKey(Key key)
+        {
+            if (key.IsF(out var n) && n is >= 1 and <= 12)
+                return (XKey)((int)XKey.F1 + n - 1);
+            if (key == Key.Enter) return XKey.Enter;
+            if (key == Key.Tab) return XKey.Tab;
+            if (key == Key.Escape) return XKey.Escape;
+            if (key == Key.Backspace) return XKey.Backspace;
+            if (key == Key.Delete) return XKey.Delete;
+            if (key == Key.Up) return XKey.UpArrow;
+            if (key == Key.Down) return XKey.DownArrow;
+            if (key == Key.Left) return XKey.LeftArrow;
+            if (key == Key.Right) return XKey.RightArrow;
+            if (key == Key.Home) return XKey.Home;
+            if (key == Key.End) return XKey.End;
+            if (key == Key.PageUp) return XKey.PageUp;
+            if (key == Key.PageDown) return XKey.PageDown;
+            return null;
+        }
+
+        // ── The lock ──
+        // Locked, the console gets the real program whole: every key the
+        // input receives - Tab, Ctrl+W, the palette combo - is forwarded,
+        // and only the lock command's own combo is left for the shell,
+        // so pressing it again is the release. The focus keys are
+        // captured too, so the user cannot wander off the input while
+        // locked; review lives in released mode.
+
+        private void ToggleLock()
+        {
+            if (_locked)
+                Release();
+            else
+                Lock();
+        }
+
+        private void Lock()
+        {
+            if (_locked || _session is null)
+                return;
+            _locked = true;
+            _pane.Input.Focus();
+            _pane.RawMode = true;
+            _pane.HostClaims = combo => _lockCommand.Bindings.Contains(combo);
+            App.Announce("Lock");
+        }
+
+        private void Release()
+        {
+            if (!_locked)
+                return;
+            _locked = false;
+            _pane.RawMode = false;
+            _pane.HostClaims = _context.Shell.HostClaims;
+            App.Announce("Release");
         }
 
         private void OnTick()
@@ -309,6 +416,8 @@ public static class TerminalProgram
             _title = "";
             UpdateTaskName();
             _pane.Append(code == 0 ? $"{ProgramLabel} exited" : $"{ProgramLabel} exited with code {code}");
+            // A dead console must not keep eating the keyboard.
+            Release();
         }
     }
 }
