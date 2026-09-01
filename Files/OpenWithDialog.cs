@@ -63,11 +63,11 @@ public static class OpenWithDialog
                 if (remember is { Checked: true })
                     shell.Router.SetOverride(extension, saved);
             }
-            dialog.Close();
             // A pick here is an open like any other; Shell.OpenPath is
             // bypassed, so record the recency it would have.
             shell.Recency.Touch(path, isDirectory);
             Dispatch(shell, item.Route, path);
+            dialog.Close();
         };
         dialog.AnnounceOpened();
     }

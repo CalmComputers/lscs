@@ -399,13 +399,16 @@ public static class EditorProgram
             var cancel = new Button(dialog, "Cancel");
             save.Activated += () =>
             {
-                dialog.Close();
+                // A Save As this opens defers the close (the cascade);
+                // once the app itself closes, the trailing Close is
+                // moot - the dialogs died with the instance.
                 Save(afterSave: () => _context.Hosted.Close());
+                dialog.Close();
             };
             discard.Activated += () =>
             {
-                dialog.Close();
                 _context.Hosted.Close();
+                dialog.Close();
             };
             cancel.Activated += dialog.Close;
             App.SetPrimary(save);

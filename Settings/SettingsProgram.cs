@@ -455,10 +455,9 @@ public static class SettingsProgram
         var save = new Button(dialog, "Save");
         save.Activated += () =>
         {
-            var outcome = text.Set(box.Text);
-            dialog.Close();
-            if (outcome is not null)
+            if (text.Set(box.Text) is { } outcome)
                 app.Announce(outcome);
+            dialog.Close();
         };
         app.SetPrimary(save);
         box.Focus();
@@ -484,10 +483,9 @@ public static class SettingsProgram
             });
         save.Activated += () =>
         {
-            var outcome = path.Set(box.Text.Trim());
-            dialog.Close();
-            if (outcome is not null)
+            if (path.Set(box.Text.Trim()) is { } outcome)
                 app.Announce(outcome);
+            dialog.Close();
         };
 
         app.SetPrimary(save);
@@ -559,11 +557,10 @@ public static class SettingsProgram
         {
             var (accepted, message) = paths.Add(path.Text);
             if (accepted)
-            {
-                dialog.Close();
                 refresh();
-            }
             app.Announce(message);
+            if (accepted)
+                dialog.Close();
         };
 
         app.SetPrimary(ok);

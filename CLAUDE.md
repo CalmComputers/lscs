@@ -734,6 +734,11 @@ can be added to any one program at any time.
   folder's pane. A dialog that arrives as a consequence - a delete
   confirmation, unsaved changes, a bind dialog's current binding -
   keeps its line, because that line is the content, not a heading.
+- A dialog delivers its result before it closes: mutate, announce,
+  then `Close`. The closing restore speaks only what changed under
+  the dialog - never the name and role of a widget the user never
+  left - and a dialog the delivery opens defers the close until it
+  dies (SRUI's cascade), so follow-up UI needs no ceremony.
 - Tests assert what a reader hears, through SRUI's harness
   (`Srui.Testing`; SRUI's `docs/architecture.md`, section 12).
   `ShellTestUi` (`Testing/ShellTestUi.cs`) is a headless shell;

@@ -133,15 +133,16 @@ public static class CommandPalette
                 app.Announce($"{item.Command.Name} is unavailable");
                 return;
             }
-            // Close first: the command may push its own dialog or
-            // switch apps, and the palette must not be under it.
-            dialog.Close();
+            // Execute first, close second: the restore then reads what
+            // the command changed, and a dialog the command pushes
+            // defers the palette's close until it dies (the cascade).
             if (item.OtherApp is not { } other)
                 item.Command.Execute();
             else if (item.Command.Name == Shell.GoHereName)
                 shell.Activate(other);
             else
                 Shell.RunInBackground(other, item.Command.Execute);
+            dialog.Close();
         }
 
         void RequestBind(CommandItem item) =>

@@ -257,9 +257,11 @@ public sealed class FileDialogs
         choose.Activated += () =>
         {
             done = true;
-            var chosen = pane.CurrentDirectory;
+            // Deliver, then close: the restore reads what the pick
+            // changed, and a dialog the delivery opens defers the
+            // close (the cascade).
+            onResult(pane.CurrentDirectory);
             dialog.Close();
-            onResult(chosen);
         };
         app.SetPrimary(choose);
         pane.Focus();
@@ -282,8 +284,8 @@ public sealed class FileDialogs
         pane.FileActivated += path =>
         {
             done = true;
-            dialog.Close();
             onResult(path);
+            dialog.Close();
         };
         dialog.Dismissed += () =>
         {
@@ -321,8 +323,8 @@ public sealed class FileDialogs
             void Deliver()
             {
                 done = true;
-                dialog.Close();
                 onResult(path);
+                dialog.Close();
             }
             if (File.Exists(path))
                 app.Confirm($"{trimmed} already exists. Overwrite?", Deliver);

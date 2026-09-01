@@ -78,8 +78,8 @@ internal sealed partial class PlayerInstance
                 app.Announce("No name entered");
                 return;
             }
-            dialog.Close();
             onName(trimmed);
+            dialog.Close();
         };
         app.SetPrimary(save);
         name.Focus();

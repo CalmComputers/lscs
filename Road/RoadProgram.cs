@@ -310,9 +310,8 @@ public static class RoadProgram
                 App.Announce("That one is built in.");
                 return;
             }
-            // Hand-rolled rather than App.Confirm so the shelf
-            // refreshes before the dialog closes: the focus lands back
-            // on a list that is already telling the truth.
+            // Hand-rolled rather than App.Confirm for the named
+            // buttons: a destructive confirm says "Delete", not "Yes".
             var dialog = App.OpenDialog();
             _ = new Label(dialog, $"Delete {item.Name}?");
             var delete = new Button(dialog, "Delete");
@@ -325,13 +324,13 @@ public static class RoadProgram
                 }
                 catch (Exception e) when (e is IOException or UnauthorizedAccessException)
                 {
-                    dialog.Close();
                     App.Announce($"Couldn't delete {item.Name}: {e.Message}");
+                    dialog.Close();
                     return;
                 }
                 RefreshPresets();
-                dialog.Close();
                 App.Announce("Deleted.");
+                dialog.Close();
             };
             cancel.Activated += dialog.Close;
             App.SetPrimary(delete);
@@ -488,13 +487,16 @@ public static class RoadProgram
             var cancel = new Button(dialog, "Cancel");
             save.Activated += () =>
             {
-                dialog.Close();
+                // A Save As this opens defers the close (the cascade);
+                // once the app itself closes, the trailing Close is
+                // moot - the dialogs died with the instance.
                 Save(afterSave: () => _context.Hosted.Close());
+                dialog.Close();
             };
             discard.Activated += () =>
             {
-                dialog.Close();
                 _context.Hosted.Close();
+                dialog.Close();
             };
             cancel.Activated += dialog.Close;
             App.SetPrimary(save);

@@ -50,22 +50,20 @@ public sealed class EditorProgramTests : IDisposable
     }
 
     [Fact]
-    public void OpeningAFileThroughTheDialogSpeaksNoDocumentText()
+    public void OpeningAFileThroughTheDialogSpeaksTheFirstLineAlone()
     {
-        // Regression: Load ended with a plain CursorPosition set, whose
-        // setter speaks like a user cursor move - so the focused editor
-        // read a piece of the file as though the user had typed it.
+        // The load lands before the dialog closes, so the closing
+        // restore reads the document's first line - one line, never a
+        // chunk of the file as though the user had typed it.
         using var ui = Ui();
         ui.Shell.Settings.Replace("editor",
             new EditorSettings { LastFolder = _sandbox.Root }, EditorJsonContext.Default.EditorSettings);
         SpawnWith(ui);
 
         Assert.True(ui.Press("ctrl+o"));
-        // notes.txt is the sandbox's only entry; Enter picks it. The
-        // pick is silent: the load lands after the dialog closes, and
-        // reading begins when the user moves.
+        // notes.txt is the sandbox's only entry; Enter picks it.
         ui.Press("enter");
-        ui.ExpectNoSpeech();
+        ui.Expect("alpha line");
 
         ui.Input(InputKind.SpeakFocus);
         ui.Expect("edit multi line alpha line");

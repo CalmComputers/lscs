@@ -40,8 +40,8 @@ public static class ProgramInstallDialog
         var cancel = new Button(dialog, "Cancel");
         install.Activated += () =>
         {
-            dialog.Close();
             app.Announce(Install(packagePath, manifest, programsRoot, trust, programs));
+            dialog.Close();
         };
         cancel.Activated += dialog.Close;
         app.SetPrimary(install);
