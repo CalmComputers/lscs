@@ -47,6 +47,17 @@ public sealed class Command
     /// and what Reset restores.</summary>
     public KeyCombo? Binding { get; init; }
 
+    /// <summary>Further code-default bindings alongside <see
+    /// cref="Binding"/> - a command that ships with two real shortcuts
+    /// (an old key kept for muscle memory, a new one taking over) lists
+    /// the rest here. Unlike <see cref="ExtraBindings"/> these are
+    /// ordinary members of <see cref="Bindings"/>: shown in the
+    /// palette, and replaced together with the rest of the set by a
+    /// user rebind (<see cref="CommandBindings"/> already rebinds a
+    /// command to any number of combos at once - this is the missing
+    /// way to ship more than one as the default).</summary>
+    public IReadOnlyList<KeyCombo> DefaultBindings { get; init; } = Array.Empty<KeyCombo>();
+
     /// <summary>The code-default system-wide binding: a combo the shell
     /// registers with the OS so the command fires wherever keyboard
     /// focus is (SRUI's <see cref="ISystemHotkeys"/>). Exclusive across
@@ -69,7 +80,8 @@ public sealed class Command
 
     /// <summary>Additional fixed combos that invoke the command (media
     /// keys beside a keyboard binding). Not user-editable and not
-    /// shown in the palette.</summary>
+    /// shown in the palette - for a second real, rebindable shortcut,
+    /// use <see cref="DefaultBindings"/> instead.</summary>
     public IReadOnlyList<KeyCombo> ExtraBindings { get; init; } = Array.Empty<KeyCombo>();
 
     public required Action Execute { get; init; }
@@ -86,6 +98,9 @@ public sealed class Command
         var defaults = new List<KeyCombo>();
         if (Binding is { } binding)
             defaults.Add(binding);
+        foreach (var extra in DefaultBindings)
+            if (!defaults.Contains(extra))
+                defaults.Add(extra);
         if (SystemBinding is { } system && !defaults.Contains(system))
             defaults.Add(system);
         Bindings = defaults.ToArray();
