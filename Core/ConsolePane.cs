@@ -26,12 +26,15 @@ namespace Lightspeed.Core;
 /// clears the input; echoing it into the transcript is the program's
 /// call (<c>Append(line, speak: false)</c>).
 ///
-/// Control letters typed in the input are the program's, not the
-/// editor's: Ctrl plus a letter there is raised on <see cref="RawInput"/>,
-/// so the input's own clipboard is Ctrl+Shift+X, C, and V - except the
-/// keys <see cref="HostClaims"/> names, which pass to the host
-/// untouched. The output is a reader's widget and keeps its own: Ctrl+C
-/// there copies, in either mode. In <see cref="RawMode"/> every key the
+/// Control letters are the editor's own by default: Ctrl+C copies in
+/// either box, and a combo the box has no meaning for passes on to
+/// whatever else claims it. In <see cref="ControlMode"/> the input's
+/// belong to the program instead: Ctrl plus a letter there is raised
+/// on <see cref="RawInput"/>, so the input's own clipboard is
+/// Ctrl+Shift+X, C, and V - except the keys <see cref="HostClaims"/>
+/// names, which pass to the host untouched. The output is a reader's
+/// widget and keeps its own in every mode: Ctrl+C there copies. In
+/// <see cref="RawMode"/> every key the
 /// input would have interpreted - typing, Enter, arrows, Backspace, the
 /// clipboard - is raised on <see cref="RawInput"/> instead of acted on,
 /// for a program driving something that reads keys rather than lines,
@@ -71,8 +74,14 @@ public sealed class ConsolePane : Srui.Group
     /// interpreting it. Off by default.</summary>
     public bool RawMode { get; set; }
 
-    /// <summary>Keys the host owns, which the pane leaves alone in both
-    /// modes so they reach it: a program sets this to the shell's
+    /// <summary>Ctrl plus a letter in the input is the program's,
+    /// raised on <see cref="RawInput"/>, with the input's clipboard
+    /// moved to Ctrl+Shift. Off by default: the input's control keys
+    /// are then the editor's own, and unclaimed ones pass on.</summary>
+    public bool ControlMode { get; set; }
+
+    /// <summary>Keys the host owns, which the pane leaves alone in every
+    /// mode so they reach it: a program sets this to the shell's
     /// answer (closing the app, going home, the palette, a global
     /// command). Null claims nothing.</summary>
     public Func<KeyCombo, bool>? HostClaims { get; set; }
@@ -81,7 +90,7 @@ public sealed class ConsolePane : Srui.Group
     public event Action<string>? Submitted;
 
     /// <summary>A key the pane did not interpret: Ctrl plus a letter in
-    /// either mode, everything in <see cref="RawMode"/>. Raised after
+    /// <see cref="ControlMode"/>, everything in <see cref="RawMode"/>. Raised after
     /// dispatch settles, with the logical input as SRUI delivered it -
     /// the character for typing, the combo for the rest.</summary>
     public event Action<InputEvent>? RawInput;
@@ -142,15 +151,15 @@ public sealed class ConsolePane : Srui.Group
         }
         switch (input.Kind)
         {
-            // Ctrl plus a letter in the input belongs to the program;
-            // in the output it is the editor's own.
+            // In ControlMode, Ctrl plus a letter in the input belongs
+            // to the program; everywhere else it is the editor's own.
             case InputKind.Copy or InputKind.Cut or InputKind.Paste
                 or InputKind.SelectAll or InputKind.Undo or InputKind.Redo:
-                if (fromOutput)
+                if (fromOutput || !ControlMode)
                     return false;
                 Raise(input);
                 return true;
-            case InputKind.RawKey when !fromOutput && IsControlLetter(input, out var control):
+            case InputKind.RawKey when ControlMode && !fromOutput && IsControlLetter(input, out var control):
                 if (control.Shift && control.Key.IsChar(out var letter)
                     && letter is 'c' or 'x' or 'v')
                 {
@@ -187,8 +196,6 @@ public sealed class ConsolePane : Srui.Group
     /// modifier.</summary>
     private static bool IsForwardable(in InputEvent input) => input.Kind is
         InputKind.TypeChar or InputKind.DeleteBackward or InputKind.Activate;
-
-    private static bool IsControlLetter(in InputEvent input) => IsControlLetter(input, out _);
 
     /// <summary>Ctrl (not Alt) plus a letter, arriving raw because the
     /// mapper had no meaning for it - the shifted ones, and any letter

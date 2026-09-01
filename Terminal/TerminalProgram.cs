@@ -111,6 +111,8 @@ public static class TerminalProgram
                 // shows blank lines, so the pane strips neither.
                 StripAnsi = false,
                 StripBlankLines = false,
+                // Control letters are the console's: Ctrl+C interrupts.
+                ControlMode = true,
             };
             _pane.Submitted += OnSubmitted;
             _pane.RawInput += OnRawInput;

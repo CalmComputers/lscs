@@ -168,12 +168,36 @@ public sealed class ConsolePaneTests
     }
 
     [Fact]
-    public void ControlLettersGoToTheProgramAndShiftedOnesAreTheClipboard()
+    public void ControlLettersAreTheEditorsOwnByDefaultAndUnclaimedOnesPassOn()
     {
         var (ui, pane) = Open();
         ui.App.SetClipboard(new MemoryClipboard());
         var raw = new List<InputEvent>();
         pane.RawInput += raw.Add;
+        pane.Input.Focus();
+        ui.Drain();
+        ui.Type("abc");
+        pane.Input.SelectAll();
+        ui.Drain();
+        ui.Press("ctrl+c");
+        ui.Expect("Copy");
+        ui.Press("end");
+        ui.Drain();
+        ui.Press("ctrl+v");
+        Assert.Equal("abcabc", pane.Input.Text);
+        // A combo neither box has a meaning for is not consumed.
+        Assert.False(ui.Press("ctrl+q"));
+        Assert.Empty(raw);
+    }
+
+    [Fact]
+    public void InControlModeLettersGoToTheProgramAndShiftedOnesAreTheClipboard()
+    {
+        var (ui, pane) = Open();
+        ui.App.SetClipboard(new MemoryClipboard());
+        var raw = new List<InputEvent>();
+        pane.RawInput += raw.Add;
+        pane.ControlMode = true;
         pane.Input.Focus();
         ui.Drain();
         ui.Type("abc");
@@ -229,6 +253,7 @@ public sealed class ConsolePaneTests
         var (ui, pane) = Open();
         var raw = new List<InputEvent>();
         pane.RawInput += raw.Add;
+        pane.ControlMode = true;
         pane.HostClaims = combo => combo == KeyCombo.WithCtrl(Key.Char('w'));
         pane.Input.Focus();
         ui.Drain();
