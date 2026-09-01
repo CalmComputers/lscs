@@ -516,11 +516,34 @@ public sealed class MediaPlayerTests : IDisposable
         Assert.Single(Player.FxChain);
 
         // Back on it, Delete removes - no "Removed" announcement; the
-        // list swap speaks the landing, here the now-empty chain.
+        // landing speaks, here the now-empty chain.
         ui.Press("tab");
         ui.Press("delete");
         ui.Expect("empty");
         Assert.Empty(Player.FxChain);
+    }
+
+    [Fact]
+    public void DeletingTheTopEffectSpeaksItsSuccessor()
+    {
+        // Regression: the item text reads live from the chain, so the
+        // refresh after a top delete compared the new first effect
+        // against itself and said nothing.
+        MakeTrack("a.mp3", 60_000);
+        using var ui = Ui();
+        ui.Spawn(MediaPlayerProgram.ProgramName, argument: Root);
+        FocusEffectsList(ui);
+        foreach (var _ in "ab")
+        {
+            ui.Press("space");
+            ui.Press("escape");
+        }
+        Player.SetFxAt(1, new FxDef { Kind = FxKind.Lowpass, Frequency = 800, Order = 4 });
+        ui.Press("ctrl+home"); // select the first effect
+
+        ui.Press("delete");
+        ui.Expect("Lowpass: 800 Hz, 24 dB/oct 1 of 1");
+        Assert.Equal(FxKind.Lowpass, Assert.Single(Player.FxChain).Kind);
     }
 
     [Fact]

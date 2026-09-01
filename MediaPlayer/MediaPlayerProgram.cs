@@ -105,6 +105,17 @@ internal sealed class FxList : ListBox<PlayerInstance.FxItem>, ICommandOwner
     public void SetQuietly(IReadOnlyList<PlayerInstance.FxItem> items) =>
         SetItemsSilently(items);
 
+    /// <summary>Speak the selection as a landing - for the remove,
+    /// where the live item text hides the change from the refresh's
+    /// own value delta.</summary>
+    public void SpeakSelection()
+    {
+        if (SelectedItem is { } item)
+            AnnounceItem(item.Text, (SelectedIndex, Items.Count), null);
+        else
+            AnnounceItem("empty", null, null);
+    }
+
     protected override bool OnInput(in InputEvent input) =>
         Commands.TryHandle(input) || base.OnInput(input);
 
@@ -857,8 +868,13 @@ internal sealed partial class PlayerInstance
         ApplyFxChain();
         SyncSettings();
         // No "Removed" announcement: the removal was volitional, and
-        // the list swap already speaks where the selection landed.
-        RefreshFxList();
+        // the landing says it. The refresh cannot speak that landing
+        // itself - item text reads live from the already-shrunk
+        // chain, so a top delete compares the new first effect
+        // against itself and stays mute - so refresh quietly and
+        // speak the selection explicitly.
+        RefreshFxList(quiet: true);
+        _fxList.SpeakSelection();
     }
 
     internal void LoadFxPreset(string name)
