@@ -457,12 +457,7 @@ public static class TerminalProgram
             }
             else if (_session is not null)
             {
-                var release = _lockCommand.Bindings.Count > 0
-                    ? _lockCommand.Bindings[0].DisplayName() : null;
-                App.Announce(release is null
-                    ? "Full-screen, locked"
-                    : $"Full-screen, locked; {release} releases");
-                Lock(announce: false);
+                Lock();
                 _autoLocked = true;
             }
         }
@@ -538,15 +533,21 @@ public static class TerminalProgram
                 if (now[i] != prev[i])
                     changed.Add(i);
 
-            // The first frame reads like an opened document: the row the
-            // cursor sits on. A cursor parked on the bottom row is a
-            // pager's, and its first frame is the page.
+            // The first frame is read whole, as NVDA reads a console's
+            // new text: blank rows skipped, and a row repeating the one
+            // just spoken skipped too, so vim's column of tildes is one
+            // "~", not forty. This is what carries nano's title bar and
+            // welcome line, which the cursor's row alone would miss.
             if (_mirrorFresh)
             {
-                if (y == Rows - 1)
-                    SpeakRows(now, Enumerable.Range(0, Rows));
-                else
-                    App.Announce(RowText(now, y));
+                string? spoken = null;
+                foreach (var row in now)
+                {
+                    if (row.Length == 0 || row == spoken)
+                        continue;
+                    App.Announce(row);
+                    spoken = row;
+                }
                 return;
             }
 
@@ -633,13 +634,6 @@ public static class TerminalProgram
             }
             if (changed.Contains(y) && last != y)
                 App.Announce(RowText(now, y));
-        }
-
-        private void SpeakRows(string[] rows, IEnumerable<int> indices)
-        {
-            foreach (var i in indices)
-                if (rows[i].Length != 0)
-                    App.Announce(rows[i]);
         }
 
         private static string RowText(string[] rows, int y) =>

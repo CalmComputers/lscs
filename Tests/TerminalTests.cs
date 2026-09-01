@@ -202,18 +202,18 @@ public sealed class TerminalTests
     }
 
     [Fact]
-    public void AFullScreenProgramLocksAndItsFirstFrameSpeaksTheCursorRow()
+    public void AFullScreenProgramLocksAndItsFirstFrameIsReadWhole()
     {
         var (ui, launcher) = Start();
         using var _ = ui;
         launcher.Last.Emit("\x1b[?1049h");
         ui.Wait(1);
-        ui.Expect("Full-screen, locked; control shift space releases");
-        // The program draws its screen and parks the cursor on line one:
-        // the first frame reads like an opened document.
+        ui.Expect("Lock");
+        // The first frame is read whole - this is what carries a title
+        // bar and a welcome line, not just the cursor's row.
         launcher.Last.Emit("alpha line\r\nbeta line\x1b[1;1H");
         Settle(ui);
-        ui.Expect("alpha line");
+        ui.Expect("alpha line", "beta line");
         // Leaving restores the lock and the transcript, and the line
         // world resumes.
         launcher.Last.Emit("\x1b[?1049l");
@@ -222,6 +222,17 @@ public sealed class TerminalTests
         launcher.Last.Emit("back at the prompt\r\n");
         Settle(ui);
         ui.Expect("back at the prompt");
+    }
+
+    [Fact]
+    public void AFirstFrameCollapsesItsRepeatedRows()
+    {
+        var (ui, launcher) = Start();
+        using var _ = ui;
+        // vim's empty-buffer column of tildes reads once.
+        launcher.Last.Emit("\x1b[?1049hone line\r\n~\r\n~\r\n~\x1b[1;1H");
+        Settle(ui);
+        ui.Expect("one line", "~");
     }
 
     [Fact]
@@ -243,7 +254,7 @@ public sealed class TerminalTests
         var session = launcher.Last;
         session.Emit("\x1b[?1049halpha line\r\nbeta line\x1b[1;1H");
         Settle(ui);
-        ui.Expect("alpha line");
+        ui.Expect("alpha line", "beta line");
         // The program answers a Down with a cursor move plus a ruler
         // repaint on the bottom row; the landing row alone is spoken.
         ui.Press("down");
@@ -278,7 +289,7 @@ public sealed class TerminalTests
         using var _ = ui;
         launcher.Last.Emit("\x1b[?1049halpha line\r\nbeta line\x1b[1;1H");
         Settle(ui);
-        ui.Expect("alpha line");
+        ui.Expect("alpha line", "beta line");
         ui.Press("ctrl+shift+space");
         ui.Expect("Release");
         // Released, Tab is SRUI's again and the output box holds the
