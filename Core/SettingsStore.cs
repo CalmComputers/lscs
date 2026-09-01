@@ -211,6 +211,13 @@ public sealed class SettingsService
         _store.Warning += Warn;
     }
 
+    /// <summary>Where the store keeps its files - <see
+    /// cref="SettingsStore.DirectoryPath"/>, forwarded so a program can
+    /// place its own files (saves, caches) beside its settings document
+    /// rather than inventing a folder of its own. See <see
+    /// cref="ProgramContext.DataDirectory"/>.</summary>
+    public string DirectoryPath => _store.DirectoryPath;
+
     /// <summary>The shared document, loaded on first ask. Mutate it
     /// freely - in place, collections included - and the next flush
     /// persists it; there is nothing to call after a change.</summary>

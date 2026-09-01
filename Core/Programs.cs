@@ -185,6 +185,17 @@ public sealed class ProgramContext
         ?? throw new InvalidOperationException(
             $"{Definition.Name} declares no SettingsKey");
 
+    /// <summary>A private directory for the program's own files - saves,
+    /// caches, anything beyond the settings document itself - under the
+    /// settings store, named for the same <see
+    /// cref="ProgramDefinition.SettingsKey"/> as <see
+    /// cref="Settings{T}"/>'s document. A program that keeps such files
+    /// reaches them here instead of inventing a location of its own, so
+    /// a headless test's isolated settings store (a temp directory)
+    /// isolates this too. Throws when the program declared no key, same
+    /// as <see cref="Settings{T}"/>.</summary>
+    public string DataDirectory => Path.Combine(Shell.Settings.DirectoryPath, RequiredSettingsKey);
+
     /// <summary>The instance's app-owned commands: alive while the app
     /// runs, visible through any dialog layer (unlike widget-owned
     /// commands, which die with their widget's reachability). Their
