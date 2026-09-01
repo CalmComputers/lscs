@@ -294,8 +294,9 @@ public static class SettingsProgram
     /// base deliberately does not.</summary>
     private sealed class SettingsList : FilterListBox<ScreenItem>
     {
+        // Nameless: the task's name (Settings) carries the identity.
         public SettingsList(IWidgetContainer parent, IReadOnlyList<ScreenItem> items)
-            : base(parent, "Settings", items)
+            : base(parent, "", items)
         {
         }
 
@@ -378,7 +379,8 @@ public static class SettingsProgram
             lines.Add($"Did not load: {refusal}");
         if (lines.Count == 0)
             lines.Add("No programs");
-        var list = new ListBox(dialog, "Programs", lines);
+        // Nameless: the user activated "Programs" to get here.
+        var list = new ListBox(dialog, "", lines);
         list.Focus();
         dialog.AnnounceOpened();
     }
@@ -412,11 +414,14 @@ public static class SettingsProgram
         }
     }
 
+    // The editors' widgets are nameless throughout: the user activated
+    // the named line to open them, so the widget holding the value is
+    // the whole prompt (CLAUDE.md section 5).
     private static void PushChoice(SruiApp app, SettingDescriptor.Choice choice)
     {
         var dialog = app.OpenDialog();
         var options = choice.Options();
-        var box = new ListBox(dialog, choice.Name, options);
+        var box = new ListBox(dialog, "", options);
         var current = choice.Get();
         if (current >= 0 && current < options.Count)
             box.SelectedIndex = current;
@@ -433,7 +438,7 @@ public static class SettingsProgram
     {
         var dialog = app.OpenDialog();
         var slider = new Slider(
-            dialog, number.Name, number.Get(), number.Min, number.Max);
+            dialog, "", number.Get(), number.Min, number.Max);
         slider.Changed += () =>
         {
             if (number.Set(slider.Value) is { } outcome)
@@ -446,7 +451,7 @@ public static class SettingsProgram
     private static void PushText(SruiApp app, SettingDescriptor.Text text)
     {
         var dialog = app.OpenDialog();
-        var box = new EditBox(dialog, text.Name) { Text = text.Get() };
+        var box = new EditBox(dialog, "") { Text = text.Get() };
         var save = new Button(dialog, "Save");
         save.Activated += () =>
         {
@@ -466,7 +471,7 @@ public static class SettingsProgram
     private static void PushPath(SruiApp app, FileDialogs dialogs, SettingDescriptor.Path path)
     {
         var dialog = app.OpenDialog();
-        var box = new EditBox(dialog, path.Name) { Text = path.Get() };
+        var box = new EditBox(dialog, "") { Text = path.Get() };
         var browse = new Button(dialog, "Browse");
         var save = new Button(dialog, "Save");
 
@@ -494,7 +499,7 @@ public static class SettingsProgram
         SruiApp app, FileDialogs dialogs, SettingDescriptor.PathList paths)
     {
         var dialog = app.OpenDialog();
-        var list = new ListBox(dialog, paths.Name, paths.Get());
+        var list = new ListBox(dialog, "", paths.Get());
         var add = new Button(dialog, "Add folder");
         var remove = new Button(dialog, "Remove folder");
 
@@ -581,7 +586,7 @@ public static class SettingsProgram
         var dialog = app.OpenDialog();
         var lines = log.Read();
         var list = new ListBox(
-            dialog, "Indexing log",
+            dialog, "",
             lines.Count > 0 ? lines : new[] { "The log is empty" });
         list.Focus();
         dialog.AnnounceOpened();

@@ -86,7 +86,8 @@ internal sealed class ProgramFeedPage
     private void Push(Listing listing)
     {
         var dialog = _app.OpenDialog();
-        var list = new ListBox(dialog, "Programs", Lines(listing));
+        // Nameless: the user activated "Get programs" to get here.
+        var list = new ListBox(dialog, "", Lines(listing));
         var install = new Button(dialog, "Install");
         var open = true;
         // The outcome is the whole announcement; the refreshed line is

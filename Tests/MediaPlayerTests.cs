@@ -495,9 +495,9 @@ public sealed class MediaPlayerTests : IDisposable
         Assert.Equal(20, fx.Frequency);
         Assert.Equal(0, fx.GainDb);
         Assert.Contains(Audio!.Chains, chain => chain.Count == 1);
-        // The editor dialog opened.
-        // SPEECH: the new effect's list line is spoken and then the editor opens on top of it; the line is superseded by the dialog the same keypress opened.
-        ui.Expect("Band: 20 Hz, 0 dB, Q 1", "Type list Band alt t");
+        // The editor dialog opened; its announcement is the whole
+        // response - the list line it opened over stays quiet.
+        ui.Expect("Type list Band alt t");
     }
 
     [Fact]
@@ -539,8 +539,8 @@ public sealed class MediaPlayerTests : IDisposable
         ui.Press("ctrl+home"); // select the first effect
 
         ui.Press("shift+down");
-        // SPEECH: the list landing already says "2 of 2"; "Moved to 2 of 2" repeats it.
-        ui.Expect("Band: 20 Hz, 0 dB, Q 1 2 of 2", "Moved to 2 of 2");
+        // The landing line carries the new position; nothing repeats it.
+        ui.Expect("Band: 20 Hz, 0 dB, Q 1 2 of 2");
         Assert.Equal(FxKind.Lowpass, Player.FxChain[0].Kind);
         Assert.Equal(FxKind.Band, Player.FxChain[1].Kind);
 
@@ -549,7 +549,7 @@ public sealed class MediaPlayerTests : IDisposable
         ui.Expect("Already last");
 
         ui.Press("shift+up");
-        ui.Expect("Band: 20 Hz, 0 dB, Q 1 1 of 2", "Moved to 1 of 2");
+        ui.Expect("Band: 20 Hz, 0 dB, Q 1 1 of 2");
         Assert.Equal(FxKind.Band, Player.FxChain[0].Kind);
     }
 
@@ -764,8 +764,8 @@ public sealed class MediaPlayerTests : IDisposable
 
         ui.Drain();
         Player.LoadSavedPlaylist("Mix");
-        // SPEECH: the load failed, yet "Playing a.mp3" follows the failure - the play announcement should not be made for a track that did not load.
-        ui.Expect("fake load failure", "Playing a.mp3");
+        // No "Playing" over the failure: the track did not load.
+        ui.Expect("fake load failure");
     }
 
     [Fact]

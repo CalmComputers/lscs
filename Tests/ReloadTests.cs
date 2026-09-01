@@ -326,7 +326,7 @@ public sealed class ReloadTests : IDisposable
 
             ui.Shell.OpenPath(Package("2.0.0"), isDirectory: false);
             ui.Press("enter");
-            ui.Expect("Updated.", "Search list blank alt s");
+            ui.Expect("Updated.");
             Assert.Equal(new Version(2, 0, 0), Assert.Single(loader.Loaded).Installed.Version);
         }
     }
@@ -344,7 +344,7 @@ public sealed class ReloadTests : IDisposable
 
             ui.Shell.OpenPath(Package("2.0.0"), isDirectory: false);
             ui.Press("enter");
-            ui.Expect("Installed; will update when it is closed.", "Search list blank alt s");
+            ui.Expect("Installed; will update when it is closed.");
             Assert.Equal(new Version(1, 0, 0), Assert.Single(loader.Loaded).Installed.Version);
         }
     }

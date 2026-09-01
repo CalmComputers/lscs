@@ -55,7 +55,7 @@ public sealed class SettingsProgramTests : IDisposable
         ui.Input(InputKind.SpeakFocus);
         // Settings' own declarations lead; the folder count renders in
         // the line.
-        ui.Expect("Settings list Indexed folders: 0 no filter");
+        ui.Expect("list Indexed folders: 0 no filter");
     }
 
     [Fact]
@@ -63,7 +63,7 @@ public sealed class SettingsProgramTests : IDisposable
     {
         using var ui = Open();
         Assert.True(ui.Press("enter"));
-        ui.Expect("Indexed folders list empty");
+        ui.Expect("list empty");
 
         // The editor: folder list, Add, Remove. Add opens the path
         // prompt; typing a path and Enter (the dialog primary) lists
@@ -72,8 +72,7 @@ public sealed class SettingsProgramTests : IDisposable
         Assert.True(ui.Press("enter"));
         ui.Type(_sandbox.Root);
         Assert.True(ui.Press("enter"));
-        // SPEECH: the prompt closing re-reads the Add button the user pressed to open it.
-        ui.Expect($"Added {_sandbox.Root}", "Add folder button");
+        ui.Expect($"Added {_sandbox.Root}");
         Assert.Contains(_sandbox.Root, _subscriptions.Folders);
 
         ui.Until(() => _index.IsCovered(_sandbox.Root), "the index to cover the folder");
@@ -82,7 +81,7 @@ public sealed class SettingsProgramTests : IDisposable
         // The add prompt closed onto the Add button; the refreshed
         // list is one step back, Remove one step forward.
         Assert.True(ui.Press("shift+tab"));
-        ui.Expect($"Indexed folders list {_sandbox.Root}");
+        ui.Expect($"list {_sandbox.Root}");
         Assert.True(ui.Press("tab")); // Add folder
         Assert.True(ui.Press("tab")); // Remove folder
         Assert.True(ui.Press("enter"));
@@ -110,7 +109,7 @@ public sealed class SettingsProgramTests : IDisposable
         ui.Press("down");
         Assert.True(ui.Press("enter"));
         // 48 kHz, so 512 frames reads as 10.7 milliseconds.
-        ui.Expect("Buffer size list 512 frames, 10.7 milliseconds");
+        ui.Expect("list 512 frames, 10.7 milliseconds");
 
         ui.Press("up"); // 256 frames
         ui.Expect("256 frames, 5.3 milliseconds");
@@ -129,7 +128,7 @@ public sealed class SettingsProgramTests : IDisposable
         using var ui = Open();
         ui.Type(query);
         ui.Input(InputKind.SpeakFocus);
-        ui.Expect($"Settings list Get programs filter {query}");
+        ui.Expect($"list Get programs filter {query}");
     }
 
     /// <summary>The speech switches are the shell's: flipping one
@@ -161,9 +160,9 @@ public sealed class SettingsProgramTests : IDisposable
         using var ui = Open();
         ui.Type("echo");
         ui.Input(InputKind.SpeakFocus);
-        ui.Expect("Settings list Typing echo filter echo");
+        ui.Expect("list Typing echo filter echo");
         Assert.True(ui.Press("enter"));
-        ui.Expect("Typing echo list Characters and words");
+        ui.Expect("list Characters and words");
 
         ui.Press("down");
         ui.Expect("Characters");
@@ -201,7 +200,7 @@ public sealed class SettingsProgramTests : IDisposable
         // carries the entry's wall-clock timestamp, so an exact batch
         // is impossible.
         var line = Assert.Single(ui.Spoken());
-        Assert.StartsWith("Indexing log list ", line);
+        Assert.StartsWith("list ", line);
         Assert.EndsWith("  newer entry about a refusal", line);
     }
 
@@ -258,7 +257,7 @@ public sealed class SettingsProgramTests : IDisposable
 
         // The line re-renders from the live getter.
         ui.Input(InputKind.SpeakFocus);
-        ui.Expect("Settings list Dark mode: on filter theme");
+        ui.Expect("list Dark mode: on filter theme");
     }
 
     [Fact]
@@ -286,15 +285,17 @@ public sealed class SettingsProgramTests : IDisposable
 
         ui.Type("library");
         Assert.True(ui.Press("enter"));
-        ui.Expect("Library folder edit blank");
+        ui.Expect("edit blank");
         ui.Type(@"C:\Things");
         Assert.True(ui.Press("enter")); // the dialog primary, Save
-        // SPEECH: the setter's announcement already said the value; the closing focus restore says it again with the whole line.
-        ui.Expect(@"Library at C:\Things", @"Settings list Library folder: C:\Things filter library");
+        // The closing restore speaks the changed line; the doubled value
+        // is this fixture's own setter announcing it (real descriptors
+        // return null and let the line speak alone).
+        ui.Expect(@"Library at C:\Things", @"Library folder: C:\Things filter library");
 
         Assert.Equal(@"C:\Things", state.Library);
         ui.Input(InputKind.SpeakFocus);
-        ui.Expect(@"Settings list Library folder: C:\Things filter library");
+        ui.Expect(@"list Library folder: C:\Things filter library");
     }
 
     [Fact]
@@ -308,7 +309,7 @@ public sealed class SettingsProgramTests : IDisposable
 
         ui.Type("programs");
         Assert.True(ui.Press("enter"));
-        ui.Expect("Programs list Editor, built in");
+        ui.Expect("list Editor, built in");
 
         Assert.True(ui.Press("down"));
         ui.Expect("Wick 1.2.0, installed");

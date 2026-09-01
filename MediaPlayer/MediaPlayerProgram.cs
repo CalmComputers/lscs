@@ -98,6 +98,13 @@ internal sealed class FxList : ListBox<PlayerInstance.FxItem>, ICommandOwner
         Commands = new CommandSet(bindings, "Effects");
     }
 
+    public void JumpTo(int index) => SelectSilently(index);
+
+    /// <summary>Replace the lines without speech - for the add, whose
+    /// editor opens on top in the same keypress.</summary>
+    public void SetQuietly(IReadOnlyList<PlayerInstance.FxItem> items) =>
+        SetItemsSilently(items);
+
     protected override bool OnInput(in InputEvent input) =>
         Commands.TryHandle(input) || base.OnInput(input);
 
@@ -178,7 +185,7 @@ internal sealed partial class PlayerInstance
             if (_tracks.SelectedItem is { } item)
             {
                 StartTrack(item.Index);
-                Speak($"Playing {CurrentTrackName}");
+                AnnouncePlaying();
             }
         };
         _fxList = new FxList(App, context.Shell.Bindings);
@@ -383,7 +390,7 @@ internal sealed partial class PlayerInstance
         RestorePosition();
         StartTrack(_currentTrack);
         ApplyRestoredPosition();
-        Speak($"Playing {CurrentTrackName}");
+        AnnouncePlaying();
         UpdateTaskName();
     }
 
@@ -454,6 +461,15 @@ internal sealed partial class PlayerInstance
 
     // -- Transport --
 
+    /// <summary>"Playing X" - only when the track actually started:
+    /// a failed load already spoke its refusal, and announcing
+    /// playback over it would be a lie.</summary>
+    private void AnnouncePlaying()
+    {
+        if (_playing)
+            Speak($"Playing {CurrentTrackName}");
+    }
+
     internal void TogglePlayPause()
     {
         if (_entries.Count == 0)
@@ -464,7 +480,7 @@ internal sealed partial class PlayerInstance
         if (_audio is not { IsLoaded: true } audio || _loadedPath is null)
         {
             StartTrack(_currentTrack);
-            Speak($"Playing {CurrentTrackName}");
+            AnnouncePlaying();
             return;
         }
         if (_playing)
@@ -508,7 +524,7 @@ internal sealed partial class PlayerInstance
             return;
         }
         StartTrack(target);
-        Speak($"Playing {CurrentTrackName}");
+        AnnouncePlaying();
     }
 
     private void CheckAutoAdvance()
@@ -524,7 +540,7 @@ internal sealed partial class PlayerInstance
         if (_currentTrack + 1 < _entries.Count)
         {
             StartTrack(_currentTrack + 1);
-            if (_settings.AnnouncePlayback)
+            if (_settings.AnnouncePlayback && _playing)
                 Speak($"Now playing {CurrentTrackName}");
         }
         else
@@ -805,8 +821,10 @@ internal sealed partial class PlayerInstance
         _fxChain.Add(fresh);
         ApplyFxChain();
         SyncSettings();
-        RefreshFxList();
-        _fxList.SelectedIndex = _fxChain.Count - 1;
+        // Silently: the editor opens on top in the same keypress, and
+        // its own announcement is the news.
+        RefreshFxList(quiet: true);
+        _fxList.JumpTo(_fxChain.Count - 1);
         PushFxEdit(_fxChain.Count - 1);
     }
 
@@ -824,9 +842,10 @@ internal sealed partial class PlayerInstance
         (_fxChain[index], _fxChain[target]) = (_fxChain[target], _fxChain[index]);
         ApplyFxChain();
         SyncSettings();
+        // No "Moved" announcement: the selection following the effect
+        // already speaks the line with its new position.
         RefreshFxList();
         _fxList.SelectedIndex = target;
-        Speak($"Moved to {target + 1} of {_fxChain.Count}");
     }
 
     internal void RemoveSelectedEffect()
@@ -908,7 +927,7 @@ internal sealed partial class PlayerInstance
                     _fxPersists = false;
                 }
                 StartTrack(0);
-                Speak($"Playing {CurrentTrackName}");
+                AnnouncePlaying();
             }
             else
             {
@@ -968,14 +987,18 @@ internal sealed partial class PlayerInstance
         RefreshCommands();
     }
 
-    internal void RefreshFxList()
+    internal void RefreshFxList(bool quiet = false)
     {
         // Only ask the audio stack when a phonon effect is actually in
         // the chain - creating the device just to label a list is rude.
         var phonon = !_fxChain.Any(fx => fx.NeedsPhonon) || Shell.Audio.IsHrtfAvailable;
-        _fxList.Items = _fxChain
+        var items = _fxChain
             .Select((_, i) => new FxItem(this, i, phonon))
             .ToList();
+        if (quiet)
+            _fxList.SetQuietly(items);
+        else
+            _fxList.Items = items;
     }
 
     private void UpdateTaskName() => _context.Hosted.Name = _entries.Count == 0
@@ -1043,6 +1066,9 @@ internal sealed partial class PlayerInstance
 
     private void BuildCommands() => RefreshCommands();
 
+    // Descriptions only where they add a fact the name does not carry
+    // (the seek step, the 10%, the tenth of a semitone); a description
+    // restating its command's name is noise on every palette line.
     private void RefreshCommands()
     {
         var commands = _context.AppCommands;
@@ -1052,7 +1078,6 @@ internal sealed partial class PlayerInstance
             Name = "Play / Pause",
             Category = "Playback",
             Scope = CommandScope.Global,
-            Description = "Toggle playback",
             Binding = KeyCombo.WithCtrl(Key.Char('p')),
             ExtraBindings = new[] { KeyCombo.Plain(Key.MediaPlayPause) },
             Execute = TogglePlayPause,
@@ -1061,7 +1086,6 @@ internal sealed partial class PlayerInstance
         {
             Name = "Stop",
             Category = "Playback",
-            Description = "Stop playback",
             Binding = KeyCombo.CtrlShift(Key.Char('x')),
             ExtraBindings = new[] { KeyCombo.Plain(Key.MediaStop) },
             Execute = Stop,
@@ -1070,7 +1094,6 @@ internal sealed partial class PlayerInstance
         {
             Name = "Announce Position",
             Category = "Playback",
-            Description = "Speak current position",
             Binding = KeyCombo.Plain(Key.Char('p')),
             Execute = AnnouncePosition,
         });
@@ -1079,7 +1102,7 @@ internal sealed partial class PlayerInstance
             Name = "Seek Forward",
             Category = "Playback",
             Scope = CommandScope.Global,
-            Description = "Seek forward by current step",
+            Description = "By the current seek step",
             Binding = KeyCombo.WithCtrl(Key.Right),
             Execute = () => Seek(forward: true),
         });
@@ -1088,7 +1111,7 @@ internal sealed partial class PlayerInstance
             Name = "Seek Backward",
             Category = "Playback",
             Scope = CommandScope.Global,
-            Description = "Seek backward by current step",
+            Description = "By the current seek step",
             Binding = KeyCombo.WithCtrl(Key.Left),
             Execute = () => Seek(forward: false),
         });
@@ -1097,7 +1120,6 @@ internal sealed partial class PlayerInstance
             Name = "Increase Seek Step",
             Category = "Playback",
             Scope = CommandScope.Global,
-            Description = "Use a larger seek step",
             Binding = KeyCombo.WithCtrl(Key.Up),
             Execute = () => ChangeSeekStep(1),
         });
@@ -1106,7 +1128,6 @@ internal sealed partial class PlayerInstance
             Name = "Decrease Seek Step",
             Category = "Playback",
             Scope = CommandScope.Global,
-            Description = "Use a smaller seek step",
             Binding = KeyCombo.WithCtrl(Key.Down),
             Execute = () => ChangeSeekStep(-1),
         });
@@ -1115,7 +1136,6 @@ internal sealed partial class PlayerInstance
             Name = "Next Track",
             Category = "Playback",
             Scope = CommandScope.Global,
-            Description = "Jump to next track",
             Binding = KeyCombo.CtrlShift(Key.Right),
             ExtraBindings = new[] { KeyCombo.Plain(Key.MediaNextTrack) },
             Execute = () => SkipTrack(1),
@@ -1125,7 +1145,6 @@ internal sealed partial class PlayerInstance
             Name = "Previous Track",
             Category = "Playback",
             Scope = CommandScope.Global,
-            Description = "Jump to previous track",
             Binding = KeyCombo.CtrlShift(Key.Left),
             ExtraBindings = new[] { KeyCombo.Plain(Key.MediaPreviousTrack) },
             Execute = () => SkipTrack(-1),
@@ -1134,7 +1153,7 @@ internal sealed partial class PlayerInstance
         {
             Name = "Volume Up",
             Category = "Playback",
-            Description = "Increase volume by 10%",
+            Description = "By 10%",
             Binding = KeyCombo.CtrlShift(Key.Up),
             Execute = () => AdjustVolume(10),
         });
@@ -1142,7 +1161,7 @@ internal sealed partial class PlayerInstance
         {
             Name = "Volume Down",
             Category = "Playback",
-            Description = "Decrease volume by 10%",
+            Description = "By 10%",
             Binding = KeyCombo.CtrlShift(Key.Down),
             Execute = () => AdjustVolume(-10),
         });
@@ -1150,7 +1169,7 @@ internal sealed partial class PlayerInstance
         {
             Name = "Rate Up",
             Category = "Playback",
-            Description = "Raise playback rate by a tenth of a semitone",
+            Description = "By a tenth of a semitone",
             Binding = KeyCombo.WithCtrl(Key.Char('=')),
             Execute = () => AdjustRate(1),
         });
@@ -1158,7 +1177,7 @@ internal sealed partial class PlayerInstance
         {
             Name = "Rate Down",
             Category = "Playback",
-            Description = "Lower playback rate by a tenth of a semitone",
+            Description = "By a tenth of a semitone",
             Binding = KeyCombo.WithCtrl(Key.Char('-')),
             Execute = () => AdjustRate(-1),
         });
@@ -1166,7 +1185,6 @@ internal sealed partial class PlayerInstance
         {
             Name = "Rate Up a Semitone",
             Category = "Playback",
-            Description = "Raise playback rate by a semitone",
             Binding = KeyCombo.CtrlShift(Key.Char('=')),
             Execute = () => AdjustRate(10),
         });
@@ -1174,7 +1192,6 @@ internal sealed partial class PlayerInstance
         {
             Name = "Rate Down a Semitone",
             Category = "Playback",
-            Description = "Lower playback rate by a semitone",
             Binding = KeyCombo.CtrlShift(Key.Char('-')),
             Execute = () => AdjustRate(-10),
         });
@@ -1182,7 +1199,6 @@ internal sealed partial class PlayerInstance
         {
             Name = "Reset Rate",
             Category = "Playback",
-            Description = "Return playback rate to 1",
             Binding = KeyCombo.WithCtrl(Key.Backspace),
             Execute = () => AdjustRate(0),
         });
@@ -1190,7 +1206,6 @@ internal sealed partial class PlayerInstance
         {
             Name = "Add Files",
             Category = "Playlist",
-            Description = "Open a file to add",
             Binding = KeyCombo.WithCtrl(Key.Char('o')),
             Execute = AddFiles,
         });
@@ -1198,7 +1213,6 @@ internal sealed partial class PlayerInstance
         {
             Name = "Save Playlist",
             Category = "Playlist",
-            Description = "Save current playlist",
             Binding = KeyCombo.WithCtrl(Key.Char('s')),
             Enabled = () => _entries.Count > 0,
             Execute = PushSavePlaylist,
@@ -1207,7 +1221,6 @@ internal sealed partial class PlayerInstance
         {
             Name = "Settings",
             Category = "Playlist",
-            Description = "Open media player settings",
             Execute = PushSettings,
         });
 
@@ -1218,7 +1231,6 @@ internal sealed partial class PlayerInstance
             {
                 Name = $"Playlist: {captured}",
                 Category = "Playlists",
-                Description = $"Resume {captured}",
                 Execute = () => LoadSavedPlaylist(captured),
             });
         }
@@ -1229,7 +1241,6 @@ internal sealed partial class PlayerInstance
             {
                 Name = $"FX Preset: {captured}",
                 Category = "FX Presets",
-                Description = $"Load {captured}",
                 Execute = () => LoadFxPreset(captured),
             });
         }
@@ -1247,7 +1258,6 @@ internal sealed partial class PlayerInstance
         {
             Name = "Add Effect",
             Category = "FX",
-            Description = "Append a new effect to the chain",
             Binding = KeyCombo.Plain(Key.Space),
             Execute = AddEffect,
         });
@@ -1255,7 +1265,6 @@ internal sealed partial class PlayerInstance
         {
             Name = "Edit Effect",
             Category = "FX",
-            Description = "Edit the selected effect",
             Binding = KeyCombo.Plain(Key.Enter),
             Enabled = () => _fxChain.Count > 0,
             Execute = () =>
@@ -1269,7 +1278,6 @@ internal sealed partial class PlayerInstance
         {
             Name = "Remove Effect",
             Category = "FX",
-            Description = "Remove the selected effect",
             Binding = KeyCombo.Plain(Key.Delete),
             Enabled = () => _fxChain.Count > 0,
             Execute = RemoveSelectedEffect,
@@ -1278,7 +1286,6 @@ internal sealed partial class PlayerInstance
         {
             Name = "Move Effect Up",
             Category = "FX",
-            Description = "Move the selected effect earlier in the chain",
             Binding = KeyCombo.WithShift(Key.Up),
             Enabled = () => _fxChain.Count > 1,
             Execute = () => MoveSelectedEffect(-1),
@@ -1287,7 +1294,6 @@ internal sealed partial class PlayerInstance
         {
             Name = "Move Effect Down",
             Category = "FX",
-            Description = "Move the selected effect later in the chain",
             Binding = KeyCombo.WithShift(Key.Down),
             Enabled = () => _fxChain.Count > 1,
             Execute = () => MoveSelectedEffect(1),
@@ -1296,7 +1302,6 @@ internal sealed partial class PlayerInstance
         {
             Name = "Save FX Preset",
             Category = "FX",
-            Description = "Save the current FX chain as a preset",
             Enabled = () => _fxChain.Count > 0,
             Execute = PushSaveFxPreset,
         });
@@ -1307,7 +1312,6 @@ internal sealed partial class PlayerInstance
             {
                 Name = $"Delete FX Preset: {captured}",
                 Category = "FX Presets",
-                Description = $"Delete {captured}",
                 Execute = () => DeleteFxPreset(captured),
             });
         }

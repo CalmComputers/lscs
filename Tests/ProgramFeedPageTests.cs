@@ -115,7 +115,7 @@ public sealed class ProgramFeedPageTests : IDisposable
 
         OpenPage(ui);
         ui.UntilHeard(s => s.Contains("Wick"), "the listing to land");
-        ui.Expect("Programs list Wick 1.2.3, update from 1.0.0");
+        ui.Expect("list Wick 1.2.3, update from 1.0.0");
         Assert.True(ui.Press("down"));
         ui.Expect("Editor 2.0.0, installed");
         Assert.True(ui.Press("down"));
@@ -177,7 +177,7 @@ public sealed class ProgramFeedPageTests : IDisposable
         ui.Expect("Could not list programs: rmichie.com refused the API key");
         // Still on the settings screen.
         ui.Input(InputKind.SpeakFocus);
-        ui.Expect("Settings list Get programs filter get programs");
+        ui.Expect("list Get programs filter get programs");
     }
 
     [Fact]
@@ -186,6 +186,6 @@ public sealed class ProgramFeedPageTests : IDisposable
         using var ui = Open();
         OpenPage(ui);
         ui.UntilHeard(s => s.Contains("No programs"), "the listing to land");
-        ui.Expect("Programs list No programs published");
+        ui.Expect("list No programs published");
     }
 }

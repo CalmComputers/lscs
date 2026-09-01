@@ -61,9 +61,11 @@ public sealed class EditorProgramTests : IDisposable
         SpawnWith(ui);
 
         Assert.True(ui.Press("ctrl+o"));
-        // notes.txt is the sandbox's only entry; Enter picks it.
+        // notes.txt is the sandbox's only entry; Enter picks it. The
+        // pick is silent: the load lands after the dialog closes, and
+        // reading begins when the user moves.
         ui.Press("enter");
-        ui.Expect("edit multi line blank");
+        ui.ExpectNoSpeech();
 
         ui.Input(InputKind.SpeakFocus);
         ui.Expect("edit multi line alpha line");
@@ -104,8 +106,7 @@ public sealed class EditorProgramTests : IDisposable
         ui.Type("fresh");
         ui.Press("enter");
 
-        // SPEECH: the Save As dialog closing re-reads the document line after the outcome.
-        ui.Expect("Saved fresh.txt", "edit multi line h");
+        ui.Expect("Saved fresh.txt");
         Assert.Equal("h", File.ReadAllText(_sandbox.Path("fresh.txt")));
     }
 
@@ -126,7 +127,7 @@ public sealed class EditorProgramTests : IDisposable
         ui.Press("ctrl+f");
         ui.Type("alpha");
         ui.Press("enter");
-        ui.Expect("1 of 2, alpha line", "edit multi line selected alpha");
+        ui.Expect("1 of 2, alpha line", "selected alpha");
         ui.Input(InputKind.SpeakFocus);
         ui.Expect("edit multi line selected alpha");
 
@@ -166,7 +167,7 @@ public sealed class EditorProgramTests : IDisposable
         ui.Press("enter");
 
         // Case-insensitive: two matches; the first is at the cursor (0).
-        ui.Expect("1 of 2, alpha line", "edit multi line selected alpha");
+        ui.Expect("1 of 2, alpha line", "selected alpha");
 
         ui.Press("f3");
         ui.Expect("2 of 2, Alpha again");
@@ -193,7 +194,7 @@ public sealed class EditorProgramTests : IDisposable
 
         // The closing focus restore reads the selected match, not the
         // line the cursor came from.
-        ui.Expect("1 of 1, beta line", "edit multi line selected beta");
+        ui.Expect("1 of 1, beta line", "selected beta");
     }
 
     [Fact]
@@ -206,8 +207,9 @@ public sealed class EditorProgramTests : IDisposable
         ui.Type("zzz");
         ui.Press("enter");
 
-        // SPEECH: the dialog closing over an unmoved cursor re-reads the line the user never left.
-        ui.Expect("No matches for zzz", "edit multi line alpha line");
+        // The cursor never moved, so the dialog closes in silence
+        // beyond the outcome.
+        ui.Expect("No matches for zzz");
     }
 
     [Fact]

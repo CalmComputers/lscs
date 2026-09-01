@@ -105,43 +105,18 @@ Each is frozen in the test named, under a `// SPEECH:` comment, so
 fixing one is: fix the program, re-run, read the new batch, update the
 `Expect`, delete the comment and the item here.
 
-## 9.1 Focus return re-announces what the user never left
-
-A dialog closing runs a focus restore that reads the widget under it
-in full, on top of the outcome just announced. One cause, many sites:
-
-- Tests/DirectoryPaneTests.cs, `RenameDialogRenamesOnDiskAndInTheIndex`: `"Renamed to stripes.txt", "<root> list stripes.txt 4 of 4"`.
-- Tests/DirectoryPaneTests.cs, `NewFolderDialogCreates`: `"Created fresh", "<root> list fresh 2 of 5"`.
-- Tests/DirectoryPaneTests.cs, `DeleteConfirmDefaultsToNoAndYesRecycles`: `"apple.txt moved to the recycle bin", "<root> list apple.txt 3 of 4"` - and the re-read is stale: it names the deleted file at its old position, because it runs before the listing refreshes.
-- Tests/OpenWithDialogTests.cs, `ARefusedLaunchAnnouncesInsteadOfCrashing`: `"Could not start notepad", "Editor list list empty"`.
-- Tests/EditorProgramTests.cs, `FindWithNoMatchesSpeaksAndStaysPut`: `"No matches for zzz", "edit multi line alpha line"` - the cursor never moved.
-- Tests/EditorProgramTests.cs, `SaveOnAnUntitledDocumentGoesThroughSaveAs`: `"Saved fresh.txt", "edit multi line h"`; plain Ctrl+S says only `"Saved notes.txt"`.
-- Tests/SettingsProgramTests.cs, `FoldersEditorAddsAndRemoves`: `"Added <root>", "Add folder button"`.
-- Tests/SettingsProgramTests.cs, `APathSettingEditsThroughItsDialogAndShowsItsValue`: `"Library at C:\Things", "Settings list Library folder: C:\Things filter library"` - the value twice.
-- Tests/BindDialogTests.cs, every bind outcome (six tests): `"Bound Do Thing to control g", "All list Do Thing, control d, control g no filter alt a"` and the like - the palette's whole All list, heard moments before.
-- Tests/BindDialogTests.cs, `ReservedCombosAreRefusedAndTheDialogStays`: `"control shift p is reserved for the command palette", "blank"`.
-
-## 9.2 The palette says too much on open
+## 9.1 The palette says too much on open
 
 Tests/CommandPaletteTests.cs, every open: `"All list Do Thing, control d, does the thing no filter alt a"`. "no filter" and the mnemonic ride on every open and list switch, and the selected entry has no position on open but does after a move (`"... 3 of 4"`).
 
-## 9.3 A play announcement after a failed load
+## 9.2 Inconsistent or misplaced
 
-Tests/MediaPlayerTests.cs, `LoadFailureSpeaksAndClearsPlaying`: `"fake load failure", "Playing a.mp3"`. Not over-speech: a bug. The track did not load.
-
-## 9.4 Position said twice
-
-- Tests/MediaPlayerTests.cs, `ShiftArrowsReorderTheChain`: `"Band: 20 Hz, 0 dB, Q 1 2 of 2", "Moved to 2 of 2"`.
-- Tests/MediaPlayerTests.cs, `AddEffectAppendsTheTransparentBandAndApplies`: `"Band: 20 Hz, 0 dB, Q 1", "Type list Band alt t"` - the new line is spoken and then the editor opens on top of it in the same keypress.
-
-## 9.5 Inconsistent or misplaced
-
+- Tests/BindDialogTests.cs, `ReservedCombosAreRefusedAndTheDialogStays`: `"control shift p is reserved for the command palette", "blank"` - the refused capture re-speaks the dialog's empty field after the refusal.
 - Tests/HomeProgramTests.cs, `ACanceledOpenWithKeepsTheQuery` and `AnActivationTheSystemRefusedKeepsTheQuery`: the focus read of a kept result drops the `"1 of 1"` it carried when typed.
 - Tests/SearchOverlayTests.cs, `FindOutsideCoverageIndexesTheFolderFirst`: opening says `"Indexing inside"`, completion is bare `"Indexed"`; and "Indexing inside" lands before the overlay's own focus line.
-- Tests/ProgramInstallDialogTests.cs, `ActivatingAPackageOpensTheDialogWhereTheUserIsAndInstallCommits`: `"Install list Wick 1.2.3"` - a purposeful dialog's list carries a label (section 5 of CLAUDE.md says it should not).
 - Tests/ShellTests.cs, `WarningsRaisedBeforeAnyAppExistsAreHeldUntilOneDoes`: `"Home", "The audio settings file was corrupt.", "Home list list empty"` - the held warning splits the switch announcement.
 - Shell-level, not frozen in a test: an `Announce` made during a program's `Build` is heard before the switch announcement names the program (found through the template; the template no longer announces from its constructor). Editor and others that speak on open may hit the same ordering.
 
-## 9.6 Flaky under load
+## 9.3 Flaky under load
 
 Three stream-backed tests (`SearchOverlayTests.FindIsScopedToTheSubtree`, `HomeProgramTests.AnEmptyPoolStaysSilentWhileStreamsStillRun`, `ProgramFeedSearchProviderTests.EnterOnAPublishedProgramInstallsItWhereTheUserStands`) each wait on a trivial pool work item under a 5 s real-time budget, and have rarely blown it in full parallel runs on a busy machine. Investigated 2026-08-26. Cause: sharp process-local stall windows (GC reachability-probe storms, compounded by the walk-worker spin and machine load) starving the budget; not the harness, not the tests' subjects. The spin is fixed (the suite dropped from 7 s to 4 s); did not reproduce in 36 deliberate stress runs, including runs stretched to 119 s that still passed. Remaining remedies: a self-diagnosing timeout message and a bigger budget in Srui.Testing, shared sandboxes, and serializing the GC-probe classes.

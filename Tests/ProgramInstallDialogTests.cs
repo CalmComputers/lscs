@@ -67,8 +67,7 @@ public sealed class ProgramInstallDialogTests : IDisposable
         // No switch: the dialog is on Explorer, and the first line is
         // the program and version - no title to hear first.
         Assert.True(explorer.IsActive);
-        // SPEECH: the list is labelled "Install", so the first thing heard is a label, not the program and version.
-        ui.Expect("Install list Wick 1.2.3");
+        ui.Expect("list Wick 1.2.3");
 
         // The facts, one per line.
         ui.Press("down");
@@ -82,7 +81,7 @@ public sealed class ProgramInstallDialogTests : IDisposable
 
         // Enter anywhere in the dialog is Install, the primary.
         ui.Press("enter");
-        ui.Expect("Installed. Restart Lightspeed to use it.", "Explorer list list empty");
+        ui.Expect("Installed. Restart Lightspeed to use it.");
         Assert.True(File.Exists(Path.Combine(
             _root, "wikipedia", "1.2.3", ProgramPackage.ManifestFileName)));
         Assert.True(explorer.IsActive);
@@ -124,7 +123,7 @@ public sealed class ProgramInstallDialogTests : IDisposable
         ui.Press("tab");
         ui.Expect("Cancel button");
         ui.Press("enter");
-        ui.Expect("Home list list empty");
+        ui.ExpectNoSpeech();
         Assert.False(Directory.Exists(_root));
     }
 

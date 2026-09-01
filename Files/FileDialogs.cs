@@ -91,8 +91,11 @@ public sealed class FileDialogs
         no.Activated += dialog.Close;
         yes.Activated += () =>
         {
-            dialog.Close();
+            // Delete before closing: the close's focus restore then
+            // speaks where the selection landed in the refreshed
+            // listing, not the item that is gone.
             pane.DeleteMarked(permanent);
+            dialog.Close();
         };
         app.SetCancel(no);
         dialog.AnnounceOpened();

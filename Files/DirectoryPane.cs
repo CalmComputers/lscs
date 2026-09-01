@@ -354,6 +354,7 @@ public class DirectoryPane : ListBox<FileEntry>, ICommandOwner
             Announce("Nothing to delete");
             return;
         }
+        var survivor = SurvivorName(paths);
         if (permanent)
         {
             int done = 0, failed = 0;
@@ -373,7 +374,7 @@ public class DirectoryPane : ListBox<FileEntry>, ICommandOwner
                     failed++;
                 }
             }
-            Reload(rememberName: null);
+            Reload(rememberName: survivor);
             Announce(failed == 0 ? $"Deleted {done}" : $"Deleted {done}, {failed} failed");
         }
         else
@@ -382,7 +383,7 @@ public class DirectoryPane : ListBox<FileEntry>, ICommandOwner
             {
                 foreach (var path in paths)
                     _index.ApplyRemove(path);
-                Reload(rememberName: null);
+                Reload(rememberName: survivor);
                 Announce(paths.Count == 1
                     ? $"{Path.GetFileName(paths[0])} moved to the recycle bin"
                     : $"{paths.Count} items moved to the recycle bin");
@@ -393,6 +394,24 @@ public class DirectoryPane : ListBox<FileEntry>, ICommandOwner
             }
         }
         PostChanged();
+    }
+
+    /// <summary>Where the selection lands after a delete: the first
+    /// surviving entry past the selection, else the nearest one before
+    /// it - the file-manager convention, so a delete never throws the
+    /// user back to the top of the listing.</summary>
+    private string? SurvivorName(IReadOnlyList<string> doomed)
+    {
+        var set = new HashSet<string>(doomed, StringComparer.OrdinalIgnoreCase);
+        var items = Items;
+        var from = Math.Max(SelectedIndex, 0);
+        for (var i = from; i < items.Count; i++)
+            if (!set.Contains(FullPathOf(items[i])))
+                return items[i].Name;
+        for (var i = Math.Min(from, items.Count) - 1; i >= 0; i--)
+            if (!set.Contains(FullPathOf(items[i])))
+                return items[i].Name;
+        return null;
     }
 
     public bool TryRename(string newName, out string error)

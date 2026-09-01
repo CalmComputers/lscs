@@ -33,7 +33,9 @@ public static class ProgramInstallDialog
         }
 
         var dialog = app.OpenDialog();
-        var details = new ListBox(dialog, "Install", Describe(manifest, programs));
+        // Nameless: the first line - the program and its version - is
+        // the prompt, not a label.
+        var details = new ListBox(dialog, "", Describe(manifest, programs));
         var install = new Button(dialog, "Install");
         var cancel = new Button(dialog, "Cancel");
         install.Activated += () =>

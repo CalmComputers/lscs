@@ -306,8 +306,9 @@ public sealed class DirectoryPaneTests : IDisposable
         ui.Press("tab"); // No -> Yes
         ui.Press("enter");
 
-        // SPEECH: after the delete, focus returning to the pane re-speaks it with the stale item - the deleted apple.txt, "3 of 4" - before the listing refreshes.
-        ui.Expect("apple.txt moved to the recycle bin", Path.GetFileName(Root) + " list apple.txt 3 of 4");
+        // The closing restore speaks where the selection landed: the
+        // next surviving entry, file-manager style.
+        ui.Expect("apple.txt moved to the recycle bin", "zebra.txt 3 of 3");
         Assert.Equal(new[] { _sandbox.Path("apple.txt") }, recycled);
         Assert.False(File.Exists(_sandbox.Path("apple.txt")));
         Assert.DoesNotContain(pane.Items, e => e.Name == "apple.txt");
@@ -325,8 +326,9 @@ public sealed class DirectoryPaneTests : IDisposable
         ui.Type("stripes.txt");
         ui.Press("enter"); // primary: Rename
 
-        // SPEECH: focus returning to the pane re-speaks its name, role, and item, none of which changed but the name.
-        ui.Expect("Renamed to stripes.txt", Path.GetFileName(Root) + " list stripes.txt 4 of 4");
+        // The closing restore speaks the changed line alone - the
+        // pane's name and role, which the user never left, stay quiet.
+        ui.Expect("Renamed to stripes.txt", "stripes.txt 4 of 4");
         Assert.True(File.Exists(_sandbox.Path("stripes.txt")));
         Assert.False(File.Exists(_sandbox.Path("zebra.txt")));
         Assert.Single(_sandbox.Index.Search("stripes", 10, CancellationToken.None));
@@ -358,8 +360,7 @@ public sealed class DirectoryPaneTests : IDisposable
         ui.Type("fresh");
         ui.Press("enter");
 
-        // SPEECH: focus returning to the pane re-speaks its name and role; "fresh 2 of 5" alone would do.
-        ui.Expect("Created fresh", Path.GetFileName(Root) + " list fresh 2 of 5");
+        ui.Expect("Created fresh", "fresh 2 of 5");
         Assert.True(Directory.Exists(_sandbox.Path("fresh")));
         Assert.Equal("fresh", pane.SelectedItem?.Name);
     }

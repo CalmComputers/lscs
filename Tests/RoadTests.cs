@@ -1269,7 +1269,7 @@ public sealed class RoadTests : IDisposable
             ui.Press("tab"); // pane -> name field
             ui.Type("fields");
             ui.Press("enter");
-            ui.Expect("Saved fields", "console input blank");
+            ui.Expect("Saved fields");
             Assert.Equal("fields, Road", hosted.Name);
             Assert.True(File.Exists(_sandbox.Path("fields.road")));
 
@@ -1527,7 +1527,7 @@ public sealed class RoadTests : IDisposable
         ui.Press("enter");
         // The shelf refreshed before the dialog closed, so the focus
         // lands on a list already telling the truth.
-        ui.Expect("Deleted.", "Presets list latch, 128 nands alt p");
+        ui.Expect("Deleted.", "latch, 128 nands");
     }
 
     [Fact]
