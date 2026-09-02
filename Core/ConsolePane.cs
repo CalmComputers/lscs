@@ -32,7 +32,8 @@ namespace Lightspeed.Core;
 /// whatever else claims it. In <see cref="ControlMode"/> the input's
 /// belong to the program instead: Ctrl plus a letter there is raised
 /// on <see cref="RawInput"/>, so the input's own clipboard is
-/// Ctrl+Shift+X, C, and V - except the keys <see cref="HostClaims"/>
+/// Ctrl+Shift+X, C, and V, and its select-all Ctrl+Shift+A - except
+/// the keys <see cref="HostClaims"/>
 /// names, which pass to the host untouched. The output is a reader's
 /// widget and keeps its own in every mode: Ctrl+C there copies. In
 /// <see cref="RawMode"/> every key the input receives - typing, Enter,
@@ -156,6 +157,7 @@ public sealed class ConsolePane : Srui.Group
         {
             // In ControlMode, Ctrl plus a letter in the input belongs
             // to the program; everywhere else it is the editor's own.
+            // The shifted letters bring the editor's own back.
             case InputKind.Copy or InputKind.Cut or InputKind.Paste
                 or InputKind.SelectAll or InputKind.Undo or InputKind.Redo:
                 if (fromOutput || !ControlMode)
@@ -164,15 +166,16 @@ public sealed class ConsolePane : Srui.Group
                 return true;
             case InputKind.RawKey when ControlMode && !fromOutput && IsControlLetter(input, out var control):
                 if (control.Shift && control.Key.IsChar(out var letter)
-                    && letter is 'c' or 'x' or 'v')
+                    && letter is 'c' or 'x' or 'v' or 'a')
                 {
-                    var clipboard = letter switch
+                    var own = letter switch
                     {
                         'c' => InputKind.Copy,
                         'x' => InputKind.Cut,
-                        _ => InputKind.Paste,
+                        'v' => InputKind.Paste,
+                        _ => InputKind.SelectAll,
                     };
-                    return ((InputBox)Input).Edit(InputEvent.Simple(clipboard));
+                    return ((InputBox)Input).Edit(InputEvent.Simple(own));
                 }
                 Raise(input);
                 return true;

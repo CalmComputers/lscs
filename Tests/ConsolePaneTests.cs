@@ -240,15 +240,20 @@ public sealed class ConsolePaneTests
         Assert.Equal(2, raw.Count);
         Assert.Equal(KeyCombo.WithCtrl(Key.Char('q')), KeyCombo.FromInput(raw[1]));
 
-        pane.Input.SelectAll();
-        ui.Drain();
+        // Ctrl+A went to the program too, so Ctrl+Shift+A is the
+        // input's select-all, like the shifted clipboard.
+        ui.Press("ctrl+a");
+        Assert.Equal(3, raw.Count);
+        Assert.Equal(InputKind.SelectAll, raw[2].Kind);
+        ui.Press("ctrl+shift+a");
+        ui.Expect("abc selected");
         ui.Press("ctrl+shift+c");
         ui.Expect("Copy");
         ui.Press("end");
         ui.Drain();
         ui.Press("ctrl+shift+v");
         Assert.Equal("abcabc", pane.Input.Text);
-        Assert.Equal(2, raw.Count);
+        Assert.Equal(3, raw.Count);
 
         // The output keeps its own control letters: Ctrl+C there copies.
         pane.Append("a line");
@@ -260,20 +265,20 @@ public sealed class ConsolePaneTests
         ui.Press("ctrl+c");
         ui.Expect("Copy");
         ui.Press("ctrl+q");
-        Assert.Equal(2, raw.Count);
+        Assert.Equal(3, raw.Count);
         // Nor does a modified key reach the input from the output:
         // Ctrl+Backspace there is the output's, not a word deleted.
         Assert.Equal("abcabc", pane.Input.Text);
         ui.Press("ctrl+backspace");
         Assert.Equal("abcabc", pane.Input.Text);
-        Assert.Equal(2, raw.Count);
+        Assert.Equal(3, raw.Count);
 
         // The same holds in raw mode.
         pane.RawMode = true;
         ui.Press("ctrl+c");
         ui.Expect("Copy");
         ui.Press("ctrl+q");
-        Assert.Equal(2, raw.Count);
+        Assert.Equal(3, raw.Count);
     }
 
     [Fact]
