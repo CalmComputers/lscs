@@ -22,7 +22,8 @@ namespace Lightspeed.Core;
 /// focused. Nothing with a modifier is: a key with Ctrl or Alt
 /// on it works the widget the reader is in, and the program's control
 /// keys are reached by tabbing to the input. Up and Down in the input cycle the lines entered
-/// before. Enter raises <see cref="Submitted"/> with the line and
+/// before - blank ones are not kept - and say when there is no further
+/// to go: "Top, dir", "Bottom, blank". Enter raises <see cref="Submitted"/> with the line and
 /// clears the input; echoing it into the transcript is the program's
 /// call (<c>Append(line, speak: false)</c>).
 ///
@@ -96,7 +97,8 @@ public sealed class ConsolePane : Srui.Group
     /// the character for typing, the combo for the rest.</summary>
     public event Action<InputEvent>? RawInput;
 
-    /// <summary>The lines entered so far, oldest first.</summary>
+    /// <summary>The lines entered so far, oldest first. A blank line
+    /// is not one of them.</summary>
     public IReadOnlyList<string> History => _history;
 
     /// <summary>Append text to the transcript, split into lines,
@@ -215,7 +217,7 @@ public sealed class ConsolePane : Srui.Group
     private void Submit()
     {
         var line = Input.Text;
-        if (_history.Count == 0 || _history[^1] != line)
+        if (!string.IsNullOrWhiteSpace(line) && (_history.Count == 0 || _history[^1] != line))
             _history.Add(line);
         _historyCursor = _history.Count;
         _draft = "";
@@ -225,12 +227,20 @@ public sealed class ConsolePane : Srui.Group
 
     /// <summary>Move through the entered lines; past the newest is the
     /// draft that was being typed. Speaks the recalled line as a new
-    /// value; silent at either end.</summary>
+    /// value; at either end, the edge and the line it is on, as any
+    /// text box does.</summary>
     private void Recall(int step)
     {
         var target = _historyCursor + step;
         if (target < 0 || target > _history.Count)
+        {
+            var text = Input.Text;
+            Promulgate(new AccessibilityEvent.TextNav(
+                Input, "", text.Length == 0 ? "blank" : text,
+                step < 0 ? NavGranularity.LineUp : NavGranularity.LineDown,
+                step < 0 ? Boundary.Top : Boundary.Bottom));
             return;
+        }
         if (_historyCursor == _history.Count)
             _draft = Input.Text;
         _historyCursor = target;

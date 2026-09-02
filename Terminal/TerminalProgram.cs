@@ -123,10 +123,11 @@ public static class TerminalProgram
             _pane = new ConsolePane(App)
             {
                 HostClaims = context.Shell.HostClaims,
-                // The screen buffer consumes the escapes and a terminal
-                // shows blank lines, so the pane strips neither.
+                // The screen buffer consumes the escapes; the pane has
+                // none to strip. Blank rows it does strip: a transcript
+                // is read line by line, and an empty one is a wasted
+                // arrow.
                 StripAnsi = false,
-                StripBlankLines = false,
                 // Control letters are the console's: Ctrl+C interrupts.
                 ControlMode = true,
             };

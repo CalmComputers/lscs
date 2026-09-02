@@ -139,6 +139,27 @@ public sealed class TerminalTests
     }
 
     [Fact]
+    public void BlankLinesAreDroppedFromTheTranscript()
+    {
+        var (ui, launcher) = Start();
+        using var _ = ui;
+        // cmd pads its output: a blank row after the echo, one after
+        // the listing, one before the next prompt.
+        launcher.Last.Emit("C:\\lscs>dir\r\n\r\nfoo.txt\r\n\r\n\r\nC:\\lscs>");
+        Settle(ui);
+        ui.Expect("C:\\lscs>dir", "foo.txt", "C:\\lscs>");
+        // Nothing but the three lines is in the transcript to arrow over.
+        ui.Press("tab");
+        ui.Expect("output C:\\lscs>");
+        ui.Press("up");
+        ui.Expect("foo.txt");
+        ui.Press("up");
+        ui.Expect("C:\\lscs>dir");
+        ui.Press("up");
+        ui.Expect("Top, C:\\lscs>dir");
+    }
+
+    [Fact]
     public void APromptWithNoNewlineIsSpokenOnceTheOutputGoesQuiet()
     {
         var (ui, launcher) = Start();

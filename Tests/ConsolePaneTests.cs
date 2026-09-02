@@ -157,14 +157,43 @@ public sealed class ConsolePaneTests
         ui.Press("up");
         ui.Expect("first");
         ui.Press("up");
-        ui.ExpectNoSpeech();
+        ui.Expect("Top, first");
         ui.Press("down");
         ui.Expect("second");
         ui.Press("down");
         ui.Expect("dra");
         ui.Press("down");
-        ui.ExpectNoSpeech();
+        ui.Expect("Bottom, dra");
         Assert.Equal("dra", pane.Input.Text);
+    }
+
+    [Fact]
+    public void BlankLinesAreSubmittedButNotKeptInHistory()
+    {
+        var (ui, pane) = Open();
+        var submitted = new List<string>();
+        pane.Submitted += submitted.Add;
+        pane.Input.Focus();
+        ui.Drain();
+        ui.Press("up");
+        ui.Expect("Top, blank");
+        ui.Press("enter");
+        ui.Type("  ");
+        ui.Press("enter");
+        ui.Type("dir");
+        ui.Press("enter");
+        ui.Press("enter");
+        ui.Drain();
+        Assert.Equal(new[] { "", "  ", "dir", "" }, submitted);
+        Assert.Equal(new[] { "dir" }, pane.History);
+        ui.Press("up");
+        ui.Expect("dir");
+        ui.Press("up");
+        ui.Expect("Top, dir");
+        ui.Press("down");
+        ui.Expect("blank");
+        ui.Press("down");
+        ui.Expect("Bottom, blank");
     }
 
     [Fact]
