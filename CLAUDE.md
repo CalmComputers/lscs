@@ -390,7 +390,8 @@ closed, or why it did not load. A package that fails verification
 gets no dialog; the refusal is announced with its reason.
 
 Packages also come from the server. rmichie.com (its own repository,
-`c:\rmichie`) publishes programs and Lightspeed builds behind an API
+`c:\CalmcomputersCentral\website`) publishes programs and Lightspeed
+builds behind an API
 keyed by the user's account (`Authorization: Bearer CCI-...`):
 `/api/v1/programs` lists every published program with its latest
 version, size, SHA-256, and download URL; `/api/v1/shell` the latest
