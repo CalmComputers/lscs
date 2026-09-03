@@ -18,7 +18,8 @@ contract; this file covers what is specific to this repository.
 
 Lightspeed is a separate checkout, found through the `LIGHTSPEED_ROOT`
 environment variable - read live by `Directory.Build.props` on every
-build, `c:\lscs` when unset - and reached from both project files as
+build, `c:\CalmcomputersCentral\repos\lscs` when unset - and reached
+from both project files as
 `LightspeedRoot`. SRUI must sit beside it, as Lightspeed expects.
 `Lightspeed.Core` is a project reference with
 `Private=false`: it is the shell's, shared with every program, and
@@ -48,8 +49,8 @@ Bump `Version` in `Lightspeed.MyProgram.csproj` for a release; the key
 
 # 3. Conventions
 
-- Speech follows the rules in `~/.claude/CLAUDE.md`, section 2. Terse;
-  never repeat what was just spoken.
+- Speech follows `c:\CalmcomputersCentral\guidelines\speech.md`.
+  Terse; never repeat what was just spoken.
 - Tests assert what a reader hears, through SRUI's harness
   (`Srui.Testing`; SRUI's `docs/architecture.md`, section 12).
   `ShellTestUi` is a headless shell; `Spawn`, every `Press`, `Type`,

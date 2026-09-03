@@ -5,29 +5,29 @@ hosting a set of programs - file browsing, text editing, media playback,
 reference lookup - in one window, under one focus model and one speech
 stream.
 
-It is built on SRUI (`c:\srui`), which provides the accessible widget
+It is built on SRUI (`c:\CalmcomputersCentral\repos\srui`), which provides the accessible widget
 tree, focus, dialogs, shortcuts, speech, and audio. This repository is
 almost entirely product code; the platform layer lives there.
 
 # 1. Layout
 
-- `c:\lscs\Lightspeed` - the entry point. Services, the program
+- `c:\CalmcomputersCentral\repos\lscs\Lightspeed` - the entry point. Services, the program
   registry, one `MultiAppHost`.
-- `c:\lscs\Core` - the shell and its services: the program contract,
+- `c:\CalmcomputersCentral\repos\lscs\Core` - the shell and its services: the program contract,
   commands and bindings, the palette, search, settings, audio, file
   routing, the index with its subscriptions and log, and
   `ConsolePane`, the input-plus-transcript widget a command line, a
   REPL, or a chat is built on.
-- `c:\lscs\Files` - the filesystem UI above the shell: `DirectoryPane`,
+- `c:\CalmcomputersCentral\repos\lscs\Files` - the filesystem UI above the shell: `DirectoryPane`,
   the file dialogs, Open With, the clipboard, shell interop, and the
   filesystem search provider. A library, not a program.
-- `c:\lscs\Home` - the launcher and task switcher. The shell root.
-- `c:\lscs\Explorer` - the file browser. A thin wrapper over
+- `c:\CalmcomputersCentral\repos\lscs\Home` - the launcher and task switcher. The shell root.
+- `c:\CalmcomputersCentral\repos\lscs\Explorer` - the file browser. A thin wrapper over
   `DirectoryPane`.
-- `c:\lscs\Editor` - the text editor.
-- `c:\lscs\MediaPlayer` - audio playback, playlists, the FX rack.
-- `c:\lscs\Wikipedia` - the reference reader ("Wick").
-- `c:\lscs\Terminal` - a shell in a Windows pseudo-console (ConPTY,
+- `c:\CalmcomputersCentral\repos\lscs\Editor` - the text editor.
+- `c:\CalmcomputersCentral\repos\lscs\MediaPlayer` - audio playback, playlists, the FX rack.
+- `c:\CalmcomputersCentral\repos\lscs\Wikipedia` - the reference reader ("Wick").
+- `c:\CalmcomputersCentral\repos\lscs\Terminal` - a shell in a Windows pseudo-console (ConPTY,
   through `PseudoConsole.cs`, the kernel32 calls vendored from
   Microsoft's Pty.Net), its screen kept by an XTerm.NET buffer and read out
   as lines under a `ConsolePane`. Python, git, and ssh see a real
@@ -35,29 +35,29 @@ almost entirely product code; the platform layer lives there.
   console until the same combo releases; full-screen programs (vim,
   nano) lock by themselves and are read by frame diffing, with the
   screen mirrored into the output box for review while released.
-- `c:\lscs\Settings` - indexed folders, the indexing log, audio.
-- `c:\lscs\Testing` - the test harness as a library, on SRUI's
+- `c:\CalmcomputersCentral\repos\lscs\Settings` - indexed folders, the indexing log, audio.
+- `c:\CalmcomputersCentral\repos\lscs\Testing` - the test harness as a library, on SRUI's
   `Srui.Testing`: `ShellTestUi` (a `TestHost` over a headless shell),
   the fakes, `TestPrograms`, `IndexSandbox`, the ephemeral signing
   key. `Tests` uses it, and so does a program in a repository of its
   own. See section 5.
-- `c:\lscs\Tests` - the whole suite, xUnit, headless.
-- `c:\lscs\docs` - `fixlist.md`, the working list of known defects.
-- `c:\lscs\devlogs` - plaintext journal posts where plans live while
+- `c:\CalmcomputersCentral\repos\lscs\Tests` - the whole suite, xUnit, headless.
+- `c:\CalmcomputersCentral\repos\lscs\docs` - `fixlist.md`, the working list of known defects.
+- `c:\CalmcomputersCentral\repos\lscs\devlogs` - plaintext journal posts where plans live while
   they are still soft; `0 primer.txt` sets the conventions. Not a
   source of truth: they change freely and are never cited from docs,
   the fixlist, or code comments. Material that settles moves
   into docs or the code; a doc that needs a devlog to make sense is
   not finished.
-- `c:\lscs\build\Program.targets` - imported by every program that
+- `c:\CalmcomputersCentral\repos\lscs\build\Program.targets` - imported by every program that
   ships as an assembly: writes its manifest, copies a Debug build into
-  `c:\lscs\programs-dev\` (gitignored; the Debug shell scans it first),
+  `c:\CalmcomputersCentral\repos\lscs\programs-dev\` (gitignored; the Debug shell scans it first),
   and has `Tools\Pack` pack a publish into
-  `c:\lscs\artifacts\<key>-<version>.lsi`.
-- `c:\lscs\Tools\Pack` - the packer and signer: `keygen` makes the
+  `c:\CalmcomputersCentral\repos\lscs\artifacts\<key>-<version>.lsi`.
+- `c:\CalmcomputersCentral\repos\lscs\Tools\Pack` - the packer and signer: `keygen` makes the
   signing key, `pack` hashes a publish directory into a signed manifest
   and writes the `.lsi`. See 4.6.
-- `c:\lscs\templates\lightspeed-program` - the `dotnet new` template
+- `c:\CalmcomputersCentral\repos\lscs\templates\lightspeed-program` - the `dotnet new` template
   for a program. See section 2.
 
 Programs are found by convention, not listed: `Lightspeed.csproj` packs
@@ -101,7 +101,7 @@ one of them. A new program needs no registration beyond its line in
   repository's root. That makes `Timer\`, `Timer.Tests\`, `Timer.slnx`,
   a `Directory.Build.props`, a `CLAUDE.md`, and a `.gitignore`. The
   props file finds this checkout through the `LIGHTSPEED_ROOT`
-  environment variable, read live on every build - `c:\lscs` when it
+  environment variable, read live on every build - `c:\CalmcomputersCentral\repos\lscs` when it
   is unset, a plain error naming the variable when nothing is there -
   so both project files reach Core, the build targets, the packer, and
   the test harness through `LightspeedRoot`, and `dotnet build` there still lands in this
@@ -115,7 +115,7 @@ to Release because it applies to build as well as publish.
 
 # 3. SRUI
 
-Consumed as a `ProjectReference` to `c:\srui`, not as a package, because
+Consumed as a `ProjectReference` to `c:\CalmcomputersCentral\repos\srui`, not as a package, because
 the two are co-developed and a project reference fails the build the
 moment a change in SRUI breaks this one. `samples/HelloSrui` over there
 is the package-consumption canary; Lightspeed does not need to be a
@@ -123,7 +123,7 @@ second one. Revisit when SRUI is published to nuget.org, or never, since
 SRUI and Lightspeed are effectively coded in lockstep.
 
 `Lightspeed/Lightspeed.csproj` copies four native DLLs out of
-`c:\srui\native\out`. Under a package reference those copies would be
+`c:\CalmcomputersCentral\repos\srui\native\out`. Under a package reference those copies would be
 unnecessary - the packages carry their own natives - so that item group
 deletes on the day the reference changes.
 
@@ -728,8 +728,8 @@ can be added to any one program at any time.
 
 # 5. Conventions
 
-- Speech follows `~/.claude/CLAUDE.md` section 2. Terse; never repeat
-  what was just spoken.
+- Speech follows `c:\CalmcomputersCentral\guidelines\speech.md`.
+  Terse; never repeat what was just spoken.
 - A dialog the user opened on purpose has no title, and the widget
   it opens on has no label of its own: they pressed Rename, so the box
   holding the selected name is the whole prompt; they pressed Save
