@@ -33,6 +33,36 @@ public sealed class DirectoryPaneTests : IDisposable
         return (ui, pane);
     }
 
+    /// <summary>A folder that cannot be read is refused in place: the
+    /// pane stays where it was, listing and directory both, and no
+    /// directory change is reported.</summary>
+    [Fact]
+    public void AnUnreadableFolderLeavesThePaneWhereItWas()
+    {
+        using var bare = new FileIndexService(Array.Empty<string>());
+        bare.Start();
+        using var ui = new TestApp();
+        var pane = new DirectoryPane(ui.App, bare, Root)
+        {
+            EnterOnFolder = FolderActivation.Descend,
+        };
+        pane.Focus();
+        var changed = false;
+        pane.DirectoryChanged += _ => changed = true;
+        // Listed, then gone from the disk before it is entered: the
+        // same refusal a permission error produces.
+        Directory.Delete(_sandbox.Path("docs"), recursive: true);
+
+        ui.Press("enter"); // docs
+        ui.Expect("Cannot read docs");
+        Assert.Equal(Root, pane.CurrentDirectory);
+        Assert.Equal("docs", pane.SelectedItem?.Name);
+        ui.Press("right");
+        ui.Expect("Cannot read docs");
+        Assert.Equal(Root, pane.CurrentDirectory);
+        Assert.False(changed);
+    }
+
     [Fact]
     public void BrowsingNeedsNoIndexedRoots()
     {

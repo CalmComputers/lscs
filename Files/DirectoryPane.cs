@@ -165,8 +165,16 @@ public class DirectoryPane : ListBox<FileEntry>, ICommandOwner
     private void Descend(FileEntry entry)
     {
         var destination = FullPathOf(entry);
+        var previous = CurrentDirectory;
         CurrentDirectory = destination;
-        Reload(rememberName: null);
+        if (!Reload(rememberName: null))
+        {
+            // Reload spoke the refusal and replaced nothing, so the
+            // pane still shows where it was; only the directory needs
+            // putting back.
+            CurrentDirectory = previous;
+            return;
+        }
         Post(() => DirectoryChanged?.Invoke(destination));
         // The user just chose the folder - say what's in it, not its name.
         AnnounceSelection();
@@ -181,8 +189,13 @@ public class DirectoryPane : ListBox<FileEntry>, ICommandOwner
             return;
         }
         var cameFrom = Path.GetFileName(CurrentDirectory);
+        var previous = CurrentDirectory;
         CurrentDirectory = parent;
-        Reload(rememberName: cameFrom);
+        if (!Reload(rememberName: cameFrom))
+        {
+            CurrentDirectory = previous;
+            return;
+        }
         Post(() => DirectoryChanged?.Invoke(parent));
         // Ascending needs orientation: name the folder we landed in,
         // then the selection (the folder we came out of).
