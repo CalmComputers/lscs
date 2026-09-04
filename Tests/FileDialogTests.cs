@@ -109,4 +109,77 @@ public sealed class FileDialogTests : IDisposable
         _ui.Expect("The file name is empty");
         Assert.Equal("unset", result);
     }
+
+    [Fact]
+    public void PickFolderEnterOnAFolderDeliversIt()
+    {
+        string? result = "unset";
+        _ui.Drain();
+        _dialogs.PushPickFolder(Root, path => result = path);
+        _ui.Expect(Path.GetFileName(Root) + " list sub 1 of 2");
+
+        _ui.Press("enter"); // sub is the answer, not a place to go
+
+        Assert.Equal(_sandbox.Path("sub"), result);
+    }
+
+    [Fact]
+    public void PickFolderRightEntersAndChooseThisFolderDeliversWhereThePaneIs()
+    {
+        string? result = "unset";
+        _dialogs.PushPickFolder(Root, path => result = path);
+
+        _ui.Press("right"); // into sub
+        _ui.Expect("empty");
+        Assert.Equal("unset", result);
+        _ui.Press("tab");
+        _ui.Expect("Choose this folder button");
+        // Nothing is under the cursor in an empty folder, so there is
+        // no second button: Tab wraps back to the pane.
+        _ui.Press("tab");
+        _ui.Expect("sub list empty");
+        _ui.Press("tab");
+        _ui.Press("enter");
+
+        Assert.Equal(_sandbox.Path("sub"), result);
+    }
+
+    [Fact]
+    public void PickFolderSecondButtonIsNamedForTheSelectedFolderAndDeliversIt()
+    {
+        string? result = "unset";
+        _dialogs.PushPickFolder(Root, path => result = path);
+
+        _ui.Press("tab");
+        _ui.Expect("Choose this folder button");
+        _ui.Press("tab");
+        _ui.Expect("Choose sub button");
+        _ui.Press("enter");
+
+        Assert.Equal(_sandbox.Path("sub"), result);
+    }
+
+    [Fact]
+    public void PickFolderSecondButtonGoesAwayOnAFile()
+    {
+        string? result = "unset";
+        _dialogs.PushPickFolder(Root, path => result = path);
+
+        _ui.Press("down"); // existing.txt
+        _ui.Expect("existing.txt 2 of 2");
+        _ui.Press("tab");
+        _ui.Expect("Choose this folder button");
+        _ui.Press("tab");
+        _ui.Expect(Path.GetFileName(Root) + " list existing.txt 2 of 2");
+        // Enter on a file is not an answer here.
+        _ui.Press("enter");
+        Assert.Equal("unset", result);
+        _ui.Press("up");
+        _ui.Press("tab");
+        _ui.Press("tab");
+        _ui.Expect("Choose sub button");
+        _ui.Press("escape");
+
+        Assert.Null(result);
+    }
 }

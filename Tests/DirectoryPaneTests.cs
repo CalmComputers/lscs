@@ -24,7 +24,10 @@ public sealed class DirectoryPaneTests : IDisposable
     private (TestApp ui, DirectoryPane pane) Open(string? directory = null)
     {
         var ui = new TestApp();
-        var pane = new DirectoryPane(ui.App, _sandbox.Index, directory ?? Root);
+        var pane = new DirectoryPane(ui.App, _sandbox.Index, directory ?? Root)
+        {
+            EnterOnFolder = FolderActivation.Descend,
+        };
         pane.Clipboard = new FileClipboard();
         pane.Focus();
         return (ui, pane);
@@ -36,7 +39,10 @@ public sealed class DirectoryPaneTests : IDisposable
         using var bare = new FileIndexService(Array.Empty<string>());
         bare.Start();
         using var ui = new TestApp();
-        var pane = new DirectoryPane(ui.App, bare, Root);
+        var pane = new DirectoryPane(ui.App, bare, Root)
+        {
+            EnterOnFolder = FolderActivation.Descend,
+        };
         pane.Focus();
 
         // The listing came from a shallow fill, not a configured root.

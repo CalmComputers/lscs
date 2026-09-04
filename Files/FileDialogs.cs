@@ -244,26 +244,53 @@ public sealed class FileDialogs
         dialog.AnnounceOpened();
     }
 
-    /// <summary>A folder-pick dialog: a directory pane and a Choose
-    /// button delivering the pane's current folder. Escape delivers
-    /// null.</summary>
+    /// <summary>A folder-pick dialog: a directory pane, "Choose this
+    /// folder" delivering the pane's current folder, and a second
+    /// button named for the folder under the cursor ("Choose Music")
+    /// delivering that one - present only while the cursor is on a
+    /// folder, and last in the ring so its coming and going moves
+    /// nothing else. Enter on a folder delivers it too; Right enters
+    /// it. Escape delivers null.</summary>
     public Dialog PushPickFolder(string startDirectory, Action<string?> onResult)
     {
         var app = _app;
         var dialog = app.OpenDialog();
         var pane = new DirectoryPane(dialog, _index, startDirectory, _bindings);
-        var choose = new Button(dialog, "Choose this folder");
+        var chooseHere = new Button(dialog, "Choose this folder");
+        var chooseSelected = new Button(dialog, "");
         var done = false;
-        choose.Activated += () =>
+        void Deliver(string folder)
         {
             done = true;
             // Deliver, then close: the restore reads what the pick
             // changed, and a dialog the delivery opens defers the
             // close (the cascade).
-            onResult(pane.CurrentDirectory);
+            onResult(folder);
             dialog.Close();
+        }
+        chooseHere.Activated += () => Deliver(pane.CurrentDirectory);
+        chooseSelected.Activated += () =>
+        {
+            if (pane.SelectedItem is { IsDirectory: true } entry)
+                Deliver(pane.FullPathOf(entry));
         };
-        app.SetPrimary(choose);
+        pane.FolderActivated += Deliver;
+
+        void Refresh()
+        {
+            if (pane.SelectedItem is { IsDirectory: true } entry)
+            {
+                chooseSelected.Name = $"Choose {entry.Name}";
+                chooseSelected.Hidden = false;
+            }
+            else
+                chooseSelected.Hidden = true;
+        }
+        pane.Changed += Refresh;
+        pane.DirectoryChanged += _ => Refresh();
+        Refresh();
+
+        app.SetPrimary(chooseHere);
         pane.Focus();
         dialog.Dismissed += () =>
         {
@@ -279,7 +306,10 @@ public sealed class FileDialogs
     public Dialog PushOpenFile(string startDirectory, Action<string?> onResult)
     {
         var dialog = _app.OpenDialog();
-        var pane = new DirectoryPane(dialog, _index, startDirectory, _bindings);
+        var pane = new DirectoryPane(dialog, _index, startDirectory, _bindings)
+        {
+            EnterOnFolder = FolderActivation.Descend,
+        };
         var done = false;
         pane.FileActivated += path =>
         {
@@ -304,7 +334,10 @@ public sealed class FileDialogs
     {
         var app = _app;
         var dialog = app.OpenDialog();
-        var pane = new DirectoryPane(dialog, _index, startDirectory, _bindings);
+        var pane = new DirectoryPane(dialog, _index, startDirectory, _bindings)
+        {
+            EnterOnFolder = FolderActivation.Descend,
+        };
         var name = new EditBox(dialog, "File name") { Text = suggestedName };
         var save = new Button(dialog, "Save");
         var done = false;

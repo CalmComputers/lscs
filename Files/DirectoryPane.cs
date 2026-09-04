@@ -22,6 +22,16 @@ public sealed class FileEntry : IListItem
     public string Text => Name + (Marked ? ", marked" : "");
 }
 
+/// <summary>What <see cref="DirectoryPane"/> does with Enter on a
+/// folder. See <see cref="DirectoryPane.EnterOnFolder"/>.</summary>
+public enum FolderActivation
+{
+    /// <summary>Raise <see cref="DirectoryPane.FolderActivated"/>.</summary>
+    Deliver,
+    /// <summary>Enter the folder, as Right does.</summary>
+    Descend,
+}
+
 public enum SortKey
 {
     Name,
@@ -58,6 +68,18 @@ public class DirectoryPane : ListBox<FileEntry>, ICommandOwner
 
     /// <summary>Enter on a file (drain time). The path is absolute.</summary>
     public event Action<string>? FileActivated;
+
+    /// <summary>Enter on a folder while <see cref="EnterOnFolder"/> is
+    /// Deliver (drain time). The path is absolute.</summary>
+    public event Action<string>? FolderActivated;
+
+    /// <summary>What Enter on a folder does. Deliver, the default,
+    /// raises <see cref="FolderActivated"/>: the folder is the answer,
+    /// as a file is to <see cref="FileActivated"/>. Descend enters it,
+    /// which a host where a folder can never be the answer - Explorer,
+    /// the open and save dialogs - opts into. Right always descends
+    /// and Left always ascends, whichever is set.</summary>
+    public FolderActivation EnterOnFolder { get; set; } = FolderActivation.Deliver;
 
     /// <summary>Shift+Enter anywhere (drain time).</summary>
     public event Action<string>? OpenWithRequested;
@@ -102,13 +124,13 @@ public class DirectoryPane : ListBox<FileEntry>, ICommandOwner
         switch (input.Kind)
         {
             case InputKind.Activate when SelectedItem is { } entry:
-                if (entry.IsDirectory)
+                var activated = FullPathOf(entry);
+                if (!entry.IsDirectory)
+                    Post(() => FileActivated?.Invoke(activated));
+                else if (EnterOnFolder == FolderActivation.Descend)
                     Descend(entry);
                 else
-                {
-                    var path = FullPathOf(entry);
-                    Post(() => FileActivated?.Invoke(path));
-                }
+                    Post(() => FolderActivated?.Invoke(activated));
                 return true;
             case InputKind.SecondaryActivate when SelectedItem is { } entry:
                 var target = FullPathOf(entry);
@@ -186,6 +208,8 @@ public class DirectoryPane : ListBox<FileEntry>, ICommandOwner
         }
         if (!string.Equals(previous, parent, StringComparison.OrdinalIgnoreCase))
             Post(() => DirectoryChanged?.Invoke(parent));
+        // The selection moved even when the directory did not.
+        PostChanged();
         return true;
     }
 

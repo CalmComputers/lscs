@@ -52,7 +52,10 @@ public static class ExplorerProgram
         var settings = context.Settings(ExplorerJsonContext.Default.ExplorerSettings);
 
         var pane = new DirectoryPane(app, index, StartDirectory(context.Argument, settings),
-            shell.Bindings);
+            shell.Bindings)
+        {
+            EnterOnFolder = FolderActivation.Descend,
+        };
 
         pane.FileActivated += path => shell.OpenPath(path, isDirectory: false);
         pane.OpenWithRequested += path =>
