@@ -39,6 +39,16 @@ internal sealed partial class PlayerInstance
             SyncSettings();
         };
 
+        var opening = new ListBox(dialog, "Opened files, for new players",
+            OpeningModeNames.Select(m => m.Name).ToArray());
+        opening.SelectedIndex = Array.FindIndex(
+            OpeningModeNames, m => m.Mode == _settings.DefaultOpeningMode);
+        opening.Changed += () =>
+        {
+            _settings.DefaultOpeningMode = OpeningModeNames[opening.SelectedIndex].Mode;
+            SyncSettings();
+        };
+
         var clearPlaylists = new Button(dialog, "Clear saved playlist positions");
         clearPlaylists.Activated += () =>
         {

@@ -375,4 +375,83 @@ public sealed class ShellTests
                 Directory.Delete(dir, recursive: true);
         }
     }
+
+    // -- Open claims --
+
+    /// <summary>A program whose instances take every argument (or
+    /// none), recording what they took.</summary>
+    private static ProgramDefinition Claimer(string name, bool takes, List<string> taken) =>
+        Simple(name, build: context =>
+        {
+            _ = new ListBox(context.App, name + " list", Array.Empty<string>());
+            context.OpenClaim = argument =>
+            {
+                if (takes)
+                    taken.Add(argument);
+                return takes;
+            };
+        });
+
+    [Fact]
+    public void AClaimingInstanceTakesTheArgumentAndStaysInTheBackground()
+    {
+        var taken = new List<string>();
+        using var ui = new ShellTestUi(
+            Claimer("Player", takes: true, taken), TestPrograms.Program("Editor"));
+        var first = ui.Spawn("Player")!;
+        ui.Spawn("Editor");
+
+        var again = ui.Spawn("Player", argument: "song.mp3");
+        ui.Expect("Sent to Player");
+
+        Assert.Same(first, again);
+        Assert.Single(ui.Shell.InstancesOf("Player"));
+        Assert.False(first.IsActive);
+        Assert.Equal(new[] { "song.mp3" }, taken);
+    }
+
+    [Fact]
+    public void ADecliningClaimSpawnsAsUsual()
+    {
+        var taken = new List<string>();
+        using var ui = new ShellTestUi(Claimer("Player", takes: false, taken));
+        ui.Spawn("Player");
+
+        var second = ui.Spawn("Player", argument: "song.mp3")!;
+
+        Assert.True(second.IsActive);
+        Assert.Equal(2, ui.Shell.InstancesOf("Player").Count());
+        Assert.Empty(taken);
+    }
+
+    [Fact]
+    public void ASpawnWithoutAnArgumentNeverAsksTheClaims()
+    {
+        var taken = new List<string>();
+        using var ui = new ShellTestUi(Claimer("Player", takes: true, taken));
+        ui.Spawn("Player");
+
+        ui.Spawn("Player");
+
+        Assert.Equal(2, ui.Shell.InstancesOf("Player").Count());
+        Assert.Empty(taken);
+    }
+
+    [Fact]
+    public void TheMostRecentlyActiveClaimerWins()
+    {
+        var taken = new List<string>();
+        using var ui = new ShellTestUi(
+            Claimer("Player", takes: true, taken), TestPrograms.Program("Editor"));
+        var first = ui.Spawn("Player")!;
+        var second = ui.Spawn("Player")!;
+        ui.Shell.Activate(first);
+        ui.Spawn("Editor");
+
+        var taker = ui.Spawn("Player", argument: "song.mp3");
+
+        Assert.Same(first, taker);
+        Assert.NotSame(second, taker);
+        Assert.Equal(2, ui.Shell.InstancesOf("Player").Count());
+    }
 }

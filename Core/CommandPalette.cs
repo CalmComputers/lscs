@@ -23,7 +23,7 @@ public static class CommandPalette
     private static readonly string[] CategoryOrder =
     {
         "File", "Edit", "Selection", "Navigation", "Sort",
-        "Playback", "FX", "FX Presets", "Playlist", "Playlists",
+        "Playback", "FX", "FX Presets", "Playlist", "Playlists", "Opened Files",
     };
 
     private sealed class CommandItem : IListItem

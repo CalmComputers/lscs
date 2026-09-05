@@ -223,5 +223,20 @@ public sealed class ProgramContext
     /// dialog here and closes itself from the dialog's choices.</summary>
     public Func<bool>? CloseGuard { get; set; }
 
+    /// <summary>Consulted when the program is spawned with an argument
+    /// while this instance runs. Return true to take the argument -
+    /// a player in a receiving mode appends the file, a knowledge base
+    /// ingests it - and no new instance is made; return false to
+    /// decline. Null, the default, never takes. The instance stays
+    /// where it is: the user is feeding it from elsewhere, so the
+    /// shell says where the argument went ("Sent to X") and the
+    /// instance speaks on its own terms when it is next in the
+    /// foreground. A program that wants to come forward calls
+    /// <see cref="Shell.Activate"/> itself. Running instances are
+    /// asked most recently active first; the first taker wins.
+    /// Spawns without an argument never ask: launching a program by
+    /// name means a new instance.</summary>
+    public Func<string, bool>? OpenClaim { get; set; }
+
     public SruiApp App => Hosted.App;
 }

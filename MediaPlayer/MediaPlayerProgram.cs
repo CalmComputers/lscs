@@ -141,6 +141,7 @@ internal sealed partial class PlayerInstance
     /// the rate is derived from it, never accumulated.</summary>
     private int _rateSteps;
     private string? _playlistId;
+    private OpeningMode _openingMode;
     /// <summary>Whether the FX chain follows the playlist across
     /// opens. It does for a collection - a folder, an m3u, a saved
     /// playlist - and not for a single file, which has no chain of its
@@ -169,6 +170,8 @@ internal sealed partial class PlayerInstance
         _dialogs = new FileDialogs(App, index, context.Shell.Bindings);
         _settings = context.Settings(MediaPlayerJsonContext.Default.MediaPlayerSettings);
         _volume = Math.Clamp(_settings.Volume, 0, 100);
+        _openingMode = _settings.DefaultOpeningMode;
+        context.OpenClaim = TakeOpening;
         _settings.SavePositionFilesIndex = Math.Clamp(
             _settings.SavePositionFilesIndex, 0, FilePositionOptions.Length - 1);
 
@@ -246,6 +249,111 @@ internal sealed partial class PlayerInstance
         }
     }
 
+    // -- Opened files while running --
+
+    internal OpeningMode OpeningMode => _openingMode;
+
+    internal void SetOpeningMode(OpeningMode mode)
+    {
+        _openingMode = mode;
+        UpdateTaskName();
+        Speak(mode switch
+        {
+            OpeningMode.Add => "Adding opened files",
+            OpeningMode.AddAndPlay => "Adding and playing opened files",
+            OpeningMode.Replace => "Replacing the playlist with opened files",
+            _ => "Ignoring opened files",
+        });
+    }
+
+    /// <summary>The shell's ask when the program is spawned with an
+    /// argument while this player runs. Speech follows the ordinary
+    /// background rule: nothing for an add, and the playing
+    /// announcement, gated as auto-advance is, waits for the
+    /// foreground. The shell says "Sent to" on the user's side.</summary>
+    private bool TakeOpening(string argument)
+    {
+        if (_openingMode == OpeningMode.Ignore)
+            return false;
+        if (_openingMode == OpeningMode.Replace)
+        {
+            if (!Directory.Exists(argument) && !File.Exists(argument)
+                && !_settings.SavedPlaylists.ContainsKey(argument))
+                return false;
+            SavePosition();
+            ClearPlaylist();
+            _playlistId = null;
+            LoadArgument(argument);
+            if (_entries.Count == 0 && _audio is { IsLoaded: true } audio)
+                audio.Pause();
+            RefreshTracks();
+            RefreshFxList();
+            if (_settings.AnnouncePlayback)
+                AnnouncePlaying();
+            return true;
+        }
+        if (EntriesFor(argument) is not { } incoming)
+            return false;
+        var wasEmpty = _entries.Count == 0;
+        var first = _entries.Count;
+        _entries.AddRange(incoming);
+        RefreshTracks();
+        if (_entries.Count == 0)
+            return true;
+        if (wasEmpty && _playlistId is null)
+        {
+            _playlistId = argument;
+            _fxPersists = false;
+        }
+        if (_openingMode == OpeningMode.AddAndPlay || wasEmpty)
+        {
+            StartTrack(Math.Min(first, _entries.Count - 1));
+            if (_settings.AnnouncePlayback)
+                AnnouncePlaying();
+        }
+        return true;
+    }
+
+    /// <summary>The entries an opened argument would add: a folder's
+    /// audio files, an m3u's lines, a saved playlist's entries, or one
+    /// file; null when it is none of those.</summary>
+    private List<PlaylistEntry>? EntriesFor(string argument)
+    {
+        var taken = new List<PlaylistEntry>();
+        // AddEntryFor appends to _entries; collect through it so a
+        // chaptered m4b expands the same way it does on load.
+        void Collect(string path)
+        {
+            if (AudioFiles.IsZeroByte(path))
+            {
+                _pendingSpeech.Add($"{Path.GetFileName(path)} is 0 bytes");
+                return;
+            }
+            var count = _entries.Count;
+            AddEntryFor(path);
+            taken.AddRange(_entries.Skip(count));
+            _entries.RemoveRange(count, _entries.Count - count);
+        }
+        if (Directory.Exists(argument))
+        {
+            foreach (var file in AudioFiles.CollectAudioFiles(argument))
+                Collect(file);
+        }
+        else if (File.Exists(argument))
+        {
+            if (Executables.ExtensionOf(argument) is "m3u" or "m3u8")
+                foreach (var line in ReadM3u(argument))
+                    Collect(line);
+            else
+                Collect(argument);
+        }
+        else if (_settings.SavedPlaylists.TryGetValue(argument, out var saved))
+            taken.AddRange(saved);
+        else
+            return null;
+        return taken;
+    }
+
     /// <summary>The initial-spawn start: begin at the restored track
     /// and apply the restored offset once audio is up.</summary>
     private void StartRestored()
@@ -300,10 +408,10 @@ internal sealed partial class PlayerInstance
 
     private void LoadM3u(string path)
     {
-        string content;
+        List<string> lines;
         try
         {
-            content = File.ReadAllText(path);
+            lines = ReadM3u(path);
         }
         catch (Exception e) when (e is IOException or UnauthorizedAccessException)
         {
@@ -313,15 +421,23 @@ internal sealed partial class PlayerInstance
         _playlistId = Path.GetFileNameWithoutExtension(path);
         _fxPersists = true;
         RestoreFxChain();
-        foreach (var raw in content.Split('\n'))
+        foreach (var line in lines)
+            if (!AudioFiles.IsZeroByte(line))
+                AddEntryFor(line);
+        RestorePosition();
+    }
+
+    /// <summary>An m3u's existing files, in order.</summary>
+    private static List<string> ReadM3u(string path)
+    {
+        var lines = new List<string>();
+        foreach (var raw in File.ReadAllText(path).Split('\n'))
         {
             var line = raw.Trim();
-            if (line.Length == 0 || line.StartsWith('#'))
-                continue;
-            if (File.Exists(line) && !AudioFiles.IsZeroByte(line))
-                AddEntryFor(line);
+            if (line.Length > 0 && !line.StartsWith('#') && File.Exists(line))
+                lines.Add(line);
         }
-        RestorePosition();
+        return lines;
     }
 
     /// <summary>Adds a path (m4b expands to chapters).</summary>
@@ -466,6 +582,8 @@ internal sealed partial class PlayerInstance
         UpdateTaskName();
         RefreshPlayButton();
     }
+
+    internal int TrackCount => _entries.Count;
 
     internal string CurrentTrackName =>
         _currentTrack < _entries.Count ? _entries[_currentTrack].Title : "unknown";
@@ -1017,9 +1135,30 @@ internal sealed partial class PlayerInstance
             _fxList.Items = items;
     }
 
-    private void UpdateTaskName() => _context.Hosted.Name = _entries.Count == 0
-        ? MediaPlayerProgram.ProgramName
-        : $"{CurrentTrackName}, {MediaPlayerProgram.ProgramName}";
+    internal static readonly (OpeningMode Mode, string Name)[] OpeningModeNames =
+    {
+        (OpeningMode.Ignore, "Ignore"),
+        (OpeningMode.Add, "Add to Playlist"),
+        (OpeningMode.AddAndPlay, "Add and Play"),
+        (OpeningMode.Replace, "Replace Playlist"),
+    };
+
+    /// <summary>"track, Media Player", then the receiving mode when
+    /// one is on - so the task list and the shell's "Sent to" say
+    /// which player is taking files.</summary>
+    private void UpdateTaskName()
+    {
+        var name = _entries.Count == 0
+            ? MediaPlayerProgram.ProgramName
+            : $"{CurrentTrackName}, {MediaPlayerProgram.ProgramName}";
+        _context.Hosted.Name = _openingMode switch
+        {
+            OpeningMode.Add => $"{name}, adding",
+            OpeningMode.AddAndPlay => $"{name}, adding and playing",
+            OpeningMode.Replace => $"{name}, replacing",
+            _ => name,
+        };
+    }
 
     private sealed class TrackItem : IListItem
     {
@@ -1239,6 +1378,19 @@ internal sealed partial class PlayerInstance
             Category = "Playlist",
             Execute = PushSettings,
         });
+        // Four commands rather than one picker: each is bindable, and
+        // a mode is set once and drummed. The task name carries the
+        // current mode.
+        foreach (var (mode, name) in OpeningModeNames)
+        {
+            var captured = mode;
+            commands.Add(new Command
+            {
+                Name = $"Opened Files: {name}",
+                Category = "Opened Files",
+                Execute = () => SetOpeningMode(captured),
+            });
+        }
 
         foreach (var name in SortedNames(_settings.SavedPlaylists.Keys))
         {

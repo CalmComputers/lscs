@@ -639,7 +639,10 @@ public sealed class Shell
     /// Starts (or, for a running single-instance program, activates)
     /// the named program and makes it the active app. The argument
     /// reaches a new instance through its <see cref="ProgramContext"/>
-    /// and a running one through its mailbox. The announcement grade
+    /// and a running one through its mailbox - or, for a multi-instance
+    /// program, through a running instance's
+    /// <see cref="ProgramContext.OpenClaim"/>, in which case that
+    /// instance is returned, unactivated. The announcement grade
     /// follows the same rule as app switching: the default speaks the
     /// program's name, <see cref="SwitchAnnouncement.FocusOnly"/> is for
     /// activations where the user just picked the name from a list.
@@ -663,6 +666,15 @@ public sealed class Shell
                 running.Send(argument);
             Activate(running, announcement);
             return running;
+        }
+
+        if (argument is not null && ClaimingInstance(name, argument) is { } taker)
+        {
+            // The taker stays in the background - the user is feeding
+            // it from wherever they are - so the shell says where the
+            // argument went, by the taker's task name.
+            Active?.App.Announce($"Sent to {taker.Name}");
+            return taker;
         }
 
         var hosted = Host.Add(definition.Name);
@@ -728,6 +740,24 @@ public sealed class Shell
         Activate(hosted, announcement);
         DrainAnnouncements();
         return hosted;
+    }
+
+    /// <summary>The running instance of the named program that takes
+    /// the argument through its <see cref="ProgramContext.OpenClaim"/>,
+    /// asked most recently active first, or null when none does.</summary>
+    private HostedApp? ClaimingInstance(string name, string argument)
+    {
+        foreach (var hosted in _recentApps.ToList())
+        {
+            if (hosted.IsClosed
+                || !_instances.TryGetValue(hosted, out var instance)
+                || !string.Equals(instance.Definition.Name, name, StringComparison.Ordinal)
+                || instance.Context.OpenClaim is not { } claim)
+                continue;
+            if (claim(argument))
+                return hosted;
+        }
+        return null;
     }
 
     /// <summary>Drop a program: close its instances (no close guard -

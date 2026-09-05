@@ -39,8 +39,11 @@ public sealed class MediaPlayerTests : IDisposable
     /// gap, where they were sometimes never seen.</summary>
     private ShellTestUi Ui()
     {
+        // Editor is a bare second program: somewhere to feed the
+        // player from.
         _ui = new ShellTestUi(
-            MediaPlayerProgram.Create(_sandbox.Index, created: player => _player = player));
+            MediaPlayerProgram.Create(_sandbox.Index, created: player => _player = player),
+            TestPrograms.Program("Editor"));
         foreach (var (path, ms) in _durations)
             _ui.Audio.Durations[path] = ms;
         return _ui;
@@ -819,5 +822,136 @@ public sealed class MediaPlayerTests : IDisposable
     {
         Assert.True(ui.Press("alt+f"));
         ui.Expect("Effects list empty alt f");
+    }
+
+    // -- Opened files while running --
+
+    [Fact]
+    public void IgnoringPlayerLetsANewOneOpen()
+    {
+        var a = MakeTrack("a.mp3", 30_000);
+        var b = MakeTrack("b.mp3", 30_000);
+        using var ui = Ui();
+        ui.Spawn(MediaPlayerProgram.ProgramName, argument: a);
+
+        ui.Spawn(MediaPlayerProgram.ProgramName, argument: b);
+
+        Assert.Equal(2, ui.Shell.InstancesOf(MediaPlayerProgram.ProgramName).Count());
+    }
+
+    [Fact]
+    public void AddingPlayerAppendsWithoutChangingWhatPlays()
+    {
+        var a = MakeTrack("a.mp3", 30_000);
+        var b = MakeTrack("b.mp3", 30_000);
+        using var ui = Ui();
+        ui.Spawn(MediaPlayerProgram.ProgramName, argument: a);
+        ui.Drain();
+        Player.SetOpeningMode(OpeningMode.Add);
+        ui.Expect("Adding opened files");
+
+        ui.Spawn(MediaPlayerProgram.ProgramName, argument: b);
+        ui.Expect("Sent to a.mp3, Media Player, adding");
+
+        Assert.Single(ui.Shell.InstancesOf(MediaPlayerProgram.ProgramName));
+        Assert.Equal(2, Player.TrackCount);
+        Assert.Equal(a, Audio!.Loaded.Single());
+    }
+
+    [Fact]
+    public void AddAndPlayPlayerAppendsAndStartsTheNewTrack()
+    {
+        var a = MakeTrack("a.mp3", 30_000);
+        var b = MakeTrack("b.mp3", 30_000);
+        using var ui = Ui();
+        ui.Spawn(MediaPlayerProgram.ProgramName, argument: a);
+        ui.Drain();
+        Player.SetOpeningMode(OpeningMode.AddAndPlay);
+        ui.Expect("Adding and playing opened files");
+        var player = ui.Host.Apps[0];
+        ui.Spawn("Editor");
+
+        ui.Spawn(MediaPlayerProgram.ProgramName, argument: b);
+        ui.Expect("Sent to b.mp3, Media Player, adding and playing");
+
+        Assert.False(player.IsActive);
+        Assert.Equal(2, Player.TrackCount);
+        Assert.Equal(b, Audio!.Loaded.Last());
+        // The playing announcement follows the background rule: it
+        // waits for the player's next foreground tick.
+        ui.Shell.Activate(player);
+        ui.Drain();
+        ui.Wait(100);
+        ui.Expect("Playing b.mp3");
+    }
+
+    [Fact]
+    public void ReplacingPlayerDiscardsThePlaylistForTheNewOne()
+    {
+        var a = MakeTrack("a.mp3", 30_000);
+        var b = MakeTrack("b.mp3", 30_000);
+        using var ui = Ui();
+        ui.Spawn(MediaPlayerProgram.ProgramName, argument: a);
+        ui.Drain();
+        Player.SetOpeningMode(OpeningMode.Replace);
+
+        ui.Spawn(MediaPlayerProgram.ProgramName, argument: b);
+
+        Assert.Single(ui.Shell.InstancesOf(MediaPlayerProgram.ProgramName));
+        Assert.Equal(1, Player.TrackCount);
+        Assert.Equal("b.mp3", Player.CurrentTrackName);
+        Assert.Equal(b, Audio!.Loaded.Last());
+    }
+
+    [Fact]
+    public void AddingPlayerTakesAWholeFolderAndASavedPlaylist()
+    {
+        MakeTrack("a.mp3", 30_000);
+        MakeTrack("b.mp3", 30_000);
+        using var ui = Ui();
+        Settings.SavedPlaylists["mix"] = new List<PlaylistEntry>
+        {
+            new(_sandbox.Path("a.mp3"), "a.mp3", 0, 30_000),
+        };
+        ui.Spawn(MediaPlayerProgram.ProgramName);
+        ui.Drain();
+        Player.SetOpeningMode(OpeningMode.Add);
+
+        ui.Spawn(MediaPlayerProgram.ProgramName, argument: Root);
+        Assert.Equal(2, Player.TrackCount);
+        ui.Spawn(MediaPlayerProgram.ProgramName, argument: "mix");
+        Assert.Equal(3, Player.TrackCount);
+
+        // Not a file, folder, or playlist: declined, so a new player
+        // opens and says so.
+        ui.Spawn(MediaPlayerProgram.ProgramName, argument: "no such playlist");
+        Assert.Equal(2, ui.Shell.InstancesOf(MediaPlayerProgram.ProgramName).Count());
+    }
+
+    [Fact]
+    public void NewPlayersStartInTheDefaultOpeningMode()
+    {
+        using var ui = Ui();
+        Settings.DefaultOpeningMode = OpeningMode.AddAndPlay;
+
+        ui.Spawn(MediaPlayerProgram.ProgramName);
+
+        Assert.Equal(OpeningMode.AddAndPlay, Player.OpeningMode);
+        Assert.Equal("Media Player, adding and playing", ui.Host.Apps[0].Name);
+    }
+
+    [Fact]
+    public void OpeningModeIsSetFromThePalette()
+    {
+        using var ui = Ui();
+        ui.Spawn(MediaPlayerProgram.ProgramName);
+
+        ui.Press("ctrl+shift+p");
+        ui.Type("replace pl");
+        ui.Expect("Opened Files: Replace Playlist 1 of 1");
+        ui.Press("enter");
+        ui.Expect("Replacing the playlist with opened files", "Play button alt p");
+
+        Assert.Equal(OpeningMode.Replace, Player.OpeningMode);
     }
 }

@@ -20,6 +20,9 @@ public sealed class MediaPlayerSettings
     public bool SavePositionPlaylists { get; set; } = true;
     public int SavePositionFilesIndex { get; set; }
     public bool AnnouncePlayback { get; set; } = true;
+    /// <summary>The mode a new player starts in; see
+    /// <see cref="OpeningMode"/>.</summary>
+    public OpeningMode DefaultOpeningMode { get; set; } = OpeningMode.Ignore;
     public string LastFolder { get; set; } = "";
     public Dictionary<string, List<PlaylistEntry>> SavedPlaylists { get; set; } = new();
     public Dictionary<string, SavedPosition> PlaylistPositions { get; set; } = new();
@@ -32,6 +35,24 @@ public sealed class MediaPlayerSettings
 [JsonSerializable(typeof(MediaPlayerSettings))]
 public sealed partial class MediaPlayerJsonContext : JsonSerializerContext
 {
+}
+
+/// <summary>What a running player does with a file, folder, or saved
+/// playlist opened while it runs - its answer to the shell's
+/// <see cref="Lightspeed.Core.ProgramContext.OpenClaim"/>. Per
+/// instance, switched from the palette; the settings document holds
+/// the default a new player starts in.</summary>
+public enum OpeningMode
+{
+    /// <summary>Decline: a new player opens, as without the feature.</summary>
+    Ignore,
+    /// <summary>Append to the playlist; play only if it was empty.</summary>
+    Add,
+    /// <summary>Append and start playing the first appended track.</summary>
+    AddAndPlay,
+    /// <summary>Discard the playlist and load the new one, as an
+    /// initial spawn would.</summary>
+    Replace,
 }
 
 public enum FxKind

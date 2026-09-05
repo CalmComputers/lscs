@@ -727,6 +727,36 @@ Where another language earns its place, the shape is a first-party C#
 program with a worker subprocess behind it. That needs no contract and
 can be added to any one program at any time.
 
+## 4.12 Open claims
+
+A running instance of a multi-instance program can take an opening
+instead of a new instance being made: a player in a receiving mode
+appends the file, a knowledge base ingests it. The whole shell-side
+contract is one slot, `ProgramContext.OpenClaim`, a delegate from the
+argument string to bool, null by default - the same shape as
+`CloseGuard`. `Shell.Spawn` with a non-null argument asks the
+program's running instances most recently active first, and the first
+to return true is returned unactivated; every decline, or no claim
+set, spawns as before. A spawn with no argument never asks: launching
+a program by name means a new instance.
+
+**The taker stays in the background.** The user is feeding it from
+wherever they are, so the shell announces where the argument went,
+"Sent to" followed by the taker's task name, on the active app, and
+the instance's own speech follows the ordinary background rule. A
+program that wants to come forward calls `Shell.Activate` itself.
+
+The shell never learns what a program's modes are; the mode
+vocabulary, its palette commands, and the task-name suffix that
+shows the current mode are the program's own. Media Player's version
+is `OpeningMode` (ignore, add, add and play, replace) - four palette
+commands under Opened Files, one per mode, so each is bindable, and a
+default for new players in its settings document. Single-instance plus
+mailbox is a claim that always takes and activates; it stays a
+separate flag until a third user of the mechanism argues for folding
+it in. `Tests/ShellTests.cs` covers the claim; `Tests/MediaPlayerTests.cs`
+covers the modes.
+
 # 5. Conventions
 
 - Speech follows `c:\CalmcomputersCentral\guidelines\speech.md`.
