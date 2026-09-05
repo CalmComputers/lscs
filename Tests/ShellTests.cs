@@ -454,4 +454,20 @@ public sealed class ShellTests
         Assert.NotSame(second, taker);
         Assert.Equal(2, ui.Shell.InstancesOf("Player").Count());
     }
+
+    [Fact]
+    public void TheSentToAnnouncementCanBeSwitchedOff()
+    {
+        var taken = new List<string>();
+        using var ui = new ShellTestUi(
+            Claimer("Player", takes: true, taken), TestPrograms.Program("Editor"));
+        ui.Shell.Speech.AnnounceSentTo = false;
+        ui.Spawn("Player");
+        ui.Spawn("Editor");
+
+        ui.Spawn("Player", argument: "song.mp3");
+
+        ui.ExpectNoSpeech();
+        Assert.Equal(new[] { "song.mp3" }, taken);
+    }
 }

@@ -76,6 +76,7 @@ public static class SettingsProgram
                         get: s => s.Extras, set: (s, on) => s.Extras = on),
                     TypingEchoChoice(shell),
                     RestoreChoice(shell),
+                    SentToSwitch(shell),
                     ApiKey(shell),
                     Server(shell),
                 }),
@@ -166,6 +167,23 @@ public static class SettingsProgram
             })
         {
             Keywords = new[] { "speech", "verbosity", "screen reader" },
+        };
+
+    /// <summary>Whether the shell says where an opened file went when
+    /// a running program took it. Its own keywords, not the speech
+    /// switches': it is a shell announcement, not verbosity.</summary>
+    private static SettingDescriptor SentToSwitch(Shell shell) =>
+        new SettingDescriptor.Toggle(
+            "Announce where opened files go",
+            "Say \"Sent to\" and the program when a running one takes an opened file instead of a new one opening.",
+            Get: () => shell.Speech.AnnounceSentTo,
+            Set: on =>
+            {
+                shell.Speech.AnnounceSentTo = on;
+                return null;
+            })
+        {
+            Keywords = new[] { "sent to", "opened files", "media player", "feed" },
         };
 
     /// <summary>The echo modes in the order the editor offers them.</summary>

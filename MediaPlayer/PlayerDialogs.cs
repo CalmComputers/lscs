@@ -3,73 +3,13 @@ using Srui;
 
 namespace Lightspeed.MediaPlayer;
 
-/// <summary>The player's dialogs: settings, playlist/preset naming,
-/// and the live-apply effect editor. A partial of
+/// <summary>The player's dialogs: playlist/preset naming and the
+/// live-apply effect editor. Settings are declared to the Settings
+/// screen (<see cref="MediaPlayerProgram.DeclareSettings"/>). A partial of
 /// <see cref="PlayerInstance"/> so each dialog reaches the player's
 /// state directly.</summary>
 internal sealed partial class PlayerInstance
 {
-    public void PushSettings()
-    {
-        var app = App;
-        var dialog = app.OpenDialog();
-
-        var playlists = new CheckBox(dialog, "Remember position in saved playlists",
-            _settings.SavePositionPlaylists);
-        playlists.Toggled += on =>
-        {
-            _settings.SavePositionPlaylists = on;
-            SyncSettings();
-        };
-
-        var files = new ListBox(dialog, "Remember position in individual files",
-            FilePositionOptions);
-        files.SelectedIndex = _settings.SavePositionFilesIndex;
-        files.Changed += () =>
-        {
-            _settings.SavePositionFilesIndex = files.SelectedIndex;
-            SyncSettings();
-        };
-
-        var announce = new CheckBox(dialog, "Announce when playing file changes",
-            _settings.AnnouncePlayback);
-        announce.Toggled += on =>
-        {
-            _settings.AnnouncePlayback = on;
-            SyncSettings();
-        };
-
-        var opening = new ListBox(dialog, "Opened files, for new players",
-            OpeningModeNames.Select(m => m.Name).ToArray());
-        opening.SelectedIndex = Array.FindIndex(
-            OpeningModeNames, m => m.Mode == _settings.DefaultOpeningMode);
-        opening.Changed += () =>
-        {
-            _settings.DefaultOpeningMode = OpeningModeNames[opening.SelectedIndex].Mode;
-            SyncSettings();
-        };
-
-        var clearPlaylists = new Button(dialog, "Clear saved playlist positions");
-        clearPlaylists.Activated += () =>
-        {
-            var count = _settings.PlaylistPositions.Count;
-            _settings.PlaylistPositions.Clear();
-            SyncSettings();
-            app.Announce($"Cleared {count} saved playlist positions");
-        };
-
-        var clearFiles = new Button(dialog, "Clear saved file positions");
-        clearFiles.Activated += () =>
-        {
-            var count = _settings.FilePositions.Count;
-            _settings.FilePositions.Clear();
-            SyncSettings();
-            app.Announce($"Cleared {count} saved file positions");
-        };
-
-        dialog.AnnounceOpened();
-    }
-
     public void PushSavePlaylist() => PushNamePrompt(SavePlaylistAs);
 
     public void PushSaveFxPreset() => PushNamePrompt(SaveFxPreset);

@@ -751,7 +751,9 @@ vocabulary, its palette commands, and the task-name suffix that
 shows the current mode are the program's own. Media Player's version
 is `OpeningMode` (ignore, add, add and play, replace) - four palette
 commands under Opened Files, one per mode, so each is bindable, and a
-default for new players in its settings document. Single-instance plus
+default for new players among its declared settings (4.4). The "Sent
+to" line has a switch of its own, `SpeechSettings.AnnounceSentTo`,
+for a user who knows which player is receiving. Single-instance plus
 mailbox is a claim that always takes and activates; it stays a
 separate flag until a third user of the mechanism argues for folding
 it in. `Tests/ShellTests.cs` covers the claim; `Tests/MediaPlayerTests.cs`

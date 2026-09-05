@@ -96,7 +96,7 @@ public sealed class SettingsProgramTests : IDisposable
     {
         using var ui = Open();
         ui.Press("down");
-        ui.Expect("Buffer size 2 of 13");
+        ui.Expect("Buffer size 2 of 14");
     }
 
     /// <summary>The editor labels its sizes in milliseconds at the live
@@ -216,6 +216,7 @@ public sealed class SettingsProgramTests : IDisposable
         ui.Press("down"); // Announce other widget information
         ui.Press("down"); // Typing echo
         ui.Press("down"); // Returning from dialogs
+        ui.Press("down"); // Announce where opened files go
         ui.Press("down"); // API key
         ui.Press("down"); // Server
         ui.Press("down"); // Programs
@@ -277,7 +278,7 @@ public sealed class SettingsProgramTests : IDisposable
 
         // Search reaches the keyword, not just the name.
         ui.Type("theme");
-        ui.Expect("Dark mode: off 1 of 8");
+        ui.Expect("Dark mode: off 1 of 9");
 
         Assert.True(ui.Press("enter")); // dispatch runs the posted activation
         Assert.True(state.Dark);
@@ -343,5 +344,21 @@ public sealed class SettingsProgramTests : IDisposable
         ui.Expect("Wick 1.2.0, installed");
         Assert.True(ui.Press("down"));
         ui.Expect("Did not load: stale 0.9.0: built for contract version 0");
+    }
+
+    /// <summary>The "Sent to" line is a shell announcement with a
+    /// switch of its own, found by what it says rather than by the
+    /// speech switches' words.</summary>
+    [Fact]
+    public void TheSentToSwitchEditsTheSpeechDocument()
+    {
+        using var ui = Open();
+        ui.Type("opened files go");
+        ui.Expect("Announce where opened files go: on 1 of 1");
+        Assert.True(ui.Shell.Speech.AnnounceSentTo);
+
+        Assert.True(ui.Press("enter"));
+        ui.Expect("Off");
+        Assert.False(ui.Shell.Speech.AnnounceSentTo);
     }
 }

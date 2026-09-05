@@ -21,6 +21,12 @@ public sealed class SpeechSettings
     public bool Shortcuts { get; set; } = true;
     public bool Extras { get; set; } = true;
 
+    /// <summary>Say "Sent to" and the taker's name when a running
+    /// instance takes an opened file (<see cref="ProgramContext.OpenClaim"/>)
+    /// instead of a new one opening. Off for a user who knows which
+    /// player is receiving and wants nothing said.</summary>
+    public bool AnnounceSentTo { get; set; } = true;
+
     /// <summary>What typing speaks as it lands: characters, completed
     /// words, both, or nothing. Deletions always speak.</summary>
     [JsonConverter(typeof(JsonStringEnumConverter<TypingEcho>))]

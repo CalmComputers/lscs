@@ -672,8 +672,10 @@ public sealed class Shell
         {
             // The taker stays in the background - the user is feeding
             // it from wherever they are - so the shell says where the
-            // argument went, by the taker's task name.
-            Active?.App.Announce($"Sent to {taker.Name}");
+            // argument went, by the taker's task name, unless the user
+            // has switched that off.
+            if (Speech.AnnounceSentTo)
+                Active?.App.Announce($"Sent to {taker.Name}");
             return taker;
         }
 

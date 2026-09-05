@@ -954,4 +954,60 @@ public sealed class MediaPlayerTests : IDisposable
 
         Assert.Equal(OpeningMode.Replace, Player.OpeningMode);
     }
+
+    // -- Declared settings --
+
+    /// <summary>The descriptors edit the shared document the running
+    /// player reads, so a change applies at once, and the choices
+    /// map both ways.</summary>
+    [Fact]
+    public void DeclaredSettingsEditTheLiveDocument()
+    {
+        using var ui = Ui();
+        ui.Spawn(MediaPlayerProgram.ProgramName);
+        var declared = MediaPlayerProgram.DeclareSettings(ui.Shell)
+            .ToDictionary(d => d.Name, d => d);
+        Assert.Equal(4, declared.Count);
+
+        var playlists = (SettingDescriptor.Toggle)declared["Remember position in saved playlists"];
+        Assert.True(playlists.Get());
+        Assert.Null(playlists.Set(false));
+        Assert.False(Settings.SavePositionPlaylists);
+
+        var files = (SettingDescriptor.Choice)declared["Remember position in individual files"];
+        Assert.Equal(PlayerInstance.FilePositionOptions, files.Options());
+        Assert.Equal(0, files.Get());
+        files.Set(3);
+        Assert.Equal(3, Settings.SavePositionFilesIndex);
+
+        var announce = (SettingDescriptor.Toggle)declared["Announce when playing file changes"];
+        announce.Set(false);
+        Assert.False(Settings.AnnouncePlayback);
+
+        var opening = (SettingDescriptor.Choice)declared["Opened files, for new players"];
+        Assert.Equal(new[] { "Ignore", "Add to Playlist", "Add and Play", "Replace Playlist" },
+            opening.Options());
+        Assert.Equal(0, opening.Get());
+        opening.Set(2);
+        Assert.Equal(OpeningMode.AddAndPlay, Settings.DefaultOpeningMode);
+        Assert.Equal(2, opening.Get());
+    }
+
+    [Fact]
+    public void ClearingSavedPositionsIsAPaletteCommand()
+    {
+        using var ui = Ui();
+        ui.Spawn(MediaPlayerProgram.ProgramName);
+        Settings.FilePositions["x.mp3"] = new SavedPosition(0, 5_000);
+        Settings.PlaylistPositions["mix"] = new SavedPosition(1, 5_000);
+
+        ui.Press("ctrl+shift+p");
+        ui.Type("clear saved file");
+        ui.Expect("Clear Saved File Positions 1 of 1");
+        ui.Press("enter");
+        ui.Expect("Cleared 1 saved file positions", "Play button alt p");
+
+        Assert.Empty(Settings.FilePositions);
+        Assert.Single(Settings.PlaylistPositions);
+    }
 }

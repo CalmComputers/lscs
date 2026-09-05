@@ -43,6 +43,7 @@ public static class MediaPlayerProgram
             new Capability.OpensFiles(AudioFiles.Claimed),
             new Capability.OpensFolders(),
             new Capability.ContributesSearch(shell => new PlaylistSearchProvider(shell.Settings)),
+            new Capability.DeclaresSettings(DeclareSettings),
         },
         Build = context =>
         {
@@ -50,6 +51,71 @@ public static class MediaPlayerProgram
             created?.Invoke(player);
         },
     };
+
+    /// <summary>The player's settings for the Settings screen, bound
+    /// to the shared document - the same live object every running
+    /// player reads, so a change applies at once. The clear-positions
+    /// actions are palette commands on a player, not settings.</summary>
+    internal static IReadOnlyList<SettingDescriptor> DeclareSettings(Shell shell)
+    {
+        var s = shell.Settings.Get(SettingsDocument, MediaPlayerJsonContext.Default.MediaPlayerSettings);
+        var keywords = new[] { "media player", "playback", "music" };
+        return new SettingDescriptor[]
+        {
+            new SettingDescriptor.Toggle(
+                "Remember position in saved playlists",
+                "Resume a saved playlist, folder, or m3u where it was left.",
+                Get: () => s.SavePositionPlaylists,
+                Set: on =>
+                {
+                    s.SavePositionPlaylists = on;
+                    return null;
+                })
+            {
+                Keywords = keywords.Append("resume").ToArray(),
+            },
+            new SettingDescriptor.Choice(
+                "Remember position in individual files",
+                "Resume a file opened on its own where it was left - never, always, or only past a length.",
+                Options: () => PlayerInstance.FilePositionOptions,
+                Get: () => Math.Clamp(
+                    s.SavePositionFilesIndex, 0, PlayerInstance.FilePositionOptions.Length - 1),
+                Set: index =>
+                {
+                    s.SavePositionFilesIndex = index;
+                    return null;
+                })
+            {
+                Keywords = keywords.Append("resume").Append("audiobook").ToArray(),
+            },
+            new SettingDescriptor.Toggle(
+                "Announce when playing file changes",
+                "Say the next track when one ends, and the end of the playlist.",
+                Get: () => s.AnnouncePlayback,
+                Set: on =>
+                {
+                    s.AnnouncePlayback = on;
+                    return null;
+                })
+            {
+                Keywords = keywords.Append("now playing").ToArray(),
+            },
+            new SettingDescriptor.Choice(
+                "Opened files, for new players",
+                "What a new player does with files opened while it runs: ignore them so another player opens, add them, add and play, or replace its playlist.",
+                Options: () => PlayerInstance.OpeningModeNames.Select(m => m.Name).ToArray(),
+                Get: () => Math.Max(0, Array.FindIndex(
+                    PlayerInstance.OpeningModeNames, m => m.Mode == s.DefaultOpeningMode)),
+                Set: index =>
+                {
+                    s.DefaultOpeningMode = PlayerInstance.OpeningModeNames[index].Mode;
+                    return null;
+                })
+            {
+                Keywords = keywords.Append("sent to").Append("feed").Append("enqueue").ToArray(),
+            },
+        };
+    }
 }
 
 /// <summary>The step list: its label is the live position display,
@@ -898,6 +964,18 @@ internal sealed partial class PlayerInstance
         audio.PositionMs = _entries[_currentTrack].StartMs + saved.PositionMs;
     }
 
+    /// <summary>Forget every remembered position of one kind - the
+    /// two maintenance actions the old settings dialog carried, now
+    /// palette commands; the settings themselves are declared to the
+    /// Settings screen.</summary>
+    private void ClearPositions(Dictionary<string, SavedPosition> positions, string kind)
+    {
+        var count = positions.Count;
+        positions.Clear();
+        SyncSettings();
+        Speak($"Cleared {count} saved {kind} positions");
+    }
+
     /// <summary>Copy the instance's live state (volume, the current
     /// FX chain) into the shared settings document; the settings layer
     /// persists it from there.</summary>
@@ -1374,9 +1452,15 @@ internal sealed partial class PlayerInstance
         });
         commands.Add(new Command
         {
-            Name = "Settings",
+            Name = "Clear Saved Playlist Positions",
             Category = "Playlist",
-            Execute = PushSettings,
+            Execute = () => ClearPositions(_settings.PlaylistPositions, "playlist"),
+        });
+        commands.Add(new Command
+        {
+            Name = "Clear Saved File Positions",
+            Category = "Playlist",
+            Execute = () => ClearPositions(_settings.FilePositions, "file"),
         });
         // Four commands rather than one picker: each is bindable, and
         // a mode is set once and drummed. The task name carries the
