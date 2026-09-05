@@ -133,7 +133,8 @@ public sealed class FileDialogTests : IDisposable
         _ui.Expect("empty");
         Assert.Equal("unset", result);
         _ui.Press("tab");
-        _ui.Expect("Choose this folder button");
+        // The first button is named for where the pane is now.
+        _ui.Expect("Choose sub button alt o");
         // Nothing is under the cursor in an empty folder, so there is
         // no second button: Tab wraps back to the pane.
         _ui.Press("tab");
@@ -151,9 +152,9 @@ public sealed class FileDialogTests : IDisposable
         _dialogs.PushPickFolder(Root, path => result = path);
 
         _ui.Press("tab");
-        _ui.Expect("Choose this folder button");
+        _ui.Expect("Choose " + Path.GetFileName(Root) + " button alt o");
         _ui.Press("tab");
-        _ui.Expect("Choose sub button");
+        _ui.Expect("Choose sub button alt i");
         _ui.Press("enter");
 
         Assert.Equal(_sandbox.Path("sub"), result);
@@ -168,7 +169,7 @@ public sealed class FileDialogTests : IDisposable
         _ui.Press("down"); // existing.txt
         _ui.Expect("existing.txt 2 of 2");
         _ui.Press("tab");
-        _ui.Expect("Choose this folder button");
+        _ui.Expect("Choose " + Path.GetFileName(Root) + " button alt o");
         _ui.Press("tab");
         _ui.Expect(Path.GetFileName(Root) + " list existing.txt 2 of 2");
         // Enter on a file is not an answer here.
@@ -177,9 +178,30 @@ public sealed class FileDialogTests : IDisposable
         _ui.Press("up");
         _ui.Press("tab");
         _ui.Press("tab");
-        _ui.Expect("Choose sub button");
+        _ui.Expect("Choose sub button alt i");
         _ui.Press("escape");
 
         Assert.Null(result);
+    }
+
+    [Fact]
+    public void PickFolderAltOChoosesOuterAndAltIChoosesInnerFromThePane()
+    {
+        string? result = "unset";
+        _dialogs.PushPickFolder(Root, path => result = path);
+
+        // The inner button is hidden on a file, so its shortcut is inert.
+        _ui.Press("down"); // existing.txt
+        _ui.Press("alt+i");
+        Assert.Equal("unset", result);
+        _ui.Press("up"); // sub
+        Assert.True(_ui.Press("alt+i"));
+        Assert.Equal(_sandbox.Path("sub"), result);
+
+        result = "unset";
+        _dialogs.PushPickFolder(Root, path => result = path);
+        _ui.Press("right"); // into sub
+        Assert.True(_ui.Press("alt+o"));
+        Assert.Equal(_sandbox.Path("sub"), result);
     }
 }

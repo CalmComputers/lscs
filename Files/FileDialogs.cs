@@ -244,20 +244,27 @@ public sealed class FileDialogs
         dialog.AnnounceOpened();
     }
 
-    /// <summary>A folder-pick dialog: a directory pane, "Choose this
-    /// folder" delivering the pane's current folder, and a second
-    /// button named for the folder under the cursor ("Choose Music")
-    /// delivering that one - present only while the cursor is on a
-    /// folder, and last in the ring so its coming and going moves
-    /// nothing else. Enter on a folder delivers it too; Right enters
-    /// it. Escape delivers null.</summary>
+    /// <summary>A folder-pick dialog: a directory pane, a button named
+    /// for the pane's current folder ("Choose Music", Alt+O for outer)
+    /// delivering that one, and a second button named for the folder
+    /// under the cursor ("Choose Jazz", Alt+I for inner) delivering
+    /// that one - present only while the cursor is on a folder, and
+    /// last in the ring so its coming and going moves nothing else.
+    /// Both names follow the pane. Enter on a folder delivers it too;
+    /// Right enters it. Escape delivers null.</summary>
     public Dialog PushPickFolder(string startDirectory, Action<string?> onResult)
     {
         var app = _app;
         var dialog = app.OpenDialog();
         var pane = new DirectoryPane(dialog, _index, startDirectory, _bindings);
-        var chooseHere = new Button(dialog, "Choose this folder");
+        var chooseHere = new Button(dialog, "");
         var chooseSelected = new Button(dialog, "");
+        // Fixed letters rather than the dialog-mnemonic first letter
+        // of the name: the names change with every move, and both
+        // start with "Choose". Outer and inner. A hidden widget's
+        // shortcut is inert, so Alt+I on a file does nothing.
+        chooseHere.AddShortcut(KeyCombo.WithAlt(Key.Char('o')), ShortcutAction.Activate);
+        chooseSelected.AddShortcut(KeyCombo.WithAlt(Key.Char('i')), ShortcutAction.Activate);
         var done = false;
         void Deliver(string folder)
         {
@@ -278,6 +285,7 @@ public sealed class FileDialogs
 
         void Refresh()
         {
+            chooseHere.Name = $"Choose {DirectoryPane.DisplayName(pane.CurrentDirectory)}";
             if (pane.SelectedItem is { IsDirectory: true } entry)
             {
                 chooseSelected.Name = $"Choose {entry.Name}";
