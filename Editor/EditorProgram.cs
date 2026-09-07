@@ -82,6 +82,16 @@ public static class EditorProgram
     internal static string DefaultTxtExtension(string path) =>
         Path.GetFileName(path).Contains('.') ? path : path + ".txt";
 
+    /// <summary>The line ending a file uses, read off its first line:
+    /// CRLF, or LF when the first line ends in LF or there is none. A
+    /// new document is LF. The buffer holds LF only; the ending goes
+    /// back on at save.</summary>
+    internal static string DetectNewline(string text)
+    {
+        var lf = text.IndexOf('\n');
+        return lf > 0 && text[lf - 1] == '\r' ? "\r\n" : "\n";
+    }
+
     /// <summary>One editor task's state and behavior.</summary>
     private sealed class EditorInstance
     {
@@ -92,6 +102,7 @@ public static class EditorProgram
         private readonly EditorSettings _settings;
 
         private string? _path;
+        private string _newline = "\n";
         private bool _dirty;
         private bool _loading;
         private string _findQuery = "";
@@ -147,8 +158,9 @@ public static class EditorProgram
                 App.Announce($"Could not open {Path.GetFileName(path)}: {e.Message}");
                 return;
             }
+            _newline = DetectNewline(text);
             _loading = true;
-            _box.LoadText(text);
+            _box.LoadText(text.Replace("\r\n", "\n"));
             _loading = false;
             _path = path;
             SetDirty(false);
@@ -160,7 +172,7 @@ public static class EditorProgram
         {
             try
             {
-                File.WriteAllText(path, _box.Text);
+                File.WriteAllText(path, _box.Text.Replace("\n", _newline));
             }
             catch (Exception e) when (e is IOException or UnauthorizedAccessException)
             {

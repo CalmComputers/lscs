@@ -107,6 +107,44 @@ public sealed class EditorProgramTests : IDisposable
     }
 
     [Fact]
+    public void ACrlfFileKeepsCrlfThroughEditsAndSave()
+    {
+        _sandbox.File("dos.txt", "one\r\ntwo\r\n");
+        using var ui = Ui();
+        SpawnWith(ui, "dos.txt");
+
+        // The buffer is LF: the CR is not a character the cursor can land on.
+        ui.Type("x");
+        ui.Press("enter");
+        ui.Press("ctrl+s");
+        ui.Expect("Saved dos.txt");
+        Assert.Equal("x\r\none\r\ntwo\r\n", File.ReadAllText(_sandbox.Path("dos.txt")));
+    }
+
+    [Fact]
+    public void AnLfFileStaysLfWhenALineIsAdded()
+    {
+        using var ui = Ui();
+        SpawnWith(ui, "notes.txt");
+
+        ui.Type("x");
+        ui.Press("enter");
+        ui.Press("ctrl+s");
+        ui.Expect("Saved notes.txt");
+        Assert.Equal("x\nalpha line\nbeta line\nAlpha again\n",
+            File.ReadAllText(_sandbox.Path("notes.txt")));
+    }
+
+    [Fact]
+    public void DetectNewlineReadsTheFirstLineAndDefaultsToLf()
+    {
+        Assert.Equal("\n", EditorProgram.DetectNewline(""));
+        Assert.Equal("\n", EditorProgram.DetectNewline("no newline"));
+        Assert.Equal("\r\n", EditorProgram.DetectNewline("a\r\nb"));
+        Assert.Equal("\n", EditorProgram.DetectNewline("a\nb\r\n"));
+    }
+
+    [Fact]
     public void DefaultTxtExtensionOnlyWhenNoDotAtAll()
     {
         Assert.Equal(@"C:\x\notes.txt", EditorProgram.DefaultTxtExtension(@"C:\x\notes"));
