@@ -54,12 +54,28 @@ public static class MudProgram
             context.Hosted.Closed += () => _session?.Dispose();
             Commands();
             App.StartTicker(10).Tick += Tick;
+            if (context.Argument is not { Length: > 0 } path)
+            {
+                // Opened in Build, so the dialog's focus is the settled
+                // one when the spawn's batch drains: "MUD, Host edit
+                // blank", never the console underneath first. The
+                // console is focused first so the dialog has a ground
+                // to return to: the spawn's own EnsureFocus comes after
+                // Build, and would land in the dialog's layer.
+                App.EnsureFocus();
+                ConnectDialog();
+                return;
+            }
+            // A world file names the task now, so the spawn announces
+            // it; the connect itself waits one tick so its transcript
+            // lines follow the name and focus rather than precede them.
+            var failure = Load(path);
             var start = App.StartTicker(1);
             start.Tick += () =>
             {
                 start.Stop();
-                if (context.Argument is { Length: > 0 } path) Load(path);
-                else ConnectDialog();
+                if (failure is not null) _pane.Append(failure);
+                else Connect();
             };
         }
 
@@ -108,11 +124,13 @@ public static class MudProgram
             dialog.AnnounceOpened();
         }
 
+        private void NameTask() => _context.Hosted.Name = $"{_world!.Name}, MUD";
+
         private void Connect()
         {
             if (_world is null) return;
             Disconnect(false);
-            _context.Hosted.Name = $"{_world.Name}, MUD";
+            NameTask();
             _telnet = new Telnet(Send, text => _pane.Append(text), remoteEcho =>
             {
                 if (!remoteEcho && !_pane.RecordHistory) _pane.ClearInput();
@@ -197,16 +215,19 @@ public static class MudProgram
             });
         }
 
-        private void Load(string path)
+        /// <summary>Adopt a world file: the world, its path, and the
+        /// task name. Null on success, else the line to append.</summary>
+        private string? Load(string path)
         {
             try
             {
                 _world = WorldFile.Open(path);
                 _path = Path.GetFullPath(path);
                 Remember(_path);
-                Connect();
+                NameTask();
+                return null;
             }
-            catch (Exception e) when (FileError(e)) { _pane.Append($"Couldn't open world: {e.Message}"); }
+            catch (Exception e) when (FileError(e)) { return $"Couldn't open world: {e.Message}"; }
         }
 
         private static bool FileError(Exception e) => e is IOException or InvalidDataException or UnauthorizedAccessException or JsonException or ArgumentException or NotSupportedException;

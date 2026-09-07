@@ -103,9 +103,7 @@ public sealed class MudTests
         using var sandbox = new IndexSandbox();
         using var ui = new ShellTestUi(MudProgram.Create(sandbox.Index, (_, _) => new FakeSession()));
         ui.Spawn("MUD");
-        ui.Expect("MUD", "console input blank");
-        ui.Wait(1);
-        ui.Expect("Host edit blank");
+        ui.Expect("MUD", "Host edit blank");
         ui.Press("tab"); ui.Expect("Port edit selected 4000");
         ui.Press("tab"); ui.Expect("MUD name edit blank");
         ui.Press("tab"); ui.Expect("Connect button");
@@ -125,6 +123,7 @@ public sealed class MudTests
         using var ui = new ShellTestUi(MudProgram.Create(sandbox.Index, (host, port) =>
         { Assert.Equal("localhost", host); Assert.Equal(4000, port); return session; }));
         var app = ui.Spawn("MUD", path)!;
+        ui.Expect("Utopia, MUD", "console input blank");
         ui.Wait(1); ui.Expect("Connecting...");
         session.Events.Enqueue(new SessionEvent.Connected());
         session.Events.Enqueue(new SessionEvent.Data(Encoding.UTF8.GetBytes("Welcome\r\nName: ")));
