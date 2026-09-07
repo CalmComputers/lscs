@@ -1,0 +1,19 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <PropertyGroup>
+    <TargetFramework>net10.0</TargetFramework>
+    <ImplicitUsings>enable</ImplicitUsings>
+    <Nullable>enable</Nullable>
+    <LightspeedRoot Condition="'$(LightspeedRoot)' == ''">..\</LightspeedRoot>
+    <ProgramKey>mud</ProgramKey>
+    <ProgramDisplayName>MUD</ProgramDisplayName>
+    <Version>1.0.0</Version>
+    <Description>Play text worlds over Telnet</Description>
+    <ProgramPublisher>CalmComputers</ProgramPublisher>
+  </PropertyGroup>
+  <ItemGroup>
+    <ProjectReference Include="$(LightspeedRoot)Core\Lightspeed.Core.csproj" Private="false" />
+    <ProjectReference Include="$(LightspeedRoot)Files\Lightspeed.Files.csproj" Private="false" />
+    <InternalsVisibleTo Include="Lightspeed.Tests" />
+  </ItemGroup>
+  <Import Project="$(LightspeedRoot)build\Program.targets" />
+</Project>

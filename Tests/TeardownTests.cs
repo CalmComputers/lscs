@@ -6,6 +6,7 @@ using Lightspeed.Home;
 using Lightspeed.MediaPlayer;
 using Lightspeed.Settings;
 using Lightspeed.Wikipedia;
+using Lightspeed.Mud;
 using Srui;
 using Xunit;
 
@@ -59,13 +60,14 @@ public sealed class TeardownTests : IDisposable
             new MediaPlayerEntry(),
             new SettingsEntry(),
             new WikipediaEntry(),
+            new MudEntry(),
         };
         return entries.SelectMany(entry => entry.Programs(services)).ToArray();
     }
 
     public static TheoryData<string> ProgramNames() => new()
     {
-        "Home", "Explorer", "Editor", MediaPlayerProgram.ProgramName, "Settings", "Wick",
+        "Home", "Explorer", "Editor", MediaPlayerProgram.ProgramName, "Settings", "Wick", "MUD",
     };
 
     [Theory]

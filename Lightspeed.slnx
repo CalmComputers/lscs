@@ -1,4 +1,5 @@
 <Solution>
+  <Project Path="Mud/Lightspeed.Mud.csproj" />
   <Project Path="Lightspeed/Lightspeed.csproj" />
   <Project Path="Terminal/Lightspeed.Terminal.csproj" />
   <Project Path="Core/Lightspeed.Core.csproj" />

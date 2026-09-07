@@ -91,7 +91,7 @@ public sealed class ProgramAssemblyAttribute : Attribute
     /// SRUI's <c>Fuzzy</c>. 4: <c>IAudioService.ProbeDurationMs</c>
     /// added. 6: <c>DirectoryPane.EnterOnFolder</c> added, defaulting
     /// to Deliver; a pane that means Enter to descend must say so.</summary>
-    public const int CurrentContractVersion = 6;
+    public const int CurrentContractVersion = 7;
 
     public ProgramAssemblyAttribute(Type entry) => Entry = entry;
 

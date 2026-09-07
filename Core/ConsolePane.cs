@@ -102,6 +102,10 @@ public sealed class ConsolePane : Srui.Group
     /// is not one of them.</summary>
     public IReadOnlyList<string> History => _history;
 
+    /// <summary>Keep submitted lines for recall. Disable while the
+    /// server owns echo (for example, during password entry).</summary>
+    public bool RecordHistory { get; set; } = true;
+
     /// <summary>Append text to the transcript, split into lines,
     /// stripped per <see cref="StripAnsi"/> and
     /// <see cref="StripBlankLines"/>, and spoken one line per utterance
@@ -217,14 +221,24 @@ public sealed class ConsolePane : Srui.Group
 
     private void Raise(InputEvent input) => Post(() => RawInput?.Invoke(input));
 
-    private void Submit()
+    /// <summary>Submit the composed line without retaining it in command
+    /// history. The receiver still owns transcript echoing.</summary>
+    public void SubmitWithoutHistory() => Submit(remember: false);
+
+    /// <summary>Discard the draft and its undo history without speech.</summary>
+    public void ClearInput()
     {
-        var line = Input.Text;
-        if (!string.IsNullOrWhiteSpace(line) && (_history.Count == 0 || _history[^1] != line))
-            _history.Add(line);
         _historyCursor = _history.Count;
         _draft = "";
         ((InputBox)Input).SetTextSilently("");
+    }
+
+    private void Submit(bool remember = true)
+    {
+        var line = Input.Text;
+        if (remember && RecordHistory && !string.IsNullOrWhiteSpace(line) && (_history.Count == 0 || _history[^1] != line))
+            _history.Add(line);
+        ClearInput();
         Post(() => Submitted?.Invoke(line));
     }
 
@@ -234,6 +248,8 @@ public sealed class ConsolePane : Srui.Group
     /// text box does.</summary>
     private void Recall(int step)
     {
+        if (!RecordHistory)
+            return;
         var target = _historyCursor + step;
         if (target < 0 || target > _history.Count)
         {
@@ -268,11 +284,7 @@ public sealed class ConsolePane : Srui.Group
         /// the pane - the forwarding path and the shifted clipboard.</summary>
         public bool Edit(in InputEvent input) => base.OnInput(input);
 
-        public void SetTextSilently(string text)
-        {
-            ReplaceRange(0, Length, text);
-            SetSelectionSilently(text.Length, text.Length);
-        }
+        public new void SetTextSilently(string text) => base.SetTextSilently(text);
     }
 
     private sealed class OutputBox : EditBox
