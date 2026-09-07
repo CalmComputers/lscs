@@ -3,9 +3,10 @@
 ## 1. Connecting
 
 MUD connects to text worlds over Telnet. Launch it and enter the host,
-port, and MUD name, then activate Connect. Each instance has its own
-connection and transcript. We switch between worlds through Lightspeed's
-task switcher.
+port, and MUD name, then activate Connect. A host with several addresses
+is tried on each of them, a quarter of a second apart, and the first to
+answer is kept. Each instance has its own connection and transcript. We
+switch between worlds through Lightspeed's task switcher.
 
 Connect, Disconnect, and Reconnect are available in the command palette.
 Connect opens the connection fields when disconnected. Reconnect uses the

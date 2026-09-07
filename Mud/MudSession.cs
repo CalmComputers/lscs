@@ -1,3 +1,4 @@
+using System.Net;
 using System.Net.Sockets;
 using System.Threading.Channels;
 
@@ -21,13 +22,21 @@ internal interface IMudSession : IDisposable
 /// interrupts DNS/connect/read/write without blocking the UI thread.</summary>
 internal sealed class MudSession : IMudSession
 {
-    private readonly TcpClient _client = new() { NoDelay = true };
+    /// <summary>How long each address gets a head start over the next (RFC
+    /// 8305, Happy Eyeballs). A sequential loop stalls on a dead address: on
+    /// Windows a refused loopback connect takes two seconds to report, so a
+    /// host resolving to ::1 and 127.0.0.1 with an IPv4-only server waited
+    /// that long on every connect.</summary>
+    internal static readonly TimeSpan AttemptStagger = TimeSpan.FromMilliseconds(250);
+    private static readonly TimeSpan ConnectTimeout = TimeSpan.FromSeconds(15);
+
     private readonly CancellationTokenSource _stop = new();
     private readonly Channel<SessionEvent> _incoming = Channel.CreateBounded<SessionEvent>(128);
     private readonly Channel<byte[]> _outgoing = Channel.CreateBounded<byte[]>(128);
+    private volatile Socket? _socket;
     private int _disposed;
     internal Task Completion { get; }
-    internal bool NoDelay => _client.NoDelay;
+    internal bool NoDelay => _socket?.NoDelay ?? false;
 
     public MudSession(string host, int port) => Completion = Run(host, port);
     public bool TryRead(out SessionEvent? item) => _incoming.Reader.TryRead(out item);
@@ -41,12 +50,13 @@ internal sealed class MudSession : IMudSession
         try
         {
             using var timeout = CancellationTokenSource.CreateLinkedTokenSource(token);
-            timeout.CancelAfter(TimeSpan.FromSeconds(15));
-            try { await _client.ConnectAsync(host, port, timeout.Token).ConfigureAwait(false); }
+            timeout.CancelAfter(ConnectTimeout);
+            try { _socket = await ConnectAsync(host, port, timeout.Token).ConfigureAwait(false); }
             catch (OperationCanceledException) when (!token.IsCancellationRequested)
             { throw new IOException("Connection timed out."); }
+            if (token.IsCancellationRequested) throw new OperationCanceledException(token);
             await _incoming.Writer.WriteAsync(new SessionEvent.Connected(), token).ConfigureAwait(false);
-            var stream = _client.GetStream();
+            var stream = new NetworkStream(_socket, ownsSocket: false);
             writer = Write(stream, token);
             var buffer = new byte[8192];
             while (true)
@@ -61,7 +71,7 @@ internal sealed class MudSession : IMudSession
         finally
         {
             _outgoing.Writer.TryComplete();
-            _client.Dispose();
+            _socket?.Dispose();
             if (writer is not null)
             {
                 try { await writer.ConfigureAwait(false); }
@@ -86,7 +96,70 @@ internal sealed class MudSession : IMudSession
         }
         catch
         {
-            _client.Dispose(); // Wake a blocked read so the failure reaches the UI.
+            _socket?.Dispose(); // Wake a blocked read so the failure reaches the UI.
+            throw;
+        }
+    }
+
+    /// <summary>Resolves the host and tries every address, each started one
+    /// stagger after the last unless an earlier attempt has already failed.
+    /// The first to connect wins and the rest are abandoned; if all fail,
+    /// the first failure is the error.</summary>
+    internal static async Task<Socket> ConnectAsync(string host, int port, CancellationToken token)
+    {
+        var addresses = IPAddress.TryParse(host, out var literal)
+            ? [literal]
+            : await Dns.GetHostAddressesAsync(host, token).ConfigureAwait(false);
+        if (addresses.Length == 0) throw new SocketException((int)SocketError.HostNotFound);
+        using var losers = CancellationTokenSource.CreateLinkedTokenSource(token);
+        var pending = new List<Task<Socket>>();
+        Exception? firstFailure = null;
+        for (var i = 0; i < addresses.Length; i++)
+        {
+            pending.Add(Attempt(addresses[i], port, losers.Token));
+            if (i == addresses.Length - 1) break;
+            // A failure ends the stagger early, so a quick refusal moves straight on.
+            var stagger = Task.Delay(AttemptStagger, losers.Token);
+            var first = await Task.WhenAny(pending.Append(stagger)).ConfigureAwait(false);
+            if (first == stagger) continue;
+            var attempt = (Task<Socket>)first;
+            if (attempt.IsCompletedSuccessfully) break;
+            pending.Remove(attempt);
+            firstFailure ??= attempt.Exception?.InnerException ?? attempt.Exception;
+        }
+        while (pending.Count > 0)
+        {
+            var done = await Task.WhenAny(pending).ConfigureAwait(false);
+            pending.Remove(done);
+            try
+            {
+                var socket = await done.ConfigureAwait(false);
+                losers.Cancel();
+                foreach (var other in pending)
+                    _ = other.ContinueWith(t => { if (t.IsCompletedSuccessfully) t.Result.Dispose(); else _ = t.Exception; });
+                return socket;
+            }
+            catch (Exception e) when (e is SocketException or OperationCanceledException)
+            {
+                token.ThrowIfCancellationRequested();
+                firstFailure ??= e;
+            }
+        }
+        token.ThrowIfCancellationRequested();
+        throw firstFailure!;
+    }
+
+    private static async Task<Socket> Attempt(IPAddress address, int port, CancellationToken token)
+    {
+        var socket = new Socket(address.AddressFamily, SocketType.Stream, ProtocolType.Tcp) { NoDelay = true };
+        try
+        {
+            await socket.ConnectAsync(new IPEndPoint(address, port), token).ConfigureAwait(false);
+            return socket;
+        }
+        catch
+        {
+            socket.Dispose();
             throw;
         }
     }
@@ -96,7 +169,7 @@ internal sealed class MudSession : IMudSession
         if (Interlocked.Exchange(ref _disposed, 1) != 0) return;
         _stop.Cancel();
         _outgoing.Writer.TryComplete();
-        _client.Dispose();
+        _socket?.Dispose();
         _ = Completion.ContinueWith(_ => _stop.Dispose(), TaskScheduler.Default);
     }
 }

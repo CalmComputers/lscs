@@ -1,3 +1,4 @@
+using System.Diagnostics;
 using System.Net;
 using System.Net.Sockets;
 using System.Text;
@@ -257,6 +258,7 @@ public sealed class MudTests
         listener.Start();
         using var session = new MudSession("127.0.0.1", ((IPEndPoint)listener.LocalEndpoint).Port);
         using var server = await listener.AcceptTcpClientAsync().WaitAsync(TimeSpan.FromSeconds(5));
+        Assert.IsType<SessionEvent.Connected>(await FirstEvent(session));
         Assert.True(session.NoDelay);
         Assert.True(session.Send(Telnet.EncodeLine("one")));
         Assert.True(session.Send(Telnet.EncodeLine("two")));
@@ -265,6 +267,30 @@ public sealed class MudTests
         Assert.Equal("one\r\ntwo\r\n", Encoding.UTF8.GetString(bytes));
         session.Dispose();
         await session.Completion.WaitAsync(TimeSpan.FromSeconds(5));
+    }
+
+    [Fact]
+    public async Task LocalhostWithAnIpv4OnlyServerDoesNotWaitOnIpv6()
+    {
+        // localhost resolves to ::1 before 127.0.0.1, and Windows takes two seconds to
+        // report ::1 refused. The IPv4 attempt starts one stagger later and wins.
+        using var listener = new TcpListener(IPAddress.Loopback, 0);
+        listener.Start();
+        var clock = Stopwatch.StartNew();
+        using var session = new MudSession("localhost", ((IPEndPoint)listener.LocalEndpoint).Port);
+        using var server = await listener.AcceptTcpClientAsync().WaitAsync(TimeSpan.FromSeconds(5));
+        Assert.IsType<SessionEvent.Connected>(await FirstEvent(session));
+        Assert.True(clock.Elapsed < MudSession.AttemptStagger * 3, $"connected after {clock.ElapsedMilliseconds} ms");
+    }
+
+    private static async Task<SessionEvent?> FirstEvent(MudSession session)
+    {
+        for (var waited = 0; waited < 5000; waited += 10)
+        {
+            if (session.TryRead(out var item)) return item;
+            await Task.Delay(10);
+        }
+        return null;
     }
 
     private sealed class FakeSession : IMudSession
