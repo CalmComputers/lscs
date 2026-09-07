@@ -218,7 +218,9 @@ public sealed class MudTests
         session.Events.Enqueue(new SessionEvent.Connected());
         session.Events.Enqueue(new SessionEvent.Data([255, 251, 1]));
         ui.Wait(10); ui.Expect("Connected.");
-        ui.Type("secret"); ui.Press("enter"); ui.ExpectNoSpeech();
+        // Under remote echo the input is a password field.
+        ui.Type("s"); ui.Expect("star");
+        ui.Type("ecret"); ui.Press("enter"); ui.ExpectNoSpeech();
         Assert.Equal("secret\r\n", Encoding.UTF8.GetString(session.Writes[1]));
         ui.Press("up"); ui.ExpectNoSpeech();
         ui.Type("unfinished");
@@ -227,6 +229,8 @@ public sealed class MudTests
         ui.Press("ctrl+z"); ui.Expect("Nothing to undo");
         ui.Press("up"); ui.Expect("Top, blank");
         ui.Press("tab"); ui.Expect("output Disconnected.");
+        // The field is plain again once the connection is gone.
+        ui.Press("shift+tab"); ui.Type("p"); ui.Expect("p");
     }
 
     [Fact]

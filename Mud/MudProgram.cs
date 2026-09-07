@@ -133,8 +133,12 @@ public static class MudProgram
             NameTask();
             _telnet = new Telnet(Send, text => _pane.Append(text), remoteEcho =>
             {
+                // The server taking echo means a password prompt: the
+                // input becomes a password field for the duration, and
+                // nothing typed under it is kept.
                 if (!remoteEcho && !_pane.RecordHistory) _pane.ClearInput();
                 _pane.RecordHistory = !remoteEcho;
+                _pane.Input.Password = remoteEcho;
             });
             _session = _connect(_world.Host, _world.Port);
             _pane.Append("Connecting...");
@@ -149,6 +153,7 @@ public static class MudProgram
             _connected = false;
             if (!_pane.RecordHistory) _pane.ClearInput();
             _pane.RecordHistory = true;
+            _pane.Input.Password = false;
             if (announce) _pane.Append("Disconnected.");
         }
 

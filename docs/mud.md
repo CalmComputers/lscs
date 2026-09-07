@@ -25,10 +25,12 @@ for login commands containing a password, such as Utopia's
 `connect <name> <password>`. Typing still uses the ordinary typing echo;
 this command governs retention of the submission, not speech while editing.
 
-When a server negotiates remote echo, we automatically omit local
-transcript echo and command history until it relinquishes echo. Submitted
-input cannot be recovered through Undo. A draft entered under remote echo
-is discarded when that mode ends or the connection closes.
+When a server negotiates remote echo, which is how a password prompt
+arrives, the input becomes a password field until the server relinquishes
+echo: typing and review speak a star per character, copying is refused,
+and we omit local transcript echo and command history. Submitted input
+cannot be recovered through Undo. A draft entered under remote echo is
+discarded when that mode ends or the connection closes.
 
 ## 3. World files
 
