@@ -383,15 +383,8 @@ public static class RoadProgram
         private void RememberFolder(string path) =>
             _settings.LastFolder = Path.GetDirectoryName(path) ?? "";
 
-        private string StartFolder()
-        {
-            if (_path is not null && Path.GetDirectoryName(_path) is { Length: > 0 } here)
-                return here;
-            if (_settings.LastFolder.Length > 0 && Directory.Exists(_settings.LastFolder))
-                return _settings.LastFolder;
-            var documents = Environment.GetFolderPath(Environment.SpecialFolder.MyDocuments);
-            return documents.Length > 0 && Directory.Exists(documents) ? documents : @"C:\";
-        }
+        private string StartFolder() => FileDialogs.StartFolder(
+            Path.GetDirectoryName(_path), _settings.LastFolder, FileDialogs.Documents);
 
         private void Save(Action? afterSave = null)
         {

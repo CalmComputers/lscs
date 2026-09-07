@@ -613,13 +613,8 @@ public static class SettingsProgram
         dialog.AnnounceOpened();
     }
 
-    private static string StartDirectory(string typed)
-    {
-        if (typed.Length > 0 && Directory.Exists(typed))
-            return typed;
-        var documents = Environment.GetFolderPath(Environment.SpecialFolder.MyDocuments);
-        return documents.Length > 0 && Directory.Exists(documents) ? documents : @"C:\";
-    }
+    private static string StartDirectory(string typed) =>
+        FileDialogs.StartFolder(typed, FileDialogs.Documents);
 
     /// <summary>The indexing log, newest first - a read-only snapshot
     /// of the log file at open.</summary>

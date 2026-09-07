@@ -199,9 +199,8 @@ public static class MudProgram
             catch (IOException e) { Disconnect(false); _pane.Append(e.Message); }
         }
 
-        private string Folder() => _path is not null ? Path.GetDirectoryName(_path)!
-            : Directory.Exists(_settings.LastFolder) ? _settings.LastFolder
-            : Environment.GetFolderPath(Environment.SpecialFolder.MyDocuments);
+        private string Folder() => FileDialogs.StartFolder(
+            Path.GetDirectoryName(_path), _settings.LastFolder, FileDialogs.Documents);
 
         private void Open()
         {

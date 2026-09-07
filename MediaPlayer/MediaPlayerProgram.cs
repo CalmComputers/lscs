@@ -1150,13 +1150,8 @@ internal sealed partial class PlayerInstance
 
     /// <summary>Where Add Files opens: the last folder a file was
     /// added from, else Music, else the C: root.</summary>
-    private string AddFilesStartFolder()
-    {
-        if (_settings.LastFolder.Length > 0 && Directory.Exists(_settings.LastFolder))
-            return _settings.LastFolder;
-        var music = Environment.GetFolderPath(Environment.SpecialFolder.MyMusic);
-        return music.Length > 0 && Directory.Exists(music) ? music : @"C:\";
-    }
+    private string AddFilesStartFolder() =>
+        FileDialogs.StartFolder(_settings.LastFolder, FileDialogs.Music);
 
     // -- UI upkeep --
 

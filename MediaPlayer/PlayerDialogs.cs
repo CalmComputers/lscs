@@ -1,4 +1,5 @@
 using System.Globalization;
+using Lightspeed.Files;
 using Srui;
 
 namespace Lightspeed.MediaPlayer;
@@ -315,18 +316,8 @@ internal sealed partial class PlayerInstance
 
     /// <summary>Where IR browsing starts: beside the loaded audio,
     /// else the music folder.</summary>
-    private string DefaultIrFolder()
-    {
-        if (_loadedPath is not null
-            && Path.GetDirectoryName(_loadedPath) is { Length: > 0 } here
-            && Directory.Exists(here))
-            return here;
-        var music = Environment.GetFolderPath(Environment.SpecialFolder.MyMusic);
-        if (music.Length > 0 && Directory.Exists(music))
-            return music;
-        var documents = Environment.GetFolderPath(Environment.SpecialFolder.MyDocuments);
-        return documents.Length > 0 && Directory.Exists(documents) ? documents : @"C:\";
-    }
+    private string DefaultIrFolder() => FileDialogs.StartFolder(
+        Path.GetDirectoryName(_loadedPath), FileDialogs.Music, FileDialogs.Documents);
 
     private static double Parse(string text, double fallback) =>
         double.TryParse(text, NumberStyles.Float, CultureInfo.InvariantCulture, out var value)

@@ -67,13 +67,6 @@ public static class ExplorerProgram
         };
     }
 
-    private static string StartDirectory(string? argument, ExplorerSettings settings)
-    {
-        if (argument is string requested && Directory.Exists(requested))
-            return requested;
-        if (settings.LastFolder.Length > 0 && Directory.Exists(settings.LastFolder))
-            return settings.LastFolder;
-        var documents = Environment.GetFolderPath(Environment.SpecialFolder.MyDocuments);
-        return documents.Length > 0 && Directory.Exists(documents) ? documents : @"C:\";
-    }
+    private static string StartDirectory(string? argument, ExplorerSettings settings) =>
+        FileDialogs.StartFolder(argument, settings.LastFolder, FileDialogs.Documents);
 }

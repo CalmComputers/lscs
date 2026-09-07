@@ -26,6 +26,31 @@ public sealed class FileDialogs
         _bindings = bindings;
     }
 
+    /// <summary>The folder a dialog or pane opens in: the first
+    /// candidate naming an existing directory, else the C: root. The
+    /// usual ladder is the folder of the file in hand, the program's
+    /// remembered last folder, then a known folder such as
+    /// <see cref="Documents"/>. Null and empty candidates are skipped,
+    /// so <c>Path.GetDirectoryName</c> of a null path is a fine
+    /// argument.</summary>
+    public static string StartFolder(params string?[] candidates)
+    {
+        foreach (var candidate in candidates)
+            if (candidate is { Length: > 0 } && Directory.Exists(candidate))
+                return candidate;
+        return @"C:\";
+    }
+
+    /// <summary>The user's Documents folder, or empty when Windows
+    /// has none.</summary>
+    public static string Documents =>
+        Environment.GetFolderPath(Environment.SpecialFolder.MyDocuments);
+
+    /// <summary>The user's Music folder, or empty when Windows has
+    /// none.</summary>
+    public static string Music =>
+        Environment.GetFolderPath(Environment.SpecialFolder.MyMusic);
+
     public static void PushRename(DirectoryPane pane)
     {
         if (pane.SelectedItem is not { } entry)

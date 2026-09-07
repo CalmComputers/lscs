@@ -89,7 +89,6 @@ The merged-timeline math (`TotalDurationMs`, `SeekToGlobal`, MediaPlayer/MediaPl
 # 7. Small Cleanups
 
 - `IsInside` is duplicated (Files/FileIndexService.cs:1212-1218 and Files/IndexSubscriptions.cs:139-145).
-- Four near-identical "last folder, else special folder, else C:\" ladders (Editor/EditorProgram.cs:178-186, Explorer/ExplorerProgram.cs:55-63, MediaPlayer/MediaPlayerProgram.cs:874-880, Settings/SettingsProgram.cs:141-147) - one shared helper.
 - `NullFileOpener` is dead and its comment stale (Core/FileRouting.cs:56-59).
 - `CommandBindings` header says "persists immediately" (Core/CommandBindings.cs:14) but persistence rides the write-behind flush; fix the comment.
 
