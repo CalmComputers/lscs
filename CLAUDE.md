@@ -761,7 +761,7 @@ covers the modes.
 
 # 5. Conventions
 
-- Speech follows `c:\CalmcomputersCentral\guidelines\speech.md`.
+- Speech follows `c:\CalmcomputersCentral\guidelines\screen-reader.md`.
   Terse; never repeat what was just spoken.
 - A dialog the user opened on purpose has no title, and the widget
   it opens on has no label of its own: they pressed Rename, so the box

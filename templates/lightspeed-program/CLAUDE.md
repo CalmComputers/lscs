@@ -49,7 +49,7 @@ Bump `Version` in `Lightspeed.MyProgram.csproj` for a release; the key
 
 # 3. Conventions
 
-- Speech follows `c:\CalmcomputersCentral\guidelines\speech.md`.
+- Speech follows `c:\CalmcomputersCentral\guidelines\screen-reader.md`.
   Terse; never repeat what was just spoken.
 - Tests assert what a reader hears, through SRUI's harness
   (`Srui.Testing`; SRUI's `docs/architecture.md`, section 12).
