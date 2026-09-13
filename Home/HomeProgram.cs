@@ -125,7 +125,7 @@ public static partial class HomeProgram
                 app.Announce($"{result.Title} is unavailable");
                 return;
             }
-            shell.Learned.Learn(hub.Filter ?? "", result);
+            shell.Learned.Learn(hub.Filter, result);
             // Enter that did something leaves a blank box for the next
             // search; one that was refused keeps the query for
             // correction. Focus loss (below) would cover the switches,

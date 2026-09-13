@@ -49,9 +49,11 @@ public sealed class ConsolePane : Srui.Group
     public static readonly Role ConsoleRole = new("console");
 
     /// <summary>The roles of the two boxes, spoken "input" and
-    /// "output".</summary>
+    /// "output". "Output" says it all: a transcript is read-only and
+    /// many lines by nature, so the role implies both and neither is
+    /// spoken on it.</summary>
     public static readonly Role InputRole = new("input");
-    public static readonly Role OutputRole = new("output");
+    public static readonly Role OutputRole = new("output", Fields.ReadOnly, Fields.Multiline);
 
     private readonly List<string> _history = new();
     private int _historyCursor;
@@ -311,15 +313,6 @@ public sealed class ConsolePane : Srui.Group
             _pane = pane;
             Role = OutputRole;
             ReadOnly = true;
-        }
-
-        /// <summary>"Output" says it all: a transcript is read-only
-        /// and many lines by nature, so neither is a fact to speak.</summary>
-        public override void DescribeFields(FieldSet s)
-        {
-            base.DescribeFields(s);
-            s.Remove(Fields.ReadOnly);
-            s.Remove(Fields.Multiline);
         }
 
         protected override bool OnInput(in InputEvent input) =>
