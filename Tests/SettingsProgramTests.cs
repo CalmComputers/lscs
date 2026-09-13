@@ -55,7 +55,7 @@ public sealed class SettingsProgramTests : IDisposable
         ui.Input(InputKind.SpeakFocus);
         // Settings' own declarations lead; the folder count renders in
         // the line.
-        ui.Expect("list Indexed folders: 0 no filter");
+        ui.Expect("list Indexed folders: 0 1 of 14 no filter");
     }
 
     [Fact]
@@ -122,14 +122,14 @@ public sealed class SettingsProgramTests : IDisposable
     /// query is its initials or its first word - not the three speech
     /// switches whose "widget" happens to contain g, e, t.</summary>
     [Theory]
-    [InlineData("gp")]
-    [InlineData("get")]
-    public void TheLineTheQueryStartsComesFirst(string query)
+    [InlineData("gp", 7)]
+    [InlineData("get", 11)]
+    public void TheLineTheQueryStartsComesFirst(string query, int matches)
     {
         using var ui = Open();
         ui.Type(query);
         ui.Input(InputKind.SpeakFocus);
-        ui.Expect($"list Get programs filter {query}");
+        ui.Expect($"list Get programs 1 of {matches} filter {query}");
     }
 
     /// <summary>The speech switches are the shell's: flipping one
@@ -148,8 +148,9 @@ public sealed class SettingsProgramTests : IDisposable
         ui.Expect("Announce widget type: on 3 of 5");
         Assert.True(ui.Shell.Speech.Roles);
 
+        // The flip is heard as the line it changed, in place.
         Assert.True(ui.Press("enter"));
-        ui.Expect("Off");
+        ui.Expect("Announce widget type: off");
         Assert.False(ui.Shell.Speech.Roles);
         Assert.True(ui.Shell.Speech.Shortcuts);
     }
@@ -163,7 +164,7 @@ public sealed class SettingsProgramTests : IDisposable
         using var ui = Open();
         ui.Type("echo");
         ui.Input(InputKind.SpeakFocus);
-        ui.Expect("list Typing echo filter echo");
+        ui.Expect("list Typing echo 1 of 4 filter echo");
         Assert.True(ui.Press("enter"));
         ui.Expect("list Characters and words");
 
@@ -184,7 +185,7 @@ public sealed class SettingsProgramTests : IDisposable
         using var ui = Open();
         ui.Type("dialogs");
         ui.Input(InputKind.SpeakFocus);
-        ui.Expect("list Returning from dialogs filter dialogs");
+        ui.Expect("list Returning from dialogs 1 of 1 filter dialogs");
         Assert.True(ui.Press("enter"));
         ui.Expect("list Full announcement");
 
@@ -280,13 +281,14 @@ public sealed class SettingsProgramTests : IDisposable
         ui.Type("theme");
         ui.Expect("Dark mode: off 1 of 9");
 
+        // The flip is heard as the line it changed - the live getter
+        // re-renders it under the cursor.
         Assert.True(ui.Press("enter")); // dispatch runs the posted activation
         Assert.True(state.Dark);
-        ui.Expect("On");
+        ui.Expect("Dark mode: on");
 
-        // The line re-renders from the live getter.
         ui.Input(InputKind.SpeakFocus);
-        ui.Expect("list Dark mode: on filter theme");
+        ui.Expect("list Dark mode: on 1 of 9 filter theme");
     }
 
     [Fact]
@@ -320,11 +322,11 @@ public sealed class SettingsProgramTests : IDisposable
         // The closing restore re-announces the list line; the doubled
         // value is this fixture's own setter announcing it (real
         // descriptors return null and let the line speak alone).
-        ui.Expect(@"Library at C:\Things", @"list Library folder: C:\Things filter library");
+        ui.Expect(@"Library at C:\Things", @"list Library folder: C:\Things 1 of 1 filter library");
 
         Assert.Equal(@"C:\Things", state.Library);
         ui.Input(InputKind.SpeakFocus);
-        ui.Expect(@"list Library folder: C:\Things filter library");
+        ui.Expect(@"list Library folder: C:\Things 1 of 1 filter library");
     }
 
     [Fact]
@@ -358,7 +360,7 @@ public sealed class SettingsProgramTests : IDisposable
         Assert.True(ui.Shell.Speech.AnnounceSentTo);
 
         Assert.True(ui.Press("enter"));
-        ui.Expect("Off");
+        ui.Expect("Announce where opened files go: off");
         Assert.False(ui.Shell.Speech.AnnounceSentTo);
     }
 }

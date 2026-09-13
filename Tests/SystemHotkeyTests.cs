@@ -183,7 +183,7 @@ public sealed class SystemHotkeyTests
         ui.Press("win+alt+m");
         ui.Expect(
             "Bound Toggle to windows alt m system-wide",
-            "All list Toggle, control p, windows alt k system-wide, windows alt m system-wide filter toggle alt a");
+            "All list Toggle, control p, windows alt k system-wide, windows alt m system-wide 1 of 1 filter toggle alt a");
         ui.Press("escape");
 
         ui.Tick();
@@ -209,7 +209,7 @@ public sealed class SystemHotkeyTests
         ui.Press("ctrl+space");
         ui.Press("win+alt+k");
         ui.Expect("windows alt k unbound from Toggle",
-            "All list Toggle, control p filter toggle alt a");
+            "All list Toggle, control p 1 of 1 filter toggle alt a");
         ui.Press("escape");
         ui.Tick();
         Assert.Empty(ui.Hotkeys.Registered);

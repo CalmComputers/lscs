@@ -4,8 +4,8 @@ using Srui;
 namespace Lightspeed.Files;
 
 /// <summary>One line of a directory listing. Marked state rides the
-/// entry and is read live through Text.</summary>
-public sealed class FileEntry : IListItem
+/// entry and is read live through its line.</summary>
+public sealed partial class FileEntry : Element
 {
     public FileEntry(string name, bool isDirectory)
     {
@@ -19,7 +19,7 @@ public sealed class FileEntry : IListItem
 
     // Folders read as their bare name - no role suffix; the browsing
     // context carries it.
-    public string Text => Name + (Marked ? ", marked" : "");
+    [Field] public string Value => Name + (Marked ? ", marked" : "");
 }
 
 /// <summary>What <see cref="DirectoryPane"/> does with Enter on a
@@ -176,8 +176,9 @@ public class DirectoryPane : ListBox<FileEntry>, ICommandOwner
             return;
         }
         Post(() => DirectoryChanged?.Invoke(destination));
-        // The user just chose the folder - say what's in it, not its name.
-        AnnounceSelection();
+        // The user just chose the folder - the tick end reads what's
+        // in it, not its name.
+        Suppress(Fields.Name);
     }
 
     private void Ascend()
@@ -197,10 +198,9 @@ public class DirectoryPane : ListBox<FileEntry>, ICommandOwner
             return;
         }
         Post(() => DirectoryChanged?.Invoke(parent));
-        // Ascending needs orientation: name the folder we landed in,
-        // then the selection (the folder we came out of).
-        Announce(DisplayName(parent));
-        AnnounceSelection();
+        // Ascending needs orientation: the pane's new name (the folder
+        // we landed in) and the selection (the folder we came out of)
+        // are both what changed, and the tick end reads them.
     }
 
     /// <summary>Jump to a path's directory and select its entry - the
@@ -221,6 +221,7 @@ public class DirectoryPane : ListBox<FileEntry>, ICommandOwner
         }
         if (!string.Equals(previous, parent, StringComparison.OrdinalIgnoreCase))
             Post(() => DirectoryChanged?.Invoke(parent));
+        Suppress(Fields.Name);
         // The selection moved even when the directory did not.
         PostChanged();
         return true;
@@ -245,16 +246,21 @@ public class DirectoryPane : ListBox<FileEntry>, ICommandOwner
             var landed = CurrentDirectory;
             Post(() => DirectoryChanged?.Invoke(landed));
         }
+        Suppress(Fields.Name);
         return true;
     }
 
     // -- Marks --
+
+    // The mark verbs speak for themselves; the entry's line changing
+    // under the cursor is the same fact, so it stays out of the tick.
 
     public void ToggleMark()
     {
         if (SelectedItem is not { } entry)
             return;
         entry.Marked = !entry.Marked;
+        Suppress(Fields.Value);
         Announce(entry.Marked ? "Marked" : "Unmarked");
         PostChanged();
     }
@@ -276,6 +282,7 @@ public class DirectoryPane : ListBox<FileEntry>, ICommandOwner
         var hi = marked[1];
         for (var i = lo; i <= hi; i++)
             Items[i].Marked = true;
+        Suppress(Fields.Value);
         Announce($"Marked {hi - lo + 1}");
         PostChanged();
     }
@@ -284,6 +291,7 @@ public class DirectoryPane : ListBox<FileEntry>, ICommandOwner
     {
         foreach (var entry in Items)
             entry.Marked = true;
+        Suppress(Fields.Value);
         Announce($"Marked {Items.Count}");
         PostChanged();
     }
@@ -293,6 +301,7 @@ public class DirectoryPane : ListBox<FileEntry>, ICommandOwner
         var had = Items.Count(e => e.Marked);
         foreach (var entry in Items)
             entry.Marked = false;
+        Suppress(Fields.Value);
         Announce(had == 0 ? "No marks" : "Marks cleared");
         PostChanged();
     }
@@ -530,6 +539,8 @@ public class DirectoryPane : ListBox<FileEntry>, ICommandOwner
         // way back in line with the disk.
         _index.Refresh(CurrentDirectory);
         Reload(rememberName: SelectedItem?.Name);
+        // The listing is rebuilt but the user is where they were.
+        Suppress(Fields.Value, Fields.Position, Fields.Count);
         Announce("Refreshed");
         PostChanged();
     }
@@ -545,6 +556,8 @@ public class DirectoryPane : ListBox<FileEntry>, ICommandOwner
             _sortDescending = false;
         }
         Reload(rememberName: SelectedItem?.Name);
+        // The same entry: the sort is the news, not where it left it.
+        Suppress(Fields.Value, Fields.Position);
         Announce($"Sorted by {_sortKey.ToString().ToLowerInvariant()}"
             + (_sortDescending ? ", descending" : ""));
         PostChanged();
@@ -564,27 +577,49 @@ public class DirectoryPane : ListBox<FileEntry>, ICommandOwner
         // folder and typing right away must start a fresh search, not
         // wait out the typeahead timeout.
         ResetTypeahead();
-        // The pane is named for the folder it shows. Silently: the
-        // navigation flow speaks transitions on its own terms.
-        SetNameSilently(DisplayName(CurrentDirectory));
+        // The pane is named for the folder it shows; the tick end reads
+        // the name when it changed, unless the navigation flow keeps it
+        // out (Descend: the user just chose the folder).
+        Name = DisplayName(CurrentDirectory);
         SortEntries(entries);
-        SetItemsSilently(entries);
+        Items = entries;
         var landing = rememberName is null
             ? 0
             : Math.Max(0, entries.FindIndex(e =>
                 string.Equals(e.Name, rememberName, StringComparison.OrdinalIgnoreCase)));
-        SelectSilently(landing);
+        SelectedIndex = landing;
         return true;
     }
+
+    // The entries of the directory last listed, by name: a reload of
+    // the same directory hands back the same objects, so the cursor
+    // keeps its entry (and a refresh, a sort, a paste that pasted
+    // nothing read as nothing new), and marks survive a refresh. A
+    // different directory starts afresh.
+    private string? _listedDirectory;
+    private Dictionary<string, FileEntry> _listed = new(StringComparer.OrdinalIgnoreCase);
 
     private List<FileEntry>? ListEntries()
     {
         // The index answers everything: known directories from its
         // forest, anything else through its own synchronous shallow
         // fill. Null means genuinely unreadable.
-        return _index.ListChildren(CurrentDirectory)?
-            .Select(hit => new FileEntry(hit.Name, hit.IsDirectory))
-            .ToList();
+        var hits = _index.ListChildren(CurrentDirectory);
+        if (hits is null)
+            return null;
+        var same = string.Equals(_listedDirectory, CurrentDirectory, StringComparison.OrdinalIgnoreCase);
+        var listed = new Dictionary<string, FileEntry>(StringComparer.OrdinalIgnoreCase);
+        var entries = new List<FileEntry>();
+        foreach (var hit in hits)
+        {
+            if (!same || !_listed.TryGetValue(hit.Name, out var entry) || entry.IsDirectory != hit.IsDirectory)
+                entry = new FileEntry(hit.Name, hit.IsDirectory);
+            listed[hit.Name] = entry;
+            entries.Add(entry);
+        }
+        _listedDirectory = CurrentDirectory;
+        _listed = listed;
+        return entries;
     }
 
     private void SortEntries(List<FileEntry> entries)
@@ -636,14 +671,6 @@ public class DirectoryPane : ListBox<FileEntry>, ICommandOwner
         {
             return 0;
         }
-    }
-
-    private void AnnounceSelection()
-    {
-        if (SelectedItem is { } entry)
-            AnnounceItem(entry.Text, (SelectedIndex, Items.Count), null);
-        else
-            AnnounceItem("empty", null, null);
     }
 
     internal static string DisplayName(string path)

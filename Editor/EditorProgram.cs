@@ -36,8 +36,9 @@ internal sealed class EditorBox : EditBox, ICommandOwner
     /// at the start (a freshly opened file reads from the top).</summary>
     public void LoadText(string text)
     {
-        SetTextSilently(text);
-        SetCursorSilently(0);
+        Text = text;
+        CursorPosition = 0;
+        Suppress(Fields.Value, Fields.SelectedText);
     }
 
     protected override bool OnInput(in InputEvent input) =>
@@ -334,7 +335,8 @@ public static class EditorProgram
             // Select the match (cursor at its start, so the next
             // FindStep measures from here); typing replaces it. The
             // find announcement below does all the speaking.
-            _box.SetSelectionSilently(start + _findQuery.Length, start);
+            _box.Selection = (start + _findQuery.Length, start);
+            _box.Suppress(Fields.Value, Fields.SelectedText);
             var line = _box.LineTextAt(start).Trim();
             var prefix = wrapped ? "wrapped, " : "";
             App.Announce($"{prefix}{index + 1} of {matches.Count}, {line}");

@@ -235,7 +235,7 @@ public sealed class FileDialogs
                 {
                     case IndexOutcome.Indexed or IndexOutcome.AlreadyCovered:
                         app.Announce("Indexed");
-                        session.SetQuery(list.Filter);
+                        session.SetQuery(list.Filter ?? "");
                         break;
                     case IndexOutcome.Refused:
                         app.Announce(

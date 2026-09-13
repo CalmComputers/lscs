@@ -13,15 +13,15 @@ namespace Lightspeed.Files;
 /// The dialog closes before dispatching, so a spawn's app switch never
 /// fights the layer pop.
 /// </summary>
-public static class OpenWithDialog
+public static partial class OpenWithDialog
 {
-    private sealed class OpenerItem : IListItem
+    private sealed partial class OpenerItem : Element
     {
         public required string Label { get; init; }
         public required OpenRoute Route { get; init; }
         public required SavedOpener? Remember { get; init; }
 
-        public string Text => Label;
+        [Field] public string Value => Label;
     }
 
     public static void Push(SruiApp app, Shell shell, string path, bool isDirectory)

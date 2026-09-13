@@ -16,7 +16,7 @@ namespace Lightspeed.Core;
 /// prose last, so a listening user can tune out early. Opens on a
 /// clean Alt tap or the shell's palette combo.
 /// </summary>
-public static class CommandPalette
+public static partial class CommandPalette
 {
     /// <summary>The palette's category display order: these first, in
     /// this order, anything else alphabetically after.</summary>
@@ -26,7 +26,7 @@ public static class CommandPalette
         "Playback", "FX", "FX Presets", "Playlist", "Playlists", "Opened Files",
     };
 
-    private sealed class CommandItem : IListItem
+    private sealed partial class CommandItem : Element
     {
         public required Command Command { get; init; }
 
@@ -41,7 +41,8 @@ public static class CommandPalette
                 ? $"{combo.DisplayName()} system-wide"
                 : combo.DisplayName();
 
-        public string Text
+        [Field]
+        public string Value
         {
             get
             {
@@ -228,6 +229,14 @@ public static class CommandPalette
             app.Announce(announcement);
         }
 
+        // The field captures without echo (the dialog narrates); a
+        // refused capture is put back to blank, and that the user hears.
+        void Clear()
+        {
+            field.Combo = null;
+            field.Reread(Fields.Value);
+        }
+
         void Add(KeyCombo captured)
         {
             var system = systemWide is { Checked: true };
@@ -254,7 +263,7 @@ public static class CommandPalette
             if (shell.ReservedReasonFor(app, captured) is { } reason)
             {
                 app.Announce($"{captured.DisplayName()} is {reason}");
-                field.Combo = null;
+                Clear();
                 return;
             }
             var conflict = pool.FirstOrDefault(other =>
@@ -272,7 +281,7 @@ public static class CommandPalette
                     $"{captured.DisplayName()} is also bound to {conflict.Command.Name} " +
                     $"from {otherApp.Name}. Bind anyway?",
                     onYes: () => Add(captured),
-                    onNo: () => field.Combo = null);
+                    onNo: Clear);
                 return;
             }
             if (!conflict.Command.Bindings.Contains(captured))
@@ -283,7 +292,7 @@ public static class CommandPalette
                     $"{captured.DisplayName()} is also bound to {conflict.Command.Name}. " +
                     "Bind anyway?",
                     onYes: () => Add(captured),
-                    onNo: () => field.Combo = null);
+                    onNo: Clear);
                 return;
             }
             app.Confirm(
@@ -297,7 +306,7 @@ public static class CommandPalette
                         conflict.Command.SystemBindings.Where(c => c != captured).ToList());
                     Add(captured);
                 },
-                onNo: () => field.Combo = null);
+                onNo: Clear);
         };
 
         var unbind = new Button(dialog, "Unbind All") { Disabled = command.Bindings.Count == 0 };

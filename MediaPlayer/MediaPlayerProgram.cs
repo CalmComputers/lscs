@@ -119,8 +119,8 @@ public static class MediaPlayerProgram
 }
 
 /// <summary>The step list: its label is the live position display,
-/// renamed silently from the ticker so speech only carries it on
-/// focus and announcements.</summary>
+/// renamed from the ticker with the name kept out of the reading, so
+/// speech only carries it on focus and announcements.</summary>
 internal sealed class StepList : ListBox
 {
     public StepList(IWidgetContainer parent)
@@ -131,20 +131,34 @@ internal sealed class StepList : ListBox
         Typeahead = false;
     }
 
-    public void SetLabel(string label) => SetNameSilently(label);
+    public void SetLabel(string label)
+    {
+        Name = label;
+        Suppress(Fields.Name);
+    }
 
-    public void JumpTo(int index) => SelectSilently(index);
+    /// <summary>Move the cursor for a step chosen by command; the
+    /// command's own announcement names it.</summary>
+    public void JumpTo(int index)
+    {
+        SelectedIndex = index;
+        Suppress(Fields.Value, Fields.Position);
+    }
 }
 
 /// <summary>Play/Pause button whose name follows playback state
-/// silently - the transport announcements carry the news.</summary>
+/// without a reading - the transport announcements carry the news.</summary>
 internal sealed class TransportButton : Button
 {
     public TransportButton(IWidgetContainer parent) : base(parent, "Play")
     {
     }
 
-    public void SetLabel(string label) => SetNameSilently(label);
+    public void SetLabel(string label)
+    {
+        Name = label;
+        Suppress(Fields.Name);
+    }
 }
 
 /// <summary>The effects list. The chain's commands ride on the widget
@@ -164,22 +178,24 @@ internal sealed class FxList : ListBox<PlayerInstance.FxItem>, ICommandOwner
         Commands = new CommandSet(bindings, "Effects");
     }
 
-    public void JumpTo(int index) => SelectSilently(index);
+    /// <summary>Move the cursor for a chain edit whose own announcement
+    /// names the landing.</summary>
+    public void JumpTo(int index)
+    {
+        SelectedIndex = index;
+        Suppress(Fields.Value, Fields.Position);
+    }
 
-    /// <summary>Replace the lines without speech - for the add, whose
-    /// editor opens on top in the same keypress.</summary>
-    public void SetQuietly(IReadOnlyList<PlayerInstance.FxItem> items) =>
-        SetItemsSilently(items);
+    /// <summary>Replace the lines - for the add, whose editor opens on
+    /// top in the same keypress and takes the reading with it.</summary>
+    public void SetQuietly(IReadOnlyList<PlayerInstance.FxItem> items) => Items = items;
 
-    /// <summary>Speak the selection as a landing - for the remove,
-    /// where the live item text hides the change from the refresh's
-    /// own value delta.</summary>
+    /// <summary>Read the selection as a landing - for the remove, where
+    /// the items are rebuilt and the cursor's place is the news.</summary>
     public void SpeakSelection()
     {
-        if (SelectedItem is { } item)
-            AnnounceItem(item.Text, (SelectedIndex, Items.Count), null);
-        else
-            AnnounceItem("empty", null, null);
+        RereadItem();
+        Reread(Fields.Count);
     }
 
     protected override bool OnInput(in InputEvent input) =>
@@ -251,7 +267,7 @@ internal sealed partial class PlayerInstance
         _volumeSlider.AddShortcut(KeyCombo.WithAlt(Key.Char('v')));
         _volumeSlider.Changed += () =>
         {
-            _volume = _volumeSlider.Value;
+            _volume = (int)_volumeSlider.Number;
             if (_audio is { } audio)
                 audio.Volume = _volume / 100f;
         };
@@ -753,7 +769,8 @@ internal sealed partial class PlayerInstance
         _volume = Math.Clamp(_volume + delta, 0, 100);
         if (_audio is { } audio)
             audio.Volume = _volume / 100f;
-        _volumeSlider.Value = _volume;
+        _volumeSlider.Number = _volume;
+        _volumeSlider.Suppress(Fields.Number);
         Speak($"{_volume}%");
     }
 
@@ -1233,7 +1250,7 @@ internal sealed partial class PlayerInstance
         };
     }
 
-    private sealed class TrackItem : IListItem
+    private sealed partial class TrackItem : Element
     {
         private readonly PlayerInstance _player;
         public int Index { get; }
@@ -1244,13 +1261,14 @@ internal sealed partial class PlayerInstance
             Index = index;
         }
 
-        public string Text
+        [Field]
+        public string Value
         {
             get
             {
-                // The list engine reads the outgoing selection's line
-                // for its spoken delta after the backing list already
-                // shrank - a slipped index reads as nothing.
+                // The line is read at the tick end, after the backing
+                // list may already have shrunk - a slipped index reads
+                // as nothing.
                 if (Index >= _player._entries.Count)
                     return "";
                 var entry = _player._entries[Index];
@@ -1261,7 +1279,7 @@ internal sealed partial class PlayerInstance
         }
     }
 
-    internal sealed class FxItem : IListItem
+    internal sealed partial class FxItem : Element
     {
         private readonly PlayerInstance _player;
         private readonly bool _phonon;
@@ -1274,12 +1292,13 @@ internal sealed partial class PlayerInstance
             _phonon = phonon;
         }
 
-        public string Text
+        [Field]
+        public string Value
         {
             get
             {
-                // Same slipped-index tolerance as TrackItem: the delta
-                // read happens after the chain mutated.
+                // Same slipped-index tolerance as TrackItem: the read
+                // happens after the chain mutated.
                 if (Index >= _player._fxChain.Count)
                     return "";
                 var fx = _player._fxChain[Index];

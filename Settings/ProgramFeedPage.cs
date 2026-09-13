@@ -94,8 +94,10 @@ internal sealed class ProgramFeedPage
         // not read on top of it.
         void Refresh()
         {
-            if (open)
-                list.SetItems(Lines(listing));
+            if (!open)
+                return;
+            list.SetItems(Lines(listing));
+            list.Suppress();
         }
         install.Activated += () =>
         {

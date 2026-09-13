@@ -55,15 +55,19 @@ internal sealed partial class PlayerInstance
     };
 
     /// <summary>A button whose label follows state (the IR picker
-    /// shows the chosen file), renamed silently - the pick's own
-    /// announcement does the speaking.</summary>
+    /// shows the chosen file), renamed without a reading - the pick's
+    /// own announcement does the speaking.</summary>
     private sealed class RelabelButton : Button
     {
         public RelabelButton(IWidgetContainer parent, string name) : base(parent, name)
         {
         }
 
-        public void SetLabel(string label) => SetNameSilently(label);
+        public void SetLabel(string label)
+        {
+            Name = label;
+            Suppress(Fields.Name);
+        }
     }
 
     private static readonly int[] SlopeOrders = { 2, 4, 6, 8 };

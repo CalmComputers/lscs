@@ -445,7 +445,8 @@ public static class TerminalProgram
             _transcript = _pane.Output.Text;
             _transcriptCursor = _pane.Output.CursorPosition;
             _pane.Output.ReplaceRange(0, _pane.Output.Length, new string('\n', Rows - 1));
-            _pane.Output.SetSelectionSilently(0, 0);
+            _pane.Output.CursorPosition = 0;
+            _pane.Output.Suppress(Fields.Value, Fields.SelectedText);
             _mirror = new string[Rows];
             Array.Fill(_mirror, "");
             _mirrorX = 0;
@@ -470,7 +471,8 @@ public static class TerminalProgram
         {
             _mirror = null;
             _pane.Output.ReplaceRange(0, _pane.Output.Length, _transcript);
-            _pane.Output.SetSelectionSilently(_transcriptCursor, _transcriptCursor);
+            _pane.Output.CursorPosition = _transcriptCursor;
+            _pane.Output.Suppress(Fields.Value, Fields.SelectedText);
             _transcript = "";
             var wasAuto = _autoLocked;
             _autoLocked = false;

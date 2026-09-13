@@ -178,7 +178,7 @@ public sealed class ProgramFeedSearchProviderTests : IDisposable
 
         ui.Type("wick");
         ui.UntilHeard(s => s.Contains("Wick 1.2.3"), "the listing to stream in");
-        ui.Expect("Wick 1.2.3, not installed 1 of 1, complete");
+        ui.Expect("Wick 1.2.3, not installed 1 of 1 complete");
 
         Assert.True(ui.Press("enter"));
         ui.Expect("Downloading 3.8 MB...");

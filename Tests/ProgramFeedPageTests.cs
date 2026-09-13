@@ -177,7 +177,7 @@ public sealed class ProgramFeedPageTests : IDisposable
         ui.Expect("Could not list programs: rmichie.com refused the API key");
         // Still on the settings screen.
         ui.Input(InputKind.SpeakFocus);
-        ui.Expect("list Get programs filter get programs");
+        ui.Expect("list Get programs 1 of 2 filter get programs");
     }
 
     [Fact]

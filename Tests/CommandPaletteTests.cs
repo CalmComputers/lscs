@@ -96,7 +96,7 @@ public sealed class CommandPaletteTests
         Assert.True(ui.Press("ctrl+shift+p"));
         // No title label: the opening announcement is the All list.
         // SPEECH: "no filter" and the "alt a" mnemonic ride on every palette open; the selected entry has no position.
-        ui.Expect("All list Do Thing, control d, does the thing no filter alt a");
+        ui.Expect("All list Do Thing, control d, does the thing 1 of 2 no filter alt a");
 
         ui.Press("enter");
         Assert.Equal(1, counters.WidgetRuns);
@@ -115,14 +115,14 @@ public sealed class CommandPaletteTests
         ui.Press("ctrl+shift+p");
         // Focus opens on the All list.
         ui.Input(InputKind.SpeakFocus);
-        ui.Expect("All list Do Thing, control d, does the thing no filter alt a");
+        ui.Expect("All list Do Thing, control d, does the thing 1 of 2 no filter alt a");
 
         // Next list is Edit (category order), holding only Do Thing.
         ui.Press("tab");
-        ui.Expect("Edit list Do Thing, control d, does the thing no filter alt e");
+        ui.Expect("Edit list Do Thing, control d, does the thing 1 of 1 no filter alt e");
 
         ui.Press("tab");
-        ui.Expect("Playback list Transport, control j no filter alt p");
+        ui.Expect("Playback list Transport, control j 1 of 1 no filter alt p");
     }
 
     [Fact]
@@ -137,13 +137,13 @@ public sealed class CommandPaletteTests
         // First free letter of each list name: All a, Edit e,
         // Playback p.
         Assert.True(ui.Press("alt+p"));
-        ui.Expect("Playback list Transport, control j no filter alt p");
+        ui.Expect("Playback list Transport, control j 1 of 1 no filter alt p");
 
         Assert.True(ui.Press("alt+e"));
-        ui.Expect("Edit list Do Thing, control d, does the thing no filter alt e");
+        ui.Expect("Edit list Do Thing, control d, does the thing 1 of 1 no filter alt e");
 
         Assert.True(ui.Press("alt+a"));
-        ui.Expect("All list Do Thing, control d, does the thing no filter alt a");
+        ui.Expect("All list Do Thing, control d, does the thing 1 of 2 no filter alt a");
 
         // The jump landed somewhere activation works from.
         ui.Press("enter");
@@ -173,7 +173,7 @@ public sealed class CommandPaletteTests
 
         ui.Drain();
         ui.Host.AltTap!.Invoke();
-        ui.Expect("All list Do Thing, control d, does the thing no filter alt a");
+        ui.Expect("All list Do Thing, control d, does the thing 1 of 2 no filter alt a");
     }
 
     [Fact]
@@ -184,7 +184,7 @@ public sealed class CommandPaletteTests
         ui.Spawn("Prog");
 
         ui.Press("ctrl+shift+p");
-        ui.Expect("All list Do Thing, control d, does the thing no filter alt a");
+        ui.Expect("All list Do Thing, control d, does the thing 1 of 2 no filter alt a");
         ui.Press("ctrl+shift+p");
         ui.ExpectNoSpeech();
         ui.Drain();
@@ -192,7 +192,7 @@ public sealed class CommandPaletteTests
         ui.ExpectNoSpeech();
         ui.Press("escape");
         ui.Press("ctrl+shift+p");
-        ui.Expect("All list Do Thing, control d, does the thing no filter alt a");
+        ui.Expect("All list Do Thing, control d, does the thing 1 of 2 no filter alt a");
     }
 
     [Fact]
@@ -207,7 +207,7 @@ public sealed class CommandPaletteTests
 
         // Only the app command is visible: "1 of 1".
         ui.Input(InputKind.SpeakFocus);
-        ui.Expect("All list Transport, control j no filter alt a");
+        ui.Expect("All list Transport, control j 1 of 1 no filter alt a");
     }
 
     [Fact]
@@ -296,7 +296,7 @@ public sealed class CommandPaletteTests
         ui.Spawn("Prog");
 
         ui.Press("ctrl+shift+p");
-        ui.Expect("All list Do Thing, unavailable, control d, does the thing no filter alt a");
+        ui.Expect("All list Do Thing, unavailable, control d, does the thing 1 of 2 no filter alt a");
 
         ui.Press("enter");
         ui.Expect("Do Thing is unavailable");

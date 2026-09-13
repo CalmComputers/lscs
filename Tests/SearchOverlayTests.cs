@@ -37,7 +37,7 @@ public sealed class SearchOverlayTests : IDisposable
 
         // Two files match the name; only the one under "inside" counts.
         _ui.UntilHeard(u => u.Contains("complete"), "the find result");
-        _ui.Expect("target.txt, file 1 of 1, complete");
+        _ui.Expect("target.txt, file 1 of 1 complete");
     }
 
     [Fact]
@@ -74,7 +74,7 @@ public sealed class SearchOverlayTests : IDisposable
 
         ui.UntilHeard(u => u.Contains("complete"), "the folder indexed and the find result");
         // SPEECH: opening said "Indexing inside"; the completion drops the folder's name.
-        ui.Expect("Indexed", "target.txt, file 1 of 1, complete");
+        ui.Expect("Indexed", "target.txt, file 1 of 1 complete");
         Assert.True(bare.IsCovered(_sandbox.Path("inside")));
     }
 

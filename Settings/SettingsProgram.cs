@@ -28,7 +28,7 @@ public sealed class SettingsEntry : IProgramEntry
         };
 }
 
-public static class SettingsProgram
+public static partial class SettingsProgram
 {
     /// <summary>Settings declares no document of its own: every entry
     /// on its screen edits someone else's - the index's folder list,
@@ -277,7 +277,7 @@ public static class SettingsProgram
     /// (the log). Value-bearing kinds render their current value in
     /// the line, read live, so the list is the answer to "what is it
     /// set to" without opening anything.</summary>
-    private sealed class ScreenItem : IListItem
+    private sealed partial class ScreenItem : Element
     {
         private readonly SettingDescriptor? _descriptor;
         private readonly string _name;
@@ -307,7 +307,8 @@ public static class SettingsProgram
             Open = open;
         }
 
-        public string Text => _descriptor switch
+        [Field]
+        public string Value => _descriptor switch
         {
             SettingDescriptor.Toggle t => $"{_name}: {(t.Get() ? "on" : "off")}",
             SettingDescriptor.WholeNumber n => $"{_name}: {n.Get()}",
@@ -322,7 +323,7 @@ public static class SettingsProgram
         /// <summary>The best of the name, the keywords, and the
         /// description, the name outranking the hidden two among
         /// matches of the same kind - a page and a setting alike.</summary>
-        public int? FilterScore(string query)
+        public int? Score(string query)
         {
             int? best = Fuzzy.FuzzyScore(query, _name) is { } named ? named + NameBonus : null;
             foreach (var keyword in _keywords)
@@ -343,6 +344,7 @@ public static class SettingsProgram
         public SettingsList(IWidgetContainer parent, IReadOnlyList<ScreenItem> items)
             : base(parent, "", items)
         {
+            Score = static (item, query) => item.Score(query);
         }
 
         protected override bool OnInput(in InputEvent input)
@@ -431,15 +433,16 @@ public static class SettingsProgram
     }
 
     /// <summary>Route one activated descriptor to its editor. Toggle
-    /// is the exception: it flips here, in place, and the announcement
-    /// is the new state.</summary>
+    /// is the exception: it flips here, in place, and the line under
+    /// the cursor - "Dark mode: on" - is what the user hears, plus any
+    /// outcome the setter has to add.</summary>
     private static void Push(SruiApp app, FileDialogs dialogs, SettingDescriptor descriptor)
     {
         switch (descriptor)
         {
             case SettingDescriptor.Toggle toggle:
-                var now = !toggle.Get();
-                app.Announce(toggle.Set(now) ?? (now ? "On" : "Off"));
+                if (toggle.Set(!toggle.Get()) is { } outcome)
+                    app.Announce(outcome);
                 break;
             case SettingDescriptor.Choice choice:
                 PushChoice(app, choice);
@@ -486,7 +489,7 @@ public static class SettingsProgram
             dialog, "", number.Get(), number.Min, number.Max);
         slider.Changed += () =>
         {
-            if (number.Set(slider.Value) is { } outcome)
+            if (number.Set((int)slider.Number) is { } outcome)
                 app.Announce(outcome);
         };
         slider.Focus();
@@ -574,7 +577,7 @@ public static class SettingsProgram
                 app.Announce("Nothing to remove");
                 return;
             }
-            app.Announce(paths.Remove(selected.Text));
+            app.Announce(paths.Remove(selected.Value ?? ""));
             Refresh();
         };
 

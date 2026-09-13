@@ -41,6 +41,10 @@
          if the program browses the filesystem. -->
     <ProjectReference Include="$(LightspeedRoot)Core\Lightspeed.Core.csproj" Private="false" />
     <ProjectReference Include="$(LightspeedRoot)Files\Lightspeed.Files.csproj" Private="false" />
+    <!-- SRUI's field generator, for the items this program authors;
+         an analyzer, so nothing of it ships beside the program. -->
+    <ProjectReference Include="$(LightspeedRoot)..\srui\Srui.Generators\Srui.Generators.csproj"
+                      OutputItemType="Analyzer" ReferenceOutputAssembly="false" />
   </ItemGroup>
 
   <ItemGroup>

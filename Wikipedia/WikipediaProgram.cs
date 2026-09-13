@@ -43,8 +43,9 @@ internal sealed class ArticleBox : EditBox
 
     public void Load(string text)
     {
-        SetTextSilently(text);
-        SetCursorSilently(0);
+        Text = text;
+        CursorPosition = 0;
+        Suppress(Fields.Value, Fields.SelectedText);
         Hidden = false;
     }
 }

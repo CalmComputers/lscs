@@ -185,8 +185,7 @@ public sealed class HomeProgramTests
         Assert.True(ui.Press("shift+enter"));
 
         ui.Input(InputKind.SpeakFocus);
-        // SPEECH: the focus read drops the "1 of 1" the same result carried when typed.
-        ui.Expect("Search list notes.txt, recent file filter notes alt s");
+        ui.Expect("Search list notes.txt, recent file 1 of 1 filter notes alt s");
     }
 
     [Fact]
@@ -256,8 +255,7 @@ public sealed class HomeProgramTests
         ui.Expect("Could not run tool.exe");
 
         ui.Input(InputKind.SpeakFocus);
-        // SPEECH: the focus read drops the "1 of 1" the same result carried when typed.
-        ui.Expect("Search list tool.exe, recent file filter tool alt s");
+        ui.Expect("Search list tool.exe, recent file 1 of 1 filter tool alt s");
     }
 
     /// <summary>A provider returning one fixed result for any query.</summary>
@@ -392,11 +390,11 @@ public sealed class HomeProgramTests
         // as a suffix.
         streamer.Release();
         ui.UntilHeard(u => u.Contains("complete"), "the streamed result and completion");
-        ui.Expect("zz-streamed.txt, file 1 of 1, complete");
+        ui.Expect("zz-streamed.txt, file 1 of 1 complete");
 
         // The streamed result is live under the cursor.
         ui.Input(InputKind.SpeakFocus);
-        ui.Expect("Search list zz-streamed.txt, file filter zz alt s");
+        ui.Expect("Search list zz-streamed.txt, file 1 of 1 filter zz alt s");
     }
 
     [Fact]
@@ -427,11 +425,11 @@ public sealed class HomeProgramTests
         ui.Expect("zz-first.txt, file 1 of 1");
 
         // The second batch sorts below the cursor's item: the total
-        // grew but nothing under the cursor changed, so only "of 2"
-        // is spoken - no re-read of the item.
+        // grew but nothing under the cursor changed, so the position
+        // is spoken with the completion - no re-read of the item.
         streamer.Release();
         ui.UntilHeard(u => u.Contains("complete"), "the second batch and completion");
-        ui.Expect("of 2, complete");
+        ui.Expect("1 of 2 complete");
     }
 
     [Fact]

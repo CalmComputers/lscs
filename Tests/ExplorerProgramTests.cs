@@ -73,7 +73,7 @@ public sealed class ExplorerProgramTests : IDisposable
         ui.Expect("Explorer", "docs list empty");
 
         ui.Press("left"); // ascend: proves we started in docs
-        ui.Expect(Path.GetFileName(Root), "docs 1 of 2");
+        ui.Expect($"{Path.GetFileName(Root)} docs 1 of 2");
     }
 
     [Fact]

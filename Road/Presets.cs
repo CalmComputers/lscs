@@ -88,7 +88,7 @@ internal static class Presets
 
 /// <summary>A shelf line: "adder, 571 nands", the saved ones saying
 /// so.</summary>
-internal sealed class PresetItem : IListItem
+internal sealed partial class PresetItem : Element
 {
     public PresetItem(string name, MachineDoc doc, string? path)
     {
@@ -105,7 +105,8 @@ internal sealed class PresetItem : IListItem
     /// built-in.</summary>
     public string? Path { get; }
 
-    public string Text
+    [Field]
+    public string Value
     {
         get
         {

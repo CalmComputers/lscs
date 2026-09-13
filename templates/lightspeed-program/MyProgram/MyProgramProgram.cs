@@ -61,7 +61,7 @@ public static class MyProgramProgram
             // it a list is for choosing, not doing.
             var list = new ListBox(
                 app, "Things", new[] { "First thing", "Second thing" }, activateItems: true);
-            list.Activated += () => app.Announce($"{list.SelectedItem?.Text} activated");
+            list.Activated += () => app.Announce($"{list.SelectedItem?.Value} activated");
         }
     }
 }

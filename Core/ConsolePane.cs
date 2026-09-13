@@ -45,18 +45,27 @@ namespace Lightspeed.Core;
 /// and hands over only what it forwards.</summary>
 public sealed class ConsolePane : Srui.Group
 {
-    /// <summary>The spoken role of the group.</summary>
-    public const string Role = "console";
+    /// <summary>The role of the group, spoken "console".</summary>
+    public static readonly Role ConsoleRole = new("console");
+
+    /// <summary>The roles of the two boxes, spoken "input" and
+    /// "output".</summary>
+    public static readonly Role InputRole = new("input");
+    public static readonly Role OutputRole = new("output");
 
     private readonly List<string> _history = new();
     private int _historyCursor;
     private string _draft = "";
 
     public ConsolePane(IWidgetContainer parent, string? name = null)
-        : base(parent, name, Role)
+        : base(parent, name, ConsoleRole)
     {
         Input = new InputBox(this);
         Output = new OutputBox(this);
+        // A key forwarded from the output runs the input's editor; its
+        // echo and answers must be heard from the output, so the input
+        // speaks through the pane both boxes live in.
+        Input.SpeaksThrough = this;
     }
 
     /// <summary>The line being composed.</summary>
@@ -127,11 +136,18 @@ public sealed class ConsolePane : Srui.Group
                 continue;
             var end = Output.Length;
             Output.ReplaceRange(end, end, end == 0 ? line : "\n" + line);
+            // Program output, heard wherever the user is in the app -
+            // an announcement of the app's, not the pane's.
             if (speak && line.Length != 0)
-                Announce(line);
+                App.Announce(line);
         }
         if (atEnd)
-            Output.SetSelectionSilently(Output.Length, Output.Length);
+        {
+            // The lines were spoken above (or deliberately not); the
+            // cursor following them is not news.
+            Output.CursorPosition = Output.Length;
+            Output.Suppress(Fields.Value, Fields.SelectedText);
+        }
     }
 
     private static readonly System.Text.RegularExpressions.Regex Ansi = new(
@@ -230,7 +246,8 @@ public sealed class ConsolePane : Srui.Group
     {
         _historyCursor = _history.Count;
         _draft = "";
-        ((InputBox)Input).SetTextSilently("");
+        Input.Text = "";
+        Input.Suppress(Fields.Value);
     }
 
     private void Submit(bool remember = true)
@@ -273,7 +290,7 @@ public sealed class ConsolePane : Srui.Group
         public InputBox(ConsolePane pane) : base(pane, null)
         {
             _pane = pane;
-            Role = "input";
+            Role = InputRole;
             SelectAllOnFocus = false;
         }
 
@@ -283,8 +300,6 @@ public sealed class ConsolePane : Srui.Group
         /// <summary>Run an input against the editor itself, bypassing
         /// the pane - the forwarding path and the shifted clipboard.</summary>
         public bool Edit(in InputEvent input) => base.OnInput(input);
-
-        public new void SetTextSilently(string text) => base.SetTextSilently(text);
     }
 
     private sealed class OutputBox : EditBox
@@ -294,8 +309,17 @@ public sealed class ConsolePane : Srui.Group
         public OutputBox(ConsolePane pane) : base(pane, null, multiline: true)
         {
             _pane = pane;
-            Role = "output";
+            Role = OutputRole;
             ReadOnly = true;
+        }
+
+        /// <summary>"Output" says it all: a transcript is read-only
+        /// and many lines by nature, so neither is a fact to speak.</summary>
+        public override void DescribeFields(FieldSet s)
+        {
+            base.DescribeFields(s);
+            s.Remove(Fields.ReadOnly);
+            s.Remove(Fields.Multiline);
         }
 
         protected override bool OnInput(in InputEvent input) =>

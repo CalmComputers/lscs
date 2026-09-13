@@ -117,9 +117,11 @@ public sealed class DirectoryPaneTests : IDisposable
         var (ui, pane) = fixture.Value;
         ui.Press("enter"); // into docs
 
+        // One reading: the pane's new name and the folder left, its
+        // position among the parent's entries.
         Assert.True(ui.Press("left"));
         Assert.Equal(Root, pane.CurrentDirectory);
-        ui.Expect(Path.GetFileName(Root), "docs 1 of 4");
+        ui.Expect($"{Path.GetFileName(Root)} docs 1 of 4");
     }
 
     [Fact]
@@ -275,7 +277,8 @@ public sealed class DirectoryPaneTests : IDisposable
         ui.Press("enter"); // into docs
         ui.Press("ctrl+v");
 
-        ui.Expect("Pasted 1");
+        // The outcome, then the cursor landing on the pasted copy.
+        ui.Expect("Pasted 1", "zebra.txt 2 of 2");
         Assert.True(File.Exists(_sandbox.Path(@"docs\zebra.txt")));
         Assert.Equal(2, _sandbox.Index.Search("zebra", 10, CancellationToken.None).Count);
         // The original is still on disk (copy, not move) and the
@@ -296,7 +299,7 @@ public sealed class DirectoryPaneTests : IDisposable
         ui.Press("enter");
         ui.Press("ctrl+v");
 
-        ui.Expect("Moved 1");
+        ui.Expect("Moved 1", "zebra.txt 2 of 2");
         Assert.True(File.Exists(_sandbox.Path(@"docs\zebra.txt")));
         Assert.False(File.Exists(_sandbox.Path("zebra.txt")));
         Assert.True(pane.Clipboard.IsEmpty);

@@ -53,7 +53,7 @@ public sealed class WikipediaProgramTests
         // Both sites landed as distinct results; the streaming
         // announcement read the arrivals.
         ui.UntilHeard(s => s.Contains("complete"), "the search to complete");
-        ui.Expect("cat, Wiktionary entry 1 of 2, complete");
+        ui.Expect("cat, Wiktionary entry 1 of 2 complete");
 
         // Walk the results: both categories are present.
         ui.Press("down");

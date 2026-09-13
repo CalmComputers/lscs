@@ -21,7 +21,7 @@ public sealed class HomeEntry : IProgramEntry
         new[] { HomeProgram.Create(services.Index) };
 }
 
-public static class HomeProgram
+public static partial class HomeProgram
 {
     /// <summary>Home's registration. The index feeds filesystem search
     /// and readiness announcements; without one, the hub searches
@@ -125,7 +125,7 @@ public static class HomeProgram
                 app.Announce($"{result.Title} is unavailable");
                 return;
             }
-            shell.Learned.Learn(hub.Filter, result);
+            shell.Learned.Learn(hub.Filter ?? "", result);
             // Enter that did something leaves a blank box for the next
             // search; one that was refused keeps the query for
             // correction. Focus loss (below) would cover the switches,
@@ -195,7 +195,7 @@ public static class HomeProgram
                 shell.Activate(item.Hosted, SwitchAnnouncement.FocusOnly);
         };
 
-        // Names render live through IListItem.Text, so only membership
+        // Names are read live as each item's line, so only membership
         // changes need a refresh - read off the host's version rather
         // than subscribed to: the host outlives every instance, and a
         // handler left in it would keep this one alive (section 4.7).
@@ -255,23 +255,24 @@ public static class HomeProgram
         }
     }
 
-    private sealed class ProgramItem : IListItem
+    private sealed partial class ProgramItem : Element
     {
         public ProgramDefinition Definition { get; }
 
         public ProgramItem(ProgramDefinition definition) => Definition = definition;
 
-        public string Text => Definition.Tagline is { } tagline
+        [Field]
+        public string Value => Definition.Tagline is { } tagline
             ? $"{Definition.Name} ({tagline})"
             : Definition.Name;
     }
 
-    private sealed class TaskItem : IListItem
+    private sealed partial class TaskItem : Element
     {
         public HostedApp Hosted { get; }
 
         public TaskItem(HostedApp hosted) => Hosted = hosted;
 
-        public string Text => Hosted.Name;
+        [Field] public string Value => Hosted.Name;
     }
 }
