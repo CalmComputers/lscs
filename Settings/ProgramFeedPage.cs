@@ -91,13 +91,22 @@ internal sealed class ProgramFeedPage
         var install = new Button(dialog, "Install");
         var open = true;
         // The outcome is the whole announcement; the refreshed line is
-        // not read on top of it.
+        // not read on top of it. The lines are rewritten in place - the
+        // same items, so the cursor's line changing is a delta the
+        // suppression keeps out, not a landing that would read in full.
         void Refresh()
         {
             if (!open)
                 return;
-            list.SetItems(Lines(listing));
-            list.Suppress();
+            var lines = Lines(listing);
+            if (lines.Count != list.Items.Count)
+            {
+                list.SetItems(lines);
+                return;
+            }
+            for (var i = 0; i < lines.Count; i++)
+                list.Items[i].Value = lines[i];
+            list.Suppress(Fields.Value);
         }
         install.Activated += () =>
         {
