@@ -2,25 +2,32 @@ using Srui;
 
 namespace Lightspeed.Core;
 
-/// <summary>A search result as a list line: "title, category". The
-/// score is precomputed by the engine, so the widget's ranking is the
-/// session's ranking.</summary>
+/// <summary>A search result as a list line: "title, category",
+/// composed once - the result is immutable. The score is the
+/// engine's, and the list is ranked, so the widget's order is the
+/// session's order.</summary>
 public sealed partial class SearchResultItem : Element
 {
     public SearchResult Result { get; }
 
-    public SearchResultItem(SearchResult result) => Result = result;
+    public SearchResultItem(SearchResult result)
+    {
+        Result = result;
+        Value = result.Category.Length == 0 ? result.Title : $"{result.Title}, {result.Category}";
+    }
 
     [Field]
-    public string Value =>
-        Result.Category.Length == 0 ? Result.Title : $"{Result.Title}, {Result.Category}";
+    public string Value { get; }
 }
 
 /// <summary>A filter list over a live SearchSession - the launcher's
 /// hub and the in-folder overlay are both this widget. The items are
-/// bound to the session: every read maps its current results onto one
-/// item per result key, so the cursor follows its result through
-/// re-ranking and what is spoken is what the engine ranked. Enter
+/// the session's results mapped onto one item per result key, the
+/// same object for the same key across pool changes, so the cursor
+/// follows its result through re-ranking; the mapping is redone where
+/// the pool changes (a query set, a batch polled), never per read,
+/// and the list is ranked, so what is spoken is what the engine
+/// ranked and nothing is copied or re-sorted on the way. Enter
 /// activates the selection (via the widget's Activated event, raised
 /// at drain time); the owner reads <see cref="SelectedResult"/> and
 /// acts. While streaming, the owner's ticker drives
@@ -55,15 +62,18 @@ public partial class SearchList : FilterListBox<SearchResultItem>
 
     private SearchSession _session;
     private readonly Dictionary<string, SearchResultItem> _items = new(StringComparer.Ordinal);
+    private readonly List<SearchResultItem> _list = new();
 
     public SearchList(IWidgetContainer parent, string name, SearchSession session)
         : base(parent, name, Array.Empty<SearchResultItem>())
     {
         _session = session;
         Role = SearchRole;
-        session.SetQuery("");
+        Ranked = true;
         Score = static (item, _) => item.Result.Score;
-        BindItems(CurrentItems);
+        session.SetQuery("");
+        Remap();
+        BindItems(() => _list);
     }
 
     /// <summary>The engine result under the cursor.</summary>
@@ -83,7 +93,19 @@ public partial class SearchList : FilterListBox<SearchResultItem>
         _session.Dispose();
         _session = session;
         session.SetQuery(Filter);
+        Remap();
         Suppress();
+    }
+
+    /// <summary>Re-run the current query on the session - what an
+    /// owner does when the world the session searches has changed
+    /// under it (a folder's index just finished). The pool follows;
+    /// the tick end reads what moved under the cursor.</summary>
+    public void Requery()
+    {
+        _session.SetQuery(Filter);
+        Remap();
+        Touch();
     }
 
     /// <summary>Shift+Enter on the selection: the owner's opt-in "Open
@@ -117,6 +139,7 @@ public partial class SearchList : FilterListBox<SearchResultItem>
     protected override void OnFilterChanged(string filter)
     {
         _session.SetQuery(filter);
+        Remap();
         if (filter.Length == 0)
             Reread(Fields.Filter);
     }
@@ -128,6 +151,7 @@ public partial class SearchList : FilterListBox<SearchResultItem>
     public void Reset()
     {
         _session.SetQuery("");
+        Remap();
         ClearFilter();
         Suppress();
     }
@@ -175,29 +199,34 @@ public partial class SearchList : FilterListBox<SearchResultItem>
         var wasSearching = _session.Searching;
         if (!_session.Poll())
             return;
+        Remap();
         Touch();
         if (Filter.Length != 0 && wasSearching && !_session.Searching && _session.Results.Count == 0)
             Reread(Fields.Count);
     }
 
-    /// <summary>The session's results as items, one per result key
-    /// and the same object for the same key across reads, so the
-    /// cursor's item survives a re-ranking.</summary>
-    private IReadOnlyList<SearchResultItem> CurrentItems()
+    /// <summary>Map the session's results onto the item list, one per
+    /// result key and the same object for the same key across pool
+    /// changes, so the cursor's item survives a re-ranking. The list
+    /// is refilled in place: it is what the widget is bound to, and
+    /// what it hands out as its results. Called where the pool
+    /// changes, never per read.</summary>
+    private void Remap()
     {
-        var results = _session.Results;
-        var items = new List<SearchResultItem>(results.Count);
-        var seen = new HashSet<string>(StringComparer.Ordinal);
-        foreach (var result in results)
+        _list.Clear();
+        foreach (var result in _session.Results)
         {
             if (!_items.TryGetValue(result.Key, out var item) || !ReferenceEquals(item.Result, result))
                 _items[result.Key] = item = new SearchResultItem(result);
-            items.Add(item);
-            seen.Add(result.Key);
+            _list.Add(item);
         }
-        if (_items.Count > items.Count * 2 + 64)
-            foreach (var stale in _items.Keys.Where(k => !seen.Contains(k)).ToList())
-                _items.Remove(stale);
-        return items;
+        // Keys of past queries accumulate; once they outnumber the
+        // live ones, the table is rebuilt from the list.
+        if (_items.Count > _list.Count * 2 + 64)
+        {
+            _items.Clear();
+            foreach (var item in _list)
+                _items[item.Result.Key] = item;
+        }
     }
 }

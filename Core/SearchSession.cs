@@ -221,12 +221,15 @@ public sealed class SearchSession : IDisposable
         return added;
     }
 
+    /// <summary>Best score first; ties by title, case-insensitively
+    /// (a capital is not a rank), then by key, so the order is total
+    /// and the list that shows it never has to re-sort.</summary>
     private void Sort() => _results.Sort(static (a, b) =>
     {
         var byScore = b.Score.CompareTo(a.Score);
         if (byScore != 0)
             return byScore;
-        var byTitle = string.CompareOrdinal(a.Title, b.Title);
+        var byTitle = string.Compare(a.Title, b.Title, StringComparison.OrdinalIgnoreCase);
         return byTitle != 0 ? byTitle : string.CompareOrdinal(a.Key, b.Key);
     });
 }

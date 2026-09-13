@@ -53,11 +53,13 @@ public sealed class WikipediaProgramTests
         // Both sites landed as distinct results; the streaming
         // announcement read the arrivals.
         ui.UntilHeard(s => s.Contains("complete"), "the search to complete");
-        ui.Expect("cat, Wiktionary entry 1 of 2 complete");
+        // Equal scores: the session's order (title, then key) is the
+        // list's, so Wikipedia's key sorts first.
+        ui.Expect("Cat, Wikipedia article 1 of 2 complete");
 
         // Walk the results: both categories are present.
         ui.Press("down");
-        ui.Expect("Cat, Wikipedia article 2 of 2");
+        ui.Expect("cat, Wiktionary entry 2 of 2");
     }
 
     [Fact]
@@ -69,9 +71,13 @@ public sealed class WikipediaProgramTests
         ui.Type("cat");
         ui.UntilHeard(s => s.Contains("complete"), "the search to complete");
 
-        // Both wikis matched; walk the cursor onto the Wikipedia one.
+        // Both wikis matched; the Wikipedia one is first (equal
+        // scores, its key sorts first), so the cursor is on it. Walk
+        // away and back to be sure the landing is what activates.
         ui.Press("down");
-        ui.Expect("Cat, Wikipedia article 2 of 2");
+        ui.Expect("cat, Wiktionary entry 2 of 2");
+        ui.Press("up");
+        ui.Expect("Cat, Wikipedia article 1 of 2");
 
         // The lookup field is not prefilled, so the spawn never reads
         // the title back as edit-box content.
