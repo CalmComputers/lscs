@@ -4,8 +4,11 @@ namespace Lightspeed.Core;
 
 /// <summary>Surfaces what the user taught for this exact query, above
 /// everything else. A pick whose path no longer exists (or whose
-/// program is gone) is announced as unavailable, never activated.
-/// Runs first: its key claims win the pool's dedupe.</summary>
+/// program is gone) is announced as unavailable, never activated. A
+/// remote path is presumed to exist: asking would put a network call
+/// in every keystroke's search, and an open that fails says why
+/// through the drive layer's error dialog, which "unavailable" never
+/// could. Runs first: its key claims win the pool's dedupe.</summary>
 public sealed class LearnedProvider : ISearchProvider
 {
     private readonly LearnedChoices _learned;
@@ -40,7 +43,9 @@ public sealed class LearnedProvider : ISearchProvider
     private SearchAction? Rebuild(string key)
     {
         if (SearchKeys.TryGetPath(key, out var path))
-            return _pathExists(path) ? new SearchAction.OpenPath(path) : null;
+            return !Drives.IsLocal(path) || _pathExists(path)
+                ? new SearchAction.OpenPath(path)
+                : null;
         if (SearchKeys.TryGetProgram(key, out var name))
             return _programs.Any(p => string.Equals(p.Name, name, StringComparison.Ordinal))
                 ? new SearchAction.Spawn(name)

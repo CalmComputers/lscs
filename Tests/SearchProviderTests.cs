@@ -115,4 +115,20 @@ public sealed class SearchProviderTests
         Assert.Null(result.Action);
         Assert.Equal("unavailable", result.Category);
     }
+
+    [Fact]
+    public void ALearnedRemotePathIsPresumedAvailable()
+    {
+        // No network call per keystroke: the open says so if it is gone.
+        var learned = new LearnedChoices(() => 1);
+        learned.Learn("n", new SearchResult(
+            SearchKeys.ForPath("nas:/notes.txt"), "notes.txt", "recent file", 1,
+            new SearchAction.OpenPath("nas:/notes.txt")));
+        var provider = new LearnedProvider(
+            learned, Array.Empty<ProgramDefinition>(), pathExists: _ => false);
+
+        var result = Assert.Single(provider.Search("n"));
+        Assert.Equal(new SearchAction.OpenPath("nas:/notes.txt"), result.Action);
+        Assert.Equal("recent file", result.Category);
+    }
 }
