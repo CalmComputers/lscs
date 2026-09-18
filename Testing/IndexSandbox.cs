@@ -17,7 +17,19 @@ public sealed class IndexSandbox : IDisposable
 
     private FileIndexService? _index;
 
-    public IndexSandbox() => Directory.CreateDirectory(Root);
+    /// <summary>The drive registry the index carries: local only by
+    /// default; a test adds a <see cref="FakeDrive"/> before first
+    /// reading <see cref="Index"/>, and hands the same instance to its
+    /// <see cref="ShellTestUi"/>.</summary>
+    public Drives Drives { get; }
+
+    public IndexSandbox(Drives? drives = null)
+    {
+        // The cache sits beside the root, not under it, so the index
+        // never walks it.
+        Drives = drives ?? new Drives(cacheDirectory: Root + "-cache");
+        Directory.CreateDirectory(Root);
+    }
 
     /// <summary>The index over <see cref="Root"/>, started and ready.</summary>
     public FileIndexService Index => _index ??= Start();
@@ -54,7 +66,7 @@ public sealed class IndexSandbox : IDisposable
 
     private FileIndexService Start()
     {
-        var index = new FileIndexService(new[] { Root });
+        var index = new FileIndexService(new[] { Root }, drives: Drives);
         index.Start();
         Poll.Until(() => index.IsReady, "the index to walk the sandbox");
         return index;
@@ -65,5 +77,7 @@ public sealed class IndexSandbox : IDisposable
         _index?.Dispose();
         if (Directory.Exists(Root))
             Directory.Delete(Root, recursive: true);
+        if (Directory.Exists(Root + "-cache"))
+            Directory.Delete(Root + "-cache", recursive: true);
     }
 }

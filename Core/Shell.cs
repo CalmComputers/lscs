@@ -57,6 +57,11 @@ public sealed class Shell
     public FileRouter Router { get; }
     public IFileOpener Opener { get; }
 
+    /// <summary>The drive registry every user path goes through (the
+    /// repository CLAUDE.md, section 5). The same instance the index
+    /// carries, so a remote added here is listed everywhere.</summary>
+    public Drives Drives { get; }
+
     /// <summary>User key bindings over the commands' code defaults -
     /// the palette's bind dialog writes here.</summary>
     public CommandBindings Bindings { get; }
@@ -153,7 +158,7 @@ public sealed class Shell
     private static readonly string[] ReservedSettingsKeys =
     {
         "recency", "learned", "routing", "bindings", AudioSettings.Key, SpeechSettings.Key,
-        ServerSettings.Key, "index",
+        ServerSettings.Key, "index", DriveSettings.Key,
     };
 
     /// <summary>The shared speech reader's verbosity switches, applied
@@ -167,8 +172,12 @@ public sealed class Shell
         IReadOnlyList<ProgramDefinition> definitions,
         SettingsService settings,
         IFileOpener opener,
-        IAudioService? audio = null)
+        IAudioService? audio = null,
+        Drives? drives = null)
     {
+        Drives = drives ?? new Drives(
+            settings.Get(DriveSettings.Key, DriveJsonContext.Default.DriveSettings),
+            Path.Combine(settings.DirectoryPath, "drive-cache"));
         // The backstop for programmer error: loaded programs are
         // checked by the loader, which refuses the one program rather
         // than throwing, so what reaches here is compiled in.
@@ -822,7 +831,7 @@ public sealed class Shell
     /// </summary>
     public bool OpenPath(string path, bool? isDirectory = null)
     {
-        var isDir = isDirectory ?? Directory.Exists(path);
+        var isDir = isDirectory ?? IsDirectory(path);
         if (!isDir && PackageOpened is { } install && Active is { } here
             && Executables.ExtensionOf(path) == ProgramPackage.Extension.TrimStart('.'))
         {
@@ -839,6 +848,50 @@ public sealed class Shell
                 // The user just activated this path from a list, so the
                 // program name would be noise on top of the focus read.
                 return Spawn(program, argument: path, SwitchAnnouncement.FocusOnly) is not null;
+            case null:
+                if (OpenWithChooser is { } chooser)
+                {
+                    chooser(path, isDir);
+                    return false;
+                }
+                var name = Path.GetFileName(path);
+                if (name.Length == 0)
+                    name = path;
+                Active?.App.Announce($"No program can open {name}");
+                return false;
+            default:
+                if (Drives.IsLocal(path) || isDir || Active is not { } active)
+                    return OpenExternally(route, path);
+                // An external program needs a real file: fetch it, then
+                // hand over the cache path. The transfer's own dialogs
+                // speak for it, so this is "opened" from here.
+                Drives.For(active.App).Materialize(path, outcome =>
+                {
+                    if (outcome.Completed)
+                        OpenExternally(route, outcome.Value);
+                });
+                return true;
+        }
+    }
+
+    /// <summary>Whether a path names a directory, on whatever drive
+    /// it is on. An unknown drive is not a directory.</summary>
+    public bool IsDirectory(string path)
+    {
+        try
+        {
+            return Drives.IsLocal(path) ? Directory.Exists(path) : Drives.IsDirectory(path);
+        }
+        catch (DriveException)
+        {
+            return false;
+        }
+    }
+
+    private bool OpenExternally(OpenRoute route, string path)
+    {
+        switch (route)
+        {
             case OpenRoute.External(var exe):
                 if (Opener.OpenWithExe(path, exe))
                     return true;
@@ -857,17 +910,6 @@ public sealed class Shell
             case OpenRoute.SystemDialog:
                 Opener.OpenWithSystemDialog(path);
                 return true;
-            case null:
-                if (OpenWithChooser is { } chooser)
-                {
-                    chooser(path, isDir);
-                    return false;
-                }
-                var name = Path.GetFileName(path);
-                if (name.Length == 0)
-                    name = path;
-                Active?.App.Announce($"No program can open {name}");
-                return false;
             default:
                 throw new InvalidOperationException($"unknown route for {path}");
         }

@@ -17,6 +17,11 @@ public sealed partial class FileEntry : Element
     public bool IsDirectory { get; }
     public bool Marked { get; internal set; }
 
+    /// <summary>Size and modification time when the listing carried
+    /// them (a remote drive's does); null means stat on demand.</summary>
+    public long? Size { get; init; }
+    public DateTime? Modified { get; init; }
+
     // Folders read as their bare name - no role suffix; the browsing
     // context carries it.
     [Field] public string Value => Name + (Marked ? ", marked" : "");
@@ -98,14 +103,17 @@ public class DirectoryPane : ListBox<FileEntry>, ICommandOwner
         // app's file dialogs.
         Commands = new CommandSet(bindings, "Files");
         _index = index;
-        CurrentDirectory = Path.TrimEndingDirectorySeparator(directory);
+        CurrentDirectory = Drives.Normalize(directory);
         BuildCommands();
         Reload(rememberName: null);
     }
 
-    public string FullPathOf(FileEntry entry) => Path.Combine(CurrentDirectory, entry.Name);
+    public string FullPathOf(FileEntry entry) => Drives.Combine(CurrentDirectory, entry.Name);
 
     internal FileIndexService Index => _index;
+
+    /// <summary>The drive registry, through the index.</summary>
+    public Drives Drives => _index.Drives;
 
     /// <summary>The marked paths, or the selected entry when nothing
     /// is marked - the operand of every multi-file verb.</summary>
@@ -183,8 +191,8 @@ public class DirectoryPane : ListBox<FileEntry>, ICommandOwner
 
     private void Ascend()
     {
-        var parent = Path.GetDirectoryName(CurrentDirectory);
-        if (string.IsNullOrEmpty(parent))
+        var parent = Drives.Parent(CurrentDirectory);
+        if (parent is null)
         {
             Announce("Top of drive");
             return;
@@ -208,12 +216,12 @@ public class DirectoryPane : ListBox<FileEntry>, ICommandOwner
     /// speaks.</summary>
     public bool RevealPath(string path)
     {
-        var parent = Path.GetDirectoryName(Path.TrimEndingDirectorySeparator(path));
-        if (string.IsNullOrEmpty(parent))
+        var parent = Drives.Parent(path);
+        if (parent is null)
             return false;
         var previous = CurrentDirectory;
         CurrentDirectory = parent;
-        if (!Reload(rememberName: Path.GetFileName(path)))
+        if (!Reload(rememberName: Path.GetFileName(Path.TrimEndingDirectorySeparator(path))))
         {
             CurrentDirectory = previous;
             Reload(rememberName: null);
@@ -234,7 +242,7 @@ public class DirectoryPane : ListBox<FileEntry>, ICommandOwner
     public bool NavigateTo(string directory)
     {
         var previous = CurrentDirectory;
-        CurrentDirectory = Path.TrimEndingDirectorySeparator(directory);
+        CurrentDirectory = Drives.Normalize(directory);
         if (!Reload(rememberName: null))
         {
             CurrentDirectory = previous;
@@ -344,49 +352,84 @@ public class DirectoryPane : ListBox<FileEntry>, ICommandOwner
             return;
         }
         var moved = Clipboard.Cut;
+        var sources = Clipboard.Paths.ToList();
+        var transfers = Drives.For(App);
+        // One summary line for the batch, not a dialog per failure.
+        transfers.AnnounceFailures = false;
         int done = 0, skipped = 0, failed = 0;
         string? lastName = null;
-        foreach (var source in Clipboard.Paths)
+        var cancelled = false;
+
+        void Finish()
         {
-            var name = Path.GetFileName(Path.TrimEndingDirectorySeparator(source));
-            var destination = Path.Combine(CurrentDirectory, name);
-            if (File.Exists(destination) || Directory.Exists(destination))
+            if (moved)
+                Clipboard.Clear();
+            Reload(rememberName: lastName ?? SelectedItem?.Name);
+            var verb = moved ? "Moved" : "Pasted";
+            var summary = $"{verb} {done}";
+            if (skipped > 0)
+                summary += $", {skipped} already here";
+            if (failed > 0)
+                summary += $", {failed} failed";
+            if (cancelled)
+                summary += ", cancelled";
+            Announce(summary);
+            PostChanged();
+        }
+
+        // Each transfer delivers on a later drain, so the batch is a
+        // chain: one item, then the next from its callback.
+        void Next(int i)
+        {
+            if (i == sources.Count || cancelled)
             {
-                skipped++;
-                continue;
+                Finish();
+                return;
             }
+            var source = sources[i];
+            var name = Path.GetFileName(Path.TrimEndingDirectorySeparator(source));
+            var destination = Drives.Combine(CurrentDirectory, name);
+            bool isDirectory;
             try
             {
-                var isDirectory = Directory.Exists(source);
-                if (moved)
+                if (Drives.Exists(destination))
                 {
-                    FileTransfer.Move(source, destination);
-                    _index.ApplyRename(source, destination);
+                    skipped++;
+                    Next(i + 1);
+                    return;
                 }
-                else
-                {
-                    FileTransfer.Copy(source, destination);
-                    _index.ApplyCreate(destination, isDirectory);
-                }
-                done++;
-                lastName = name;
+                isDirectory = Drives.IsDirectory(source);
             }
-            catch (Exception e) when (e is IOException or UnauthorizedAccessException)
+            catch (DriveException)
             {
                 failed++;
+                Next(i + 1);
+                return;
             }
+            void Done(Outcome<string> outcome)
+            {
+                if (outcome.Completed)
+                {
+                    if (moved)
+                        _index.ApplyRename(source, destination);
+                    else
+                        _index.ApplyCreate(destination, isDirectory);
+                    done++;
+                    lastName = name;
+                }
+                else if (outcome.Cancelled)
+                    cancelled = true;
+                else
+                    failed++;
+                Next(i + 1);
+            }
+            if (moved)
+                transfers.Move(source, destination, Done);
+            else
+                transfers.Copy(source, destination, Done);
         }
-        if (moved)
-            Clipboard.Clear();
-        Reload(rememberName: lastName ?? SelectedItem?.Name);
-        var verb = moved ? "Moved" : "Pasted";
-        var summary = $"{verb} {done}";
-        if (skipped > 0)
-            summary += $", {skipped} already here";
-        if (failed > 0)
-            summary += $", {failed} failed";
-        Announce(summary);
-        PostChanged();
+
+        Next(0);
     }
 
     /// <summary>Deletes the marked paths - recycle bin by default,
@@ -401,21 +444,19 @@ public class DirectoryPane : ListBox<FileEntry>, ICommandOwner
             return;
         }
         var survivor = SurvivorName(paths);
-        if (permanent)
+        // A remote drive has no recycle bin: its deletes are final.
+        if (permanent || !Drives.IsLocal(CurrentDirectory))
         {
             int done = 0, failed = 0;
             foreach (var path in paths)
             {
                 try
                 {
-                    if (Directory.Exists(path))
-                        Directory.Delete(path, recursive: true);
-                    else
-                        File.Delete(path);
+                    Drives.Delete(path);
                     _index.ApplyRemove(path);
                     done++;
                 }
-                catch (Exception e) when (e is IOException or UnauthorizedAccessException)
+                catch (DriveException)
                 {
                     failed++;
                 }
@@ -480,17 +521,17 @@ public class DirectoryPane : ListBox<FileEntry>, ICommandOwner
             return false;
         }
         var source = FullPathOf(entry);
-        var destination = Path.Combine(CurrentDirectory, newName);
-        if (File.Exists(destination) || Directory.Exists(destination))
-        {
-            error = $"{newName} already exists";
-            return false;
-        }
+        var destination = Drives.Combine(CurrentDirectory, newName);
         try
         {
-            FileTransfer.Move(source, destination);
+            if (Drives.Exists(destination))
+            {
+                error = $"{newName} already exists";
+                return false;
+            }
+            Drives.Rename(source, destination);
         }
-        catch (Exception e) when (e is IOException or UnauthorizedAccessException)
+        catch (DriveException e)
         {
             error = e.Message;
             return false;
@@ -511,17 +552,17 @@ public class DirectoryPane : ListBox<FileEntry>, ICommandOwner
             error = "The name is empty";
             return false;
         }
-        var destination = Path.Combine(CurrentDirectory, name);
-        if (File.Exists(destination) || Directory.Exists(destination))
-        {
-            error = $"{name} already exists";
-            return false;
-        }
+        var destination = Drives.Combine(CurrentDirectory, name);
         try
         {
-            Directory.CreateDirectory(destination);
+            if (Drives.Exists(destination))
+            {
+                error = $"{name} already exists";
+                return false;
+            }
+            Drives.CreateDirectory(destination);
         }
-        catch (Exception e) when (e is IOException or UnauthorizedAccessException)
+        catch (DriveException e)
         {
             error = e.Message;
             return false;
@@ -613,7 +654,11 @@ public class DirectoryPane : ListBox<FileEntry>, ICommandOwner
         foreach (var hit in hits)
         {
             if (!same || !_listed.TryGetValue(hit.Name, out var entry) || entry.IsDirectory != hit.IsDirectory)
-                entry = new FileEntry(hit.Name, hit.IsDirectory);
+                entry = new FileEntry(hit.Name, hit.IsDirectory)
+                {
+                    Size = hit.Size,
+                    Modified = hit.Modified,
+                };
             listed[hit.Name] = entry;
             entries.Add(entry);
         }
@@ -630,10 +675,8 @@ public class DirectoryPane : ListBox<FileEntry>, ICommandOwner
                 Path.GetExtension(a.Name).ToLowerInvariant(),
                 Path.GetExtension(b.Name).ToLowerInvariant()),
             SortKey.Size => (a, b) =>
-                (a.IsDirectory ? 0L : StatSize(FullPathOf(a)))
-                    .CompareTo(b.IsDirectory ? 0L : StatSize(FullPathOf(b))),
-            SortKey.Date => (a, b) =>
-                StatDate(FullPathOf(a)).CompareTo(StatDate(FullPathOf(b))),
+                (a.IsDirectory ? 0L : SizeOf(a)).CompareTo(b.IsDirectory ? 0L : SizeOf(b)),
+            SortKey.Date => (a, b) => DateOf(a).CompareTo(DateOf(b)),
             _ => (a, b) => string.Compare(a.Name, b.Name, StringComparison.OrdinalIgnoreCase),
         };
         entries.Sort((a, b) =>
@@ -649,11 +692,16 @@ public class DirectoryPane : ListBox<FileEntry>, ICommandOwner
         });
     }
 
-    private static long StatSize(string path)
+    // The listing's own figures when it carried them; a local stat
+    // otherwise. Never the gate: a remote listing always carries them.
+
+    private long SizeOf(FileEntry entry)
     {
+        if (entry.Size is { } size)
+            return size;
         try
         {
-            return new FileInfo(path).Length;
+            return new FileInfo(FullPathOf(entry)).Length;
         }
         catch (Exception e) when (e is IOException or UnauthorizedAccessException)
         {
@@ -661,11 +709,13 @@ public class DirectoryPane : ListBox<FileEntry>, ICommandOwner
         }
     }
 
-    private static long StatDate(string path)
+    private long DateOf(FileEntry entry)
     {
+        if (entry.Modified is { } modified)
+            return modified.Ticks;
         try
         {
-            return File.GetLastWriteTimeUtc(path).Ticks;
+            return File.GetLastWriteTimeUtc(FullPathOf(entry)).Ticks;
         }
         catch (Exception e) when (e is IOException or UnauthorizedAccessException)
         {
@@ -673,11 +723,7 @@ public class DirectoryPane : ListBox<FileEntry>, ICommandOwner
         }
     }
 
-    internal static string DisplayName(string path)
-    {
-        var name = Path.GetFileName(Path.TrimEndingDirectorySeparator(path));
-        return name.Length == 0 ? path : name;
-    }
+    internal static string DisplayName(string path) => Drives.DisplayName(path);
 
     // -- Commands --
 

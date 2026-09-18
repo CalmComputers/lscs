@@ -14,7 +14,11 @@ public enum PathState
 }
 
 /// <summary>A name-index match.</summary>
-public sealed record IndexHit(string Path, string Name, bool IsDirectory);
+/// <summary>One listing or search hit. Size and Modified come only
+/// with a remote listing, whose backend reports them for free; local
+/// hits carry null and the pane stats on demand.</summary>
+public sealed record IndexHit(string Path, string Name, bool IsDirectory,
+    long? Size = null, DateTime? Modified = null);
 
 /// <summary>How an <see cref="FileIndexService.EnsureIndexed"/> request
 /// ended.</summary>
@@ -121,11 +125,20 @@ public sealed class FileIndexService : IDisposable
     /// <summary>An index over the given startup roots (none by
     /// default), reporting noteworthy events - walks, refusals, drops
     /// - to <paramref name="log"/> one line at a time.</summary>
-    public FileIndexService(IReadOnlyList<string>? roots = null, Action<string>? log = null)
+    public FileIndexService(IReadOnlyList<string>? roots = null, Action<string>? log = null,
+        Drives? drives = null)
     {
         _roots = roots ?? Array.Empty<string>();
         _log = log;
+        Drives = drives ?? new Drives();
     }
+
+    /// <summary>The drive registry the browsing layer reaches through
+    /// the index. Remote drives are never roots here - no watcher, no
+    /// search - but <see cref="ListChildren"/> answers a remote
+    /// directory through them, uncached (the repository CLAUDE.md,
+    /// section 5.5).</summary>
+    public Drives Drives { get; }
 
     /// <summary>True once every startup root has been processed.
     /// On-demand roots keep arriving regardless.</summary>
@@ -189,6 +202,14 @@ public sealed class FileIndexService : IDisposable
     {
         var done = new TaskCompletionSource<IndexOutcome>(
             TaskCreationOptions.RunContinuationsAsynchronously);
+        if (!Drives.IsLocal(root))
+        {
+            // Remote drives are never indexed (the repository
+            // CLAUDE.md, section 5.5).
+            _log?.Invoke($"{root}: remote drives are not indexed");
+            done.SetResult(IndexOutcome.Refused);
+            return done.Task;
+        }
         try
         {
             if (_disposed)
@@ -438,6 +459,8 @@ public sealed class FileIndexService : IDisposable
     /// directory cannot be read.</summary>
     public IReadOnlyList<IndexHit>? ListChildren(string directory)
     {
+        if (!Drives.IsLocal(directory))
+            return ListRemote(directory);
         _lock.EnterReadLock();
         try
         {
@@ -458,8 +481,31 @@ public sealed class FileIndexService : IDisposable
     /// live and are left alone. Clears any sub-crumbs below it: a
     /// refresh means "trust nothing cached here". False when the
     /// directory cannot be read.</summary>
+    /// <summary>A remote directory, straight from its drive every time:
+    /// nothing is cached, so nothing needs a watcher or a write-through
+    /// to stay honest. Null when the drive cannot list it.</summary>
+    private IReadOnlyList<IndexHit>? ListRemote(string directory)
+    {
+        IReadOnlyList<DriveEntry> entries;
+        try
+        {
+            entries = Drives.List(directory);
+        }
+        catch (DriveException e)
+        {
+            _log?.Invoke($"{directory}: {e.Message}");
+            return null;
+        }
+        var prefix = directory.TrimEnd('/', '\\') + "/";
+        return entries
+            .Select(e => new IndexHit(prefix + e.Name, e.Name, e.IsDirectory, e.Size, e.Modified))
+            .ToList();
+    }
+
     public bool Refresh(string directory)
     {
+        if (!Drives.IsLocal(directory))
+            return true;
         if (IsCovered(directory))
             return true;
         var key = NormalizeDir(directory);
@@ -486,6 +532,8 @@ public sealed class FileIndexService : IDisposable
 
     public PathState Lookup(string path)
     {
+        if (!Drives.IsLocal(path))
+            return PathState.Unknown;
         _lock.EnterReadLock();
         try
         {
@@ -514,6 +562,8 @@ public sealed class FileIndexService : IDisposable
 
     public void ApplyCreate(string path, bool isDirectory)
     {
+        if (!Drives.IsLocal(path))
+            return;
         _lock.EnterWriteLock();
         InvalidateNameCache();
         try
@@ -528,6 +578,8 @@ public sealed class FileIndexService : IDisposable
 
     public void ApplyRemove(string path)
     {
+        if (!Drives.IsLocal(path))
+            return;
         _lock.EnterWriteLock();
         InvalidateNameCache();
         try
@@ -543,6 +595,8 @@ public sealed class FileIndexService : IDisposable
 
     public void ApplyRename(string oldPath, string newPath)
     {
+        if (!Drives.IsLocal(oldPath) || !Drives.IsLocal(newPath))
+            return;
         _lock.EnterWriteLock();
         InvalidateNameCache();
         try

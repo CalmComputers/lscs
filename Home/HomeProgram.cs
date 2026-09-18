@@ -149,7 +149,7 @@ public static partial class HomeProgram
             switch (result.Action)
             {
                 case SearchAction.OpenPath(var path):
-                    shell.OpenWithChooser?.Invoke(path, Directory.Exists(path));
+                    shell.OpenWithChooser?.Invoke(path, shell.IsDirectory(path));
                     break;
                 case null:
                     app.Announce($"{result.Title} is unavailable");

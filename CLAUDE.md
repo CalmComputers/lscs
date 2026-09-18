@@ -15,9 +15,9 @@ almost entirely product code; the platform layer lives there.
   registry, one `MultiAppHost`.
 - `c:\CalmcomputersCentral\repos\lscs\Core` - the shell and its services: the program contract,
   commands and bindings, the palette, search, settings, audio, file
-  routing, the index with its subscriptions and log, and
-  `ConsolePane`, the input-plus-transcript widget a command line, a
-  REPL, or a chat is built on.
+  routing, the index with its subscriptions and log, the drive layer
+  (section 5), and `ConsolePane`, the input-plus-transcript widget a
+  command line, a REPL, or a chat is built on.
 - `c:\CalmcomputersCentral\repos\lscs\Files` - the filesystem UI above the shell: `DirectoryPane`,
   the file dialogs, Open With, the clipboard, shell interop, and the
   filesystem search provider. A library, not a program.
@@ -38,7 +38,7 @@ almost entirely product code; the platform layer lives there.
 - `c:\CalmcomputersCentral\repos\lscs\Settings` - indexed folders, the indexing log, audio.
 - `c:\CalmcomputersCentral\repos\lscs\Testing` - the test harness as a library, on SRUI's
   `Srui.Testing`: `ShellTestUi` (a `TestHost` over a headless shell),
-  the fakes, `TestPrograms`, `IndexSandbox`, the ephemeral signing
+  the fakes (`FakeDrive` among them), `TestPrograms`, `IndexSandbox`, the ephemeral signing
   key. `Tests` uses it, and so does a program in a repository of its
   own. See section 6.
 - `c:\CalmcomputersCentral\repos\lscs\Tests` - the whole suite, xUnit, headless.
@@ -761,14 +761,27 @@ covers the modes.
 
 # 5. Drives
 
-Designed 18 September 2026; not yet implemented. Every place a user
-path becomes a listing or bytes goes through one interface, so that a
-remote store - an FTP server, a cloud account, anything rclone speaks
-to - appears in the drive list beside `C:` and behaves like a drive
-everywhere in the suite. Local is the first implementation and the
-proof that the interface costs nothing; rclone is the second and the
-only remote one planned, because it covers every provider at once and
-a spike on FluentFTP or SSH.NET would be replaced by it anyway.
+Every place a user path becomes a listing or bytes goes through one
+interface, so that a remote store - an FTP server, a cloud account,
+anything rclone speaks to - appears in the drive list beside `C:` and
+behaves like a drive everywhere in the suite. Local is the first
+implementation and the proof that the interface costs nothing; rclone
+is the second and the only remote one planned, because it covers every
+provider at once and a spike on FluentFTP or SSH.NET would be replaced
+by it anyway.
+
+Designed and built 18 September 2026: `Core/Drives.cs` (the types,
+the registry, the path helpers, the blocking gate, `LocalDrive`),
+`Core/DriveTransfers.cs` (the transfers and the cache),
+`Core/DriveSettings.cs`; the index lists remotes through it;
+`DirectoryPane`, the file dialogs, the drive picker, the editor, and
+`Shell.OpenPath` are converted; Settings has the cache size. Still to
+do, in order: the rclone backend (5.7); the drive settings dialog with
+Add (5.6), which has nothing to add until then; Media Player, whose
+duration probe at add time wants a real file, so a remote entry needs
+its duration deferred until it is played, `Materialize` in
+`LoadOrSeek` with a pending-load state, and next-track prefetch; the
+terminal's working directory; m3u and m4b on a remote.
 
 ## 5.1 Names and paths
 
@@ -914,11 +927,20 @@ the program feed is undecided.
 
 ## 5.8 Testing
 
-`Srui.Testing` gets a fake drive that completes on the worker at once,
-so the continuation lands on the next drain and a test uses `Wait`,
-not `Until`. A fake that delays past the budget exercises the dialog
-and the cancel path the same way. The rclone backend's tests speak to
-a recorded loopback server, never a live remote.
+`Testing/FakeDrive.cs` is an in-memory remote: a folder tree of byte
+arrays under `name:/`, every call recorded, `Hold` and `Release` to
+make it slow. `IndexSandbox.Drives` is the registry the sandbox's
+index carries; a test adds the fake there before first reading
+`Index`, and hands the same registry to `ShellTestUi` so the shell
+sees it too. `Drives.LocalDrivesForTest` substitutes the machine's
+drive letters. A local transfer lands at the drain of the step that
+asked, so `Drain` (or the step itself) is enough; a remote one lands
+from a worker, so a test waits with `Until` on something the callback
+changes - the listing, the task name - never on the file itself, which
+lands before the callback does. A held fake plus `Wait` past the
+budget reaches the progress dialog and the cancel path.
+`Tests/DrivesTests.cs` covers all of it. The rclone backend's tests
+will speak to a recorded loopback server, never a live remote.
 
 # 6. Conventions
 

@@ -77,6 +77,7 @@ public static partial class SettingsProgram
                     TypingEchoChoice(shell),
                     RestoreChoice(shell),
                     SentToSwitch(shell),
+                    DriveCache(shell),
                     ApiKey(shell),
                     Server(shell),
                 }),
@@ -87,6 +88,24 @@ public static partial class SettingsProgram
                 log, report, root, trusted, Installer(context.Shell)),
         };
     }
+
+    /// <summary>How much of a remote drive's fetched files the shell
+    /// keeps on disk (the repository CLAUDE.md, section 5.4). The
+    /// drives document is the one the registry reads, so a change
+    /// applies to the next fetch.</summary>
+    private static SettingDescriptor DriveCache(Shell shell) =>
+        new SettingDescriptor.WholeNumber(
+            "Drive cache size", "Megabytes of remote files kept locally for playback and external programs.",
+            Min: 64, Max: 65536,
+            Get: () => shell.Settings.Get(DriveSettings.Key, DriveJsonContext.Default.DriveSettings).CacheMb,
+            Set: mb =>
+            {
+                shell.Settings.Get(DriveSettings.Key, DriveJsonContext.Default.DriveSettings).CacheMb = mb;
+                return null;
+            })
+        {
+            Keywords = new[] { "drives", "remote", "cache", "rclone" },
+        };
 
     /// <summary>The account's key on the server. Blank until the user
     /// pastes it from the site's Account section.</summary>

@@ -59,7 +59,7 @@ public static class ExplorerProgram
 
         pane.FileActivated += path => shell.OpenPath(path, isDirectory: false);
         pane.OpenWithRequested += path =>
-            OpenWithDialog.Push(app, shell, path, Directory.Exists(path));
+            OpenWithDialog.Push(app, shell, path, shell.IsDirectory(path));
         pane.DirectoryChanged += directory =>
         {
             shell.Recency.Touch(directory, isDirectory: true);

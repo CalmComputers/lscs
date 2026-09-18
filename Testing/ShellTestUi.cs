@@ -36,10 +36,18 @@ public class ShellTestUi : TestHost
     }
 
     public ShellTestUi(IFileOpener? opener, params ProgramDefinition[] definitions)
+        : this(opener, null, definitions)
+    {
+    }
+
+    /// <summary>A shell over a given drive registry - the one the
+    /// test's <see cref="IndexSandbox"/> carries, so a fake remote is
+    /// seen by the index and the shell alike.</summary>
+    public ShellTestUi(IFileOpener? opener, Drives? drives, params ProgramDefinition[] definitions)
     {
         Shell = new Shell(
             Host, definitions,
-            new SettingsService(new SettingsStore(_settingsDir)), opener ?? Opener, Audio);
+            new SettingsService(new SettingsStore(_settingsDir)), opener ?? Opener, Audio, drives);
         Shell.Hotkeys = Hotkeys;
     }
 

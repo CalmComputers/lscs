@@ -173,31 +173,27 @@ public sealed class DirectoryPaneTests : IDisposable
     [Fact]
     public void GoToDriveJumpsToTheChosenRoot()
     {
-        FileDialogs.DrivesForTest = () => new[]
-        {
-            new FileDialogs.DriveEntry(@"C:\", "C:, Windows"),
-            new FileDialogs.DriveEntry(Root, "T:, Sandbox"),
-        };
-        try
-        {
-            using var fixture = new DisposableTuple(Open(_sandbox.Path("docs")));
-            var (ui, pane) = fixture.Value;
+        // One local drive, and a remote beside it: the picker lists
+        // both, and picking the remote lists it through its drive.
+        _sandbox.Drives.LocalDrivesForTest = () => new[] { new LocalDrive("C", "Windows") };
+        var remote = new FakeDrive("nas");
+        remote.Folder("albums");
+        remote.File("readme.txt", "hello");
+        _sandbox.Drives.Add(remote);
 
-            Assert.True(ui.Press("ctrl+d"));
-            // The pane's own drive is preselected.
-            ui.Expect("list C:, Windows");
+        using var fixture = new DisposableTuple(Open(_sandbox.Path("docs")));
+        var (ui, pane) = fixture.Value;
 
-            ui.Press("down"); // -> the sandbox "drive"
-            ui.Press("enter");
+        Assert.True(ui.Press("ctrl+d"));
+        // The pane's own drive is preselected.
+        ui.Expect("list C:, Windows");
 
-            Assert.Equal(Root, pane.CurrentDirectory);
-            Assert.Equal(new[] { "docs", "music", "apple.txt", "zebra.txt" },
-                pane.Items.Select(e => e.Name));
-        }
-        finally
-        {
-            FileDialogs.DrivesForTest = null;
-        }
+        ui.Press("down"); // -> nas
+        ui.Press("enter");
+
+        Assert.Equal("nas:/", pane.CurrentDirectory);
+        Assert.Equal(new[] { "albums", "readme.txt" }, pane.Items.Select(e => e.Name));
+        Assert.Equal(5, pane.Items[1].Size);
     }
 
     [Fact]

@@ -24,7 +24,12 @@ try
     // The index covers what the user subscribed (Settings → Indexed
     // folders; empty by default) plus whatever find pulls in for the
     // session. Browsing needs no coverage at all.
-    using var index = new FileIndexService(log: log.Append);
+    // The drive registry is one object shared by the index (remote
+    // listings) and the shell (routing, transfers).
+    var drives = new Drives(
+        settings.Get(DriveSettings.Key, DriveJsonContext.Default.DriveSettings),
+        Path.Combine(store.DirectoryPath, "drive-cache"));
+    using var index = new FileIndexService(log: log.Append, drives: drives);
     var subscriptions = new IndexSubscriptions(index, settings);
     index.Start();
     subscriptions.Startup();
@@ -68,7 +73,7 @@ try
     ProgramPackage.Sweep(
         services.ProgramsRoot, loader.DirectoriesToKeep(services.ProgramsRoot, loaded));
 
-    var shell = new Shell(host, definitions, settings, new WindowsFileOpener());
+    var shell = new Shell(host, definitions, settings, new WindowsFileOpener(), drives: drives);
     // Reloads go through the loader; it hears when a program's last
     // instance closes, which is when a deferred update applies.
     loader.Attach(shell);

@@ -126,48 +126,16 @@ public sealed class FileDialogs
         dialog.AnnounceOpened();
     }
 
-    /// <summary>One pickable drive: its root path and its spoken line
-    /// ("C:, Windows" - the letter, then the volume label if any).</summary>
-    public sealed record DriveEntry(string Root, string Label);
-
-    /// <summary>Test seam: substitute the machine's drive listing.
-    /// Null in production.</summary>
-    internal static Func<IReadOnlyList<DriveEntry>>? DrivesForTest;
-
-    private static IReadOnlyList<DriveEntry> ListDrives()
-    {
-        if (DrivesForTest is { } drives)
-            return drives();
-        var result = new List<DriveEntry>();
-        foreach (var drive in DriveInfo.GetDrives())
-        {
-            if (!drive.IsReady)
-                continue;
-            string label;
-            try
-            {
-                label = drive.VolumeLabel;
-            }
-            catch (Exception e) when (e is IOException or UnauthorizedAccessException)
-            {
-                label = "";
-            }
-            var letter = drive.Name.TrimEnd('\\');
-            result.Add(new DriveEntry(
-                drive.Name, label.Length > 0 ? $"{letter}, {label}" : letter));
-        }
-        return result;
-    }
-
-    /// <summary>The drive picker: ready drives with their volume
-    /// labels, the pane's current drive preselected. Enter jumps to
-    /// the chosen root - the closing focus restore then reads the
-    /// pane's new listing. An unreadable drive speaks its refusal and
-    /// keeps the picker open for another choice.</summary>
+    /// <summary>The drive picker: the registry's drives - ready local
+    /// drives with their volume labels, then the remotes - with the
+    /// pane's current drive preselected. Enter jumps to the chosen
+    /// root - the closing focus restore then reads the pane's new
+    /// listing. An unreadable drive speaks its refusal and keeps the
+    /// picker open for another choice.</summary>
     public static void PushGoToDrive(DirectoryPane pane)
     {
         var app = pane.App;
-        var drives = ListDrives();
+        var drives = pane.Drives.All;
         if (drives.Count == 0)
         {
             app.Announce("No drives found");
@@ -385,14 +353,24 @@ public sealed class FileDialogs
                 app.Announce("The file name is empty");
                 return;
             }
-            var path = Path.Combine(pane.CurrentDirectory, trimmed);
+            var path = Drives.Combine(pane.CurrentDirectory, trimmed);
             void Deliver()
             {
                 done = true;
                 onResult(path);
                 dialog.Close();
             }
-            if (File.Exists(path))
+            bool exists;
+            try
+            {
+                exists = pane.Drives.Stat(path) is { IsDirectory: false };
+            }
+            catch (DriveException e)
+            {
+                app.Announce(e.Message);
+                return;
+            }
+            if (exists)
                 app.Confirm($"{trimmed} already exists. Overwrite?", Deliver);
             else
                 Deliver();

@@ -1,3 +1,4 @@
+using System.Text;
 using System.Text.Json.Serialization;
 using Lightspeed.Core;
 using Lightspeed.Files;
@@ -126,7 +127,7 @@ public static class EditorProgram
             BuildCommands();
             context.CloseGuard = OnCloseRequested;
             UpdateTaskName();
-            if (context.Argument is string path && File.Exists(path))
+            if (context.Argument is string path && ExistsQuietly(path))
                 Load(path);
         }
 
@@ -147,18 +148,26 @@ public static class EditorProgram
 
         // -- Loading and saving --
 
-        private void Load(string path)
+        private bool ExistsQuietly(string path)
         {
-            string text;
             try
             {
-                text = File.ReadAllText(path);
+                return _index.Drives.Stat(path) is { IsDirectory: false };
             }
-            catch (Exception e) when (e is IOException or UnauthorizedAccessException)
+            catch (DriveException)
             {
-                App.Announce($"Could not open {Path.GetFileName(path)}: {e.Message}");
-                return;
+                return false;
             }
+        }
+
+        /// <summary>Read the document through the drive layer. The
+        /// transfer speaks its own failure; the callback only has the
+        /// success to handle.</summary>
+        private void Load(string path) => _index.Drives.For(App).Read(path, outcome =>
+        {
+            if (!outcome.Completed)
+                return;
+            var text = Decode(outcome.Value);
             _newline = DetectNewline(text);
             _loading = true;
             _box.LoadText(text.Replace("\r\n", "\n"));
@@ -167,50 +176,60 @@ public static class EditorProgram
             SetDirty(false);
             UpdateTaskName();
             RememberFolder(path);
+            // A remote document lands after the spawn has already read
+            // an empty box: read it again now that it is full, if the
+            // user is still on it.
+            if (!Drives.IsLocal(path) && _box.IsFocused)
+                App.HandleInput(InputEvent.Simple(InputKind.SpeakFocus));
+        });
+
+        /// <summary>Text from bytes the way File.ReadAllText reads it:
+        /// a byte-order mark decides, UTF-8 otherwise.</summary>
+        private static string Decode(byte[] bytes)
+        {
+            using var reader = new StreamReader(new MemoryStream(bytes), Encoding.UTF8,
+                detectEncodingFromByteOrderMarks: true);
+            return reader.ReadToEnd();
         }
 
-        private bool SaveTo(string path)
+        /// <summary>Write the document through the drive layer, then
+        /// run <paramref name="afterSave"/>. An aborted save - failed
+        /// or cancelled - leaves the document dirty and runs nothing:
+        /// a close that was waiting on it does not happen.</summary>
+        private void SaveTo(string path, Action? afterSave)
         {
-            try
+            var bytes = Encoding.UTF8.GetBytes(_box.Text.Replace("\n", _newline));
+            _index.Drives.For(App).Write(path, bytes, outcome =>
             {
-                File.WriteAllText(path, _box.Text.Replace("\n", _newline));
-            }
-            catch (Exception e) when (e is IOException or UnauthorizedAccessException)
-            {
-                App.Announce($"Could not save {Path.GetFileName(path)}: {e.Message}");
-                return false;
-            }
-            var isNew = !string.Equals(_path, path, StringComparison.OrdinalIgnoreCase);
-            _path = path;
-            SetDirty(false);
-            UpdateTaskName();
-            RememberFolder(path);
-            if (isNew)
-                _index.ApplyCreate(path, isDirectory: false);
-            // Saves count toward Home's recent/frequent files, same
-            // as opens routed through the shell.
-            Shell.Recency.Touch(path, isDirectory: false);
-            App.Announce($"Saved {DocumentName}");
-            return true;
+                if (!outcome.Completed)
+                    return;
+                var isNew = !string.Equals(_path, path, StringComparison.OrdinalIgnoreCase);
+                _path = path;
+                SetDirty(false);
+                UpdateTaskName();
+                RememberFolder(path);
+                if (isNew)
+                    _index.ApplyCreate(path, isDirectory: false);
+                // Saves count toward Home's recent/frequent files, same
+                // as opens routed through the shell.
+                Shell.Recency.Touch(path, isDirectory: false);
+                App.Announce($"Saved {DocumentName}");
+                afterSave?.Invoke();
+            });
         }
 
         private void RememberFolder(string path) =>
-            _settings.LastFolder = Path.GetDirectoryName(path) ?? "";
+            _settings.LastFolder = Drives.Parent(path) ?? "";
 
         private string StartFolder() => FileDialogs.StartFolder(
-            Path.GetDirectoryName(_path), _settings.LastFolder, FileDialogs.Documents);
+            _path is null ? null : Drives.Parent(_path), _settings.LastFolder, FileDialogs.Documents);
 
         private void Save(Action? afterSave = null)
         {
             if (_path is { } path)
-            {
-                if (SaveTo(path))
-                    afterSave?.Invoke();
-            }
+                SaveTo(path, afterSave);
             else
-            {
                 SaveAs(afterSave);
-            }
         }
 
         private void SaveAs(Action? afterSave = null) => _dialogs.PushSaveFile(
@@ -218,8 +237,7 @@ public static class EditorProgram
             {
                 if (picked is null)
                     return;
-                if (SaveTo(DefaultTxtExtension(picked)))
-                    afterSave?.Invoke();
+                SaveTo(DefaultTxtExtension(picked), afterSave);
             });
 
         private void Open()

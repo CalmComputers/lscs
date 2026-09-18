@@ -55,7 +55,7 @@ public sealed class SettingsProgramTests : IDisposable
         ui.Input(InputKind.SpeakFocus);
         // Settings' own declarations lead; the folder count renders in
         // the line.
-        ui.Expect("list Indexed folders: 0 1 of 14 no filter");
+        ui.Expect("list Indexed folders: 0 1 of 15 no filter");
     }
 
     [Fact]
@@ -96,7 +96,7 @@ public sealed class SettingsProgramTests : IDisposable
     {
         using var ui = Open();
         ui.Press("down");
-        ui.Expect("Buffer size 2 of 14");
+        ui.Expect("Buffer size 2 of 15");
     }
 
     /// <summary>The editor labels its sizes in milliseconds at the live
@@ -122,8 +122,8 @@ public sealed class SettingsProgramTests : IDisposable
     /// query is its initials or its first word - not the three speech
     /// switches whose "widget" happens to contain g, e, t.</summary>
     [Theory]
-    [InlineData("gp", 7)]
-    [InlineData("get", 11)]
+    [InlineData("gp", 8)]
+    [InlineData("get", 12)]
     public void TheLineTheQueryStartsComesFirst(string query, int matches)
     {
         using var ui = Open();
@@ -218,6 +218,7 @@ public sealed class SettingsProgramTests : IDisposable
         ui.Press("down"); // Typing echo
         ui.Press("down"); // Returning from dialogs
         ui.Press("down"); // Announce where opened files go
+        ui.Press("down"); // Drive cache size
         ui.Press("down"); // API key
         ui.Press("down"); // Server
         ui.Press("down"); // Programs
