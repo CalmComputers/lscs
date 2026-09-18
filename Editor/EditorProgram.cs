@@ -239,7 +239,7 @@ public static class EditorProgram
                 if (picked is null)
                     return;
                 SaveTo(DefaultTxtExtension(picked), afterSave);
-            });
+            }, allowRemote: true);
 
         private void Open()
         {
@@ -252,7 +252,7 @@ public static class EditorProgram
                     // recency it would have.
                     Shell.Recency.Touch(picked, isDirectory: false);
                 }
-            });
+            }, allowRemote: true);
             if (_dirty)
                 App.Confirm($"Discard unsaved changes to {DocumentName}?", PushDialog);
             else

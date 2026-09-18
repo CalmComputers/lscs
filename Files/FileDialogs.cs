@@ -51,6 +51,22 @@ public sealed class FileDialogs
     public static string Music =>
         Environment.GetFolderPath(Environment.SpecialFolder.MyMusic);
 
+    /// <summary>A dialog's pane. A dialog's answer is a path string,
+    /// and most callers hand it to ordinary file APIs, where a remote
+    /// path names nothing; so a dialog stays on local drives unless
+    /// its caller says it takes drive paths - reads through Transfers,
+    /// writes through the drive. A remote start folder in a local
+    /// dialog falls back as a missing one does.</summary>
+    private DirectoryPane NewPane(IWidgetContainer parent, string startDirectory, bool allowRemote)
+    {
+        if (!allowRemote && !Drives.IsLocal(startDirectory))
+            startDirectory = StartFolder(Documents);
+        return new DirectoryPane(parent, _index, startDirectory, _bindings)
+        {
+            LocalOnly = !allowRemote,
+        };
+    }
+
     public static void PushRename(DirectoryPane pane)
     {
         if (pane.SelectedItem is not { } entry)
@@ -136,7 +152,10 @@ public sealed class FileDialogs
     {
         var app = pane.App;
         var registry = pane.Drives;
-        var drives = registry.All;
+        IReadOnlyList<IDrive> Listed() => pane.LocalOnly
+            ? registry.All.Where(d => d.IsLocal).ToList()
+            : registry.All;
+        var drives = Listed();
         var dialog = app.OpenDialog();
         var list = new ListBox(dialog, "", drives.Select(d => d.Label).ToArray());
         var current = drives.ToList().FindIndex(d => pane.CurrentDirectory.StartsWith(
@@ -160,7 +179,7 @@ public sealed class FileDialogs
 
         void Refresh(string? select)
         {
-            drives = registry.All;
+            drives = Listed();
             list.SetItems(drives.Select(d => d.Label).ToList());
             var index = select is null ? -1 : drives.ToList().FindIndex(d => d.Name == select);
             if (index >= 0)
@@ -194,6 +213,8 @@ public sealed class FileDialogs
         };
         edit.Hidden = Selected() is not { IsLocal: false };
         remove.Hidden = edit.Hidden;
+        // Adding a drive the picker would then not list is no use.
+        add.Hidden = pane.LocalOnly;
 
         app.SetPrimary(go);
         list.Focus();
@@ -286,12 +307,14 @@ public sealed class FileDialogs
     /// that one - present only while the cursor is on a folder, and
     /// last in the ring so its coming and going moves nothing else.
     /// Both names follow the pane. Enter on a folder delivers it too;
-    /// Right enters it. Escape delivers null.</summary>
-    public Dialog PushPickFolder(string startDirectory, Action<string?> onResult)
+    /// Right enters it. Escape delivers null. Local drives only
+    /// unless <paramref name="allowRemote"/>: see <see cref="NewPane"/>.</summary>
+    public Dialog PushPickFolder(
+        string startDirectory, Action<string?> onResult, bool allowRemote = false)
     {
         var app = _app;
         var dialog = app.OpenDialog();
-        var pane = new DirectoryPane(dialog, _index, startDirectory, _bindings);
+        var pane = NewPane(dialog, startDirectory, allowRemote);
         var chooseHere = new Button(dialog, "");
         var chooseSelected = new Button(dialog, "");
         // Fixed letters rather than the dialog-mnemonic first letter
@@ -345,14 +368,14 @@ public sealed class FileDialogs
     }
 
     /// <summary>A file-open dialog: a directory pane; Enter on a file
-    /// delivers its path. Escape delivers null.</summary>
-    public Dialog PushOpenFile(string startDirectory, Action<string?> onResult)
+    /// delivers its path. Escape delivers null. Local drives only
+    /// unless <paramref name="allowRemote"/>: see <see cref="NewPane"/>.</summary>
+    public Dialog PushOpenFile(
+        string startDirectory, Action<string?> onResult, bool allowRemote = false)
     {
         var dialog = _app.OpenDialog();
-        var pane = new DirectoryPane(dialog, _index, startDirectory, _bindings)
-        {
-            EnterOnFolder = FolderActivation.Descend,
-        };
+        var pane = NewPane(dialog, startDirectory, allowRemote);
+        pane.EnterOnFolder = FolderActivation.Descend;
         var done = false;
         pane.FileActivated += path =>
         {
@@ -371,16 +394,17 @@ public sealed class FileDialogs
 
     /// <summary>A file-save dialog: a directory pane, a name field, and
     /// Save. Activating an existing file prefills the name; saving over
-    /// an existing file asks first. Escape delivers null.</summary>
+    /// an existing file asks first. Escape delivers null. Local drives
+    /// only unless <paramref name="allowRemote"/>: see
+    /// <see cref="NewPane"/>.</summary>
     public Dialog PushSaveFile(
-        string startDirectory, string suggestedName, Action<string?> onResult)
+        string startDirectory, string suggestedName, Action<string?> onResult,
+        bool allowRemote = false)
     {
         var app = _app;
         var dialog = app.OpenDialog();
-        var pane = new DirectoryPane(dialog, _index, startDirectory, _bindings)
-        {
-            EnterOnFolder = FolderActivation.Descend,
-        };
+        var pane = NewPane(dialog, startDirectory, allowRemote);
+        pane.EnterOnFolder = FolderActivation.Descend;
         var name = new EditBox(dialog, "File name") { Text = suggestedName };
         var save = new Button(dialog, "Save");
         var done = false;

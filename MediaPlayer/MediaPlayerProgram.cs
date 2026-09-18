@@ -1320,7 +1320,7 @@ internal sealed partial class PlayerInstance
             {
                 Speak("Added to playlist");
             }
-        });
+        }, allowRemote: true);
     }
 
     /// <summary>Where Add Files opens: the last folder a file was

@@ -86,6 +86,12 @@ public class DirectoryPane : ListBox<FileEntry>, ICommandOwner
     /// and Left always ascends, whichever is set.</summary>
     public FolderActivation EnterOnFolder { get; set; } = FolderActivation.Deliver;
 
+    /// <summary>Keep the pane on local drives: the drive picker lists
+    /// no remotes and offers no drive management. For a host whose
+    /// answer goes to ordinary file APIs, where a remote path names
+    /// nothing.</summary>
+    public bool LocalOnly { get; set; }
+
     /// <summary>Shift+Enter anywhere (drain time).</summary>
     public event Action<string>? OpenWithRequested;
 

@@ -42,6 +42,46 @@ public sealed class FileDialogTests : IDisposable
         Assert.Equal(_sandbox.Path("existing.txt"), result);
     }
 
+    private ListBox DrivePickerWithARemote(Action push)
+    {
+        _sandbox.Drives.LocalDrivesForTest = () => new[] { new LocalDrive("C", "Windows") };
+        _sandbox.Drives.Add(new FakeDrive("nas"));
+        push();
+        Assert.True(_ui.Press("ctrl+d"));
+        return Assert.IsType<ListBox>(_ui.App.FocusedWidget);
+    }
+
+    [Fact]
+    public void ADialogStaysOnLocalDrivesUnlessItsCallerTakesDrivePaths()
+    {
+        // The answer goes to ordinary file APIs, where nas:/ names
+        // nothing: the picker offers no way onto it.
+        var drives = DrivePickerWithARemote(() => _dialogs.PushPickFolder(Root, _ => { }));
+
+        Assert.Equal(1, drives.Items.Count);
+    }
+
+    [Fact]
+    public void ADialogWhoseCallerTakesDrivePathsListsRemotes()
+    {
+        var drives = DrivePickerWithARemote(
+            () => _dialogs.PushOpenFile(Root, _ => { }, allowRemote: true));
+
+        Assert.Equal(2, drives.Items.Count);
+    }
+
+    [Fact]
+    public void ARemoteStartFolderInALocalDialogFallsBack()
+    {
+        _sandbox.Drives.Add(new FakeDrive("nas"));
+        string? result = "unset";
+        _dialogs.PushPickFolder("nas:/", path => result = path);
+
+        _ui.Press("alt+o"); // choose the folder the pane opened in
+
+        Assert.True(Drives.IsLocal(result!));
+    }
+
     [Fact]
     public void OpenDialogEscapeDeliversNull()
     {

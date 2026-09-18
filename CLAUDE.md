@@ -827,6 +827,20 @@ interface would only breed a "local only" cast that hides nothing.
 the consumers; the Road and Mud stores are the shell's own, not user
 documents, and stay local.
 
+A file dialog's answer is a string, and the caller decides what reads
+it. So the dialogs are local unless the caller says otherwise:
+`PushOpenFile`, `PushSaveFile`, and `PushPickFolder` take
+`allowRemote`, default false, which sets `DirectoryPane.LocalOnly` -
+the drive picker then lists local drives alone and hides Add a drive,
+and a remote start folder falls back as a missing one does. The
+default is the safe side because the failure is silent on the other:
+a program written against `System.IO` - an installed one, such as
+Blindatro picking the folder it loads sounds from - would be handed
+`nas:/...` and report that nothing is there. The editor's open and
+save and Media Player's Add Files pass true; a program passes true
+when, and only when, it reads the answer through `Transfers` and
+writes it through the drive.
+
 ## 5.3 Two calling shapes
 
 Every operation runs on a worker thread inside the drive layer, so
