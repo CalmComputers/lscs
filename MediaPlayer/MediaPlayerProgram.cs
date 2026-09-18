@@ -245,6 +245,75 @@ internal sealed partial class PlayerInstance
     private Shell Shell => _context.Shell;
     private SruiApp App => _context.App;
 
+    // -- Drives --
+
+    private DriveTransfers Transfers => _index.Drives.For(App);
+
+    /// <summary>Which load the audio is waiting on: a materialize that
+    /// lands after the user has moved to another track is dropped.</summary>
+    private int _loadGeneration;
+
+    /// <summary>Whether the load in flight should play when it lands
+    /// late: set by the caller that would have pressed Play had the
+    /// file been here.</summary>
+    private bool _playOnLand;
+
+    private DriveEntry? StatQuietly(string path)
+    {
+        try
+        {
+            return _index.Drives.Stat(path);
+        }
+        catch (DriveException)
+        {
+            return null;
+        }
+    }
+
+    private bool IsDirectoryPath(string path) =>
+        Drives.IsLocal(path) ? Directory.Exists(path) : StatQuietly(path) is { IsDirectory: true };
+
+    private bool IsFilePath(string path) =>
+        Drives.IsLocal(path) ? File.Exists(path) : StatQuietly(path) is { IsDirectory: false };
+
+    private bool ZeroByte(string path) =>
+        Drives.IsLocal(path)
+            ? AudioFiles.IsZeroByte(path)
+            : StatQuietly(path) is { IsDirectory: false, Size: 0 };
+
+    /// <summary>Playable files under a folder on any drive: the local
+    /// walk, or a recursive listing through the drive - which carries
+    /// sizes, so zero-byte files are skipped without a probe.</summary>
+    private List<string> CollectAudioFiles(string directory)
+    {
+        if (Drives.IsLocal(directory))
+            return AudioFiles.CollectAudioFiles(directory);
+        var files = new List<string>();
+        void Walk(string dir)
+        {
+            IReadOnlyList<DriveEntry> entries;
+            try
+            {
+                entries = _index.Drives.List(dir);
+            }
+            catch (DriveException)
+            {
+                return;
+            }
+            foreach (var entry in entries)
+            {
+                var path = Drives.Combine(dir, entry.Name);
+                if (entry.IsDirectory)
+                    Walk(path);
+                else if (AudioFiles.IsPlayable(Executables.ExtensionOf(entry.Name)) && entry.Size != 0)
+                    files.Add(path);
+            }
+        }
+        Walk(directory);
+        files.Sort(StringComparer.OrdinalIgnoreCase);
+        return files;
+    }
+
     public PlayerInstance(ProgramContext context, FileIndexService index)
     {
         _context = context;
@@ -311,15 +380,17 @@ internal sealed partial class PlayerInstance
     {
         if (argument is not string target || target.Length == 0)
             return;
-        if (Directory.Exists(target))
+        if (IsDirectoryPath(target))
         {
             LoadFolder(target);
             StartRestored();
         }
-        else if (File.Exists(target))
+        else if (IsFilePath(target))
         {
-            LoadPath(target);
-            StartRestored();
+            // A remote m4b or m3u may land late; then LoadPath itself
+            // starts the restored track once it has.
+            if (LoadPath(target))
+                StartRestored();
         }
         else if (_settings.SavedPlaylists.ContainsKey(target))
         {
@@ -359,7 +430,7 @@ internal sealed partial class PlayerInstance
             return false;
         if (_openingMode == OpeningMode.Replace)
         {
-            if (!Directory.Exists(argument) && !File.Exists(argument)
+            if (!IsDirectoryPath(argument) && !IsFilePath(argument)
                 && !_settings.SavedPlaylists.ContainsKey(argument))
                 return false;
             SavePosition();
@@ -406,22 +477,28 @@ internal sealed partial class PlayerInstance
         // chaptered m4b expands the same way it does on load.
         void Collect(string path)
         {
-            if (AudioFiles.IsZeroByte(path))
+            if (ZeroByte(path))
             {
                 _pendingSpeech.Add($"{Path.GetFileName(path)} is 0 bytes");
                 return;
             }
             var count = _entries.Count;
-            AddEntryFor(path);
+            // A remote m4b taken this way is one entry without its
+            // chapters: the collector is synchronous, and the chapter
+            // table needs the file.
+            if (!Drives.IsLocal(path) && Executables.ExtensionOf(path) == "m4b")
+                AddAudioFile(path);
+            else
+                AddEntryFor(path);
             taken.AddRange(_entries.Skip(count));
             _entries.RemoveRange(count, _entries.Count - count);
         }
-        if (Directory.Exists(argument))
+        if (IsDirectoryPath(argument))
         {
-            foreach (var file in AudioFiles.CollectAudioFiles(argument))
+            foreach (var file in CollectAudioFiles(argument))
                 Collect(file);
         }
-        else if (File.Exists(argument))
+        else if (IsFilePath(argument))
         {
             if (Executables.ExtensionOf(argument) is "m3u" or "m3u8")
                 foreach (var line in ReadM3u(argument))
@@ -448,23 +525,44 @@ internal sealed partial class PlayerInstance
 
     // -- Playlist loading --
 
-    private void LoadPath(string path)
+    /// <summary>Load one path as the playlist. True when the playlist
+    /// is built on return; false when a remote audiobook is still
+    /// coming down, in which case the landing builds it and starts
+    /// the restored track itself.</summary>
+    private bool LoadPath(string path)
     {
-        if (AudioFiles.IsZeroByte(path))
+        if (ZeroByte(path))
         {
             _pendingSpeech.Add($"{Path.GetFileName(path)} is 0 bytes");
-            return;
+            return true;
         }
         var extension = Executables.ExtensionOf(path);
         if (extension == "m4b")
         {
-            ClearPlaylist();
-            AddM4b(path);
-            _playlistId = path;
-            _fxPersists = false;
-            RestorePosition();
+            // The chapter table is read from the file itself, so a
+            // remote audiobook is fetched first - inline within the
+            // budget, else behind the progress dialog.
+            var built = false;
+            Transfers.Materialize(path, outcome =>
+            {
+                if (!outcome.Completed)
+                    return;
+                ClearPlaylist();
+                AddM4b(outcome.Value, entryPath: path);
+                _playlistId = path;
+                _fxPersists = false;
+                RestorePosition();
+                built = true;
+                if (outcome.Deferred)
+                {
+                    RefreshTracks();
+                    StartRestored();
+                    UpdateTaskName();
+                }
+            });
+            return built;
         }
-        else if (extension is "m3u" or "m3u8")
+        if (extension is "m3u" or "m3u8")
         {
             LoadM3u(path);
         }
@@ -475,12 +573,13 @@ internal sealed partial class PlayerInstance
             _fxPersists = false;
             RestorePosition();
         }
+        return true;
     }
 
     private void LoadFolder(string directory)
     {
         ClearPlaylist();
-        foreach (var file in AudioFiles.CollectAudioFiles(directory))
+        foreach (var file in CollectAudioFiles(directory))
             AddEntryFor(file);
         _playlistId = directory;
         _fxPersists = true;
@@ -495,7 +594,7 @@ internal sealed partial class PlayerInstance
         {
             lines = ReadM3u(path);
         }
-        catch (Exception e) when (e is IOException or UnauthorizedAccessException)
+        catch (Exception e) when (e is IOException or UnauthorizedAccessException or DriveException)
         {
             return;
         }
@@ -504,19 +603,26 @@ internal sealed partial class PlayerInstance
         _fxPersists = true;
         RestoreFxChain();
         foreach (var line in lines)
-            if (!AudioFiles.IsZeroByte(line))
+            if (!ZeroByte(line))
                 AddEntryFor(line);
         RestorePosition();
     }
 
-    /// <summary>An m3u's existing files, in order.</summary>
-    private static List<string> ReadM3u(string path)
+    /// <summary>An m3u's existing files, in order. A playlist is small,
+    /// so a remote one comes through the blocking gate; a remote line
+    /// is kept unchecked, and speaks for itself when it is played.</summary>
+    private List<string> ReadM3u(string path)
     {
+        var text = Drives.IsLocal(path)
+            ? File.ReadAllText(path)
+            : System.Text.Encoding.UTF8.GetString(_index.Drives.ReadSmall(path));
         var lines = new List<string>();
-        foreach (var raw in File.ReadAllText(path).Split('\n'))
+        foreach (var raw in text.Split('\n'))
         {
             var line = raw.Trim();
-            if (line.Length > 0 && !line.StartsWith('#') && File.Exists(line))
+            if (line.Length == 0 || line.StartsWith('#'))
+                continue;
+            if (Drives.IsLocal(line) ? File.Exists(line) : true)
                 lines.Add(line);
         }
         return lines;
@@ -531,14 +637,22 @@ internal sealed partial class PlayerInstance
             AddAudioFile(path);
     }
 
+    /// <summary>One entry for a file. A remote file's duration is not
+    /// probed - that needs the bytes - and stays 0, unknown, until the
+    /// track is loaded, when the channel's length fills it in.</summary>
     private void AddAudioFile(string path)
     {
-        var duration = Shell.Audio.ProbeDurationMs(path);
+        var duration = Drives.IsLocal(path) ? Shell.Audio.ProbeDurationMs(path) : 0;
         _entries.Add(new PlaylistEntry(path, Path.GetFileName(path), 0, duration));
     }
 
-    private void AddM4b(string path)
+    /// <summary>Chapter entries from an audiobook. The table is read
+    /// from <paramref name="path"/>, a real file; the entries carry
+    /// <paramref name="entryPath"/>, the path the playlist knows the
+    /// book by, which for a remote book is the remote path.</summary>
+    private void AddM4b(string path, string? entryPath = null)
     {
+        entryPath ??= path;
         M4bMetadata meta;
         try
         {
@@ -547,14 +661,14 @@ internal sealed partial class PlayerInstance
         catch (Exception e) when (e is IOException or UnauthorizedAccessException)
         {
             _pendingSpeech.Add(
-                $"Could not read chapters for {Path.GetFileName(path)}: {e.Message}");
-            AddAudioFile(path);
+                $"Could not read chapters for {Path.GetFileName(entryPath)}: {e.Message}");
+            AddAudioFile(entryPath);
             return;
         }
         if (meta.Chapters.Count == 0)
         {
             _entries.Add(new PlaylistEntry(
-                path, Path.GetFileName(path), 0, meta.TotalDurationMs));
+                entryPath, Path.GetFileName(entryPath), 0, meta.TotalDurationMs));
             return;
         }
         for (var i = 0; i < meta.Chapters.Count; i++)
@@ -565,7 +679,7 @@ internal sealed partial class PlayerInstance
                 : i == meta.Chapters.Count - 1
                     ? meta.TotalDurationMs - chapter.StartMs
                     : 0;
-            _entries.Add(new PlaylistEntry(path, chapter.Title, chapter.StartMs, duration));
+            _entries.Add(new PlaylistEntry(entryPath, chapter.Title, chapter.StartMs, duration));
         }
     }
 
@@ -631,10 +745,47 @@ internal sealed partial class PlayerInstance
             return;
         }
 
+        // A real file for the decoder: the path itself locally, the
+        // cache copy for a remote - inline within the budget, else
+        // behind the progress dialog, landing later.
+        var generation = ++_loadGeneration;
+        Transfers.Materialize(entry.Path, outcome =>
+        {
+            if (generation != _loadGeneration)
+                return; // the user moved on while it came down
+            if (!outcome.Completed)
+            {
+                _playing = false;
+                _loadedPath = null;
+                RefreshPlayButton();
+                UpdateTaskName();
+                return;
+            }
+            LoadLocal(index, outcome.Value, absolute);
+            if (!outcome.Deferred)
+                return;
+            // Landed late: the caller has been and gone. Do what it
+            // would have done had the file been here.
+            if (_playOnLand && _audio is { IsLoaded: true } landed && _loadedPath is not null)
+            {
+                landed.Play();
+                _playing = true;
+                AnnouncePlaying();
+            }
+            RefreshPlayButton();
+            UpdateTaskName();
+        });
+    }
+
+    /// <summary>Load a real file into the channel for an entry and
+    /// position it. Fills in a duration the playlist did not know.</summary>
+    private void LoadLocal(int index, string localPath, ulong absolute)
+    {
+        var entry = _entries[index];
         var audio = EnsureAudio();
         try
         {
-            audio.Load(entry.Path);
+            audio.Load(localPath);
         }
         catch (AudioException e)
         {
@@ -644,10 +795,15 @@ internal sealed partial class PlayerInstance
             return;
         }
         _loadedPath = entry.Path;
+        if (entry.DurationMs == 0 && audio.LengthMs > entry.StartMs)
+            _entries[index] = entry with { DurationMs = audio.LengthMs - entry.StartMs };
         audio.Volume = _volume / 100f;
         audio.Pitch = (float)Rate;
         audio.PositionMs = absolute;
         ApplyFxChain();
+        // The next track, if remote, comes down while this one plays.
+        if (index + 1 < _entries.Count)
+            Transfers.Prefetch(_entries[index + 1].Path);
     }
 
     private void StartTrack(int index)
@@ -655,6 +811,7 @@ internal sealed partial class PlayerInstance
         if (index >= _entries.Count)
             return;
         _holdAtEnd = false;
+        _playOnLand = true;
         LoadOrSeek(index, 0);
         if (_audio is { IsLoaded: true } audio && _loadedPath is not null)
         {
@@ -838,6 +995,7 @@ internal sealed partial class PlayerInstance
         var wasAtEnd = _audio is { IsLoaded: true } current && _loadedPath is not null
             && current.AtEnd;
         var wasPlaying = _playing;
+        _playOnLand = wasPlaying || wasAtEnd;
         LoadOrSeek(target, remaining);
         if ((wasPlaying || wasAtEnd) && _audio is { IsLoaded: true } audio && _loadedPath is not null)
         {
@@ -1136,8 +1294,8 @@ internal sealed partial class PlayerInstance
         {
             if (picked is null)
                 return;
-            _settings.LastFolder = Path.GetDirectoryName(picked) ?? "";
-            if (AudioFiles.IsZeroByte(picked))
+            _settings.LastFolder = Drives.Parent(picked) ?? "";
+            if (ZeroByte(picked))
             {
                 Speak($"{Path.GetFileName(picked)} is 0 bytes");
                 return;

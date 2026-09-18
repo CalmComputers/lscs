@@ -777,13 +777,22 @@ the registry, the path helpers, the blocking gate, `LocalDrive`),
 `DirectoryPane`, the file dialogs, the drive picker, the editor, and
 `Shell.OpenPath` are converted; Settings has the cache size. The
 same day: `Core/Rclone.cs` (the host and the drive, 5.7) and
-`Files/DriveDialogs.cs` (add, edit, remove, 5.6). Still to do, in
-order: OAuth backends, whose `config/create` needs the interactive
-continuation rclone's wizard drives; Media Player, whose
-duration probe at add time wants a real file, so a remote entry needs
-its duration deferred until it is played, `Materialize` in
-`LoadOrSeek` with a pending-load state, and next-track prefetch; the
-terminal's working directory; m3u and m4b on a remote.
+`Files/DriveDialogs.cs` (add, edit, remove, 5.6). On 19 September
+Media Player followed: a remote entry's duration is not probed (that
+needs the bytes) and stays unknown until the track loads, when the
+channel's length fills it in; `LoadOrSeek` materializes before
+loading, inline within the budget, and a landing that comes late
+plays if its caller would have (`_playOnLand`) and is dropped if the
+user has moved on (`_loadGeneration`); the next track is prefetched
+into the cache while one plays (`DriveTransfers.Prefetch`, no wait,
+no dialog); a remote folder is walked through the drive's listings,
+whose sizes skip empty files without a probe; a remote m3u comes
+through `Drives.ReadSmall`, the blocking gate for playlist-sized
+files; a remote m4b is materialized before its chapter table is read,
+except when taken by an opening mode, where it is one entry without
+chapters. Still to do: OAuth backends, whose `config/create` needs
+the interactive continuation rclone's wizard drives; the terminal's
+working directory.
 
 ## 5.1 Names and paths
 

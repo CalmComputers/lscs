@@ -413,6 +413,13 @@ public sealed class Drives
             return true;
         });
 
+    /// <summary>A small file's bytes through the blocking gate - a
+    /// playlist, a manifest - under the drive's timeout and with no
+    /// dialog. Anything that might be large goes through
+    /// <see cref="DriveTransfers.Read"/>.</summary>
+    public byte[] ReadSmall(string path) =>
+        Run(Of(path), token => Of(path).Read(path, null, token));
+
     /// <summary>Rename within one drive. Across drives is a move
     /// (<see cref="DriveTransfers.Move"/>).</summary>
     public void Rename(string from, string to)

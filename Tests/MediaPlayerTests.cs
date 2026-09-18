@@ -63,6 +63,57 @@ public sealed class MediaPlayerTests : IDisposable
     // -- Loading --
 
     [Fact]
+    public void ARemoteFolderPlaysThroughTheCacheAndLearnsDurationsAsItGoes()
+    {
+        var remote = new FakeDrive("nas");
+        remote.Bytes("music/b.mp3", new byte[] { 1 });
+        remote.Bytes("music/a.mp3", new byte[] { 1 });
+        remote.Bytes("music/empty.mp3", Array.Empty<byte>());
+        _sandbox.Drives.Add(remote);
+        _ui = new ShellTestUi(null, _sandbox.Drives,
+            MediaPlayerProgram.Create(_sandbox.Index, created: player => _player = player));
+        var ui = _ui;
+        ui.Spawn(MediaPlayerProgram.ProgramName, argument: "nas:/music");
+
+        // Listed through the drive, sorted, the empty one skipped, no
+        // probe: the first track was fetched inline and loaded from
+        // the cache, and the channel's length became its duration.
+        Assert.Equal(2, Player.TrackCount);
+        var loaded = Assert.Single(Audio!.Loaded);
+        Assert.StartsWith(_sandbox.Drives.CacheDirectory, loaded);
+        Assert.EndsWith(".mp3", loaded);
+        Assert.Equal("a.mp3, Media Player", ui.Host.Apps[0].Name);
+        Assert.Contains("play", Audio.Calls);
+        // The next track was prefetched into the cache in the background.
+        ui.Until(() => remote.Calls.Count(c => c.StartsWith("download:")) == 2, "the prefetch");
+        Assert.Contains("download:music/b.mp3", remote.Calls);
+    }
+
+    [Fact]
+    public void ARemoteTrackThatLandsLateStartsPlayingWhenItDoes()
+    {
+        var remote = new FakeDrive("nas") { DialogAfterMs = 100 };
+        remote.Bytes("slow.mp3", new byte[] { 1 });
+        _sandbox.Drives.Add(remote);
+        _ui = new ShellTestUi(null, _sandbox.Drives,
+            MediaPlayerProgram.Create(_sandbox.Index, created: player => _player = player));
+        var ui = _ui;
+        remote.Hold();
+        ui.Spawn(MediaPlayerProgram.ProgramName, argument: "nas:/slow.mp3");
+        // Past the budget: the progress dialog is up over the player,
+        // and nothing has loaded or played.
+        ui.Expect("slow.mp3, Media Player", "Downloading slow.mp3 Cancel button");
+        // No channel has even been opened: nothing to load yet.
+        Assert.Null(Audio);
+
+        remote.Release();
+        // The landing loads, plays, and says so, in that one tick.
+        ui.UntilHeard(u => u.StartsWith("Playing slow.mp3"), "the landing to play and announce");
+        Assert.Single(Audio!.Loaded);
+        Assert.Contains("play", Audio.Calls);
+    }
+
+    [Fact]
     public void FolderLoadsSortedWithProbedDurations()
     {
         MakeTrack("b.mp3", 60_000);

@@ -75,6 +75,26 @@ public sealed class DriveTransfers
             return local;
         }, onDone);
 
+    /// <summary>Warm the cache with a remote file - the next track,
+    /// say - on a worker with no wait, no dialog, and no word about
+    /// failure: the <see cref="Materialize"/> that follows finds it
+    /// there, or fetches it itself. A local path is nothing to do.</summary>
+    public void Prefetch(string path)
+    {
+        if (Drives.IsLocal(path))
+            return;
+        Task.Factory.StartNew(() =>
+        {
+            try
+            {
+                Fetch(path, null, CancellationToken.None);
+            }
+            catch (Exception e) when (e is DriveException or IOException or UnauthorizedAccessException)
+            {
+            }
+        }, CancellationToken.None, TaskCreationOptions.LongRunning, TaskScheduler.Default);
+    }
+
     /// <summary>Copy a file or a directory tree, within a drive or
     /// across drives. The value is the destination.</summary>
     public void Copy(string source, string destination, Action<Outcome<string>> onDone) =>
@@ -293,7 +313,10 @@ public sealed class DriveTransfers
             return local;
         }
         Directory.CreateDirectory(_drives.CacheDirectory);
-        var part = local + ".part";
+        // A part name of its own: a prefetch and a materialize of the
+        // same file may overlap, and the last move wins with the same
+        // bytes.
+        var part = local + "." + Guid.NewGuid().ToString("N") + ".part";
         try
         {
             drive.Download(path, part, progress, token);
