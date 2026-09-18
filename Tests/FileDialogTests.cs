@@ -58,7 +58,7 @@ public sealed class FileDialogTests : IDisposable
         // nothing: the picker offers no way onto it.
         var drives = DrivePickerWithARemote(() => _dialogs.PushPickFolder(Root, _ => { }));
 
-        Assert.Equal(1, drives.Items.Count);
+        Assert.Single(drives.Items);
     }
 
     [Fact]

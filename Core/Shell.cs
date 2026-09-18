@@ -849,17 +849,33 @@ public sealed class Shell
                 // program name would be noise on top of the focus read.
                 if (Drives.IsLocal(path) || isDir || Active is not { } opener)
                     return Spawn(program, argument: path, SwitchAnnouncement.FocusOnly) is not null;
-                // A remote file is fetched first and the program spawned
-                // once it has landed: its own read then takes the
-                // hand-off inline, so the spawn's focus read is of the
-                // loaded document and nothing speaks in between (the
-                // repository CLAUDE.md, section 5.3).
-                Drives.For(opener.App).Materialize(path, outcome =>
+                // A remote file is fetched first, the way the program
+                // says it takes one, and the program spawned once it
+                // has landed: its own read or materialize then finishes
+                // inline, so the spawn's focus read is of the loaded
+                // document and nothing speaks in between (the
+                // repository CLAUDE.md, section 5.3). Only a program
+                // that needs a real file puts one in the cache.
+                var transfers = Drives.For(opener.App);
+                void SpawnIfLanded(Outcome<string> outcome)
                 {
                     if (outcome.Completed)
                         Spawn(program, argument: path, SwitchAnnouncement.FocusOnly);
-                });
-                return true;
+                }
+                var definition = Definitions.FirstOrDefault(d =>
+                    string.Equals(d.Name, program, StringComparison.Ordinal));
+                switch (definition?.RemoteFiles)
+                {
+                    case RemoteFiles.Bytes:
+                        transfers.ReadAhead(path, SpawnIfLanded);
+                        return true;
+                    case RemoteFiles.CachedFile:
+                        transfers.Materialize(path, SpawnIfLanded);
+                        return true;
+                    default:
+                        opener.App.Announce($"{program} cannot open files on a remote drive");
+                        return false;
+                }
             case null:
                 if (OpenWithChooser is { } chooser)
                 {

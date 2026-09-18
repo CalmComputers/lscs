@@ -40,7 +40,7 @@ public static class MediaPlayerProgram
         SettingsKey = SettingsDocument,
         Capabilities = new Capability[]
         {
-            new Capability.OpensFiles(AudioFiles.Claimed),
+            new Capability.OpensFiles(AudioFiles.Claimed) { Remote = RemoteFiles.CachedFile },
             new Capability.OpensFolders(),
             new Capability.ContributesSearch(shell => new PlaylistSearchProvider(shell.Settings)),
             new Capability.DeclaresSettings(DeclareSettings),

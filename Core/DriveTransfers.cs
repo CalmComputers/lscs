@@ -34,20 +34,29 @@ public sealed class DriveTransfers
     /// summarises many transfers in one line turns it off.</summary>
     public bool AnnounceFailures { get; set; } = true;
 
-    /// <summary>The bytes of a file, touching no disk on the way - unless
-    /// a <see cref="Materialize"/> of the same path just handed its
-    /// copy over, which is read inline like a local file.</summary>
+    /// <summary>The bytes of a file, touching no disk on the way. Bytes
+    /// the shell just read for this path (<see cref="ReadAhead"/>) are
+    /// delivered inline, with no second download.</summary>
     public void Read(string path, Action<Outcome<byte[]>> onDone)
     {
         if (!Drives.IsLocal(path) && _drives.TakeHandOff(path) is { } handed)
         {
-            Run("Reading", handed, new[] { handed },
-                (_, _) => File.ReadAllBytes(handed), onDone);
+            Run("Reading", path, new[] { path }, (_, _) => handed, onDone);
             return;
         }
         Run("Downloading", path, new[] { path },
             (progress, token) => _drives.Of(path).Read(path, progress, token), onDone);
     }
+
+    /// <summary>Read a remote file on behalf of a program about to be
+    /// spawned on it, and keep the bytes for that program's own
+    /// <see cref="Read"/>. The value is the path.</summary>
+    internal void ReadAhead(string path, Action<Outcome<string>> onDone) =>
+        Run("Downloading", path, new[] { path }, (progress, token) =>
+        {
+            _drives.HandOff(path, _drives.Of(path).Read(path, progress, token));
+            return path;
+        }, onDone);
 
     /// <summary>Write bytes to a file. The value is the path.</summary>
     public void Write(string path, byte[] bytes, Action<Outcome<string>> onDone)
@@ -70,9 +79,7 @@ public sealed class DriveTransfers
         {
             if (Drives.IsLocal(path))
                 return path;
-            var local = Fetch(path, progress, token);
-            _drives.HandOff(path, local);
-            return local;
+            return Fetch(path, progress, token);
         }, onDone);
 
     /// <summary>Warm the cache with a remote file - the next track,

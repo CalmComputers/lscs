@@ -155,30 +155,27 @@ public sealed class Drives
     /// <summary>Largest the cache may grow, from settings.</summary>
     public long CacheBytes => _settings.CacheMb * 1024L * 1024L;
 
-    private readonly Dictionary<string, string> _handOffs = new(StringComparer.OrdinalIgnoreCase);
+    private readonly Dictionary<string, byte[]> _handOffs = new(StringComparer.OrdinalIgnoreCase);
 
-    /// <summary>Hand a just-fetched copy to the next read of the same
-    /// path: the shell materializes a remote file before spawning the
-    /// program that opens it, and the program's own read then takes
-    /// the inline path, so the spawn's focus read sees the document
-    /// and nothing speaks in between. One shot; a write to the path
-    /// or a second materialize replaces it.</summary>
-    internal void HandOff(string path, string localPath)
+    /// <summary>Hand just-read bytes to the next read of the same
+    /// path: the shell reads a remote file before spawning the program
+    /// that opens it, and the program's own read then completes
+    /// inline, so the spawn's focus read sees the document and nothing
+    /// speaks in between. In memory, never on disk. One shot: the read
+    /// takes it, and a write to the path or a second hand-off replaces
+    /// it.</summary>
+    internal void HandOff(string path, byte[] bytes)
     {
         lock (_handOffs)
-            _handOffs[path] = localPath;
+            _handOffs[path] = bytes;
     }
 
-    /// <summary>The handed-off copy of a path, if one is waiting and
-    /// still on disk; taking it clears it.</summary>
-    internal string? TakeHandOff(string path)
+    /// <summary>The handed-off bytes of a path, if any are waiting;
+    /// taking them clears them.</summary>
+    internal byte[]? TakeHandOff(string path)
     {
         lock (_handOffs)
-        {
-            if (!_handOffs.Remove(path, out var local))
-                return null;
-            return File.Exists(local) ? local : null;
-        }
+            return _handOffs.Remove(path, out var bytes) ? bytes : null;
     }
 
     /// <summary>The settings row of a remote, for the edit dialog.</summary>

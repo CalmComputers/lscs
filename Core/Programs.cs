@@ -31,15 +31,40 @@ public static class SearchPrecedence
 /// as new derived records - programs may define their own. A program's
 /// capabilities are data, fixed at registration.
 /// </summary>
+/// <summary>What a file-opening program does with a path on a remote
+/// drive; the shell fetches accordingly before it spawns (the
+/// repository CLAUDE.md, sections 5.3 and 5.4).</summary>
+public enum RemoteFiles
+{
+    /// <summary>Nothing: the program opens paths with System.IO, where
+    /// a remote path names nothing. The shell refuses in its name. The
+    /// default, because the other side fails silently.</summary>
+    Refused,
+
+    /// <summary>Reads it through <see cref="DriveTransfers.Read"/> and
+    /// parses the bytes itself. The shell reads first and hands the
+    /// bytes to that read; nothing touches the disk.</summary>
+    Bytes,
+
+    /// <summary>Needs a real file, through
+    /// <see cref="DriveTransfers.Materialize"/> - a decoder. The shell
+    /// fetches into the cache first, where the program's own
+    /// materialize finds it.</summary>
+    CachedFile,
+}
+
 public abstract record Capability
 {
     /// <summary>I can open files with these extensions (dotless,
     /// matched case-insensitively). Among programs claiming the same
     /// extension, the highest <paramref name="Priority"/> wins;
-    /// registration order breaks ties.</summary>
+    /// registration order breaks ties. <see cref="Remote"/> says what
+    /// the program does with a file on a remote drive.</summary>
     public sealed record OpensFiles(IReadOnlyList<string> Extensions, int Priority = 0)
         : Capability
     {
+        public RemoteFiles Remote { get; init; } = RemoteFiles.Refused;
+
         public OpensFiles(params string[] extensions)
             : this((IReadOnlyList<string>)extensions)
         {
@@ -135,6 +160,15 @@ public sealed class ProgramDefinition
     public bool CanOpen(string extension) => Capabilities
         .OfType<Capability.OpensFiles>()
         .Any(c => c.Extensions.Contains(extension, StringComparer.OrdinalIgnoreCase));
+
+    /// <summary>The most the program does with a remote file, over all
+    /// its file claims - the program's, not an extension's, since Open
+    /// With can route it a type it never claimed.</summary>
+    public RemoteFiles RemoteFiles => Capabilities
+        .OfType<Capability.OpensFiles>()
+        .Select(c => c.Remote)
+        .DefaultIfEmpty(RemoteFiles.Refused)
+        .Max();
 
     /// <summary>The strongest folder claim, or null without one.</summary>
     public int? FolderPriority => Capabilities

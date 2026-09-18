@@ -197,9 +197,33 @@ public sealed class DrivesTests : IDisposable
         // One batch: the spawn's focus read, of the loaded document.
         // No empty box first, no re-read after.
         ui.Expect("edit multi line hello");
-        // The program's read took the hand-off, not a second download.
-        Assert.Single(_remote.Calls, c => c.StartsWith("download:"));
-        Assert.DoesNotContain(_remote.Calls, c => c.StartsWith("read:"));
+        // The program's read took the shell's bytes, not a second
+        // read, and a document never lands in the cache.
+        Assert.Single(_remote.Calls, c => c.StartsWith("read:"));
+        Assert.DoesNotContain(_remote.Calls, c => c.StartsWith("download:"));
+        Assert.True(!Directory.Exists(Drives.CacheDirectory)
+            || !Directory.EnumerateFiles(Drives.CacheDirectory).Any());
+    }
+
+    [Fact]
+    public void AProgramOnOrdinaryFileApisIsNotHandedARemoteFile()
+    {
+        // The default claim: System.IO, where nas:/ names nothing. The
+        // shell refuses in the program's name and fetches nothing.
+        var plain = new ProgramDefinition
+        {
+            Name = "Plain",
+            Capabilities = new Capability[] { new Capability.OpensFiles("txt") },
+            Build = TestPrograms.Program("Plain").Build,
+        };
+        using var ui = new ShellTestUi(null, Drives, plain);
+        ui.Spawn("Plain");
+        ui.Drain();
+
+        Assert.False(ui.Shell.OpenPath("nas:/readme.txt", isDirectory: false));
+
+        ui.Expect("Plain cannot open files on a remote drive");
+        Assert.DoesNotContain(_remote.Calls, c => c.StartsWith("read:") || c.StartsWith("download:"));
     }
 
     [Fact]

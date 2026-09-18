@@ -74,7 +74,10 @@ public static class EditorProgram
             new Capability.OpensFiles(
                 "txt", "md", "markdown", "log", "cs", "rs", "py", "js", "ts",
                 "html", "css", "json", "xml", "yml", "yaml", "toml", "ini",
-                "cfg", "conf", "csv", "sh", "ps1", "bat", "cmd", "sql"),
+                "cfg", "conf", "csv", "sh", "ps1", "bat", "cmd", "sql")
+            {
+                Remote = RemoteFiles.Bytes,
+            },
         },
         Build = context => new EditorInstance(context, index),
     };

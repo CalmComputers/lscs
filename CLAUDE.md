@@ -902,9 +902,18 @@ press that opens a remote file must sound like the local case: one
 focus read, of the loaded document. So `Shell.OpenPath` fetches a
 remote file on an internal route before spawning the program - the
 dialog, if any, shows over the asking program, not over an empty
-editor - and `Materialize` hands its copy to the next `Read` of the
-same path, one shot, cleared by a `Write`, so the program's own read
-is a local one and the file comes down once. A program that announced
+editor - and fetches it the way the program says it takes one:
+`Capability.OpensFiles.Remote`. `Bytes` (the editor) is read into
+memory and the bytes handed to the next `Read` of the same path, one
+shot, cleared by a `Write`, so the program's own read completes inline
+and the file comes down once, never touching the disk. `CachedFile`
+(Media Player) is materialized, and the program's own `Materialize`
+finds it in the cache. `Refused`, the default, is a program on
+`System.IO`: the shell says "Mud cannot open files on a remote drive"
+and fetches nothing, for the reason the dialogs default to local
+(5.2). Until 19 September 2026 the shell materialized for every
+program and handed the cache copy to `Read`, which put every opened
+document in the cache against 5.4. A program that announced
 itself before a deferred result arrived re-announces when it lands
 (the editor re-reads its box) and only then. A deferred spawn comes
 forward when it lands even if the user has moved to another app
@@ -923,7 +932,8 @@ fetches a remote file into the cache directory under the profile and
 hands back that path, keyed by drive, path, size, and modification
 time, so an unchanged file is fetched once. Nothing else lands in the
 cache - a document the editor opens or a story file an interpreter
-parses comes through `Read` and is never written to disk here.
+parses comes through `Read` and is never written to disk here, and
+that holds for the shell's fetch-before-spawn too (5.3).
 Eviction is least recently used by bytes; the size is a setting with
 a default of 1024 MB. A sparse cache that fetches byte ranges on
 demand, so a large audio file starts before it is down, is a later
