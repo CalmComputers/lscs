@@ -831,7 +831,36 @@ public sealed class Shell
     /// </summary>
     public bool OpenPath(string path, bool? isDirectory = null)
     {
-        var isDir = isDirectory ?? IsDirectory(path);
+        bool isDir;
+        if (isDirectory is { } known)
+            isDir = known;
+        else if (Drives.IsLocal(path))
+            isDir = Directory.Exists(path);
+        else
+        {
+            // A remote path nobody has listed - a recent, a learned
+            // pick: the drive says what it is, and when it cannot, or
+            // nothing is there, that is the answer, in the drive
+            // layer's own error dialog. Guessing "a file" would route
+            // a lost folder by an extension it does not have.
+            string? trouble;
+            try
+            {
+                var entry = Drives.Stat(path);
+                trouble = entry is null ? "Not found" : null;
+                isDir = entry is { IsDirectory: true };
+            }
+            catch (DriveException e)
+            {
+                trouble = e.Message;
+                isDir = false;
+            }
+            if (trouble is not null)
+            {
+                Active?.App.ShowMessage(trouble);
+                return false;
+            }
+        }
         if (!isDir && PackageOpened is { } install && Active is { } here
             && Executables.ExtensionOf(path) == ProgramPackage.Extension.TrimStart('.'))
         {

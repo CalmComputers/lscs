@@ -206,6 +206,20 @@ public sealed class DrivesTests : IDisposable
     }
 
     [Fact]
+    public void ARemotePathThatIsGoneSaysSoInsteadOfBeingRoutedAsAFile()
+    {
+        // A learned or recent folder whose remote has lost it: no
+        // extension, so as a file it would be "No program can open".
+        using var ui = new ShellTestUi(null, Drives, Editor.EditorProgram.Create(_sandbox.Index));
+        ui.Spawn("Editor");
+        ui.Drain();
+
+        Assert.False(ui.Shell.OpenPath("nas:/gone"));
+
+        ui.Expect("Not found OK button alt o");
+    }
+
+    [Fact]
     public void AProgramOnOrdinaryFileApisIsNotHandedARemoteFile()
     {
         // The default claim: System.IO, where nas:/ names nothing. The
