@@ -821,12 +821,17 @@ than it does today.
 
 **Transfers take a continuation**, the way `Confirm` does:
 
-    drives.Materialize(path, result => { ... });
-    drives.Upload(localPath, path, result => { ... });
+    drives.Read(path, result => { ... });          // the bytes
+    drives.Write(path, bytes, result => { ... });
+    drives.Materialize(path, result => { ... });   // a local path (5.4)
     drives.Copy(source, destination, result => { ... });
 
-`result` is `Completed` or `Aborted`, and an abort carries whether it
-was cancelled or failed and the message. The gate owns presentation:
+`Read` and `Write` move bytes and touch no disk on the way; they are
+what the editor, a Z-code interpreter, and anything else that parses
+a file for itself use. `Materialize` is for the consumer that needs a
+real file, and is the only call that goes through the cache. `result`
+is `Completed` or `Aborted`, and an abort carries whether it was
+cancelled or failed and the message. The gate owns presentation:
 a failure shows the common error dialog before the callback runs, a
 cancel shows nothing because the user did it. The callback is where
 behaviour goes - a cancelled save leaves the editor dirty and a close
@@ -840,22 +845,25 @@ outlives the drive's dialog budget, a progress dialog appears -
 "Downloading a.mp3, 3 MB" - with Escape as cancel; under the budget
 no UI appears at all and the continuation's own announcement covers
 it. The local drive has no dialog and no budget: its transfers are a
-copy, or nothing at all when `Materialize` is asked for a local path,
-which returns the path itself.
+file read, a file write, or a copy, and `Materialize` on a local path
+returns the path itself.
+
+`Write` on a remote goes to a temporary name and renames over the
+original on backends that can, and on the rest overwrites after a
+modification-time check that catches a concurrent edit.
 
 ## 5.4 The cache
 
-Some consumers need a real file: the audio decoders, Open With, the
-terminal's working directory. `Materialize` fetches a remote file into
-the cache directory under the profile and hands back that path, keyed
-by drive, path, size, and modification time, so an unchanged file is
-fetched once. Writes go the other way: the editor saves to the cache
-entry and uploads it as a transfer; the upload goes to a temporary
-name and renames over the original on backends that can, and on the
-rest overwrites after a modification-time check that catches a
-concurrent edit. Eviction is least recently used by bytes, with the
-size a setting. A sparse cache that fetches byte ranges on demand,
-so a large audio file starts before it is down, is a later
+Only the consumer that needs a real file asks for one: the audio
+decoders, Open With, the terminal's working directory. `Materialize`
+fetches a remote file into the cache directory under the profile and
+hands back that path, keyed by drive, path, size, and modification
+time, so an unchanged file is fetched once. Nothing else lands in the
+cache - a document the editor opens or a story file an interpreter
+parses comes through `Read` and is never written to disk here.
+Eviction is least recently used by bytes; the size is a setting with
+a default of 1024 MB. A sparse cache that fetches byte ranges on
+demand, so a large audio file starts before it is down, is a later
 refinement and changes nothing above; version one downloads, then
 plays. Media Player's next-track advance is the one consumer that
 wants prefetching, and can add it when the gap annoys someone.
