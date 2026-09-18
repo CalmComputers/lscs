@@ -257,14 +257,14 @@ public sealed class DrivesTests : IDisposable
         Assert.StartsWith(Drives.CacheDirectory, cached);
         Assert.EndsWith(".txt", cached);
         Assert.Equal("hello", File.ReadAllText(cached));
-        Assert.Single(_remote.Calls.Where(c => c.StartsWith("download:")));
+        Assert.Single(_remote.Calls, c => c.StartsWith("download:"));
 
         outcome = null;
         Drives.For(ui.App).Materialize("nas:/readme.txt", o => outcome = o);
         ui.Until(() => outcome is not null, "the second fetch to land");
         Assert.Equal(cached, outcome!.Value);
         // The second ask was answered from the cache.
-        Assert.Single(_remote.Calls.Where(c => c.StartsWith("download:")));
+        Assert.Single(_remote.Calls, c => c.StartsWith("download:"));
     }
 
     [Fact]

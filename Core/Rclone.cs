@@ -268,6 +268,10 @@ public sealed class RcloneHost : IDisposable
     /// the config, protected for this Windows user.</summary>
     private string ConfigPassword()
     {
+        // DPAPI is Windows', and so is Lightspeed; the check is what
+        // tells the platform analyzer so.
+        if (!OperatingSystem.IsWindows())
+            throw new PlatformNotSupportedException("the rclone config password needs Windows data protection");
         if (File.Exists(PasswordPath))
         {
             var protectedBytes = File.ReadAllBytes(PasswordPath);

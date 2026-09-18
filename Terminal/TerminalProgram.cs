@@ -158,7 +158,7 @@ public static class TerminalProgram
             var argument = context.Argument is { Length: > 0 } a ? a : null;
             var file = argument is not null && File.Exists(argument) ? argument : null;
             var folder = argument is not null && Directory.Exists(argument) ? argument
-                : file is not null ? Path.GetDirectoryName(file) ?? argument
+                : file is not null ? Path.GetDirectoryName(file) ?? file
                 : Environment.GetFolderPath(Environment.SpecialFolder.UserProfile);
             // Opened on an executable: it is the console's own program,
             // with no shell started underneath it - the session is that
