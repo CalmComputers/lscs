@@ -853,30 +853,36 @@ behaviour goes - a cancelled save leaves the editor dirty and a close
 that was waiting on it does not happen - never where errors reach
 the user; they already have.
 
-**The callback lands on a later drain, never inside the call**, even
-when the transfer finished at once. The cost is one tick; the gain is
-that no caller can come to depend on the fast path. If the transfer
-outlives the drive's dialog budget, a progress dialog appears -
-"Downloading a.mp3, 3 MB" - with Escape as cancel; under the budget
-no UI appears at all and the continuation's own announcement covers
-it. The local drive has no dialog and no budget: its transfers are a
-file read, a file write, or a copy, and `Materialize` on a local path
-returns the path itself. Work known to be long asks for a budget of
-zero (`DriveTransfers.Background`, which the rclone download uses):
-the dialog then opens inside the call, so a confirmation whose Yes
-started the work stays open under it by the cascade and nothing
+**The app thread waits up to the budget, then the dialog takes
+over.** The work runs on a worker, and the call blocks on it - a
+bounded kernel wait, not a spin - for up to the drive's dialog
+budget. A transfer that makes it delivers inside the call, in the
+caller's own tick, so the key press and the result are one tick and
+one focus read, and no program needs a pending state for the common
+case. One that outlives the budget gets the progress dialog -
+"Downloading a.mp3" - with Escape as cancel, opened inside the call
+too, and delivers later from a ticker with `Outcome.Deferred` set.
+The wait is why the budget is a few hundred milliseconds: a window
+that pumps no messages is ghosted after five seconds, and NVDA gives
+about three. The local drive has no dialog and no budget: its
+transfers are a file read, a file write, or a copy, and `Materialize`
+on a local path returns the path itself. Work known to be long asks
+for a budget of zero (`DriveTransfers.Background`, which the rclone
+download uses) and gets the dialog at once. In every case a dialog
+that opens inside the call sits over the dialog whose accept started
+the work, so that one closes under it by the cascade and nothing
 beneath is re-read in between.
 
-**Only the final state is spoken.** A key press that opens a remote
-file must sound like the local case: one focus read, of the loaded
-document. So `Shell.OpenPath` fetches a remote file on an internal
-route before spawning the program, and `Materialize` hands its copy
-to the next `Read` of the same path - one shot, cleared by a `Write`
-- which then takes the inline path and lands at the spawn's own
-drain, before the spawn's focus read. `Outcome.Deferred` says whether
-a result came from a worker; a program that announced itself before
-the result arrived re-announces only then (the editor re-reads its
-box), never after a hand-off.
+**Only the final state is spoken**, in the deferred case too. A key
+press that opens a remote file must sound like the local case: one
+focus read, of the loaded document. So `Shell.OpenPath` fetches a
+remote file on an internal route before spawning the program - the
+dialog, if any, shows over the asking program, not over an empty
+editor - and `Materialize` hands its copy to the next `Read` of the
+same path, one shot, cleared by a `Write`, so the program's own read
+is a local one and the file comes down once. A program that announced
+itself before a deferred result arrived re-announces when it lands
+(the editor re-reads its box) and only then.
 
 `Write` on a remote goes to a temporary name and renames over the
 original on backends that can, and on the rest overwrites after a
@@ -988,12 +994,12 @@ make it slow. `IndexSandbox.Drives` is the registry the sandbox's
 index carries; a test adds the fake there before first reading
 `Index`, and hands the same registry to `ShellTestUi` so the shell
 sees it too. `Drives.LocalDrivesForTest` substitutes the machine's
-drive letters. A local transfer lands at the drain of the step that
-asked, so `Drain` (or the step itself) is enough; a remote one lands
-from a worker, so a test waits with `Until` on something the callback
-changes - the listing, the task name - never on the file itself, which
-lands before the callback does. A held fake plus `Wait` past the
-budget reaches the progress dialog and the cancel path.
+drive letters. A transfer that makes the budget delivers inside the
+call, so a test asserts right after the step or call that asked
+(`Drain` first, then the call, then `Expect`, for a programmatic
+call). A held fake makes the call wait out the budget and open the
+dialog before returning; releasing it and waiting with `Until` on
+the outcome reaches the deferred delivery and the cancel path.
 `Tests/DrivesTests.cs` covers all of it. `Tests/RcloneTests.cs` runs
 the host and the drive against the real rclone - the profile's, or
 one on the PATH - over an alias remote onto a temp folder, with its

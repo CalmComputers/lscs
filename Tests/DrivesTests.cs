@@ -115,27 +115,29 @@ public sealed class DrivesTests : IDisposable
     // -- Transfers --
 
     [Fact]
-    public void ALocalReadDeliversAtTheDrainNotInsideTheCall()
+    public void ALocalReadDeliversInsideTheCall()
     {
         using var ui = new TestApp();
         Outcome<byte[]>? outcome = null;
         Drives.For(ui.App).Read(_sandbox.Path("local.txt"), o => outcome = o);
-        // Not yet: the callback is posted, never invoked inline.
-        Assert.Null(outcome);
-        ui.Drain();
         Assert.True(outcome!.Completed);
+        Assert.False(outcome.Deferred);
         Assert.Equal("local", System.Text.Encoding.UTF8.GetString(outcome.Value));
     }
 
     [Fact]
-    public void AQuickRemoteReadShowsNoDialog()
+    public void AQuickRemoteReadDeliversInsideTheCallWithNoDialog()
     {
         using var ui = new TestApp();
         Outcome<byte[]>? outcome = null;
+        ui.Drain();
         Drives.For(ui.App).Read("nas:/readme.txt", o => outcome = o);
-        ui.Until(() => outcome is not null, "the read to land");
+        // Within the budget: the app thread waited, and the result is
+        // here before the call returned - the caller's tick.
+        Assert.True(outcome!.Completed);
+        Assert.False(outcome.Deferred);
         ui.ExpectNoSpeech();
-        Assert.Equal("hello", System.Text.Encoding.UTF8.GetString(outcome!.Value));
+        Assert.Equal("hello", System.Text.Encoding.UTF8.GetString(outcome.Value));
     }
 
     [Fact]
@@ -144,10 +146,11 @@ public sealed class DrivesTests : IDisposable
         using var ui = new TestApp();
         _remote.Hold();
         Outcome<byte[]>? outcome = null;
+        ui.Drain();
+        // The call waits out the budget, then opens the dialog before
+        // returning.
         Drives.For(ui.App).Read("nas:/readme.txt", o => outcome = o);
-        ui.Wait(250);
-        ui.ExpectNoSpeech();
-        ui.Wait(100);
+        Assert.Null(outcome);
         ui.Expect("Downloading readme.txt Cancel button");
 
         ui.Press("escape");
@@ -186,8 +189,11 @@ public sealed class DrivesTests : IDisposable
     {
         using var ui = new ShellTestUi(null, Drives, Editor.EditorProgram.Create(_sandbox.Index));
         ui.Spawn("Editor"); // something to be active
+        ui.Drain();
+        // The fetch makes the budget, so the spawn happens inside this
+        // call - the caller's tick.
         Assert.True(ui.Shell.OpenPath("nas:/readme.txt", isDirectory: false));
-        ui.Until(() => ui.Shell.Active?.Name == "readme.txt, Editor", "the document to open");
+        Assert.Equal("readme.txt, Editor", ui.Shell.Active?.Name);
         // One batch: the spawn's focus read, of the loaded document.
         // No empty box first, no re-read after.
         ui.Expect("edit multi line hello");
@@ -200,14 +206,10 @@ public sealed class DrivesTests : IDisposable
     public void AFailedTransferShowsTheErrorDialogBeforeTheCallback()
     {
         using var ui = new TestApp();
-        var order = new List<string>();
         Outcome<byte[]>? outcome = null;
-        Drives.For(ui.App).Read("nas:/missing.txt", o =>
-        {
-            outcome = o;
-            order.Add("callback");
-        });
-        ui.Until(() => outcome is not null, "the failure to land");
+        ui.Drain();
+        Drives.For(ui.App).Read("nas:/missing.txt", o => outcome = o);
+        Assert.NotNull(outcome);
         ui.Expect("Not found OK button alt o");
         Assert.False(outcome!.Completed);
         Assert.False(outcome.Cancelled);
@@ -281,11 +283,9 @@ public sealed class DrivesTests : IDisposable
         // The sandbox is the other drive.
         pane.NavigateTo(_sandbox.Root);
         ui.Drain();
+        // Within the budget, so the paste completes in the key's own
+        // tick: the outcome, then the cursor landing on the pasted copy.
         ui.Press("ctrl+v");
-        // The file lands before the callback does; the listing is
-        // what the callback refreshes.
-        ui.Until(() => pane.Items.Any(e => e.Name == "readme.txt"), "the paste to land");
-        // The outcome, then the cursor landing on the pasted copy.
         ui.Expect("Pasted 1", "readme.txt 2 of 2");
         Assert.Equal("hello", File.ReadAllText(_sandbox.Path("readme.txt")));
 
@@ -310,14 +310,14 @@ public sealed class DrivesTests : IDisposable
     {
         using var ui = new ShellTestUi(null, Drives, Editor.EditorProgram.Create(_sandbox.Index));
         var hosted = ui.Spawn("Editor", argument: "nas:/readme.txt")!;
-        // The task name follows the load, which lands on a later drain.
-        ui.Until(() => hosted.Name == "readme.txt, Editor", "the document to load");
-        ui.Expect("edit multi line hello");
+        // The load made the budget, so the spawn's own read is of the
+        // document.
+        Assert.Equal("readme.txt, Editor", hosted.Name);
+        ui.Expect("readme.txt, Editor", "edit multi line hello");
 
         ui.Press("end");
         ui.Type("!");
         ui.Press("ctrl+s");
-        ui.Until(() => hosted.Name == "readme.txt, Editor", "the save to land");
         ui.Expect("Saved readme.txt");
         Assert.Equal("hello!", System.Text.Encoding.UTF8.GetString(_remote.Contents("readme.txt")!));
     }

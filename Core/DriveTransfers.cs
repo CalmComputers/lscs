@@ -8,12 +8,14 @@ namespace Lightspeed.Core;
 /// The transfers of the drive layer, bound to one app: the calls that
 /// move bytes and take a continuation, the way <c>Confirm</c> does.
 /// Each runs its work on a worker for a remote drive (inline for a
-/// local one), delivers its <see cref="Outcome{T}"/> on a later drain
-/// - never inside the call, even when the work finished at once - and
-/// owns presentation: a failure shows the common error dialog before
-/// the callback runs, a cancel shows nothing, and a transfer that
-/// outlives the drive's dialog budget gets a progress dialog with
-/// Cancel. See the repository CLAUDE.md, section 5.3.
+/// local one) and waits for it up to the drive's dialog budget, so a
+/// transfer that makes the budget delivers its <see cref="Outcome{T}"/>
+/// inside the call, in the caller's own tick; one that outlives it
+/// gets a progress dialog with Cancel and delivers later, from a
+/// ticker, with <see cref="Outcome{T}.Deferred"/> set. Presentation is
+/// owned here: a failure shows the common error dialog before the
+/// callback runs, a cancel shows nothing. See the repository
+/// CLAUDE.md, section 5.3.
 /// </summary>
 public sealed class DriveTransfers
 {
@@ -100,10 +102,10 @@ public sealed class DriveTransfers
         }, onDone);
 
     /// <summary>Any long piece of work with the transfer conventions -
-    /// a worker, the callback at a later drain, the progress dialog
-    /// after <paramref name="dialogAfterMs"/>, Cancel, the error
-    /// dialog - that is not a drive operation: fetching rclone, say.
-    /// The label is the dialog's whole line.</summary>
+    /// a worker, the bounded wait, the progress dialog after
+    /// <paramref name="dialogAfterMs"/> (zero opens it at once), Cancel,
+    /// the error dialog - that is not a drive operation: fetching
+    /// rclone, say. The label is the dialog's whole line.</summary>
     public void Background<T>(string label, Func<IProgress<long>?, CancellationToken, T> work,
         Action<Outcome<T>> onDone, int dialogAfterMs = 300) =>
         RunOnWorker(label, work, onDone, dialogAfterMs);
@@ -124,7 +126,7 @@ public sealed class DriveTransfers
             }
             catch (DriveException e)
             {
-                Later(Outcome<T>.Fail(e.Message), onDone);
+                Deliver(Outcome<T>.Fail(e.Message), onDone);
                 return;
             }
             if (drive.IsLocal)
@@ -144,13 +146,19 @@ public sealed class DriveTransfers
             {
                 outcome = Outcome<T>.Fail(e.Message);
             }
-            Later(outcome, onDone);
+            Deliver(outcome, onDone);
             return;
         }
 
         RunOnWorker($"{verb} {Drives.DisplayName(subject)}", op, onDone, budget);
     }
 
+    /// <summary>The work on a worker; the app thread waits for it up
+    /// to the budget - a bounded blocking wait, not a spin - and
+    /// delivers inside the call when it makes it, so the caller's tick
+    /// is the tick the result lands in and no program needs a pending
+    /// state for the common case. Past the budget the progress dialog
+    /// opens and the result lands from a ticker, later.</summary>
     private void RunOnWorker<T>(string label, Func<IProgress<long>?, CancellationToken, T> op,
         Action<Outcome<T>> onDone, int budget)
     {
@@ -159,6 +167,26 @@ public sealed class DriveTransfers
         // and the pool is everyone's.
         var task = Task.Factory.StartNew(() => op(null, cancel.Token), cancel.Token,
             TaskCreationOptions.LongRunning, TaskScheduler.Default);
+
+        if (budget > 0)
+        {
+            bool finished;
+            try
+            {
+                finished = task.Wait(budget);
+            }
+            catch (AggregateException)
+            {
+                finished = true;
+            }
+            if (finished)
+            {
+                cancel.Dispose();
+                Deliver(OutcomeOf(task), onDone);
+                return;
+            }
+        }
+
         Dialog? dialog = null;
         void OpenDialog()
         {
@@ -173,42 +201,34 @@ public sealed class DriveTransfers
             _app.SetCancel(cancelButton);
             dialog.AnnounceOpened();
         }
-        // No budget: the dialog opens inside this call, so a dialog
-        // whose accept started the work stays open under it (the
-        // cascade) and nothing beneath is re-read in between.
-        if (budget <= 0)
-            OpenDialog();
-        // The app's clock, not a tick count: a ticker fires once when
-        // the clock jumps, not once per interval it skipped.
-        var started = _app.Now;
+        // The dialog opens inside this call, so a dialog whose accept
+        // started the work stays open under it (the cascade) and
+        // nothing beneath is re-read in between.
+        OpenDialog();
         var ticker = _app.StartTicker(PollMs);
         ticker.Tick += () =>
         {
-            if (task.IsCompleted)
-            {
-                ticker.Stop();
-                cancel.Dispose();
-                Outcome<T> outcome;
-                if (task.IsCanceled || task.Exception?.InnerException is OperationCanceledException)
-                    outcome = Outcome<T>.Cancel();
-                else if (task.Exception is { } failure)
-                    outcome = Outcome<T>.Fail(Drives.Folded(failure).Message);
-                else
-                    outcome = Outcome<T>.Complete(task.Result);
-                outcome.Deferred = true;
-                // Deliver, then close: the restore reads what the
-                // outcome changed.
-                Deliver(outcome, onDone);
-                dialog?.Close();
+            if (!task.IsCompleted)
                 return;
-            }
-            if (dialog is null && _app.Now - started >= (ulong)budget)
-                OpenDialog();
+            ticker.Stop();
+            cancel.Dispose();
+            var outcome = OutcomeOf(task);
+            outcome.Deferred = true;
+            // Deliver, then close: the restore reads what the outcome
+            // changed.
+            Deliver(outcome, onDone);
+            dialog?.Close();
         };
     }
 
-    private void Later<T>(Outcome<T> outcome, Action<Outcome<T>> onDone) =>
-        _app.Post(() => Deliver(outcome, onDone));
+    private static Outcome<T> OutcomeOf<T>(Task<T> task)
+    {
+        if (task.IsCanceled || task.Exception?.InnerException is OperationCanceledException)
+            return Outcome<T>.Cancel();
+        if (task.Exception is { } failure)
+            return Outcome<T>.Fail(Drives.Folded(failure).Message);
+        return Outcome<T>.Complete(task.Result);
+    }
 
     private void Deliver<T>(Outcome<T> outcome, Action<Outcome<T>> onDone)
     {
