@@ -882,7 +882,10 @@ editor - and `Materialize` hands its copy to the next `Read` of the
 same path, one shot, cleared by a `Write`, so the program's own read
 is a local one and the file comes down once. A program that announced
 itself before a deferred result arrived re-announces when it lands
-(the editor re-reads its box) and only then.
+(the editor re-reads its box) and only then. A deferred spawn comes
+forward when it lands even if the user has moved to another app
+meanwhile: they asked for it, and a program that should not pop up
+owns that choice itself, as Media Player's opening modes do (4.12).
 
 `Write` on a remote goes to a temporary name and renames over the
 original on backends that can, and on the rest overwrites after a
