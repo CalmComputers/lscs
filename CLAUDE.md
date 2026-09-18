@@ -775,9 +775,11 @@ the registry, the path helpers, the blocking gate, `LocalDrive`),
 `Core/DriveTransfers.cs` (the transfers and the cache),
 `Core/DriveSettings.cs`; the index lists remotes through it;
 `DirectoryPane`, the file dialogs, the drive picker, the editor, and
-`Shell.OpenPath` are converted; Settings has the cache size. Still to
-do, in order: the rclone backend (5.7); the drive settings dialog with
-Add (5.6), which has nothing to add until then; Media Player, whose
+`Shell.OpenPath` are converted; Settings has the cache size. The
+same day: `Core/Rclone.cs` (the host and the drive, 5.7) and
+`Files/DriveDialogs.cs` (add, edit, remove, 5.6). Still to do, in
+order: OAuth backends, whose `config/create` needs the interactive
+continuation rclone's wizard drives; Media Player, whose
 duration probe at add time wants a real file, so a remote entry needs
 its duration deferred until it is played, `Materialize` in
 `LoadOrSeek` with a pending-load state, and next-track prefetch; the
@@ -896,34 +898,72 @@ re-listed when it is revisited or refreshed.
 
 ## 5.6 Drive settings
 
-The drive picker under Go To Drive shows local drives from `DriveInfo`
-and remotes from settings, with an Add entry. A drive settings dialog
-holds the rows every drive has - name, dialog budget, timeout - and,
-for a remote, the type and its fields. The type list and each type's
-fields come from rclone's `config/providers` call, which returns every
-backend's options with descriptions, so the form is generated and a
-new rclone backend needs no code here. The rclone side of a drive is
-kept in rclone's own config file under the profile, passed with
-`--config`; the Lightspeed side is a row per remote name in the
-settings store. Removing a drive removes both and its cache entries.
+The drive picker under Go To Drive lists the registry - local drives
+from `DriveInfo`, then remotes from settings - with Go first, so Enter
+still goes, and Add a drive (Alt+A), Edit (Alt+E), and Remove (Alt+R)
+after it; Edit and Remove hide while a local drive is selected.
+`Files/DriveDialogs.cs` holds the three flows. Add is two dialogs: the
+kind of drive, a list of rclone's providers by description with the
+wrappers of other remotes (alias, crypt, union and the like) left
+out; then a form generated from that provider's non-advanced options
+in rclone's order - an edit box per string or number, masked for a
+password, a check box per boolean, the option's help past its title
+line as the widget's description - between a Name row and the two
+rows every drive has, the progress-dialog budget and the listing
+timeout. Create registers the drive (`Drives.AddRclone`: rclone's
+config, the settings row, the registry, in that order, nothing kept
+if rclone refuses) and then lists its root, so a wrong host or
+password is heard right there; the drive is kept either way, so the
+user can remove it. Edit changes only the budget and timeout: rclone
+obscures passwords, so a server or login change is remove and add.
+Remove confirms, then drops the remote from rclone's config, the
+settings row, and the registry; the files on the server are
+untouched, and the cache entries wait for eviction. When rclone is
+missing, Add first offers to fetch it (5.7).
 
 ## 5.7 rclone
 
-The backend is a child process, `rclone rcd --rc-serve` bound to a
-loopback port chosen at start with a random user and password for the
-session, started on the first remote operation and stopped at exit.
-The operations map directly: `operations/list` and `operations/stat`
-for listings, `operations/mkdir`, `operations/deletefile`,
-`operations/purge`, and `operations/movefile` for the rest, and
-`operations/copyfile` from the local backend for uploads. Transfers
-run as async jobs - `_async` returns a job id, `job/status` reports
-bytes transferred for the progress dialog, `job/stop` is Escape.
-Reads come through `--rc-serve`, which serves any remote's files over
-HTTP with Range support, which is exactly what the cache wants now
-and the sparse cache wants later. OAuth providers work through
-rclone's own browser round-trip on localhost. Whether the binary is
-bundled (about sixty megabytes, MIT) or fetched on first use through
-the program feed is undecided.
+`RcloneHost` runs the child process: `rclone rcd --rc-serve` bound to
+a loopback port chosen at start, with a random password for the
+session, started on the first remote operation and killed at exit.
+The binary is not bundled: the host looks in the profile's `rclone`
+folder, then on the PATH, and `RcloneHost.Download` fetches the
+current release zip from rclone.org into the profile (about thirty
+megabytes) - Add offers this when nothing is found. rclone's config
+lives at `rclone.conf` in the profile, encrypted by rclone itself
+with a password Lightspeed generates once and keeps beside it in
+`rclone.pass`, protected with DPAPI for the Windows user; the host
+creates the encrypted file through `rclone config encryption set`,
+which reads the new password from stdin, and hands the password to
+rcd in `RCLONE_CONFIG_PASS`. Nothing is readable at rest, and the
+user never sees a config password.
+
+`RcloneDrive` maps the interface onto rc: `operations/list` and
+`operations/stat` (an `item` of null means absent); `operations/mkdir`;
+`operations/deletefile` or `operations/purge` after a stat says which;
+`operations/movefile` for a file and `sync/move` for a directory;
+`operations/copyfile` within the remote and to and from the local
+backend for downloads and uploads, run as async jobs (`_async`, then
+`job/status` until finished, `core/stats` for the job group's bytes,
+`job/stop` on cancel). Reads stream over `--rc-serve`'s file serving
+at `/[name:]/path`, which honours Range, which is what the sparse
+cache will want later. A write uploads under `name.lspart` and moves
+over the target. `operations/uploadfile` exists too and takes `fs`
+and `remote` as query parameters, not form fields. Every rc error
+string is folded to a spoken line by `RcloneHost.Speakable`: the
+common ones ("not found", "permission denied", "connection refused",
+"unable to authenticate") get fixed words, the rest keep their last
+colon-separated clause.
+
+Two things learned against the real binary. A one-letter remote name
+is read by rclone as a Windows drive letter (`t:` is the T drive),
+which is why remote names are two or more characters (5.1). And the
+provider list's `Hide` is a boolean while an option's is a number.
+
+OAuth providers are not yet reachable: `config/create` is called
+non-interactively, and a backend that needs a browser round-trip
+answers with a state to continue from, which the add dialog does not
+drive yet.
 
 ## 5.8 Testing
 
@@ -939,8 +979,12 @@ from a worker, so a test waits with `Until` on something the callback
 changes - the listing, the task name - never on the file itself, which
 lands before the callback does. A held fake plus `Wait` past the
 budget reaches the progress dialog and the cancel path.
-`Tests/DrivesTests.cs` covers all of it. The rclone backend's tests
-will speak to a recorded loopback server, never a live remote.
+`Tests/DrivesTests.cs` covers all of it. `Tests/RcloneTests.cs` runs
+the host and the drive against the real rclone - the profile's, or
+one on the PATH - over an alias remote onto a temp folder, with its
+own temp profile, so the whole rc protocol is exercised with no
+server; on a machine with no rclone every test returns at once, and
+the suite says nothing about it.
 
 # 6. Conventions
 

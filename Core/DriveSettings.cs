@@ -26,6 +26,10 @@ public sealed class RemoteDriveSettings
     /// <summary>The backend: "rclone".</summary>
     public string Type { get; set; } = "";
 
+    /// <summary>The backend's own kind, for the spoken label: an
+    /// rclone provider name such as "sftp".</summary>
+    public string Provider { get; set; } = "";
+
     /// <summary>How long a transfer runs before its progress dialog
     /// appears.</summary>
     public int DialogAfterMs { get; set; } = 300;

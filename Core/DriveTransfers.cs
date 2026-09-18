@@ -80,6 +80,15 @@ public sealed class DriveTransfers
             return destination;
         }, onDone);
 
+    /// <summary>Any long piece of work with the transfer conventions -
+    /// a worker, the callback at a later drain, the progress dialog
+    /// after <paramref name="dialogAfterMs"/>, Cancel, the error
+    /// dialog - that is not a drive operation: fetching rclone, say.
+    /// The label is the dialog's whole line.</summary>
+    public void Background<T>(string label, Func<IProgress<long>?, CancellationToken, T> work,
+        Action<Outcome<T>> onDone, int dialogAfterMs = 300) =>
+        RunOnWorker(label, work, onDone, dialogAfterMs);
+
     // -- The gate --
 
     private void Run<T>(string verb, string subject, string[] paths,
@@ -120,12 +129,17 @@ public sealed class DriveTransfers
             return;
         }
 
+        RunOnWorker($"{verb} {Drives.DisplayName(subject)}", op, onDone, budget);
+    }
+
+    private void RunOnWorker<T>(string label, Func<IProgress<long>?, CancellationToken, T> op,
+        Action<Outcome<T>> onDone, int budget)
+    {
         var cancel = new CancellationTokenSource();
         // A dedicated thread, as in Drives.Run: transfers can be long,
         // and the pool is everyone's.
         var task = Task.Factory.StartNew(() => op(null, cancel.Token), cancel.Token,
             TaskCreationOptions.LongRunning, TaskScheduler.Default);
-        var name = Drives.DisplayName(subject);
         Dialog? dialog = null;
         // The app's clock, not a tick count: a ticker fires once when
         // the clock jumps, not once per interval it skipped.
@@ -153,7 +167,7 @@ public sealed class DriveTransfers
             if (dialog is null && _app.Now - started >= (ulong)budget)
             {
                 dialog = _app.OpenDialog();
-                _ = new Label(dialog, $"{verb} {name}");
+                _ = new Label(dialog, label);
                 var cancelButton = new Button(dialog, "Cancel");
                 cancelButton.Activated += () =>
                 {

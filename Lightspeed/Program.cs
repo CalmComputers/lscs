@@ -26,9 +26,10 @@ try
     // session. Browsing needs no coverage at all.
     // The drive registry is one object shared by the index (remote
     // listings) and the shell (routing, transfers).
+    using var rclone = new RcloneHost(store.DirectoryPath);
     var drives = new Drives(
         settings.Get(DriveSettings.Key, DriveJsonContext.Default.DriveSettings),
-        Path.Combine(store.DirectoryPath, "drive-cache"));
+        Path.Combine(store.DirectoryPath, "drive-cache"), rclone);
     using var index = new FileIndexService(log: log.Append, drives: drives);
     var subscriptions = new IndexSubscriptions(index, settings);
     index.Start();

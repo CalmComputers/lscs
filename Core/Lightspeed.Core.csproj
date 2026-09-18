@@ -11,12 +11,15 @@
     <ProjectReference Include="..\..\srui\Srui.Audio\Srui.Audio.csproj" />
     <!-- SRUI's field generator, for the items and widgets this
          assembly authors. -->
-    <ProjectReference Include="..\..\srui\Srui.Generators\Srui.Generators.csproj"
-                      OutputItemType="Analyzer" ReferenceOutputAssembly="false" />
+    <ProjectReference Include="..\..\srui\Srui.Generators\Srui.Generators.csproj" OutputItemType="Analyzer" ReferenceOutputAssembly="false" />
   </ItemGroup>
 
   <ItemGroup>
     <InternalsVisibleTo Include="Lightspeed.Tests" />
+  </ItemGroup>
+
+  <ItemGroup>
+    <PackageReference Include="System.Security.Cryptography.ProtectedData" Version="10.0.12" />
   </ItemGroup>
 
 </Project>

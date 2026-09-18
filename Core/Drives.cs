@@ -127,15 +127,69 @@ public sealed class Drives
     /// listing. Null in production.</summary>
     public Func<IReadOnlyList<LocalDrive>>? LocalDrivesForTest { get; set; }
 
-    public Drives(DriveSettings? settings = null, string? cacheDirectory = null)
+    public Drives(DriveSettings? settings = null, string? cacheDirectory = null,
+        RcloneHost? rclone = null)
     {
         _settings = settings ?? new DriveSettings();
         CacheDirectory = cacheDirectory
             ?? Path.Combine(Path.GetTempPath(), "lightspeed-drive-cache");
+        Rclone = rclone;
+        foreach (var remote in _settings.Remotes)
+            if (remote.Type == RcloneType && rclone is not null && remote.Name.Length >= 2)
+                _remotes[remote.Name] = new RcloneDrive(rclone, remote);
     }
+
+    public const string RcloneType = "rclone";
+
+    /// <summary>The rclone child process behind rclone remotes; null
+    /// where none is configured (tests).</summary>
+    public RcloneHost? Rclone { get; }
 
     /// <summary>Largest the cache may grow, from settings.</summary>
     public long CacheBytes => _settings.CacheMb * 1024L * 1024L;
+
+    /// <summary>The settings row of a remote, for the edit dialog.</summary>
+    public RemoteDriveSettings? SettingsOf(string name) =>
+        _settings.Remotes.FirstOrDefault(r => string.Equals(r.Name, name, StringComparison.OrdinalIgnoreCase));
+
+    /// <summary>Create an rclone remote: in rclone's config, in the
+    /// settings document, and in the registry. Throws with the reason
+    /// when rclone refuses, and nothing is kept.</summary>
+    public IDrive AddRclone(RemoteDriveSettings row, IReadOnlyDictionary<string, string> parameters)
+    {
+        var rclone = Rclone ?? throw new DriveException("rclone is not configured");
+        var name = row.Name;
+        if (name.Length < 2 || name.IndexOfAny(new[] { ':', '/', '\\', ' ' }) >= 0)
+            throw new DriveException("A drive name is two or more characters with no spaces");
+        if (_remotes.ContainsKey(name))
+            throw new DriveException($"A drive named {name} already exists");
+        row.Type = RcloneType;
+        rclone.CreateRemote(name, row.Provider, parameters);
+        var drive = new RcloneDrive(rclone, row);
+        _settings.Remotes.Add(row);
+        _remotes[name] = drive;
+        return drive;
+    }
+
+    /// <summary>Remove a remote everywhere, and its cache entries'
+    /// worth of files stays until eviction.</summary>
+    public bool RemoveRemote(string name)
+    {
+        if (!_remotes.Remove(name))
+            return false;
+        _settings.Remotes.RemoveAll(r => string.Equals(r.Name, name, StringComparison.OrdinalIgnoreCase));
+        try
+        {
+            Rclone?.DeleteRemote(name);
+        }
+        catch (DriveException)
+        {
+            // The registry and settings are the record; a config that
+            // could not be reached keeps a stale entry, which the next
+            // add with the same name overwrites.
+        }
+        return true;
+    }
 
     /// <summary>Every drive the picker lists: ready local drives in
     /// letter order, then remotes in the order they were added.</summary>

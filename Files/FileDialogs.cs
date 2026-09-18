@@ -135,12 +135,8 @@ public sealed class FileDialogs
     public static void PushGoToDrive(DirectoryPane pane)
     {
         var app = pane.App;
-        var drives = pane.Drives.All;
-        if (drives.Count == 0)
-        {
-            app.Announce("No drives found");
-            return;
-        }
+        var registry = pane.Drives;
+        var drives = registry.All;
         var dialog = app.OpenDialog();
         var list = new ListBox(dialog, "", drives.Select(d => d.Label).ToArray());
         var current = drives.ToList().FindIndex(d => pane.CurrentDirectory.StartsWith(
@@ -148,11 +144,57 @@ public sealed class FileDialogs
         if (current > 0)
             list.SelectedIndex = current;
         var go = new Button(dialog, "Go");
+        // Add, Edit, Remove sit after Go, so the common path is
+        // unchanged: Enter goes. Edit and Remove are for remotes only
+        // and hide on a local drive.
+        var add = new Button(dialog, "Add a drive");
+        var edit = new Button(dialog, "Edit");
+        var remove = new Button(dialog, "Remove");
+        add.AddShortcut(KeyCombo.WithAlt(Key.Char('a')), ShortcutAction.Activate);
+        edit.AddShortcut(KeyCombo.WithAlt(Key.Char('e')), ShortcutAction.Activate);
+        remove.AddShortcut(KeyCombo.WithAlt(Key.Char('r')), ShortcutAction.Activate);
+
+        IDrive? Selected() => list.SelectedIndex >= 0 && list.SelectedIndex < drives.Count
+            ? drives[list.SelectedIndex]
+            : null;
+
+        void Refresh(string? select)
+        {
+            drives = registry.All;
+            list.SetItems(drives.Select(d => d.Label).ToList());
+            var index = select is null ? -1 : drives.ToList().FindIndex(d => d.Name == select);
+            if (index >= 0)
+                list.SelectedIndex = index;
+            var remote = Selected() is { IsLocal: false };
+            edit.Hidden = !remote;
+            remove.Hidden = !remote;
+        }
+
         go.Activated += () =>
         {
-            if (pane.NavigateTo(drives[list.SelectedIndex].Root))
+            if (Selected() is { } drive && pane.NavigateTo(drive.Root))
                 dialog.Close();
         };
+        add.Activated += () => DriveDialogs.PushAdd(app, registry, added => Refresh(added.Name));
+        edit.Activated += () =>
+        {
+            if (Selected() is { IsLocal: false } drive)
+                DriveDialogs.PushEdit(app, registry, drive);
+        };
+        remove.Activated += () =>
+        {
+            if (Selected() is { IsLocal: false } drive)
+                DriveDialogs.PushRemove(app, registry, drive, () => Refresh(null));
+        };
+        list.Changed += () =>
+        {
+            var remote = Selected() is { IsLocal: false };
+            edit.Hidden = !remote;
+            remove.Hidden = !remote;
+        };
+        edit.Hidden = Selected() is not { IsLocal: false };
+        remove.Hidden = edit.Hidden;
+
         app.SetPrimary(go);
         list.Focus();
         dialog.AnnounceOpened();
