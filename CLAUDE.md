@@ -40,7 +40,7 @@ almost entirely product code; the platform layer lives there.
   `Srui.Testing`: `ShellTestUi` (a `TestHost` over a headless shell),
   the fakes, `TestPrograms`, `IndexSandbox`, the ephemeral signing
   key. `Tests` uses it, and so does a program in a repository of its
-  own. See section 5.
+  own. See section 6.
 - `c:\CalmcomputersCentral\repos\lscs\Tests` - the whole suite, xUnit, headless.
 - `c:\CalmcomputersCentral\repos\lscs\docs` - `fixlist.md`, the working list of known defects.
 - `c:\CalmcomputersCentral\repos\lscs\devlogs` - plaintext journal posts where plans live while
@@ -72,7 +72,7 @@ one of them. A new program needs no registration beyond its line in
 - `dotnet test Lightspeed.slnx` - the whole suite, headless, no window
   and no native binaries involved. Runs in a few seconds; there is
   no reason not to run it. `SRUI_RECORD=1 dotnet test` re-records
-  every scenario file a run touches (see section 5).
+  every scenario file a run touches (see section 6).
 - `dotnet publish Lightspeed` - self-contained, ReadyToRun, win-x64,
   never trimmed, single-file: the output is `Lightspeed.exe` and
   SRUI's four native DLLs, nothing else. Needs no arguments; see the
@@ -759,7 +759,160 @@ separate flag until a third user of the mechanism argues for folding
 it in. `Tests/ShellTests.cs` covers the claim; `Tests/MediaPlayerTests.cs`
 covers the modes.
 
-# 5. Conventions
+# 5. Drives
+
+Designed 18 September 2026; not yet implemented. Every place a user
+path becomes a listing or bytes goes through one interface, so that a
+remote store - an FTP server, a cloud account, anything rclone speaks
+to - appears in the drive list beside `C:` and behaves like a drive
+everywhere in the suite. Local is the first implementation and the
+proof that the interface costs nothing; rclone is the second and the
+only remote one planned, because it covers every provider at once and
+a spike on FluentFTP or SSH.NET would be replaced by it anyway.
+
+## 5.1 Names and paths
+
+A path stays a string. A drive is everything before the first colon:
+`C:\music\a.mp3` is the local drive `C`, `nas:/music/a.mp3` is the
+remote named `nas`. Single-letter names are local and come from
+`DriveInfo`; remote names are two or more characters and come from
+drive settings (5.6). This is rclone's own syntax, and it speaks well:
+"nas colon slash music" rather than a URI's scheme, user and host.
+
+The `System.IO.Path` helpers were checked against this syntax on
+Windows. `GetDirectoryName`, `GetFileName`, `GetExtension`, and
+`Combine` all do the right thing (separators normalise to backslash,
+which the rclone backend turns back into slashes at its boundary).
+Three do not and must never be called on a user path:
+`GetFullPath` resolves a remote path against the working directory,
+and `IsPathRooted` and `GetPathRoot` answer false and empty. One
+gotcha: `GetDirectoryName("nas:/")` is `"nas:"`, not null as it is at
+`C:\`. So the questions "which drive", "is it local", and "is this a
+root" are the drive layer's: `Drives.Of(path)`, `Drives.IsLocal(path)`,
+`Drives.Parent(path)` (null at any drive root), and `Drives.Root(path)`.
+
+## 5.2 The boundary
+
+**A path the user can type, browse to, or have a file dialog produce
+goes through drives. A path Lightspeed chooses for itself does not.**
+Settings, the programs directory, package installs, the index
+database, logs, the recency store, and the cache in 5.4 stay on
+`System.IO` and are local by construction. Pushing them through the
+interface would only breed a "local only" cast that hides nothing.
+`Files`, `Explorer`, `Editor`, `MediaPlayer`, and `Shell.OpenPath` are
+the consumers; the Road and Mud stores are the shell's own, not user
+documents, and stay local.
+
+## 5.3 Two calling shapes
+
+Every operation runs on a worker thread inside the drive layer, so
+the interface carries no `Task`. What differs is how the caller waits.
+
+**Metadata operations block.** `List`, `Stat`, `CreateDirectory`,
+`Delete`, and `Rename` return synchronously. The gate waits up to the
+drive's timeout and then cancels the worker and throws. Every backend
+exception - `System.IO`, or an rclone error string - is folded into
+one `DriveException` whose message is fit to be spoken, through a
+small table for the common cases ("550 file not found" becomes "Not
+found"). The caller presents, because it knows the ground: a listing
+that fails inside `DirectoryPane` speaks "Couldn't read" in the pane,
+not a dialog over it. On the local drive nothing blocks for longer
+than it does today.
+
+**Transfers take a continuation**, the way `Confirm` does:
+
+    drives.Materialize(path, result => { ... });
+    drives.Upload(localPath, path, result => { ... });
+    drives.Copy(source, destination, result => { ... });
+
+`result` is `Completed` or `Aborted`, and an abort carries whether it
+was cancelled or failed and the message. The gate owns presentation:
+a failure shows the common error dialog before the callback runs, a
+cancel shows nothing because the user did it. The callback is where
+behaviour goes - a cancelled save leaves the editor dirty and a close
+that was waiting on it does not happen - never where errors reach
+the user; they already have.
+
+**The callback lands on a later drain, never inside the call**, even
+when the transfer finished at once. The cost is one tick; the gain is
+that no caller can come to depend on the fast path. If the transfer
+outlives the drive's dialog budget, a progress dialog appears -
+"Downloading a.mp3, 3 MB" - with Escape as cancel; under the budget
+no UI appears at all and the continuation's own announcement covers
+it. The local drive has no dialog and no budget: its transfers are a
+copy, or nothing at all when `Materialize` is asked for a local path,
+which returns the path itself.
+
+## 5.4 The cache
+
+Some consumers need a real file: the audio decoders, Open With, the
+terminal's working directory. `Materialize` fetches a remote file into
+the cache directory under the profile and hands back that path, keyed
+by drive, path, size, and modification time, so an unchanged file is
+fetched once. Writes go the other way: the editor saves to the cache
+entry and uploads it as a transfer; the upload goes to a temporary
+name and renames over the original on backends that can, and on the
+rest overwrites after a modification-time check that catches a
+concurrent edit. Eviction is least recently used by bytes, with the
+size a setting. A sparse cache that fetches byte ranges on demand,
+so a large audio file starts before it is down, is a later
+refinement and changes nothing above; version one downloads, then
+plays. Media Player's next-track advance is the one consumer that
+wants prefetching, and can add it when the gap annoys someone.
+
+## 5.5 Listings and the index
+
+Remote drives are never index roots: no watchers, no search hits, no
+index announcements, and `IsCovered` is false for them. They are still
+listed through `FileIndexService.ListChildren`, because `DirectoryPane`
+lists everything through it: the shallow fill that already answers an
+uncovered local directory asks the drive when the path is remote. The
+listing entries carry size and modification time, which rclone
+returns with the listing, so the pane's sort keys never stat a remote
+entry one at a time. The pane's `ApplyCreate`, `ApplyRemove`, and
+`ApplyRename` are no-ops for a remote path; a remote directory is
+re-listed when it is revisited or refreshed.
+
+## 5.6 Drive settings
+
+The drive picker under Go To Drive shows local drives from `DriveInfo`
+and remotes from settings, with an Add entry. A drive settings dialog
+holds the rows every drive has - name, dialog budget, timeout - and,
+for a remote, the type and its fields. The type list and each type's
+fields come from rclone's `config/providers` call, which returns every
+backend's options with descriptions, so the form is generated and a
+new rclone backend needs no code here. The rclone side of a drive is
+kept in rclone's own config file under the profile, passed with
+`--config`; the Lightspeed side is a row per remote name in the
+settings store. Removing a drive removes both and its cache entries.
+
+## 5.7 rclone
+
+The backend is a child process, `rclone rcd --rc-serve` bound to a
+loopback port chosen at start with a random user and password for the
+session, started on the first remote operation and stopped at exit.
+The operations map directly: `operations/list` and `operations/stat`
+for listings, `operations/mkdir`, `operations/deletefile`,
+`operations/purge`, and `operations/movefile` for the rest, and
+`operations/copyfile` from the local backend for uploads. Transfers
+run as async jobs - `_async` returns a job id, `job/status` reports
+bytes transferred for the progress dialog, `job/stop` is Escape.
+Reads come through `--rc-serve`, which serves any remote's files over
+HTTP with Range support, which is exactly what the cache wants now
+and the sparse cache wants later. OAuth providers work through
+rclone's own browser round-trip on localhost. Whether the binary is
+bundled (about sixty megabytes, MIT) or fetched on first use through
+the program feed is undecided.
+
+## 5.8 Testing
+
+`Srui.Testing` gets a fake drive that completes on the worker at once,
+so the continuation lands on the next drain and a test uses `Wait`,
+not `Until`. A fake that delays past the budget exercises the dialog
+and the cancel path the same way. The rclone backend's tests speak to
+a recorded loopback server, never a live remote.
+
+# 6. Conventions
 
 - Speech follows `c:\CalmcomputersCentral\guidelines\screen-reader.md`.
   Terse; never repeat what was just spoken.
