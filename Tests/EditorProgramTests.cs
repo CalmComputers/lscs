@@ -245,6 +245,40 @@ public sealed class EditorProgramTests : IDisposable
     }
 
     [Fact]
+    public void GoToLineMovesTheCursorAndTheRestoreReadsTheLine()
+    {
+        using var ui = Ui();
+        SpawnWith(ui, "notes.txt");
+
+        Assert.True(ui.Press("ctrl+g"));
+        ui.Expect("edit blank");
+        ui.Type("3");
+        ui.Press("enter");
+
+        // No announcement of its own: the closing restore reads the
+        // box at the line it landed on.
+        ui.Expect("edit multi line Alpha again");
+    }
+
+    [Fact]
+    public void GoToLinePastTheEndSpeaksTheCountAndStaysPut()
+    {
+        using var ui = Ui();
+        SpawnWith(ui, "notes.txt");
+
+        ui.Press("ctrl+g");
+        ui.Type("9");
+        ui.Press("enter");
+        // Three lines plus the trailing newline's empty fourth.
+        ui.Expect("Only 4 lines", "edit multi line alpha line");
+
+        ui.Press("ctrl+g");
+        ui.Type("x");
+        ui.Press("enter");
+        ui.Expect("Not a line number", "edit multi line alpha line");
+    }
+
+    [Fact]
     public void CloseWithUnsavedChangesBlocksAndCancelKeepsItOpen()
     {
         using var ui = Ui();

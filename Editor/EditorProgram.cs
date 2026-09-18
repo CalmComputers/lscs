@@ -297,6 +297,29 @@ public static class EditorProgram
             dialog.AnnounceOpened();
         }
 
+        private void PushGoToLine()
+        {
+            var dialog = App.OpenDialog();
+            var number = new EditBox(dialog, "");
+            var go = new Button(dialog, "Go");
+            go.Activated += () =>
+            {
+                var count = _box.LineCount;
+                if (!int.TryParse(number.Text.Trim(), out var line) || line < 1)
+                    App.Announce("Not a line number");
+                else if (line > count)
+                    App.Announce(count == 1 ? "Only 1 line" : $"Only {count} lines");
+                else
+                    // Move before closing, as Find does: the closing
+                    // restore reads the box at the new line.
+                    _box.CursorPosition = _box.PositionAt(line - 1, 0);
+                dialog.Close();
+            };
+            App.SetPrimary(go);
+            number.Focus();
+            dialog.AnnounceOpened();
+        }
+
         private void FindStep(int direction)
         {
             var matches = FindMatches();
@@ -390,6 +413,13 @@ public static class EditorProgram
                 Binding = KeyCombo.WithShift(Key.F(3)),
                 Execute = () => FindStep(-1),
                 Enabled = () => _findQuery.Length > 0,
+            });
+            _box.Commands.Add(new Command
+            {
+                Name = "Go To Line",
+                Category = "Edit",
+                Binding = KeyCombo.WithCtrl(Key.Char('g')),
+                Execute = PushGoToLine,
             });
         }
 
