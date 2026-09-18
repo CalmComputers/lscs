@@ -127,7 +127,7 @@ public sealed class DriveTransfers
     /// the error dialog - that is not a drive operation: fetching
     /// rclone, say. The label is the dialog's whole line.</summary>
     public void Background<T>(string label, Func<IProgress<long>?, CancellationToken, T> work,
-        Action<Outcome<T>> onDone, int dialogAfterMs = 300) =>
+        Action<Outcome<T>> onDone, int dialogAfterMs = 750) =>
         RunOnWorker(label, work, onDone, dialogAfterMs);
 
     // -- The gate --

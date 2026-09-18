@@ -163,6 +163,22 @@ public sealed class RcloneTests : IClassFixture<RcloneFixture>, IDisposable
     }
 
     [Fact]
+    public void ARemotesParametersCanBeReadBackAndUpdated()
+    {
+        if (!Ready())
+            return;
+        var before = _fixture.Host.GetRemote(_name);
+        Assert.Equal("alias", before["type"]);
+        Assert.Equal(_data, before["remote"]);
+
+        var elsewhere = Path.Combine(_data, "sub");
+        _fixture.Host.UpdateRemote(_name, new Dictionary<string, string> { ["remote"] = elsewhere });
+        Assert.Equal(elsewhere, _fixture.Host.GetRemote(_name)["remote"]);
+        // The drive now lists the subfolder as its root.
+        Assert.Equal(new[] { "b.txt" }, Drives.List(R("")).Select(e => e.Name));
+    }
+
+    [Fact]
     public void RemovingARemoteDropsItFromTheConfigAndTheRegistry()
     {
         if (!Ready())

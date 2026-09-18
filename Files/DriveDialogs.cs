@@ -115,7 +115,7 @@ public static class DriveDialogs
             widget.Description = Describe(option);
             fields.Add((option, widget));
         }
-        var budget = new EditBox(dialog, "Show a progress dialog after, milliseconds") { Text = "300" };
+        var budget = new EditBox(dialog, "Show a progress dialog after, milliseconds") { Text = "750" };
         var timeout = new EditBox(dialog, "Give up on a listing after, milliseconds") { Text = "10000" };
         var create = new Button(dialog, "Create");
         create.Activated += () =>
@@ -220,10 +220,13 @@ public static class DriveDialogs
             return;
         }
         var dialog = app.OpenDialog();
-        _ = new Label(dialog, $"{drive.Label}. To change its server or login, remove it and add it again.");
+        _ = new Label(dialog, drive.Label);
         var budget = new EditBox(dialog, "Show a progress dialog after, milliseconds") { Text = row.DialogAfterMs.ToString() };
         var timeout = new EditBox(dialog, "Give up on a listing after, milliseconds") { Text = row.TimeoutMs.ToString() };
         var save = new Button(dialog, "Save");
+        var login = new Button(dialog, "Change server or login details");
+        login.AddShortcut(KeyCombo.WithAlt(Key.Char('c')), ShortcutAction.Activate);
+        login.Activated += () => PushLoginForm(app, drives, drive, row);
         save.Activated += () =>
         {
             if (!int.TryParse(budget.Text.Trim(), out var budgetMs) || budgetMs < 0)
@@ -245,6 +248,120 @@ public static class DriveDialogs
         };
         app.SetPrimary(save);
         budget.Focus();
+        dialog.AnnounceOpened();
+    }
+
+    /// <summary>The backend's own fields again, for a drive that
+    /// exists: prefilled from rclone's config except the passwords,
+    /// which rclone holds obscured and never shows back - a blank
+    /// password keeps the current one. Update sends only what changed,
+    /// then lists the root, so a wrong new password is heard here.</summary>
+    private static void PushLoginForm(SruiApp app, Drives drives, IDrive drive, RemoteDriveSettings row)
+    {
+        if (drives.Rclone is not { } rclone)
+        {
+            app.Announce("rclone is not configured");
+            return;
+        }
+        RcloneProvider? provider;
+        IReadOnlyDictionary<string, string> current;
+        try
+        {
+            provider = rclone.Providers().FirstOrDefault(p => p.Name == row.Provider);
+            current = rclone.GetRemote(drive.Name);
+        }
+        catch (DriveException e)
+        {
+            app.Announce(e.Message);
+            return;
+        }
+        if (provider is null)
+        {
+            app.Announce($"rclone no longer knows the kind {row.Provider}");
+            return;
+        }
+        var dialog = app.OpenDialog();
+        _ = new Label(dialog, $"{drive.Label} details");
+        var fields = new List<(RcloneOption Option, Widget Widget, string Was)>();
+        foreach (var option in provider.Options)
+        {
+            if (option.Advanced)
+                continue;
+            var was = option.IsPassword ? "" : current.GetValueOrDefault(option.Name, option.Default);
+            Widget widget;
+            if (option.Type == "bool")
+            {
+                widget = new CheckBox(dialog, option.Title,
+                    string.Equals(was, "true", StringComparison.OrdinalIgnoreCase));
+            }
+            else
+            {
+                widget = new EditBox(dialog, option.Title)
+                {
+                    Text = was,
+                    Password = option.IsPassword,
+                };
+            }
+            widget.Description = option.IsPassword
+                ? "Leave blank to keep the current one. " + Describe(option)
+                : Describe(option);
+            fields.Add((option, widget, was));
+        }
+        var update = new Button(dialog, "Update");
+        update.Activated += () =>
+        {
+            var changed = new Dictionary<string, string>();
+            foreach (var (option, widget, was) in fields)
+            {
+                var value = widget switch
+                {
+                    CheckBox box => box.Checked ? "true" : "false",
+                    EditBox box => box.Text.Trim(),
+                    _ => "",
+                };
+                if (option.IsPassword)
+                {
+                    if (value.Length > 0)
+                        changed[option.Name] = value;
+                    continue;
+                }
+                if (option.Required && value.Length == 0)
+                {
+                    app.Announce($"{option.Title} is required");
+                    widget.Focus();
+                    return;
+                }
+                if (value != was)
+                    changed[option.Name] = value;
+            }
+            if (changed.Count == 0)
+            {
+                app.Announce("Nothing changed");
+                return;
+            }
+            try
+            {
+                rclone.UpdateRemote(drive.Name, changed);
+            }
+            catch (DriveException e)
+            {
+                app.Announce(e.Message);
+                return;
+            }
+            try
+            {
+                drives.List(drive.Root);
+                app.Announce($"Updated {drive.Name}");
+            }
+            catch (DriveException e)
+            {
+                app.Announce($"Updated {drive.Name}, but it could not be listed: {e.Message}");
+            }
+            dialog.Close();
+        };
+        app.SetPrimary(update);
+        if (fields.Count > 0)
+            fields[0].Widget.Focus();
         dialog.AnnounceOpened();
     }
 

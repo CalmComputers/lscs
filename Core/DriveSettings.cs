@@ -32,7 +32,7 @@ public sealed class RemoteDriveSettings
 
     /// <summary>How long a transfer runs before its progress dialog
     /// appears.</summary>
-    public int DialogAfterMs { get; set; } = 300;
+    public int DialogAfterMs { get; set; } = 750;
 
     /// <summary>How long a blocking metadata call may take before it
     /// fails.</summary>

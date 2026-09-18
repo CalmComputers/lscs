@@ -871,7 +871,8 @@ one focus read, and no program needs a pending state for the common
 case. One that outlives the budget gets the progress dialog -
 "Downloading a.mp3" - with Escape as cancel, opened inside the call
 too, and delivers later from a ticker with `Outcome.Deferred` set.
-The wait is why the budget is a few hundred milliseconds: a window
+The wait is why the budget is a few hundred milliseconds, 750 by
+default (Rory's call, 19 September 2026): a window
 that pumps no messages is ghosted after five seconds, and NVDA gives
 about three. The local drive has no dialog and no budget: its
 transfers are a file read, a file write, or a copy, and `Materialize`
@@ -947,8 +948,13 @@ timeout. Create registers the drive (`Drives.AddRclone`: rclone's
 config, the settings row, the registry, in that order, nothing kept
 if rclone refuses) and then lists its root, so a wrong host or
 password is heard right there; the drive is kept either way, so the
-user can remove it. Edit changes only the budget and timeout: rclone
-obscures passwords, so a server or login change is remove and add.
+user can remove it. Edit holds the budget and timeout, and a Change
+server or login details button (Alt+C) that shows the backend's
+fields again, prefilled from `config/get` except the passwords,
+which rclone holds obscured and never shows back - a blank password
+keeps the current one; Update sends only what changed through
+`config/update` and then lists the root, so a wrong new password is
+heard there.
 Remove confirms, then drops the remote from rclone's config, the
 settings row, and the registry; the files on the server are
 untouched, and the cache entries wait for eviction. When rclone is

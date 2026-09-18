@@ -538,6 +538,33 @@ public sealed class RcloneHost : IDisposable
     public void DeleteRemote(string name) =>
         Call("config/delete", new JsonObject { ["name"] = name }, CancellationToken.None);
 
+    /// <summary>A remote's parameters as rclone's config holds them -
+    /// passwords obscured, so they are for prefilling the other
+    /// fields, never for showing a password back.</summary>
+    public IReadOnlyDictionary<string, string> GetRemote(string name)
+    {
+        var json = Call("config/get", new JsonObject { ["name"] = name }, CancellationToken.None);
+        var result = new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase);
+        foreach (var (key, value) in json)
+            if (value is JsonValue v && v.TryGetValue<string>(out var text))
+                result[key] = text;
+        return result;
+    }
+
+    /// <summary>Change some of a remote's parameters, the rest kept.
+    /// Password options are obscured on the way in.</summary>
+    public void UpdateRemote(string name, IReadOnlyDictionary<string, string> parameters)
+    {
+        var args = new JsonObject
+        {
+            ["name"] = name,
+            ["parameters"] = new JsonObject(parameters.Select(
+                kv => new KeyValuePair<string, JsonNode?>(kv.Key, kv.Value))),
+            ["opt"] = new JsonObject { ["obscure"] = true, ["nonInteractive"] = true },
+        };
+        Call("config/update", args, CancellationToken.None);
+    }
+
     /// <summary>The names in rclone's config.</summary>
     public IReadOnlyList<string> RemoteNames()
     {
