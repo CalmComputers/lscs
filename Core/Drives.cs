@@ -35,6 +35,13 @@ public sealed class Outcome<T>
     public bool Cancelled { get; }
     public string Message { get; }
 
+    /// <summary>Whether the transfer ran on a worker and landed on a
+    /// later tick than the call - as opposed to the inline path, which
+    /// lands at the calling tick's drain. A consumer that already
+    /// announced itself before the result arrived re-announces only
+    /// in the deferred case.</summary>
+    public bool Deferred { get; internal set; }
+
     /// <summary>The result; throws when the transfer did not
     /// complete.</summary>
     public T Value => Completed
@@ -147,6 +154,32 @@ public sealed class Drives
 
     /// <summary>Largest the cache may grow, from settings.</summary>
     public long CacheBytes => _settings.CacheMb * 1024L * 1024L;
+
+    private readonly Dictionary<string, string> _handOffs = new(StringComparer.OrdinalIgnoreCase);
+
+    /// <summary>Hand a just-fetched copy to the next read of the same
+    /// path: the shell materializes a remote file before spawning the
+    /// program that opens it, and the program's own read then takes
+    /// the inline path, so the spawn's focus read sees the document
+    /// and nothing speaks in between. One shot; a write to the path
+    /// or a second materialize replaces it.</summary>
+    internal void HandOff(string path, string localPath)
+    {
+        lock (_handOffs)
+            _handOffs[path] = localPath;
+    }
+
+    /// <summary>The handed-off copy of a path, if one is waiting and
+    /// still on disk; taking it clears it.</summary>
+    internal string? TakeHandOff(string path)
+    {
+        lock (_handOffs)
+        {
+            if (!_handOffs.Remove(path, out var local))
+                return null;
+            return File.Exists(local) ? local : null;
+        }
+    }
 
     /// <summary>The settings row of a remote, for the edit dialog.</summary>
     public RemoteDriveSettings? SettingsOf(string name) =>

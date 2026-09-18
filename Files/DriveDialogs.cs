@@ -36,7 +36,10 @@ public static class DriveDialogs
                     {
                         if (outcome.Completed)
                             PushChooseType(app, drives, rclone, onAdded);
-                    }));
+                    },
+                    // Known to be long: the dialog opens at once, under
+                    // the confirmation, so nothing beneath is re-read.
+                    dialogAfterMs: 0));
             return;
         }
         PushChooseType(app, drives, rclone, onAdded);

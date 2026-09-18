@@ -159,6 +159,44 @@ public sealed class DrivesTests : IDisposable
     }
 
     [Fact]
+    public void WorkWithNoBudgetOpensItsDialogInsideTheCall()
+    {
+        using var ui = new TestApp();
+        using var gate = new ManualResetEventSlim(false);
+        Outcome<bool>? outcome = null;
+        // From inside a handler, as a confirmation's Yes would call it:
+        // the dialog is up before the call returns, so the caller's own
+        // dialog closes under it and nothing beneath is re-read.
+        ui.Drain();
+        Drives.For(ui.App).Background("Downloading rclone", (_, token) =>
+        {
+            gate.Wait(token);
+            return true;
+        }, o => outcome = o, dialogAfterMs: 0);
+        Assert.NotNull(ui.App.FocusedWidget);
+        ui.Expect("Downloading rclone Cancel button");
+        gate.Set();
+        ui.Until(() => outcome is not null, "the work to land");
+        Assert.True(outcome!.Completed);
+        Assert.True(outcome.Deferred);
+    }
+
+    [Fact]
+    public void TheShellFetchesARemoteFileBeforeTheProgramSpawnsSoOnlyTheDocumentIsRead()
+    {
+        using var ui = new ShellTestUi(null, Drives, Editor.EditorProgram.Create(_sandbox.Index));
+        ui.Spawn("Editor"); // something to be active
+        Assert.True(ui.Shell.OpenPath("nas:/readme.txt", isDirectory: false));
+        ui.Until(() => ui.Shell.Active?.Name == "readme.txt, Editor", "the document to open");
+        // One batch: the spawn's focus read, of the loaded document.
+        // No empty box first, no re-read after.
+        ui.Expect("edit multi line hello");
+        // The program's read took the hand-off, not a second download.
+        Assert.Single(_remote.Calls, c => c.StartsWith("download:"));
+        Assert.DoesNotContain(_remote.Calls, c => c.StartsWith("read:"));
+    }
+
+    [Fact]
     public void AFailedTransferShowsTheErrorDialogBeforeTheCallback()
     {
         using var ui = new TestApp();

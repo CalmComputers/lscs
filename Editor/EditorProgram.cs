@@ -176,10 +176,11 @@ public static class EditorProgram
             SetDirty(false);
             UpdateTaskName();
             RememberFolder(path);
-            // A remote document lands after the spawn has already read
-            // an empty box: read it again now that it is full, if the
-            // user is still on it.
-            if (!Drives.IsLocal(path) && _box.IsFocused)
+            // A document that landed from a worker arrives after the
+            // spawn has already read an empty box: read it again now
+            // that it is full, if the user is still on it. A hand-off
+            // from the shell lands inline, before that read.
+            if (outcome.Deferred && _box.IsFocused)
                 App.HandleInput(InputEvent.Simple(InputKind.SpeakFocus));
         });
 

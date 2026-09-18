@@ -32,18 +32,31 @@ public sealed class DriveTransfers
     /// summarises many transfers in one line turns it off.</summary>
     public bool AnnounceFailures { get; set; } = true;
 
-    /// <summary>The bytes of a file, touching no disk on the way.</summary>
-    public void Read(string path, Action<Outcome<byte[]>> onDone) =>
+    /// <summary>The bytes of a file, touching no disk on the way - unless
+    /// a <see cref="Materialize"/> of the same path just handed its
+    /// copy over, which is read inline like a local file.</summary>
+    public void Read(string path, Action<Outcome<byte[]>> onDone)
+    {
+        if (!Drives.IsLocal(path) && _drives.TakeHandOff(path) is { } handed)
+        {
+            Run("Reading", handed, new[] { handed },
+                (_, _) => File.ReadAllBytes(handed), onDone);
+            return;
+        }
         Run("Downloading", path, new[] { path },
             (progress, token) => _drives.Of(path).Read(path, progress, token), onDone);
+    }
 
     /// <summary>Write bytes to a file. The value is the path.</summary>
-    public void Write(string path, byte[] bytes, Action<Outcome<string>> onDone) =>
+    public void Write(string path, byte[] bytes, Action<Outcome<string>> onDone)
+    {
+        _drives.TakeHandOff(path);
         Run("Uploading", path, new[] { path }, (_, token) =>
         {
             _drives.Of(path).Write(path, bytes, token);
             return path;
         }, onDone);
+    }
 
     /// <summary>A real file for a consumer that needs one - the audio
     /// decoders, an external program. A local path is returned as it
@@ -52,7 +65,13 @@ public sealed class DriveTransfers
     /// 5.4).</summary>
     public void Materialize(string path, Action<Outcome<string>> onDone) =>
         Run("Downloading", path, new[] { path }, (progress, token) =>
-            Drives.IsLocal(path) ? path : Fetch(path, progress, token), onDone);
+        {
+            if (Drives.IsLocal(path))
+                return path;
+            var local = Fetch(path, progress, token);
+            _drives.HandOff(path, local);
+            return local;
+        }, onDone);
 
     /// <summary>Copy a file or a directory tree, within a drive or
     /// across drives. The value is the destination.</summary>
@@ -141,6 +160,24 @@ public sealed class DriveTransfers
         var task = Task.Factory.StartNew(() => op(null, cancel.Token), cancel.Token,
             TaskCreationOptions.LongRunning, TaskScheduler.Default);
         Dialog? dialog = null;
+        void OpenDialog()
+        {
+            dialog = _app.OpenDialog();
+            _ = new Label(dialog, label);
+            var cancelButton = new Button(dialog, "Cancel");
+            cancelButton.Activated += () =>
+            {
+                cancel.Cancel();
+                _app.Announce("Cancelling");
+            };
+            _app.SetCancel(cancelButton);
+            dialog.AnnounceOpened();
+        }
+        // No budget: the dialog opens inside this call, so a dialog
+        // whose accept started the work stays open under it (the
+        // cascade) and nothing beneath is re-read in between.
+        if (budget <= 0)
+            OpenDialog();
         // The app's clock, not a tick count: a ticker fires once when
         // the clock jumps, not once per interval it skipped.
         var started = _app.Now;
@@ -158,6 +195,7 @@ public sealed class DriveTransfers
                     outcome = Outcome<T>.Fail(Drives.Folded(failure).Message);
                 else
                     outcome = Outcome<T>.Complete(task.Result);
+                outcome.Deferred = true;
                 // Deliver, then close: the restore reads what the
                 // outcome changed.
                 Deliver(outcome, onDone);
@@ -165,18 +203,7 @@ public sealed class DriveTransfers
                 return;
             }
             if (dialog is null && _app.Now - started >= (ulong)budget)
-            {
-                dialog = _app.OpenDialog();
-                _ = new Label(dialog, label);
-                var cancelButton = new Button(dialog, "Cancel");
-                cancelButton.Activated += () =>
-                {
-                    cancel.Cancel();
-                    _app.Announce("Cancelling");
-                };
-                _app.SetCancel(cancelButton);
-                dialog.AnnounceOpened();
-            }
+                OpenDialog();
         };
     }
 

@@ -847,7 +847,19 @@ public sealed class Shell
             case OpenRoute.Internal(var program):
                 // The user just activated this path from a list, so the
                 // program name would be noise on top of the focus read.
-                return Spawn(program, argument: path, SwitchAnnouncement.FocusOnly) is not null;
+                if (Drives.IsLocal(path) || isDir || Active is not { } opener)
+                    return Spawn(program, argument: path, SwitchAnnouncement.FocusOnly) is not null;
+                // A remote file is fetched first and the program spawned
+                // once it has landed: its own read then takes the
+                // hand-off inline, so the spawn's focus read is of the
+                // loaded document and nothing speaks in between (the
+                // repository CLAUDE.md, section 5.3).
+                Drives.For(opener.App).Materialize(path, outcome =>
+                {
+                    if (outcome.Completed)
+                        Spawn(program, argument: path, SwitchAnnouncement.FocusOnly);
+                });
+                return true;
             case null:
                 if (OpenWithChooser is { } chooser)
                 {

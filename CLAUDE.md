@@ -861,7 +861,22 @@ outlives the drive's dialog budget, a progress dialog appears -
 no UI appears at all and the continuation's own announcement covers
 it. The local drive has no dialog and no budget: its transfers are a
 file read, a file write, or a copy, and `Materialize` on a local path
-returns the path itself.
+returns the path itself. Work known to be long asks for a budget of
+zero (`DriveTransfers.Background`, which the rclone download uses):
+the dialog then opens inside the call, so a confirmation whose Yes
+started the work stays open under it by the cascade and nothing
+beneath is re-read in between.
+
+**Only the final state is spoken.** A key press that opens a remote
+file must sound like the local case: one focus read, of the loaded
+document. So `Shell.OpenPath` fetches a remote file on an internal
+route before spawning the program, and `Materialize` hands its copy
+to the next `Read` of the same path - one shot, cleared by a `Write`
+- which then takes the inline path and lands at the spawn's own
+drain, before the spawn's focus read. `Outcome.Deferred` says whether
+a result came from a worker; a program that announced itself before
+the result arrived re-announces only then (the editor re-reads its
+box), never after a hand-off.
 
 `Write` on a remote goes to a temporary name and renames over the
 original on backends that can, and on the rest overwrites after a
@@ -983,7 +998,9 @@ budget reaches the progress dialog and the cancel path.
 the host and the drive against the real rclone - the profile's, or
 one on the PATH - over an alias remote onto a temp folder, with its
 own temp profile, so the whole rc protocol is exercised with no
-server; on a machine with no rclone every test returns at once, and
+server. The class shares one rclone through an xUnit class fixture:
+starting rcd is the expensive part, and five at once starved the
+suite's real-time tests. On a machine with no rclone every test returns at once, and
 the suite says nothing about it.
 
 # 6. Conventions
