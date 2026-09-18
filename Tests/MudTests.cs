@@ -274,13 +274,17 @@ public sealed class MudTests
     {
         // localhost resolves to ::1 before 127.0.0.1, and Windows takes two seconds to
         // report ::1 refused. The IPv4 attempt starts one stagger later and wins.
+        // The bound is against that two seconds, not against the stagger: alone this
+        // connects in about 270 ms, but under the rest of the suite it has been seen at
+        // 1200, and a threshold near the stagger measured the machine's load, not the
+        // property. A connect that did wait on ::1 takes 2000 or more.
         using var listener = new TcpListener(IPAddress.Loopback, 0);
         listener.Start();
         var clock = Stopwatch.StartNew();
         using var session = new MudSession("localhost", ((IPEndPoint)listener.LocalEndpoint).Port);
         using var server = await listener.AcceptTcpClientAsync().WaitAsync(TimeSpan.FromSeconds(5));
         Assert.IsType<SessionEvent.Connected>(await FirstEvent(session));
-        Assert.True(clock.Elapsed < MudSession.AttemptStagger * 3, $"connected after {clock.ElapsedMilliseconds} ms");
+        Assert.True(clock.Elapsed < TimeSpan.FromMilliseconds(1500), $"connected after {clock.ElapsedMilliseconds} ms");
     }
 
     private static async Task<SessionEvent?> FirstEvent(MudSession session)
