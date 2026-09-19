@@ -20,9 +20,7 @@ public sealed class RcloneFixture : IDisposable
     {
         var profile = Path.Combine(Root, "profile");
         Directory.CreateDirectory(profile);
-        var installed = Path.Combine(
-            Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData),
-            "Lightspeed", "rclone", "rclone.exe");
+        var installed = Path.Combine(Profile.User.Rclone, "rclone.exe");
         Host = new RcloneHost(profile, File.Exists(installed) ? installed : null);
         Drives = new Drives(new DriveSettings(), Path.Combine(Root, "cache"), Host);
     }

@@ -1,3 +1,4 @@
+using Lightspeed.Core;
 using Srui;
 
 namespace Lightspeed.Road;
@@ -12,9 +13,7 @@ internal static class Presets
 {
     private static IReadOnlyList<(string Name, MachineDoc Doc)>? _builtIn;
 
-    public static string DefaultRoot => Path.Combine(
-        Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData),
-        "Lightspeed", "road", "presets");
+    public static string DefaultRoot => Path.Combine(Profile.User.Data, "road", "presets");
 
     private static readonly (string Name, string[] Script)[] BuiltInScripts =
     {

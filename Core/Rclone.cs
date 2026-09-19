@@ -63,9 +63,10 @@ public sealed class RcloneHost : IDisposable
 
     public string ProfileDirectory { get; }
 
-    /// <summary>Where a downloaded rclone lands: the profile's rclone
-    /// folder. An rclone on the PATH is used when that is empty.</summary>
-    public string InstallDirectory => Path.Combine(ProfileDirectory, "rclone");
+    /// <summary>Where a downloaded rclone lands: beside its config, in
+    /// the profile's rclone folder. An rclone on the PATH is used when
+    /// there is none.</summary>
+    public string InstallDirectory => ProfileDirectory;
 
     public string Executable
     {

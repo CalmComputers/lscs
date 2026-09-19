@@ -147,7 +147,7 @@ Built; 4.9 records the order it was built in.
 
 Home and Settings stay inside the executable. Explorer, Editor,
 MediaPlayer, and Wikipedia are each an assembly installed into a folder
-under the user's local application data and loaded at startup, so one
+under the user's profile (4.13) and loaded at startup, so one
 can be replaced without rebuilding the others. This is why Native AOT
 was dropped: an AOT image has no JIT and cannot load a managed assembly
 at run time.
@@ -359,7 +359,7 @@ an install lands where the signed manifest says, so a package cannot
 be relocated under another key.
 
 Installation extracts to
-`%LOCALAPPDATA%\Lightspeed\programs\<key>\<version>\`. The version in
+`%USERPROFILE%\.lightspeed\programs\<key>\<version>\` (4.13). The version in
 the path is load-bearing, not tidiness, for two reasons. **A loaded
 assembly's file is locked on Windows and cannot be overwritten**, so an
 in-place updater would be fighting the lock. And **the runtime caches a
@@ -771,6 +771,40 @@ separate flag until a third user of the mechanism argues for folding
 it in. `Tests/ShellTests.cs` covers the claim; `Tests/MediaPlayerTests.cs`
 covers the modes.
 
+## 4.13 The profile
+
+Everything Lightspeed keeps for a user is in one folder, `.lightspeed`
+in the home directory, with a folder inside it per kind of thing
+(`Core/Profile.cs`, which is the whole layout - nothing else builds
+one of these paths):
+
+- `settings\` - the settings documents, one JSON file each, and their
+  `.corrupt` sidecars.
+- `data\<settings key>\` - a program's own files:
+  `ProgramContext.DataDirectory`. Road's presets are
+  `data\road\presets`.
+- `programs\` - the installed layout (4.6). `downloads\` - packages
+  on their way in.
+- `cache\drives\` - the remote-drive cache (5.4). Safe to delete.
+- `rclone\` - the binary, its encrypted config, and the config's
+  password (5.7).
+- `logs\` - `index.log` and `crash.txt`.
+
+One place to back up, to copy to the other machine, or to look in.
+Until 19 September 2026 this was two folders, `%APPDATA%\Lightspeed`
+and `%LOCALAPPDATA%\Lightspeed`, split by a roaming distinction that
+only matters on a domain - and not split consistently, with the cache
+in the roaming half. `Profile.MigrateFrom` moves their contents in at
+startup, before anything reads a setting. Every move is "only if the
+destination is not there": nothing in the profile is overwritten, a
+loser stays where it was, a second run is a few existence checks, and
+an emptied old folder is removed. A failure is a line in the indexing
+log. `SettingsStore` takes the data folder as a second argument that
+defaults to the settings folder, so a test's one temp directory is
+still its whole store. The home folder's `.lightspeed\config.toml`,
+where there is one, is the scrapped Rust version's and nothing reads
+it.
+
 # 5. Drives
 
 Every place a user path becomes a listing or bytes goes through one
@@ -1003,9 +1037,9 @@ a loopback port chosen at start, with a random password for the
 session, started on the first remote operation and killed at exit.
 The binary is not bundled: the host looks in the profile's `rclone`
 folder, then on the PATH, and `RcloneHost.Download` fetches the
-current release zip from rclone.org into the profile (about thirty
+current release zip from rclone.org into that folder (about thirty
 megabytes) - Add offers this when nothing is found. rclone's config
-lives at `rclone.conf` in the profile, encrypted by rclone itself
+lives at `rclone.conf` in the same folder, encrypted by rclone itself
 with a password Lightspeed generates once and keeps beside it in
 `rclone.pass`, protected with DPAPI for the Windows user; the host
 creates the encrypted file through `rclone config encryption set`,

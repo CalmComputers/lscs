@@ -24,16 +24,25 @@ public sealed class SettingsStore
     /// problems; this is the observable trail.</summary>
     internal event Action<string>? Warning;
 
-    public SettingsStore(string directory) => _directory = directory;
+    /// <param name="dataDirectory">Where programs' own folders go; the
+    /// settings directory itself when not given, which is what a
+    /// test's one temp directory wants.</param>
+    public SettingsStore(string directory, string? dataDirectory = null)
+    {
+        _directory = directory;
+        DataPath = dataDirectory ?? directory;
+    }
 
-    /// <summary>The per-user store: %APPDATA%\Lightspeed.</summary>
-    public static SettingsStore ForUser() => new(Path.Combine(
-        Environment.GetFolderPath(Environment.SpecialFolder.ApplicationData),
-        "Lightspeed"));
+    /// <summary>The per-user store: the profile's settings folder,
+    /// with programs' data in the profile's data folder.</summary>
+    public static SettingsStore ForUser() => new(Profile.User.Settings, Profile.User.Data);
 
-    /// <summary>Where the store keeps its files - for siblings like
-    /// the indexing log that live beside the settings.</summary>
+    /// <summary>Where the store keeps its files.</summary>
     public string DirectoryPath => _directory;
+
+    /// <summary>The parent of every program's
+    /// <see cref="ProgramContext.DataDirectory"/>.</summary>
+    public string DataPath { get; }
 
     public string PathFor(string name) => Path.Combine(_directory, name + ".json");
 
@@ -212,11 +221,14 @@ public sealed class SettingsService
     }
 
     /// <summary>Where the store keeps its files - <see
-    /// cref="SettingsStore.DirectoryPath"/>, forwarded so a program can
-    /// place its own files (saves, caches) beside its settings document
-    /// rather than inventing a folder of its own. See <see
-    /// cref="ProgramContext.DataDirectory"/>.</summary>
+    /// cref="SettingsStore.DirectoryPath"/>.</summary>
     public string DirectoryPath => _store.DirectoryPath;
+
+    /// <summary><see cref="SettingsStore.DataPath"/>, forwarded so a
+    /// program can place its own files (saves, caches) in a folder the
+    /// store names rather than inventing one of its own. See <see
+    /// cref="ProgramContext.DataDirectory"/>.</summary>
+    public string DataPath => _store.DataPath;
 
     /// <summary>The shared document, loaded on first ask. Mutate it
     /// freely - in place, collections included - and the next flush

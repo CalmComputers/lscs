@@ -15,21 +15,30 @@ using Srui;
 // which reads as "I ran it and nothing happened".
 try
 {
+    // Everything Lightspeed keeps lives in one folder, .lightspeed in
+    // the home directory. What the old application-data folders held
+    // moves in before anything reads a setting; after the first run
+    // this is a few existence checks.
+    var profile = Profile.User;
+    var migrationProblems = profile.MigrateFrom(Profile.OldRoaming, Profile.OldLocal);
+
     var store = SettingsStore.ForUser();
     // The one settings service for the whole process: every consumer
     // shares its document cache, so nothing is ever loaded twice.
     var settings = new SettingsService(store);
-    var log = new IndexLog(store.DirectoryPath);
+    var log = new IndexLog(profile.Logs);
+    foreach (var problem in migrationProblems)
+        log.Append(problem);
 
     // The index covers what the user subscribed (Settings → Indexed
     // folders; empty by default) plus whatever find pulls in for the
     // session. Browsing needs no coverage at all.
     // The drive registry is one object shared by the index (remote
     // listings) and the shell (routing, transfers).
-    using var rclone = new RcloneHost(store.DirectoryPath);
+    using var rclone = new RcloneHost(profile.Rclone);
     var drives = new Drives(
         settings.Get(DriveSettings.Key, DriveJsonContext.Default.DriveSettings),
-        Path.Combine(store.DirectoryPath, "drive-cache"), rclone);
+        profile.DriveCache, rclone);
     using var index = new FileIndexService(log: log.Append, drives: drives);
     var subscriptions = new IndexSubscriptions(index, settings);
     index.Start();
@@ -120,9 +129,7 @@ catch (Exception e)
     var line = $"Lightspeed failed to start: {e.Message}";
     try
     {
-        var dir = Path.Combine(
-            Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData),
-            "Lightspeed");
+        var dir = Profile.User.Logs;
         Directory.CreateDirectory(dir);
         var file = Path.Combine(dir, "crash.txt");
         File.WriteAllText(file, $"{DateTime.Now:yyyy-MM-dd HH:mm:ss}\r\n{e}\r\n");

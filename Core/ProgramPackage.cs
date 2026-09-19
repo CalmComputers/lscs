@@ -96,9 +96,7 @@ public static class ProgramPackage
     public const string SignatureFileName = "manifest.sig";
 
     /// <summary>Where installed programs live for this user.</summary>
-    public static string DefaultRoot => Path.Combine(
-        Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData),
-        "Lightspeed", "programs");
+    public static string DefaultRoot => Profile.User.Programs;
 
     // -- Reading --
 
