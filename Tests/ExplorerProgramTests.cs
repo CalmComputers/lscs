@@ -47,6 +47,24 @@ public sealed class ExplorerProgramTests : IDisposable
     }
 
     [Fact]
+    public void ARemoteFolderOpenedFromAnywhereIsWhereExplorerStarts()
+    {
+        // Directory.Exists says no to every remote path, which used to
+        // send this to Documents with the listing already fetched.
+        var remote = new FakeDrive("nas");
+        remote.Folder("albums");
+        remote.File("albums/track.ogg", "x");
+        _sandbox.Drives.Add(remote);
+        using var ui = new ShellTestUi(null, _sandbox.Drives, ExplorerProgram.Create(_sandbox.Index));
+        ui.Spawn("Explorer", argument: Root);
+        ui.Drain();
+
+        Assert.True(ui.Shell.OpenPath("nas:/albums"));
+
+        ui.Expect("albums list track.ogg 1 of 1");
+    }
+
+    [Fact]
     public void FolderChangesPersistAndTouchRecency()
     {
         using var ui = new ShellTestUi(ExplorerProgram.Create(_sandbox.Index));

@@ -32,11 +32,17 @@ public sealed class FileDialogs
     /// remembered last folder, then a known folder such as
     /// <see cref="Documents"/>. Null and empty candidates are skipped,
     /// so <c>Path.GetDirectoryName</c> of a null path is a fine
-    /// argument.</summary>
+    /// argument. A remote candidate is taken at its word: asking would
+    /// be a network call, <c>Directory.Exists</c> says no to every
+    /// remote path - which sent a remote folder opened from anywhere
+    /// to Documents - and a pane that cannot list where it starts says
+    /// so itself. A dialog that stays local falls back from it
+    /// (<see cref="NewPane"/>).</summary>
     public static string StartFolder(params string?[] candidates)
     {
         foreach (var candidate in candidates)
-            if (candidate is { Length: > 0 } && Directory.Exists(candidate))
+            if (candidate is { Length: > 0 }
+                && (!Drives.IsLocal(candidate) || Directory.Exists(candidate)))
                 return candidate;
         return @"C:\";
     }
