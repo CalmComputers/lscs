@@ -1,6 +1,5 @@
 bin/
 obj/
 *.user
-Lightspeed/buildnumber.txt
 programs-dev/
 artifacts/

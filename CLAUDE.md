@@ -119,8 +119,7 @@ the newest among the shell's own and the shared libraries, or among a
 program's. Nothing is generated at build time, so a project with
 nothing to compile stays up to date, and the time means the same on
 both machines. This replaced a per-machine build counter on 19
-September 2026; `Lightspeed/buildnumber.txt` stays in `.gitignore`
-until no checkout still has one.
+September 2026.
 
 Debug output is framework-dependent and light. `SelfContained` is gated
 to Release because it applies to build as well as publish.
