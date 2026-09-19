@@ -36,9 +36,12 @@ try
     subscriptions.Startup();
 
 #if DEBUG
-    // From-source runs carry the local build counter in the window title,
-    // so "which build am I on?" is answerable from the title bar.
-    using var host = new MultiAppHost($"Lightspeed (build {Lightspeed.BuildInfo.Number})");
+    // From-source runs carry when they were built in the window title,
+    // so "which build am I on?" is answerable from the title bar, and
+    // the answer means the same on every machine.
+    using var host = new MultiAppHost(BuildStamp.OfShell() is { } built
+        ? $"Lightspeed, built {BuildStamp.Format(built)}"
+        : "Lightspeed");
 #else
     using var host = new MultiAppHost("Lightspeed");
 #endif
@@ -140,7 +143,7 @@ return 0;
 /// signed), then the user's installed programs, which must be.</summary>
 static IEnumerable<ProgramRoot> ProgramRoots()
 {
-    foreach (var metadata in typeof(Lightspeed.BuildInfo).Assembly
+    foreach (var metadata in Assembly.GetExecutingAssembly()
         .GetCustomAttributes<AssemblyMetadataAttribute>())
         if (metadata.Key == "DevProgramsRoot" && metadata.Value is { Length: > 0 } dev)
             yield return new ProgramRoot(Path.GetFullPath(dev), Signed: false);

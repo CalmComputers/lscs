@@ -349,6 +349,30 @@ public sealed class SettingsProgramTests : IDisposable
         ui.Expect("Did not load: stale 0.9.0: built for contract version 0");
     }
 
+    [Fact]
+    public void TheProgramsPageSaysWhenALoadedProgramWasBuilt()
+    {
+        var directory = Path.Combine(Path.GetTempPath(), "lightspeed-page-" + Guid.NewGuid().ToString("N"));
+        Directory.CreateDirectory(directory);
+        try
+        {
+            var assembly = Path.Combine(directory, "Lightspeed.Wikipedia.dll");
+            File.WriteAllText(assembly, "");
+            File.SetLastWriteTime(assembly, new DateTime(2026, 9, 19, 14, 32, 0));
+            var report = new ProgramReport();
+            report.Add(new ProgramRecord("Wick", ProgramSource.Installed, "wikipedia", "1.2.0", directory));
+            using var ui = Open(report);
+
+            ui.Type("programs");
+            Assert.True(ui.Press("enter"));
+            ui.Expect("list Wick 1.2.0, installed, built 19 Sep 14:32");
+        }
+        finally
+        {
+            Directory.Delete(directory, recursive: true);
+        }
+    }
+
     /// <summary>The "Sent to" line is a shell announcement with a
     /// switch of its own, found by what it says rather than by the
     /// speech switches' words.</summary>

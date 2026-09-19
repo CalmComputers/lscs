@@ -110,6 +110,18 @@ one of them. A new program needs no registration beyond its line in
   section 3 gives for SRUI: while the contract moves, a project
   reference fails the build at the right moment.
 
+A Debug shell's window title says when it was built - "Lightspeed,
+built 19 Sep 14:32" - and Settings' Programs page says the same of
+each loaded program, which is where "is my program change live?" is
+answered after `dotnet build Wikipedia` alone. Both are read at run
+time from the assemblies' last-write times (`Core/BuildStamp.cs`):
+the newest among the shell's own and the shared libraries, or among a
+program's. Nothing is generated at build time, so a project with
+nothing to compile stays up to date, and the time means the same on
+both machines. This replaced a per-machine build counter on 19
+September 2026; `Lightspeed/buildnumber.txt` stays in `.gitignore`
+until no checkout still has one.
+
 Debug output is framework-dependent and light. `SelfContained` is gated
 to Release because it applies to build as well as publish.
 

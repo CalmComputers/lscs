@@ -432,7 +432,10 @@ public static partial class SettingsProgram
     /// <summary>The Programs page: every program the shell runs, with
     /// its version and where it came from, then every refusal with its
     /// reason - the on-demand reading of the launch dialog (section
-    /// 4.5). Read live, so a page opened after a drop is current.</summary>
+    /// 4.5). Read live, so a page opened after a drop is current. A
+    /// loaded program says when it was built: the window title's stamp
+    /// is the shell's alone, and "is my program change live?" is asked
+    /// of a program rebuilt on its own.</summary>
     private static void PushPrograms(SruiApp app, ProgramReport programs)
     {
         var dialog = app.OpenDialog();
@@ -440,7 +443,9 @@ public static partial class SettingsProgram
         foreach (var record in programs.Programs)
             lines.Add(record.Source == ProgramSource.BuiltIn
                 ? $"{record.Name}, built in"
-                : $"{record.Name} {record.Version}, installed");
+                : BuildStamp.OfProgram(record.Directory) is { } built
+                    ? $"{record.Name} {record.Version}, installed, built {BuildStamp.Format(built)}"
+                    : $"{record.Name} {record.Version}, installed");
         foreach (var refusal in programs.Refused)
             lines.Add($"Did not load: {refusal}");
         if (lines.Count == 0)
