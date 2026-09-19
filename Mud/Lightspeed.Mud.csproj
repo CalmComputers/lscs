@@ -7,7 +7,7 @@
     <ProgramKey>mud</ProgramKey>
     <ProgramDisplayName>MUD</ProgramDisplayName>
     <Version>1.0.0</Version>
-    <Description>Play text worlds over Telnet</Description>
+    <Description>Telnet client for text games</Description>
     <ProgramPublisher>CalmComputers</ProgramPublisher>
   </PropertyGroup>
   <ItemGroup>

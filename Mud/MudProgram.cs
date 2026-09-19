@@ -20,7 +20,7 @@ public static class MudProgram
     internal static ProgramDefinition Create(FileIndexService index, Func<string, int, IMudSession> connect) => new()
     {
         Name = ProgramName,
-        Tagline = "Play text worlds over Telnet",
+        Tagline = "Telnet client for text games",
         SettingsKey = "mud",
         Capabilities = [new Capability.OpensFiles("mud")],
         Build = context => _ = new Instance(context, index, connect),
