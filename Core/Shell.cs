@@ -417,6 +417,7 @@ public sealed class Shell
             }
         }
         SyncHotkeys();
+        PollTickets();
         DrainAnnouncements();
     }
 
@@ -869,8 +870,28 @@ public sealed class Shell
             return true;
         }
         var route = Router.Resolve(path, isDir);
-        if (route is not null)
-            Recency.Touch(path, isDir);
+        if (route is null)
+        {
+            if (OpenWithChooser is { } chooser)
+            {
+                chooser(path, isDir);
+                return false;
+            }
+            var name = Path.GetFileName(path);
+            if (name.Length == 0)
+                name = path;
+            Active?.App.Announce($"No program can open {name}");
+            return false;
+        }
+        Recency.Touch(path, isDir);
+        return OpenVia(route, path, isDir);
+    }
+
+    /// <summary>Open a path by a route already chosen - the router's,
+    /// or the Open With chooser's pick - so that both fetch a remote
+    /// file the same way before anything is handed it.</summary>
+    public bool OpenVia(OpenRoute route, string path, bool isDir)
+    {
         switch (route)
         {
             case OpenRoute.Internal(var program):
@@ -905,29 +926,51 @@ public sealed class Shell
                         opener.App.Announce($"{program} cannot open files on a remote drive");
                         return false;
                 }
-            case null:
-                if (OpenWithChooser is { } chooser)
-                {
-                    chooser(path, isDir);
-                    return false;
-                }
-                var name = Path.GetFileName(path);
-                if (name.Length == 0)
-                    name = path;
-                Active?.App.Announce($"No program can open {name}");
-                return false;
             default:
                 if (Drives.IsLocal(path) || isDir || Active is not { } active)
                     return OpenExternally(route, path);
-                // An external program needs a real file: fetch it, then
-                // hand over the cache path. The transfer's own dialogs
-                // speak for it, so this is "opened" from here.
-                Drives.For(active.App).Materialize(path, outcome =>
+                // An external program needs a real file, and may save
+                // it: check it out under its own name, with a ticket
+                // that sends the saves back (section 5.9). The
+                // transfer's own dialogs speak for it, so this is
+                // "opened" from here.
+                Drives.For(active.App).CheckOut(path, outcome =>
                 {
                     if (outcome.Completed)
                         OpenExternally(route, outcome.Value);
                 });
                 return true;
+        }
+    }
+
+    /// <summary>The tickets' news, in the shell's voice: these happen
+    /// while the user is in another program, so nothing else would say
+    /// them. A conflict is a question on the active app.</summary>
+    private void PollTickets()
+    {
+        foreach (var news in Drives.Tickets.Poll())
+        {
+            var ticket = news.Ticket;
+            switch (news)
+            {
+                case TicketEvent.Uploaded:
+                    Announce($"Uploaded {ticket.Spoken}");
+                    break;
+                case TicketEvent.Failed(_, var message):
+                    Announce($"Could not upload {ticket.Spoken}: {message}. It will be tried again");
+                    break;
+                case TicketEvent.Conflict when Active is { } active:
+                    active.App.Confirm(
+                        $"{Drives.DisplayName(ticket.Remote)} changed on {Drives.DriveName(ticket.Remote)} "
+                        + "after you opened it. Replace it with your copy?",
+                        onYes: () => Drives.Tickets.Overwrite(ticket),
+                        onNo: () => Drives.Tickets.Keep(ticket));
+                    break;
+                case TicketEvent.Conflict:
+                    Drives.Tickets.Keep(ticket);
+                    Announce($"Did not upload {ticket.Spoken}: it changed there after you opened it");
+                    break;
+            }
         }
     }
 

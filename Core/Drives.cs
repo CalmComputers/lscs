@@ -141,6 +141,9 @@ public sealed class Drives
         CacheDirectory = cacheDirectory
             ?? Path.Combine(Path.GetTempPath(), "lightspeed-drive-cache");
         Rclone = rclone;
+        // A folder inside the cache's: eviction looks at the cache's
+        // own files and never below them.
+        Tickets = new DriveTickets(this, Path.Combine(CacheDirectory, "open"));
         foreach (var remote in _settings.Remotes)
             if (remote.Type == RcloneType && rclone is not null && remote.Name.Length >= 2)
                 _remotes[remote.Name] = new RcloneDrive(rclone, remote);
@@ -151,6 +154,10 @@ public sealed class Drives
     /// <summary>The rclone child process behind rclone remotes; null
     /// where none is configured (tests).</summary>
     public RcloneHost? Rclone { get; }
+
+    /// <summary>Remote files out with external programs, and the way
+    /// their saves get back.</summary>
+    public DriveTickets Tickets { get; }
 
     /// <summary>Largest the cache may grow, from settings.</summary>
     public long CacheBytes => _settings.CacheMb * 1024L * 1024L;

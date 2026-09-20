@@ -66,37 +66,13 @@ public static partial class OpenWithDialog
             // A pick here is an open like any other; Shell.OpenPath is
             // bypassed, so record the recency it would have.
             shell.Recency.Touch(path, isDirectory);
-            Dispatch(shell, item.Route, path);
+            // The shell's own dispatch, so a remote file is fetched
+            // first here as it is on Enter: handed the remote path, an
+            // external program finds nothing.
+            shell.OpenVia(item.Route, path, isDirectory);
             dialog.Close();
         };
         dialog.AnnounceOpened();
-    }
-
-    private static void Dispatch(Shell shell, OpenRoute route, string path)
-    {
-        switch (route)
-        {
-            case OpenRoute.Internal(var program):
-                shell.Spawn(program, argument: path, SwitchAnnouncement.FocusOnly);
-                break;
-            case OpenRoute.External(var exe):
-                if (!shell.Opener.OpenWithExe(path, exe))
-                    shell.Active?.App.Announce(
-                        $"Could not start {Path.GetFileNameWithoutExtension(exe)}");
-                break;
-            case OpenRoute.Handler(var id):
-                if (!shell.Opener.OpenWithHandler(path, id))
-                    shell.Active?.App.Announce(
-                        $"Could not open {Path.GetFileName(path)}");
-                break;
-            case OpenRoute.RunExecutable:
-                if (!shell.Opener.OpenWithSystemDefault(path))
-                    shell.Active?.App.Announce($"Could not run {Path.GetFileName(path)}");
-                break;
-            case OpenRoute.SystemDialog:
-                shell.Opener.OpenWithSystemDialog(path);
-                break;
-        }
     }
 
     private static List<OpenerItem> FileItems(Shell shell, string path, string extension)

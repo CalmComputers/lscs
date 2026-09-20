@@ -975,7 +975,9 @@ modification-time check that catches a concurrent edit.
 ## 5.4 The cache
 
 Only the consumer that needs a real file asks for one: the audio
-decoders, Open With, the terminal's working directory. `Materialize`
+decoders, the terminal's working directory. (An external program
+needs one too, but may write to it, and gets a checked-out copy
+instead: 5.9.) `Materialize`
 fetches a remote file into the cache directory under the profile and
 hands back that path, keyed by drive, path, size, and modification
 time, so an unchanged file is fetched once. Nothing else lands in the
@@ -1137,6 +1139,47 @@ paste-a-token question and opens nothing; the browser round trip and
 starting rcd is the expensive part, and five at once starved the
 suite's real-time tests. On a machine with no rclone every test returns at once, and
 the suite says nothing about it.
+
+## 5.9 External programs and tickets
+
+An external program needs a real file, may save it, and gives no word
+when it does. So a remote file opened externally - by the router or
+by the Open With chooser, which both dispatch through `Shell.OpenVia`
+- is checked out (`DriveTransfers.CheckOut`, `Core/DriveTickets.cs`):
+downloaded to `cache\drives\open\<drive>\<hash of the remote
+folder>\<the file's own name>`, and a ticket written that ties the
+copy to the remote path. The name is the file's own because it is
+what the program's title bar reads; the folder hash keeps two
+`report.docx` apart, and the path is the same every time, so a second
+open finds the first one's copy. The materialize cache is not used:
+its names are hashes and its files are evicted.
+
+A ticket holds the copy's length and write time, and the server
+file's size and modification time, as of when the two were last in
+step. `DriveTickets.Poll` runs from the shell's per-iteration tick
+and really looks every two seconds: a stat per ticket, no watcher,
+and the index never sees the folder. A copy that differs from its
+ticket, and is the same for two looks running (the write is over;
+a missing copy is Office renaming over it, and is waited out), is
+uploaded on a worker through a staging copy opened with full sharing,
+since the program usually still has the file open. A ticket is good
+for every save of its file, not the first alone - the program's
+second Ctrl+S must not be the one that is lost. Before sending, the
+server's file is compared with the ticket: if it moved, nothing is
+sent and the active app asks "report.docx changed on nas after you
+opened it. Replace it with your copy?"; No leaves the server's file
+and asks again only after another save. The outcomes are spoken in
+the shell's voice, because the user is in another program and nothing
+else would say them: "Uploaded report.docx to nas"; "Could not upload
+report.docx to nas: reason. It will be tried again", once, with a
+quiet retry each minute after. Reopening a file whose copy has a save
+still to send hands back the copy as it is; one the server has not
+moved on from is not fetched again. The tickets are a document in the
+same folder (`tickets.json`), so a save made while Lightspeed was
+closed goes up at the next start; at load, a ticket whose copy is
+gone, or that is clean and was not opened for a week, is retired and
+its copy deleted. `Tests/DriveTicketsTests.cs` covers it over the
+fake drive.
 
 # 6. Conventions
 

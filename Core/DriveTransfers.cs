@@ -82,6 +82,14 @@ public sealed class DriveTransfers
             return Fetch(path, progress, token);
         }, onDone);
 
+    /// <summary>A real file for an external program, which may save
+    /// it: a local path as it is, a remote file checked out under its
+    /// own name with a ticket that sends the saves back (the
+    /// repository CLAUDE.md, section 5.9).</summary>
+    public void CheckOut(string path, Action<Outcome<string>> onDone) =>
+        Run("Downloading", path, new[] { path }, (progress, token) =>
+            Drives.IsLocal(path) ? path : _drives.Tickets.CheckOut(path, progress, token), onDone);
+
     /// <summary>Warm the cache with a remote file - the next track,
     /// say - on a worker with no wait, no dialog, and no word about
     /// failure: the <see cref="Materialize"/> that follows finds it
