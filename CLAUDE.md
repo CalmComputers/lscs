@@ -106,6 +106,10 @@ one of them. A new program needs no registration beyond its line in
   so both project files reach Core, the build targets, the packer, and
   the test harness through `LightspeedRoot`, and `dotnet build` there still lands in this
   repository's `programs-dev\` and `dotnet publish` in its `artifacts\`.
+  Blindatro (`c:\CalmcomputersCentral\repos\blindatro`) and Road
+  (`c:\CalmcomputersCentral\repos\road`, here until 20 September 2026)
+  are the two so far; this suite does not compile them, so a change
+  to what programs compile against is built and tested there too.
   Core stays a project reference rather than a package for the reason
   section 3 gives for SRUI: while the contract moves, a project
   reference fails the build at the right moment.
