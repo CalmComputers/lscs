@@ -34,6 +34,24 @@ public sealed record RcloneOption(
     }
 }
 
+/// <summary>A question rclone's config asks before a remote is
+/// finished: an OAuth backend's browser login, then whatever the
+/// backend wants to know once it is logged in (which OneDrive library,
+/// whether a Google Drive is a shared one). The answer goes back with
+/// the state through <see cref="RcloneHost.AnswerRemote"/>.
+/// <paramref name="Exclusive"/> means the option's examples are the
+/// only answers; <paramref name="Error"/> is set when the last answer
+/// was refused and the same question is being asked again.</summary>
+public sealed record RcloneQuestion(string State, RcloneOption Option, bool Exclusive, string Error)
+{
+    /// <summary>rclone's name for "log in through a browser on this
+    /// machine?", which the caller answers for the user.</summary>
+    public const string BrowserLogin = "config_is_local";
+
+    /// <summary>"Already have a token - refresh?"</summary>
+    public const string RefreshToken = "config_refresh_token";
+}
+
 /// <summary>
 /// The rclone child process (the repository CLAUDE.md, section 5.7):
 /// <c>rclone rcd --rc-serve</c> on a loopback port chosen at start,
@@ -499,24 +517,8 @@ public sealed class RcloneHost : IDisposable
                 continue;
             var options = new List<RcloneOption>();
             foreach (var o in p["Options"] as JsonArray ?? new JsonArray())
-            {
-                if (o is not JsonObject option)
-                    continue;
-                var examples = new List<(string, string)>();
-                foreach (var e in option["Examples"] as JsonArray ?? new JsonArray())
-                    if (e is JsonObject example)
-                        examples.Add((example["Value"]?.GetValue<string>() ?? "",
-                            example["Help"]?.GetValue<string>() ?? ""));
-                options.Add(new RcloneOption(
-                    option["Name"]?.GetValue<string>() ?? "",
-                    option["Help"]?.GetValue<string>() ?? "",
-                    option["Required"]?.GetValue<bool>() ?? false,
-                    option["IsPassword"]?.GetValue<bool>() ?? false,
-                    option["Advanced"]?.GetValue<bool>() ?? false,
-                    option["Type"]?.GetValue<string>() ?? "string",
-                    option["DefaultStr"]?.GetValue<string>() ?? "",
-                    examples));
-            }
+                if (o is JsonObject option)
+                    options.Add(Option(option));
             result.Add(new RcloneProvider(
                 p["Name"]?.GetValue<string>() ?? "",
                 p["Description"]?.GetValue<string>() ?? "",
@@ -525,9 +527,48 @@ public sealed class RcloneHost : IDisposable
         return result;
     }
 
+    private static RcloneOption Option(JsonObject option)
+    {
+        var examples = new List<(string, string)>();
+        foreach (var e in option["Examples"] as JsonArray ?? new JsonArray())
+            if (e is JsonObject example)
+                examples.Add((example["Value"]?.GetValue<string>() ?? "",
+                    example["Help"]?.GetValue<string>() ?? ""));
+        return new RcloneOption(
+            option["Name"]?.GetValue<string>() ?? "",
+            option["Help"]?.GetValue<string>() ?? "",
+            option["Required"]?.GetValue<bool>() ?? false,
+            option["IsPassword"]?.GetValue<bool>() ?? false,
+            option["Advanced"]?.GetValue<bool>() ?? false,
+            option["Type"]?.GetValue<string>() ?? "string",
+            option["DefaultStr"]?.GetValue<string>() ?? "",
+            examples);
+    }
+
+    /// <summary>What a config call answered: null when the remote is
+    /// finished, the next question when rclone stopped to ask one.
+    /// A refused answer comes back as the state and the error with no
+    /// option: the question just answered, asked again.</summary>
+    private static RcloneQuestion? Question(JsonObject json, RcloneQuestion? answered = null)
+    {
+        var state = json["State"]?.GetValue<string>() ?? "";
+        if (state.Length == 0)
+            return null;
+        var error = (json["Error"]?.GetValue<string>() ?? "").Trim();
+        if (json["Option"] is JsonObject option)
+            return new RcloneQuestion(state, Option(option),
+                option["Exclusive"]?.GetValue<bool>() ?? false, error);
+        if (answered is not null)
+            return answered with { State = state, Error = error.Length > 0 ? error : "That answer was refused" };
+        throw new DriveException(error.Length > 0 ? Speakable(error) : "rclone stopped without a question");
+    }
+
     /// <summary>Create a remote in rclone's config. Password options
-    /// are obscured on the way in, as rclone's own wizard does.</summary>
-    public void CreateRemote(string name, string type, IReadOnlyDictionary<string, string> parameters)
+    /// are obscured on the way in, as rclone's own wizard does. The
+    /// remote is in the config from this call on, finished or not: a
+    /// question returned means it is not usable until the questions
+    /// run out, and a caller that gives up deletes it.</summary>
+    public RcloneQuestion? CreateRemote(string name, string type, IReadOnlyDictionary<string, string> parameters)
     {
         var args = new JsonObject
         {
@@ -537,7 +578,33 @@ public sealed class RcloneHost : IDisposable
                 kv => new KeyValuePair<string, JsonNode?>(kv.Key, kv.Value))),
             ["opt"] = new JsonObject { ["obscure"] = true, ["nonInteractive"] = true },
         };
-        Call("config/create", args, CancellationToken.None);
+        return Question(Call("config/create", args, CancellationToken.None));
+    }
+
+    /// <summary>Answer a question and get the next, or null when the
+    /// remote is finished. Answering <see cref="RcloneQuestion.BrowserLogin"/>
+    /// with "true" makes rclone open the browser and holds this call
+    /// until the login comes back, so it belongs on a worker. rclone
+    /// does not watch the request while it waits: cancelling ends the
+    /// call here, and the caller <see cref="Stop"/>s the host to take
+    /// rclone's login listener down with it.</summary>
+    public RcloneQuestion? AnswerRemote(string name, RcloneQuestion question, string answer,
+        CancellationToken cancellation)
+    {
+        var args = new JsonObject
+        {
+            ["name"] = name,
+            ["parameters"] = new JsonObject(),
+            ["opt"] = new JsonObject
+            {
+                ["obscure"] = true,
+                ["nonInteractive"] = true,
+                ["continue"] = true,
+                ["state"] = question.State,
+                ["result"] = answer,
+            },
+        };
+        return Question(Call("config/update", args, cancellation), question);
     }
 
     public void DeleteRemote(string name) =>
@@ -557,8 +624,11 @@ public sealed class RcloneHost : IDisposable
     }
 
     /// <summary>Change some of a remote's parameters, the rest kept.
-    /// Password options are obscured on the way in.</summary>
-    public void UpdateRemote(string name, IReadOnlyDictionary<string, string> parameters)
+    /// Password options are obscured on the way in. An OAuth backend
+    /// answers with its login question, as at create; the parameters
+    /// are saved by then, and no parameters at all is how to log in
+    /// again.</summary>
+    public RcloneQuestion? UpdateRemote(string name, IReadOnlyDictionary<string, string> parameters)
     {
         var args = new JsonObject
         {
@@ -567,7 +637,7 @@ public sealed class RcloneHost : IDisposable
                 kv => new KeyValuePair<string, JsonNode?>(kv.Key, kv.Value))),
             ["opt"] = new JsonObject { ["obscure"] = true, ["nonInteractive"] = true },
         };
-        Call("config/update", args, CancellationToken.None);
+        return Question(Call("config/update", args, CancellationToken.None));
     }
 
     /// <summary>The names in rclone's config.</summary>

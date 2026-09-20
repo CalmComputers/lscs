@@ -184,8 +184,26 @@ public sealed class Drives
 
     /// <summary>Create an rclone remote: in rclone's config, in the
     /// settings document, and in the registry. Throws with the reason
-    /// when rclone refuses, and nothing is kept.</summary>
+    /// when rclone refuses, and nothing is kept. A backend that has
+    /// questions to ask (an OAuth login) is refused here too; the add
+    /// dialog takes those through <see cref="BeginRclone"/>.</summary>
     public IDrive AddRclone(RemoteDriveSettings row, IReadOnlyDictionary<string, string> parameters)
+    {
+        if (BeginRclone(row, parameters) is not null)
+        {
+            AbandonRclone(row.Name);
+            throw new DriveException($"A {row.Provider} drive needs a login that was not given");
+        }
+        return CompleteRclone(row);
+    }
+
+    /// <summary>The first half of adding a remote: the name checked and
+    /// the remote written to rclone's config. Null means rclone is
+    /// satisfied and <see cref="CompleteRclone"/> is next; a question
+    /// means the caller answers it (<see cref="RcloneHost.AnswerRemote"/>)
+    /// until none is left, or gives up with <see cref="AbandonRclone"/>.
+    /// Nothing is in settings or the registry yet.</summary>
+    public RcloneQuestion? BeginRclone(RemoteDriveSettings row, IReadOnlyDictionary<string, string> parameters)
     {
         var rclone = Rclone ?? throw new DriveException("rclone is not configured");
         var name = row.Name;
@@ -194,11 +212,32 @@ public sealed class Drives
         if (_remotes.ContainsKey(name))
             throw new DriveException($"A drive named {name} already exists");
         row.Type = RcloneType;
-        rclone.CreateRemote(name, row.Provider, parameters);
+        return rclone.CreateRemote(name, row.Provider, parameters);
+    }
+
+    /// <summary>The second half: the settings row and the registry.</summary>
+    public IDrive CompleteRclone(RemoteDriveSettings row)
+    {
+        var rclone = Rclone ?? throw new DriveException("rclone is not configured");
         var drive = new RcloneDrive(rclone, row);
         _settings.Remotes.Add(row);
-        _remotes[name] = drive;
+        _remotes[row.Name] = drive;
         return drive;
+    }
+
+    /// <summary>Drop a remote that <see cref="BeginRclone"/> wrote and
+    /// the user did not finish.</summary>
+    public void AbandonRclone(string name)
+    {
+        try
+        {
+            Rclone?.DeleteRemote(name);
+        }
+        catch (DriveException)
+        {
+            // As in RemoveRemote: a stale entry is overwritten by the
+            // next add of the same name.
+        }
     }
 
     /// <summary>Remove a remote everywhere, and its cache entries'

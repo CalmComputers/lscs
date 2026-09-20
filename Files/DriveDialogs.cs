@@ -164,30 +164,40 @@ public static class DriveDialogs
                 DialogAfterMs = budgetMs,
                 TimeoutMs = timeoutMs,
             };
-            IDrive drive;
+            if (drives.Rclone is not { } rclone)
+                return;
+            RcloneQuestion? question;
             try
             {
-                drive = drives.AddRclone(row, parameters);
+                question = drives.BeginRclone(row, parameters);
             }
             catch (DriveException e)
             {
                 app.Announce(e.Message);
                 return;
             }
-            // The first listing is the test of the details. A refusal
-            // keeps the drive, so the user can inspect and remove it,
-            // and says why.
-            try
-            {
-                drives.List(drive.Root);
-                app.Announce($"Added {trimmed}");
-            }
-            catch (DriveException e)
-            {
-                app.Announce($"Added {trimmed}, but it could not be listed: {e.Message}");
-            }
-            onAdded(drive);
-            dialog.Close();
+            Ask(app, drives, rclone, trimmed, question, loggedIn: false,
+                onFinished: () =>
+                {
+                    var drive = drives.CompleteRclone(row);
+                    // The first listing is the test of the details. A
+                    // refusal keeps the drive, so the user can inspect
+                    // and remove it, and says why. Success says
+                    // nothing: the picker lands on the new drive, and
+                    // that is the confirmation.
+                    try
+                    {
+                        drives.List(drive.Root);
+                    }
+                    catch (DriveException e)
+                    {
+                        app.Announce($"Added {trimmed}, but it could not be listed: {e.Message}");
+                    }
+                    onAdded(drive);
+                    dialog.Close();
+                },
+                // The form stays, as filled in, for another try.
+                onAbandoned: () => drives.AbandonRclone(trimmed));
         };
         app.SetPrimary(create);
         name.Focus();
@@ -200,13 +210,142 @@ public static class DriveDialogs
     {
         var lines = option.Help.Split('\n').Select(l => l.Trim()).ToList();
         var body = string.Join(" ", lines.Skip(1).Where(l => l.Length > 0)).Trim();
-        if (option.Examples.Count > 0)
-        {
-            var examples = string.Join("; ", option.Examples.Select(e =>
-                e.Help.Length > 0 ? $"{e.Value}, {e.Help.TrimEnd('.')}" : e.Value));
-            body = body.Length > 0 ? $"{body} For example: {examples}." : $"For example: {examples}.";
-        }
+        var examples = Examples(option);
+        if (examples.Length > 0)
+            body = body.Length > 0 ? $"{body} {examples}" : examples;
         return body;
+    }
+
+    private static string Examples(RcloneOption option)
+    {
+        if (option.Examples.Count == 0)
+            return "";
+        var examples = string.Join("; ", option.Examples.Select(e =>
+            e.Help.Length > 0 ? $"{e.Value}, {e.Help.TrimEnd('.')}" : e.Value));
+        return $"For example: {examples}.";
+    }
+
+    /// <summary>Take rclone's questions until none is left (the
+    /// repository CLAUDE.md, section 5.7). The browser login is
+    /// answered for the user - yes, here - and waited for under a
+    /// dialog whose Cancel gives up; a token rclone already holds is
+    /// refreshed; anything else is a dialog of its own: Yes and No for
+    /// a boolean, a list when rclone's examples are the only answers,
+    /// an edit box otherwise. Escape on any of them, a cancelled login,
+    /// and a failure (which the transfer gate has already shown) all
+    /// end in <paramref name="onAbandoned"/>.</summary>
+    private static void Ask(SruiApp app, Drives drives, RcloneHost rclone, string name,
+        RcloneQuestion? question, bool loggedIn, Action onFinished, Action onAbandoned)
+    {
+        if (question is null)
+        {
+            onFinished();
+            return;
+        }
+        var option = question.Option;
+
+        void Send(string answer, bool browser = false) =>
+            drives.For(app).Background<RcloneQuestion?>(
+                browser ? "Waiting for the login in your browser" : $"Setting up {name}",
+                (_, token) => rclone.AnswerRemote(name, question, answer, token),
+                outcome =>
+                {
+                    if (outcome.Completed)
+                    {
+                        Ask(app, drives, rclone, name, outcome.Value, loggedIn || browser,
+                            onFinished, onAbandoned);
+                        return;
+                    }
+                    // rclone goes on waiting for the browser whatever
+                    // became of the request, holding the port the next
+                    // login needs. It restarts on the next call.
+                    if (browser)
+                        rclone.Stop();
+                    onAbandoned();
+                },
+                // Known to be long: the dialog opens at once, and says
+                // where to look before the browser takes the focus.
+                dialogAfterMs: browser ? 0 : 750);
+
+        if (option.Name == RcloneQuestion.BrowserLogin)
+        {
+            if (loggedIn)
+            {
+                // Asked again after a login: it did not take, and
+                // answering yes for ever is no help.
+                app.ShowMessage(question.Error.Length > 0 ? question.Error : "The login did not finish");
+                onAbandoned();
+                return;
+            }
+            Send("true", browser: true);
+            return;
+        }
+        if (option.Name == RcloneQuestion.RefreshToken)
+        {
+            Send("true");
+            return;
+        }
+
+        var help = string.Join(" ", option.Help.Split('\n').Select(l => l.Trim()).Where(l => l.Length > 0));
+        var prompt = question.Error.Length > 0 ? $"{question.Error.TrimEnd('.')}. {help}" : help;
+        if (option.Type == "bool")
+        {
+            app.ShowButtons(prompt, new[] { "Yes", "No" }, choice =>
+            {
+                if (choice is null)
+                    onAbandoned();
+                else
+                    Send(choice == "Yes" ? "true" : "false");
+            });
+            return;
+        }
+
+        var dialog = app.OpenDialog();
+        // The prompt is the context label; the control under it is
+        // nameless, so it is heard once.
+        _ = new Label(dialog, prompt);
+        Func<string> answer;
+        Widget first;
+        if (question.Exclusive && option.Examples.Count > 0)
+        {
+            // The values are often opaque - a OneDrive library's id -
+            // and the help is what names them.
+            var list = new ListBox(dialog, "",
+                option.Examples.Select(e => e.Help.Length > 0 ? e.Help.TrimEnd('.') : e.Value).ToList());
+            var preset = option.Examples.ToList().FindIndex(e => e.Value == option.Default);
+            if (preset > 0)
+                list.SelectedIndex = preset;
+            answer = () => option.Examples[list.SelectedIndex].Value;
+            first = list;
+        }
+        else
+        {
+            var box = new EditBox(dialog, "")
+            {
+                Text = option.Default,
+                Password = option.IsPassword,
+                Description = Examples(option),
+            };
+            answer = () => box.Text.Trim();
+            first = box;
+        }
+        var next = new Button(dialog, "Next");
+        next.Activated += () =>
+        {
+            var value = answer();
+            if (option.Required && value.Length == 0)
+            {
+                app.Announce("An answer is required");
+                first.Focus();
+                return;
+            }
+            Send(value);
+            dialog.Close();
+        };
+        dialog.Dismissed += onAbandoned;
+        app.SetPrimary(next);
+        first.Focus();
+        dialog.AnnounceOpened();
     }
 
     /// <summary>Change a remote's budget and timeout. The backend's
@@ -243,7 +382,7 @@ public static class DriveDialogs
             }
             row.DialogAfterMs = budgetMs;
             row.TimeoutMs = timeoutMs;
-            app.Announce("Saved");
+            // The close is the confirmation.
             dialog.Close();
         };
         app.SetPrimary(save);
@@ -339,26 +478,48 @@ public static class DriveDialogs
                 app.Announce("Nothing changed");
                 return;
             }
+            Apply(changed);
+        };
+        // A backend that holds a token is an OAuth one, and a token
+        // can be revoked or lapse with nothing here having changed.
+        if (provider.Options.Any(o => o.Name == "token"))
+        {
+            var again = new Button(dialog, "Log in again");
+            again.AddShortcut(KeyCombo.WithAlt(Key.Char('l')), ShortcutAction.Activate);
+            again.Activated += () => Apply(new Dictionary<string, string>());
+        }
+
+        // Send the changes, take rclone's questions, then list the
+        // root. Only a refusal is spoken: the close is the rest.
+        void Apply(IReadOnlyDictionary<string, string> changed)
+        {
+            RcloneQuestion? question;
             try
             {
-                rclone.UpdateRemote(drive.Name, changed);
+                question = rclone.UpdateRemote(drive.Name, changed);
             }
             catch (DriveException e)
             {
                 app.Announce(e.Message);
                 return;
             }
-            try
-            {
-                drives.List(drive.Root);
-                app.Announce($"Updated {drive.Name}");
-            }
-            catch (DriveException e)
-            {
-                app.Announce($"Updated {drive.Name}, but it could not be listed: {e.Message}");
-            }
-            dialog.Close();
-        };
+            Ask(app, drives, rclone, drive.Name, question, loggedIn: false,
+                onFinished: () =>
+                {
+                    try
+                    {
+                        drives.List(drive.Root);
+                    }
+                    catch (DriveException e)
+                    {
+                        app.Announce($"Updated {drive.Name}, but it could not be listed: {e.Message}");
+                    }
+                    dialog.Close();
+                },
+                // The changes are saved; the login is what is missing,
+                // and the dialog stays for another try.
+                onAbandoned: () => { });
+        }
         app.SetPrimary(update);
         if (fields.Count > 0)
             fields[0].Widget.Focus();
@@ -376,11 +537,9 @@ public static class DriveDialogs
         }
         app.Confirm($"Remove {drive.Name}? The files on the server stay as they are.", onYes: () =>
         {
+            // The picker's list without the drive is the confirmation.
             if (drives.RemoveRemote(drive.Name))
-            {
-                app.Announce($"Removed {drive.Name}");
                 onRemoved();
-            }
         });
     }
 }

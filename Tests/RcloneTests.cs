@@ -176,6 +176,39 @@ public sealed class RcloneTests : IClassFixture<RcloneFixture>, IDisposable
         Assert.Equal(new[] { "b.txt" }, Drives.List(R("")).Select(e => e.Name));
     }
 
+    /// <summary>No browser opens here: the login question is answered
+    /// no, which leads to rclone's paste-a-token question instead.</summary>
+    [Fact]
+    public void AnOAuthBackendAsksItsQuestionsAndAnAbandonedOneLeavesNothing()
+    {
+        if (!_fixture.Available)
+            return;
+        var host = _fixture.Host;
+        var row = new RemoteDriveSettings { Name = _name, Provider = "drive" };
+        var login = Drives.BeginRclone(row, new Dictionary<string, string>())!;
+        Assert.Equal(RcloneQuestion.BrowserLogin, login.Option.Name);
+        Assert.Equal("bool", login.Option.Type);
+        Assert.Contains(_name, host.RemoteNames());
+        Assert.DoesNotContain(Drives.All, d => d.Name == _name);
+
+        var token = host.AnswerRemote(_name, login, "false", CancellationToken.None)!;
+        Assert.Equal("config_token", token.Option.Name);
+        Assert.True(token.Option.Required);
+        Assert.Equal("", token.Error);
+        // A refused answer is the same question again, with the reason.
+        var again = host.AnswerRemote(_name, token, "junk", CancellationToken.None)!;
+        Assert.Equal(token.State, again.State);
+        Assert.NotEqual("", again.Error);
+
+        Drives.AbandonRclone(_name);
+        Assert.DoesNotContain(_name, host.RemoteNames());
+
+        // The one-call add refuses a backend with questions, and keeps nothing.
+        Assert.Throws<DriveException>(() => Drives.AddRclone(row, new Dictionary<string, string>()));
+        Assert.DoesNotContain(_name, host.RemoteNames());
+        Assert.DoesNotContain(Drives.All, d => d.Name == _name);
+    }
+
     [Fact]
     public void RemovingARemoteDropsItFromTheConfigAndTheRegistry()
     {

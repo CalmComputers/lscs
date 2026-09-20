@@ -839,9 +839,8 @@ whose sizes skip empty files without a probe; a remote m3u comes
 through `Drives.ReadSmall`, the blocking gate for playlist-sized
 files; a remote m4b is materialized before its chapter table is read,
 except when taken by an opening mode, where it is one entry without
-chapters. Still to do: OAuth backends, whose `config/create` needs
-the interactive continuation rclone's wizard drives; the terminal's
-working directory.
+chapters. On 20 September the OAuth backends followed (5.7, the
+questions). Still to do: the terminal's working directory.
 
 ## 5.1 Names and paths
 
@@ -1017,17 +1016,27 @@ in rclone's order - an edit box per string or number, masked for a
 password, a check box per boolean, the option's help past its title
 line as the widget's description - between a Name row and the two
 rows every drive has, the progress-dialog budget and the listing
-timeout. Create registers the drive (`Drives.AddRclone`: rclone's
-config, the settings row, the registry, in that order, nothing kept
-if rclone refuses) and then lists its root, so a wrong host or
-password is heard right there; the drive is kept either way, so the
-user can remove it. Edit holds the budget and timeout, and a Change
+timeout. Create registers the drive in two halves
+(`Drives.BeginRclone`: the name checked and rclone's config written;
+`Drives.CompleteRclone`: the settings row and the registry), with
+rclone's questions between them when the backend has any (5.7), and
+`Drives.AbandonRclone` taking the config entry back out when the user
+gives up, the form left as filled in. `Drives.AddRclone` is both
+halves for a backend with no questions. Then it lists the root, so a
+wrong host or password is heard right there; the drive is kept either
+way, so the user can remove it. None of the three flows speaks its
+success: the picker landing on the new drive, the list without the
+removed one, and a closing dialog are the confirmations, and only
+"but it could not be listed" is said. Edit holds the budget and timeout, and a Change
 server or login details button (Alt+C) that shows the backend's
 fields again, prefilled from `config/get` except the passwords,
 which rclone holds obscured and never shows back - a blank password
 keeps the current one; Update sends only what changed through
-`config/update` and then lists the root, so a wrong new password is
-heard there.
+`config/update`, takes rclone's questions as Create does, and then
+lists the root, so a wrong new password is heard there. A backend
+with a `token` option is an OAuth one and also gets Log in again
+(Alt+L): an update with no parameters, for a token that was revoked
+or lapsed.
 Remove confirms, then drops the remote from rclone's config, the
 settings row, and the registry; the files on the server are
 untouched, and the cache entries wait for eviction. When rclone is
@@ -1072,10 +1081,36 @@ is read by rclone as a Windows drive letter (`t:` is the T drive),
 which is why remote names are two or more characters (5.1). And the
 provider list's `Hide` is a boolean while an option's is a number.
 
-OAuth providers are not yet reachable: `config/create` is called
-non-interactively, and a backend that needs a browser round-trip
-answers with a state to continue from, which the add dialog does not
-drive yet.
+**The questions.** `config/create` and `config/update` are called
+with `nonInteractive`, and a backend that wants more than its options
+answers with a `State` and an `Option` instead of finishing: that is
+`RcloneQuestion`, and `RcloneHost.AnswerRemote` sends the answer back
+(`config/update` with `continue`, the state, and the result) and
+returns the next question, or null at the end. The remote is in the
+config from the first call on, and an update's parameters are saved
+before its question is asked. `DriveDialogs.Ask` is the loop. Nineteen
+of rclone 1.74's backends are OAuth ones, and they all open with
+`config_is_local`, "use a browser on this machine?": Lightspeed
+answers yes for the user, and rclone itself then opens the browser,
+listens on 127.0.0.1:53682 for the redirect, and holds the rc call
+until the login comes back. So that answer runs through
+`DriveTransfers.Background` with a budget of zero, under "Waiting for
+the login in your browser", which is heard before the browser takes
+the focus. rclone does not watch the request while it waits: Cancel
+ends the call on our side only, so the host is stopped to free the
+port, and starts again on the next call. `config_refresh_token`
+("already have a token - refresh?") is answered yes. What a backend
+asks after the login is put to the user, one dialog each - OneDrive's
+account type and library, Google Drive's shared-drive question - as
+Yes and No for a boolean, a list when the examples are the only
+answers (`Exclusive`; the example's help is the item, since the value
+is often an opaque id), and an edit box otherwise. Escape on any of
+them abandons. A refused answer comes back as the same state with
+`Error` set and no option, so the question just answered is asked
+again with the error in front. The browser login being asked a second
+time means it did not take, and ends the loop with a message rather
+than another browser. The built-in client ids are used unless the
+form's client id and secret are filled in.
 
 ## 5.8 Testing
 
@@ -1095,7 +1130,10 @@ the outcome reaches the deferred delivery and the cancel path.
 the host and the drive against the real rclone - the profile's, or
 one on the PATH - over an alias remote onto a temp folder, with its
 own temp profile, so the whole rc protocol is exercised with no
-server. The class shares one rclone through an xUnit class fixture:
+server. The question protocol is tested on a Google Drive remote by
+answering the browser question no, which leads to rclone's
+paste-a-token question and opens nothing; the browser round trip and
+`DriveDialogs.Ask` are checked by hand. The class shares one rclone through an xUnit class fixture:
 starting rcd is the expensive part, and five at once starved the
 suite's real-time tests. On a machine with no rclone every test returns at once, and
 the suite says nothing about it.
