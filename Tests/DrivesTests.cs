@@ -154,7 +154,7 @@ public sealed class DrivesTests : IDisposable
         ui.Expect("Downloading readme.txt Cancel button");
 
         ui.Press("escape");
-        ui.Expect("Cancelling");
+        ui.ExpectNoSpeech();
         ui.Until(() => outcome is not null, "the cancel to land");
         Assert.True(outcome!.Cancelled);
         Assert.False(outcome.Completed);

@@ -228,11 +228,9 @@ public sealed class DriveTransfers
             dialog = _app.OpenDialog();
             _ = new Label(dialog, label);
             var cancelButton = new Button(dialog, "Cancel");
-            cancelButton.Activated += () =>
-            {
-                cancel.Cancel();
-                _app.Announce("Cancelling");
-            };
+            // Nothing is said: the user pressed Cancel, and the dialog
+            // closing when the work stops is the confirmation.
+            cancelButton.Activated += cancel.Cancel;
             _app.SetCancel(cancelButton);
             dialog.AnnounceOpened();
         }
