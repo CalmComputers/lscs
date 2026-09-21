@@ -88,7 +88,7 @@ public sealed class PuzzleSetTests : IDisposable
         ui.Expect(
             "This coin lands heads 60 times in 100.",
             "100 points, round 1 of 20.",
-            "console input blank");
+            "Bet edit blank");
         Assert.Equal("Kelly's Coin, Puzzle Set", hosted.Name);
     }
 
@@ -106,6 +106,35 @@ public sealed class PuzzleSetTests : IDisposable
         Assert.Equal("success.wav", Path.GetFileName(sound.Path));
         // A fifth of one's points won: 7 * log2(1.2) semitones up.
         Assert.Equal(Math.Pow(2, 7 * Math.Log2(1.2) / 12), sound.Pitch, 3);
+    }
+
+    /// <summary>Under "banana", Find The Rules opens on numbers
+    /// containing the digit 5.</summary>
+    [Fact]
+    public void FindTheRulesPlaysThroughANumberBoxAndKeepsItsLinesInTheOutputList()
+    {
+        using var ui = Ui();
+        var hosted = Spawn(ui);
+        ui.Press("down");
+        ui.Expect("Find The Rules");
+        PlayWithSeed(ui, "banana");
+        ui.Expect(
+            "Round 1, 1 to 100. These fit: 45, 51, 85. 0 of 3 found, 2 more wrong guesses lose the round. 3 lives.",
+            "Number edit blank");
+        Assert.Equal("Find The Rules, Puzzle Set", hosted.Name);
+
+        Enter(ui, "15");
+        ui.Expect("Yes. 2 to find.");
+        Enter(ui, "45");
+        ui.Expect("45 was given.");
+
+        // Tab lands on the newest line; the moves are there unspoken.
+        ui.Press("tab");
+        ui.Expect("Output list 45 was given.");
+        ui.Press("up");
+        ui.Expect("Yes. 2 to find.");
+        ui.Press("up");
+        ui.Expect("> 15");
     }
 
     [Fact]
@@ -170,7 +199,7 @@ public sealed class PuzzleSetTests : IDisposable
         ui.Press("ctrl+s");
         ui.Expect("puzzleset list empty");
         ui.Press("enter");
-        ui.Expect("Saved.", "input blank");
+        ui.Expect("Saved.", "Bet edit blank");
         var name = $"Kelly's Coin {DateTime.Now:d MMM}";
         Assert.Equal($"{name}, Puzzle Set", hosted.Name);
         var path = Path.Combine(ui.Shell.Settings.DataPath, "puzzleset", name + ".puzzle");
@@ -179,7 +208,7 @@ public sealed class PuzzleSetTests : IDisposable
         // Opened as a file, from anywhere: the moves are replayed
         // unspoken and only where things stand is said.
         var reopened = Spawn(ui, path);
-        ui.Expect($"{name}, Puzzle Set", "120 points, round 2 of 20.", "console input blank");
+        ui.Expect($"{name}, Puzzle Set", "120 points, round 2 of 20.", "Bet edit blank");
         Assert.Equal($"{name}, Puzzle Set", reopened.Name);
 
         Enter(ui, "all");

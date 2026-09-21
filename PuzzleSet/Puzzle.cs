@@ -77,6 +77,55 @@ public abstract class Puzzle
     public abstract MoveResult Apply(string move);
 
     public bool Finished { get; protected set; }
+
+    /// <summary>What the default input box is called: what is typed
+    /// into it ("Bet", "Number").</summary>
+    protected virtual string InputName => "Move";
+
+    /// <summary>Build what the game is played with into
+    /// <paramref name="parent"/>, and return the widgets built, in
+    /// order: a game opens on the first, and the program removes them
+    /// all when the game goes. The program puts the output list after
+    /// them, so every puzzle has one. The default is a box for typing a move into; a puzzle
+    /// with a board builds that instead. Whatever is built, a move
+    /// still reaches the game as a string through
+    /// <paramref name="submit"/>, because a save is the list of them,
+    /// and an empty one asks where things stand. Widgets here may read
+    /// the puzzle but hold no state of their own that a replay would
+    /// not rebuild: a loaded game arrives with its moves already
+    /// applied.</summary>
+    public virtual IReadOnlyList<Widget> BuildInput(IWidgetContainer parent, Action<string> submit)
+    {
+        var box = new LineBox(parent, InputName);
+        box.Submitted += submit;
+        return new Widget[] { box };
+    }
+}
+
+/// <summary>A single-line edit box whose Enter hands over the line and
+/// clears the box, where an ordinary one passes Enter to the layer's
+/// primary widget.</summary>
+public sealed class LineBox : EditBox
+{
+    public LineBox(IWidgetContainer parent, string name) : base(parent, name)
+    {
+    }
+
+    /// <summary>A line was entered. Raised after dispatch settles.</summary>
+    public event Action<string>? Submitted;
+
+    protected override bool OnInput(in InputEvent input)
+    {
+        if (input.Kind != InputKind.Activate)
+            return base.OnInput(input);
+        var line = Text;
+        Text = "";
+        // The user emptied it by pressing Enter; what the line came to
+        // is the news, not "blank".
+        Suppress(Fields.Value);
+        Post(() => Submitted?.Invoke(line));
+        return true;
+    }
 }
 
 /// <summary>A puzzle's setting: a value with a string form (what a save

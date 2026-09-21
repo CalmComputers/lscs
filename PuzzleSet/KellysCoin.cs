@@ -29,6 +29,8 @@ public sealed class KellysCoin : Puzzle
         + "your points that it lands heads: heads wins the bet, tails loses it. "
         + "Type a number, or all. Finish with as many points as you can; at no points the game is over.";
 
+    protected override string InputName => "Bet";
+
     public ChoiceSetting Coin { get; } = new(
         "coin", "Coin",
         ("fixed", "Heads 60 times in 100"),

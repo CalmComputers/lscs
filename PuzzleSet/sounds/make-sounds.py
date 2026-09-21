@@ -16,8 +16,13 @@ import wave
 
 RATE = 44100
 
+# Every level below is multiplied by this: 6 dB down from the first
+# version, which was too loud beside speech.
+TRIM = 10 ** (-6 / 20)
+
 
 def write(name, samples, level=0.8):
+    level *= TRIM
     peak = max(abs(s) for s in samples) or 1.0
     path = os.path.join(os.path.dirname(os.path.abspath(__file__)), name)
     with wave.open(path, "wb") as out:

@@ -38,7 +38,12 @@ almost entirely product code; the platform layer lives there.
 - `c:\CalmcomputersCentral\repos\lscs\PuzzleSet` - small logic games, and the low-stakes place to
   get used to Lightspeed. A menu (puzzle list, instructions, the
   selected puzzle's settings in tab order with the seed last) and a
-  game on a `ConsolePane`. A puzzle is a `Puzzle` subclass and must be
+  game: what `Puzzle.BuildInput` builds - by default a `LineBox`, an
+  edit box whose Enter submits, and a board for a puzzle that wants
+  one - then an "Output" list every puzzle gets, its cursor on the
+  newest line. They sit straight on the app, with no group round
+  them. However a move is entered it reaches the game as a string. A
+  puzzle is a `Puzzle` subclass and must be
   deterministic - settings, `Streams` (our own seeded generator, one
   stream per purpose), and the moves applied, nothing else - because a
   save (`.puzzle`, a file the user names) is the settings, the seed,
@@ -47,6 +52,11 @@ almost entirely product code; the platform layer lives there.
   moves when old moves would play out differently, and a save from
   another version is declined. A puzzle never withholds the answer
   once the attempt is over. New puzzles join `PuzzleSetProgram.Catalogue`.
+  Find The Rules draws its hidden rules from `RuleLibrary` (`Rules.cs`);
+  a new rule is a line there and a bump of `FindTheRules.Version`, and
+  `FindTheRulesTests` prints each round's pool and its entropy, the
+  tuning table. Nothing that decides a draw may use `Math.Pow` or its
+  kin, which are not the same on every machine.
   The three sounds are synthesized placeholders written by
   `sounds\make-sounds.py`. The design notes are in the knowledge
   base, `projects\puzzle-set.md`.

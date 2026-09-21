@@ -11,7 +11,8 @@ namespace Lightspeed.PuzzleSet;
 /// Puzzle Set - a calm place to play small logic games, and a
 /// low-stakes one in which to get used to Lightspeed. A menu of
 /// puzzles, each with its instructions and its settings in tab order;
-/// a game is an input line and a transcript. Saves are files the user
+/// a game is what the puzzle plays with - a box to type a move into,
+/// unless it builds a board - and an output list. Saves are files the user
 /// names (.puzzle), findable and openable like any other.
 /// </summary>
 public sealed class PuzzleSetEntry : IProgramEntry
@@ -34,6 +35,7 @@ public static class PuzzleSetProgram
     internal static readonly IReadOnlyList<Func<Puzzle>> Catalogue = new Func<Puzzle>[]
     {
         () => new KellysCoin(),
+        () => new FindTheRules(),
     };
 
     public static ProgramDefinition Create(FileIndexService index) => new()
@@ -67,8 +69,10 @@ public static class PuzzleSetProgram
         private readonly Group _settingsGroup;
         private readonly List<Widget> _settingWidgets = new();
 
-        // The game, when there is one.
-        private ConsolePane? _pane;
+        // The game, when there is one: whatever the puzzle plays with,
+        // then the output list, straight on the app.
+        private readonly List<Widget> _gameWidgets = new();
+        private ListBox? _output;
         private Puzzle? _game;
         private string _seed = "";
         private bool _seedDrawn;
@@ -219,7 +223,7 @@ public static class PuzzleSetProgram
                 transcript.AddRange(result.Lines);
             }
 
-            _pane?.Remove();
+            RemoveGameWidgets();
             _game = game;
             _seed = seed;
             _moves.Clear();
@@ -231,27 +235,44 @@ public static class PuzzleSetProgram
 
             // Nameless: the task's name carries the puzzle's, and the
             // user has just chosen it or opened its file.
-            _pane = new ConsolePane(App);
-            _pane.Submitted += OnSubmitted;
+            _gameWidgets.AddRange(game.BuildInput(App, OnSubmitted));
+            var input = _gameWidgets[0];
+            _output = new ListBox(App, "Output", Array.Empty<string>());
+            _gameWidgets.Add(_output);
             var loaded = path is not null;
             foreach (var line in transcript)
-                _pane.Append(line, speak: !loaded);
+                Append(line, speak: !loaded);
             if (!game.Finished)
             {
-                _pane.Append(game.Status, speak: false);
+                Append(game.Status, speak: false);
                 Say(game.Status);
             }
             else if (loaded)
                 Say("This game is finished.");
             _menu.Hidden = true;
-            _pane.Input.Focus();
+            input.Focus();
             UpdateTaskName();
             return true;
         }
 
+        /// <summary>Add a line to the output list, spoken unless the
+        /// caller says otherwise. The list's cursor follows the newest
+        /// line, so that tabbing in lands on it - unless the user is in
+        /// the list, reading, where their place is kept.</summary>
+        private void Append(string line, bool speak = true)
+        {
+            if (_output is not { } output)
+                return;
+            output.Add(line);
+            if (!output.IsFocused)
+                output.SelectedIndex = output.Items.Count - 1;
+            if (speak)
+                App.Announce(line);
+        }
+
         private void OnSubmitted(string line)
         {
-            if (_game is not { } game || _pane is not { } pane)
+            if (_game is not { } game)
                 return;
             if (line.Trim().Length == 0)
             {
@@ -260,34 +281,41 @@ public static class PuzzleSetProgram
                 if (game.Finished)
                     ReturnToMenu();
                 else
-                    pane.Append(game.Status);
+                    Append(game.Status);
                 return;
             }
             if (game.Finished)
             {
-                pane.Append("This game is over. Enter returns to the puzzles.");
+                Append("This game is over. Enter returns to the puzzles.");
                 return;
             }
             var result = game.Apply(line);
             if (result.Accepted)
             {
                 _moves.Add(line.Trim());
-                pane.Append("> " + line.Trim(), speak: false);
+                Append("> " + line.Trim(), speak: false);
                 UpdateTaskName();
             }
             foreach (var said in result.Lines)
-                pane.Append(said);
+                Append(said);
             // A drawn seed is said once the game is over, so a good game
             // can be played again or handed on; a typed one is known.
             if (game.Finished && _seedDrawn)
-                pane.Append($"Seed {_seed}.");
+                Append($"Seed {_seed}.");
             Play(result.Sound, result.Semitones);
+        }
+
+        private void RemoveGameWidgets()
+        {
+            foreach (var widget in _gameWidgets)
+                widget.Remove();
+            _gameWidgets.Clear();
+            _output = null;
         }
 
         private void ReturnToMenu()
         {
-            _pane?.Remove();
-            _pane = null;
+            RemoveGameWidgets();
             _game = null;
             _moves.Clear();
             _savedMoves = 0;
