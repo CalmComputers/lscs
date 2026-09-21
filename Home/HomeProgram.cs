@@ -67,8 +67,8 @@ public static partial class HomeProgram
             {
                 (SearchPrecedence.Learned, new LearnedProvider(
                     shell.Learned, shell.Definitions, startMenu: shell.StartMenu)),
-                (SearchPrecedence.Programs, new ProgramProvider(shell.Definitions)),
-                (SearchPrecedence.Programs, new StartMenuProvider(shell.StartMenu)),
+                (SearchPrecedence.Programs, new ProgramProvider(shell.Definitions, shell.Recency)),
+                (SearchPrecedence.Programs, new StartMenuProvider(shell.StartMenu, shell.Recency)),
                 (SearchPrecedence.Recents, new RecentProvider(shell.Recency)),
                 (SearchPrecedence.Recents, new FrequentProvider(shell.Recency)),
             };
@@ -184,8 +184,10 @@ public static partial class HomeProgram
         }
         programs.Activated += () =>
         {
-            if (programs.SelectedItem is { } item)
-                shell.Spawn(item.Definition.Name, announcement: SwitchAnnouncement.FocusOnly);
+            if (programs.SelectedItem is { } item
+                && shell.Spawn(item.Definition.Name, announcement: SwitchAnnouncement.FocusOnly)
+                    is not null)
+                shell.Recency.TouchLaunch(SearchKeys.ForProgram(item.Definition.Name));
         };
 
         var tasks = new ListBox<TaskItem>(
@@ -235,18 +237,29 @@ public static partial class HomeProgram
     }
 
     /// <summary>Run the result's action; true when it did something,
-    /// false when it was refused and the refusal announced.</summary>
+    /// false when it was refused and the refusal announced. Starting a
+    /// program by name is a launch, and counts towards where it ranks
+    /// (<see cref="RecencyService.TouchLaunch"/>); a spawn that carries
+    /// an argument - a playlist, an article - is that thing's, not the
+    /// program's.</summary>
     private static bool Dispatch(Shell shell, SearchResult result)
     {
         switch (result.Action)
         {
             case SearchAction.LaunchApp(var appId):
                 if (shell.Opener.LaunchStartMenuApp(appId))
+                {
+                    shell.Recency.TouchLaunch(SearchKeys.ForApp(appId));
                     return true;
+                }
                 shell.Announce($"Could not start {result.Title}");
                 return false;
             case SearchAction.Spawn(var program, var argument):
-                return shell.Spawn(program, argument, SwitchAnnouncement.FocusOnly) is not null;
+                if (shell.Spawn(program, argument, SwitchAnnouncement.FocusOnly) is null)
+                    return false;
+                if (argument is null)
+                    shell.Recency.TouchLaunch(SearchKeys.ForProgram(program));
+                return true;
             case SearchAction.OpenPath(var path):
                 return shell.OpenPath(path);
             case SearchAction.Install(var program):

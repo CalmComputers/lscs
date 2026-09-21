@@ -90,8 +90,11 @@ public sealed class ProgramAssemblyAttribute : Attribute
     /// path; scoring moved from <c>SearchScoring.MatchScore</c> to
     /// SRUI's <c>Fuzzy</c>. 4: <c>IAudioService.ProbeDurationMs</c>
     /// added. 6: <c>DirectoryPane.EnterOnFolder</c> added, defaulting
-    /// to Deliver; a pane that means Enter to descend must say so.</summary>
-    public const int CurrentContractVersion = 7;
+    /// to Deliver; a pane that means Enter to descend must say so.
+    /// 8: frecency scores are decayed reals, not whole counts
+    /// (<c>RecencyService.FrecencyScore</c>, <c>FrequentPath.Score</c>),
+    /// and the search providers' constructors take more.</summary>
+    public const int CurrentContractVersion = 8;
 
     public ProgramAssemblyAttribute(Type entry) => Entry = entry;
 

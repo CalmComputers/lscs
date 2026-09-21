@@ -73,6 +73,8 @@ public sealed class HomeProgramTests
 
         Assert.True(ui.Shell.InstancesOf("Editor").Single().IsActive);
         Assert.Equal("Editor", Assert.Single(ui.Shell.Learned.For("e")).Title);
+        // Started by name: a launch, which is what lifts it next time.
+        Assert.Equal(1, ui.Shell.Recency.LaunchScore(SearchKeys.ForProgram("Editor")), 9);
 
         // Back home, the hub is blank again.
         ui.Host.Activate(home);
@@ -95,6 +97,7 @@ public sealed class HomeProgramTests
 
         Assert.Equal(new[] { "app:SimonTatham.PuTTY" }, opener.Calls);
         Assert.Equal("PuTTY", Assert.Single(ui.Shell.Learned.For("putty")).Title);
+        Assert.Equal(1, ui.Shell.Recency.LaunchScore("app:SimonTatham.PuTTY"), 9);
         ui.Input(InputKind.SpeakFocus);
         ui.Expect("Search list blank alt s");
     }
@@ -112,6 +115,7 @@ public sealed class HomeProgramTests
         ui.Press("enter");
 
         ui.Expect("Could not start PuTTY");
+        Assert.Equal(0, ui.Shell.Recency.LaunchScore("app:SimonTatham.PuTTY"));
     }
 
     [Fact]

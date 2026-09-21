@@ -34,9 +34,22 @@ almost entirely product code; the platform layer lives there.
   "start menu various" for the help files, folders, web links, and
   uninstallers installers leave beside one. Either launches through
   the apps folder by that id (`SearchAction.LaunchApp`), and is
-  learnable under an `app:` key. The bonuses are in `SearchScoring`:
-  a Lightspeed program's is below a recent file's, a Start menu
-  program's below that, and the various get none.
+  learnable under an `app:` key.
+  Ranking within a match kind is `SearchScoring`'s bonuses: what
+  being a kind of thing is worth, plus what its use has earned.
+  Use is frecency (`Core/RecencyService.cs`): the sum over every use
+  of one half to the power of its age in fortnights, kept as one
+  number and the day it was true, so daily use levels off near 20;
+  `SearchScoring.Frecency` turns that into a share of a bonus's
+  headroom, `score / (score + 10)`, so the first few uses count for
+  most and no amount earns more than all of it. Paths earn it by
+  being opened; programs and Start menu entries by being started by
+  name from Home (`TouchLaunch`) - a program spawned to open a file
+  is the file's use, not the program's. This is apart from the
+  learned picks, which tie one exact query to what was chosen for it
+  and sit above every match; frecency lifts a thing under any query
+  that finds it. A program nobody starts sits under any file in use;
+  one started daily reaches a just-opened file's bonus.
 - `c:\CalmcomputersCentral\repos\lscs\Explorer` - the file browser. A thin wrapper over
   `DirectoryPane`.
 - `c:\CalmcomputersCentral\repos\lscs\Editor` - the text editor.

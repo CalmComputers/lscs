@@ -34,25 +34,87 @@ public sealed class RecencyServiceTests
     }
 
     [Fact]
-    public void FrecencyCountsUsesAndDecaysByDay()
+    public void FrecencyCountsUsesAndHalvesEveryHalfLife()
     {
         var service = NewService();
         service.Touch(@"C:\a.txt", false);
         service.Touch(@"C:\a.txt", false);
         service.Touch(@"C:\a.txt", false);
-        Assert.Equal(3, service.FrecencyScore(@"C:\a.txt"));
+        Assert.Equal(3, service.FrecencyScore(@"C:\a.txt"), 9);
 
-        _today += 2;
-        Assert.Equal(1, service.FrecencyScore(@"C:\a.txt"));
+        _today += RecencyService.HalfLifeDays;
+        Assert.Equal(1.5, service.FrecencyScore(@"C:\a.txt"), 9);
+
+        // A use adds one to what is left, not to what there once was.
+        service.Touch(@"C:\a.txt", false);
+        Assert.Equal(2.5, service.FrecencyScore(@"C:\a.txt"), 9);
     }
 
     [Fact]
-    public void DecayIsCapped()
+    public void DailyUseLevelsOff()
+    {
+        // The bound the bonus scale relies on: 1 / (1 - 2^(-1/14)).
+        var service = NewService();
+        for (var day = 0; day < 1000; day++)
+        {
+            service.Touch(@"C:\a.txt", false);
+            _today++;
+        }
+        _today--;
+
+        var limit = 1 / (1 - Math.Pow(0.5, 1.0 / RecencyService.HalfLifeDays));
+        Assert.Equal(limit, service.FrecencyScore(@"C:\a.txt"), 6);
+        Assert.InRange(limit, 20, 21);
+    }
+
+    [Fact]
+    public void AForgottenPathIsNeitherListedNorRestored()
     {
         var service = NewService();
         service.Touch(@"C:\a.txt", false);
-        _today += 400;
-        Assert.Equal(1 - RecencyService.MaxDecay, service.FrecencyScore(@"C:\a.txt"));
+        _today += 60;
+
+        Assert.True(service.FrecencyScore(@"C:\a.txt") < RecencyService.Forgotten);
+        Assert.Empty(service.FrequentPaths());
+        var restored = RecencyService.FromSettings(service.ToSettings(), () => _today);
+        Assert.Equal(0, restored.FrecencyScore(@"C:\a.txt"));
+        // It is still the most recent thing opened.
+        Assert.Equal(@"C:\a.txt", Assert.Single(restored.RecentPaths).Path);
+    }
+
+    [Fact]
+    public void LaunchesAreScoredApartFromPathsAndNeverListedAsRecent()
+    {
+        var service = NewService();
+        service.TouchLaunch("program:Editor");
+        service.TouchLaunch("PROGRAM:editor");
+
+        Assert.Equal(2, service.LaunchScore("program:Editor"), 9);
+        Assert.Equal(0, service.LaunchScore("app:Chrome"));
+        Assert.Empty(service.RecentPaths);
+        Assert.Empty(service.FrequentPaths());
+
+        var restored = RecencyService.FromSettings(service.ToSettings(), () => _today);
+        Assert.Equal(2, restored.LaunchScore("program:Editor"), 9);
+    }
+
+    [Fact]
+    public void AUseCountFromBeforeScoresDecayedIsReadAsAScore()
+    {
+        var settings = new RecencySettings
+        {
+            Frequent =
+            {
+                new FrequentEntry { Path = @"C:\a.txt", Count = 3, LastDay = _today },
+                new FrequentEntry { Path = @"C:\daily.txt", Count = 400, LastDay = _today },
+            },
+        };
+
+        var restored = RecencyService.FromSettings(settings, () => _today);
+
+        Assert.Equal(3, restored.FrecencyScore(@"C:\a.txt"), 9);
+        // No more than daily use could have earned under the new rule.
+        Assert.Equal(20, restored.FrecencyScore(@"C:\daily.txt"), 9);
     }
 
     [Fact]
@@ -62,7 +124,7 @@ public sealed class RecencyServiceTests
     }
 
     [Fact]
-    public void FrequentPathsOrdersByScoreThenCount()
+    public void FrequentPathsOrdersByScore()
     {
         var service = NewService();
         service.Touch(@"C:\often.txt", false);
@@ -100,9 +162,9 @@ public sealed class RecencyServiceTests
         service.Touch(@"C:\fresh.txt", false);
         service.Touch(@"C:\new.txt", false);
 
-        Assert.Equal(1, service.FrecencyScore(@"C:\new.txt"));
+        Assert.Equal(1, service.FrecencyScore(@"C:\new.txt"), 9);
         Assert.Equal(0, service.FrecencyScore(@"C:\stale.txt"));
-        Assert.Equal(2, service.FrecencyScore(@"C:\fresh.txt"));
+        Assert.Equal(2, service.FrecencyScore(@"C:\fresh.txt"), 9);
     }
 
     [Fact]

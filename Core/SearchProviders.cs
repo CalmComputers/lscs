@@ -63,12 +63,19 @@ public sealed class LearnedProvider : ISearchProvider
     }
 }
 
-/// <summary>Launchable programs, matched by name or tagline.</summary>
+/// <summary>Launchable programs, matched by name or tagline, the ones
+/// the user starts by name above the rest.</summary>
 public sealed class ProgramProvider : ISearchProvider
 {
     private readonly IReadOnlyList<ProgramDefinition> _programs;
+    private readonly RecencyService? _recency;
 
-    public ProgramProvider(IReadOnlyList<ProgramDefinition> programs) => _programs = programs;
+    public ProgramProvider(
+        IReadOnlyList<ProgramDefinition> programs, RecencyService? recency = null)
+    {
+        _programs = programs;
+        _recency = recency;
+    }
 
     public IEnumerable<SearchResult> Search(string query)
     {
@@ -84,9 +91,11 @@ public sealed class ProgramProvider : ISearchProvider
                 : null;
             if (Best(byName, byTagline) is not { } match)
                 continue;
+            var key = SearchKeys.ForProgram(program.Name);
             yield return new SearchResult(
-                SearchKeys.ForProgram(program.Name), program.Name, "program",
-                match + SearchScoring.ProgramBonus,
+                key, program.Name, "program",
+                match + SearchScoring.ProgramBonus + SearchScoring.Frecency(
+                    _recency?.LaunchScore(key) ?? 0, SearchScoring.MaxLaunchBonus),
                 new SearchAction.Spawn(program.Name));
         }
     }
@@ -102,7 +111,8 @@ public sealed class ProgramProvider : ISearchProvider
 /// <summary>What the Windows Start menu lists, matched by name: its
 /// programs as "external program", below Lightspeed's own among equal
 /// matches, and the documents, folders, and web links beside them as
-/// "start menu various", with no bonus at all. Filters the catalogue's
+/// "start menu various", with no bonus of their own. Either earns the
+/// launch bonus by being started from here. Filters the catalogue's
 /// last listing, so a query costs no call into Windows; nothing until
 /// the first listing lands.</summary>
 public sealed class StartMenuProvider : ISearchProvider
@@ -111,8 +121,13 @@ public sealed class StartMenuProvider : ISearchProvider
     public const string VariousCategory = "start menu various";
 
     private readonly StartMenuCatalogue _startMenu;
+    private readonly RecencyService? _recency;
 
-    public StartMenuProvider(StartMenuCatalogue startMenu) => _startMenu = startMenu;
+    public StartMenuProvider(StartMenuCatalogue startMenu, RecencyService? recency = null)
+    {
+        _startMenu = startMenu;
+        _recency = recency;
+    }
 
     public IEnumerable<SearchResult> Search(string query)
     {
@@ -122,15 +137,14 @@ public sealed class StartMenuProvider : ISearchProvider
         {
             if (Fuzzy.FuzzyScore(query, entry.Name) is not { } match)
                 continue;
-            yield return entry.IsProgram
-                ? new SearchResult(
-                    SearchKeys.ForApp(entry.AppId), entry.Name, ProgramCategory,
-                    match + SearchScoring.ExternalProgramBonus,
-                    new SearchAction.LaunchApp(entry.AppId))
-                : new SearchResult(
-                    SearchKeys.ForApp(entry.AppId), entry.Name, VariousCategory,
-                    match,
-                    new SearchAction.LaunchApp(entry.AppId));
+            var key = SearchKeys.ForApp(entry.AppId);
+            var earned = SearchScoring.Frecency(
+                _recency?.LaunchScore(key) ?? 0, SearchScoring.MaxLaunchBonus);
+            yield return new SearchResult(
+                key, entry.Name,
+                entry.IsProgram ? ProgramCategory : VariousCategory,
+                match + earned + (entry.IsProgram ? SearchScoring.ExternalProgramBonus : 0),
+                new SearchAction.LaunchApp(entry.AppId));
         }
     }
 }
@@ -187,7 +201,7 @@ public sealed class FrequentProvider : ISearchProvider
                 SearchKeys.ForPath(frequent.Path), title,
                 frequent.IsDirectory ? "frequent folder" : "frequent file",
                 match + SearchScoring.FrequentBonus
-                    + Math.Clamp(frequent.Score, 0, SearchScoring.MaxFrecencyBonus),
+                    + SearchScoring.Frecency(frequent.Score, SearchScoring.MaxFrecencyBonus),
                 new SearchAction.OpenPath(frequent.Path));
         }
     }

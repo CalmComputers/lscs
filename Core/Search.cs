@@ -96,16 +96,35 @@ public static class SearchScoring
     /// Above any match quality.</summary>
     public const int LearnedTier = 300_000;
 
-    // Category bonuses: small reorderings within a match kind. A
-    // program's sits inside the range the recent and frequent ones
-    // cover, so a file in use outranks a program matched as well, and
-    // below the fuzzy tier's detail limit, so a much better scattered
-    // match can outrank a program's poor one. A Start menu program's is
-    // lower again: there are hundreds, most never opened from here.
-    // The Start menu's documents and links get none.
-    public const int ProgramBonus = 700;
-    public const int ExternalProgramBonus = 500;
+    // Category bonuses: small reorderings within a match kind. Each is
+    // what being that kind of thing is worth, plus what its use has
+    // earned (Frecency, below). A program nobody starts sits under any
+    // file in use, and under the fuzzy tier's detail limit, so a much
+    // better scattered match can outrank its poor one; a program
+    // started every day reaches a just-opened file's bonus. A Start
+    // menu program begins lower: there are hundreds, most never opened
+    // from here. The Start menu's documents and links begin at nothing,
+    // and earn the same.
+    public const int ProgramBonus = 400;
+    public const int ExternalProgramBonus = 300;
+    public const int MaxLaunchBonus = 600;
     public const int RecentBonus = 900;
     public const int FrequentBonus = 600;
     public const int MaxFrecencyBonus = 500;
+
+    /// <summary>The frecency score at which half the headroom is
+    /// earned.</summary>
+    public const int FrecencyHalfway = 10;
+
+    /// <summary>What a frecency score (<see cref="RecencyService"/>)
+    /// earns of a bonus's headroom:
+    ///
+    ///     headroom * score / (score + FrecencyHalfway)
+    ///
+    /// Five recent uses earn a third, ten half, thirty three quarters,
+    /// and no amount of use earns more than all of it - so the first
+    /// few uses count for most, and a bonus can never outgrow
+    /// <see cref="Fuzzy.BonusLimit"/>.</summary>
+    public static int Frecency(double score, int headroom) =>
+        score <= 0 ? 0 : (int)(headroom * score / (score + FrecencyHalfway));
 }
