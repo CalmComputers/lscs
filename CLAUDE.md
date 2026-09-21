@@ -52,7 +52,9 @@ almost entirely product code; the platform layer lives there.
   moves when old moves would play out differently, and a save from
   another version is declined. A puzzle never withholds the answer
   once the attempt is over. New puzzles join `PuzzleSetProgram.Catalogue`.
-  Find The Rules draws its hidden rules from `RuleLibrary` (`Rules.cs`);
+  Find The Rules draws its hidden rules from `RuleLibrary` (`Rules.cs`),
+  each a predicate or a generated sequence, and a round shows a rule's
+  first members, so a rule earns its place by how it opens;
   a new rule is a line there and a bump of `FindTheRules.Version`, and
   `FindTheRulesTests` prints each round's pool and its entropy, the
   tuning table. Nothing that decides a draw may use `Math.Pow` or its

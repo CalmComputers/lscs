@@ -3,8 +3,8 @@ using System.Globalization;
 namespace Lightspeed.PuzzleSet;
 
 /// <summary>
-/// Find The Rules: each round has a hidden rule and shows a few numbers
-/// that fit it; the player enters numbers until enough of them fit, and
+/// Find The Rules: each round has a hidden rule and shows the first few
+/// numbers that fit it; the player enters numbers until enough of them fit, and
 /// too many that do not lose the round and a life. A cousin of Wason's
 /// 2-4-6 task and of Eleusis, turned round: the rule is never asked
 /// for, only more of its members, so the confirming guess is the
@@ -18,7 +18,8 @@ namespace Lightspeed.PuzzleSet;
 /// the round may be, never which rule it is; <see cref="Entropy"/>
 /// measures how much it leaves unknown.
 ///
-/// Everything about round r comes from the stream ("round", r), and
+/// Everything about round r comes from the stream ("round", r) and
+/// the rules of the rounds just before it, which are not drawn again;
 /// nothing drawn depends on the lives or on how the player played, so
 /// two players on one seed meet the same rounds. Nothing that decides a
 /// draw uses Math.Pow or its kin, which may differ between machines
@@ -29,16 +30,21 @@ public sealed class FindTheRules : Puzzle
     /// <summary>Examples shown: at least, and at most.</summary>
     internal const int FewestExamples = 3, MostExamples = 5;
 
-    /// <summary>Members a range must leave over, beyond the examples
-    /// and the finds, so the last find is not forced.</summary>
-    private const int Slack = 2;
+    /// <summary>A rule is not drawn again until this many rounds
+    /// have passed.</summary>
+    internal const int NoRepeatWithin = 20;
 
     public override string Key => "find-the-rules";
 
     public override string Name => "Find The Rules";
 
+    /// <summary>2: a round shows its rule's first members, where 1
+    /// showed random ones, and the library grew.</summary>
+    public override int Version => 2;
+
     public override string Instructions =>
-        "Each round has a hidden rule, and shows some numbers that fit it. Type numbers to find more that fit. "
+        "Each round has a hidden rule, and shows the first few numbers that fit it, counting up from 1. "
+        + "Type numbers to find more that fit, in any order. "
         + "Find enough and the round is cleared; too many wrong guesses and it is lost, and a life with it. "
         + "A wrong guess is still a clue. The rule is named when the round ends, won or lost. "
         + "The more wrong guesses a round allows, the harder its rule may be. "
@@ -110,11 +116,11 @@ public sealed class FindTheRules : Puzzle
 
     /// <summary>A rule as a round might draw it: the range solved for,
     /// and how likely the draw is.</summary>
-    internal sealed record Candidate(Rule Rule, int High, double Probability);
+    internal sealed record Candidate(Rule Rule, int High, int Shown, double Probability);
 
     /// <summary>The families of one round's pool, each with its weight
     /// in thousandths.</summary>
-    private sealed record PoolOf(IReadOnlyList<(int Weight, IReadOnlyList<(Rule Rule, int High)> Rules)> Families, int TotalWeight);
+    private sealed record PoolOf(IReadOnlyList<(int Weight, IReadOnlyList<(Rule Rule, int High, int Shown)> Rules)> Families, int TotalWeight);
 
     private static readonly Lazy<PoolOf>[] Pools = Enumerable.Range(0, Plateau + 1)
         .Select(round => new Lazy<PoolOf>(() => BuildPool(round)))
@@ -126,14 +132,46 @@ public sealed class FindTheRules : Puzzle
     /// rule; near 0 would make it name the cost.</summary>
     private static readonly int[] WeightUnderBudget = { 1000, 700, 490, 343, 240, 168, 117 };
 
+    /// <summary>How many of the rule's first members to show. A rival
+    /// is a rule that opens with the very same numbers, and it matters
+    /// when a player who took it for the rule and carried it on -
+    /// <paramref name="find"/> more of its members - would be told no.
+    /// Members are added while there is such a rival, as far as
+    /// <see cref="MostExamples"/>; what is still ambiguous then is
+    /// what the wrong guesses are for. Rivals that carry on alike
+    /// (11, 22, 33 is multiples of 11 and a repeated digit both, and
+    /// 44 fits either) cost the player nothing and add nothing. The
+    /// player never sees the library; this is the generator's
+    /// yardstick, not a solver.</summary>
+    internal static int ShownFor(Rule rule, IReadOnlyList<Rule> rivals, int find)
+    {
+        var shown = FewestExamples;
+        for (; shown < MostExamples; shown++)
+        {
+            var misleading = false;
+            foreach (var rival in rivals)
+                misleading |= rival != rule
+                    && rival.Leading.Count >= shown
+                    && rival.Leading.Take(shown).SequenceEqual(rule.Leading.Take(shown))
+                    && rival.Leading.Skip(shown).Take(find).Any(n => !rule.Fits(n));
+            if (!misleading)
+                break;
+        }
+        return shown;
+    }
+
     /// <summary>The smallest range in which the rule has members enough
     /// and luck is under the line, or 0 when there is none.</summary>
-    private static int SolveRange(Rule rule, int find, int wrong, double line)
+    private static int SolveRange(Rule rule, int shown, int find, int wrong, double line)
     {
-        for (var step = 0; step < Rule.Ladder.Length; step++)
+        for (var step = 0; step < rule.Steps; step++)
         {
             var members = rule.MembersUpTo(step);
-            if (members >= MostExamples + find + Slack
+            // Members enough is the shown and the finds and no more: a
+            // sequence is carried on upward, so a spare member would
+            // only push a thin one's range out ("5, 55, 555" into the
+            // millions).
+            if (members >= shown + find
                 && WinByLuck((double)members / Rule.Ladder[step], find, wrong) <= line)
                 return Rule.Ladder[step];
         }
@@ -143,12 +181,17 @@ public sealed class FindTheRules : Puzzle
     private static PoolOf BuildPool(int round)
     {
         var (find, wrong, line) = (ToFind(round), WrongToLose(round), LuckLine(round));
-        var families = new List<(int, IReadOnlyList<(Rule, int)>)>();
+        var families = new List<(int, IReadOnlyList<(Rule, int, int)>)>();
         var total = 0;
-        foreach (var family in RuleLibrary.All.Where(r => r.Cost <= wrong).GroupBy(r => r.Family))
+        var affordable = RuleLibrary.All.Where(r => r.Cost <= wrong).ToList();
+        foreach (var family in affordable.GroupBy(r => r.Family))
         {
             var rules = family
-                .Select(rule => (rule, SolveRange(rule, find, wrong, line)))
+                .Select(rule =>
+                {
+                    var shown = ShownFor(rule, affordable, find);
+                    return (rule, SolveRange(rule, shown, find, wrong, line), shown);
+                })
                 .Where(solved => solved.Item2 > 0)
                 .ToList();
             if (rules.Count == 0)
@@ -167,7 +210,7 @@ public sealed class FindTheRules : Puzzle
         var pool = Pools[Math.Min(round, Plateau)].Value;
         return pool.Families
             .SelectMany(f => f.Rules.Select(r => new Candidate(
-                r.Rule, r.High, (double)f.Weight / pool.TotalWeight / f.Rules.Count)))
+                r.Rule, r.High, r.Shown, (double)f.Weight / pool.TotalWeight / f.Rules.Count)))
             .ToList();
     }
 
@@ -182,66 +225,38 @@ public sealed class FindTheRules : Puzzle
     internal sealed record Round(Rule Rule, int High, int Find, int Wrong, IReadOnlyList<int> Examples);
 
     /// <summary>Round <paramref name="round"/> of a seed: the family,
-    /// the rule in it, and the examples, in that order from one stream.
-    /// The most examples are always drawn, so the stream is spent alike
-    /// however many are shown.
-    ///
-    /// How many are shown is settled against the version space: of the
-    /// rules this round could have drawn, those that fit every example
-    /// shown; and the safe set, the numbers that fit all of those. With
-    /// fewer safe numbers than there are to find, the player has to
-    /// commit to a guess at the rule and spend wrong guesses testing
-    /// it, so examples are added until the safe set is large enough or
-    /// there are no more to add. The player never sees the library;
-    /// this is the generator's yardstick, not a solver.</summary>
-    internal static Round Draw(Streams streams, int round)
+    /// then the rule in it, from one stream, again while the rule is
+    /// one of <paramref name="recent"/> - which is itself a matter of
+    /// the seed alone, since no draw depends on the play, so the
+    /// promise holds. The examples are not
+    /// drawn: they are the rule's first members, which is what makes a
+    /// large library fair. Random members of "multiples of 4" look like
+    /// random even numbers; its first three, 4, 8, 12, could not be
+    /// the first three of "even numbers".</summary>
+    internal static Round Draw(Streams streams, int round, IReadOnlyCollection<Rule>? recent = null)
     {
         var rng = streams.Get("round", round);
         var pool = Pools[Math.Min(round, Plateau)].Value;
-        var pick = rng.Next(pool.TotalWeight);
-        var family = pool.Families[0];
-        foreach (var candidate in pool.Families)
+        (Rule Rule, int High, int Shown) drawn;
+        // The pool is several times the window, so this ends at once
+        // nearly always; the bound is for a library cut down in a test.
+        var tries = 0;
+        do
         {
-            family = candidate;
-            if ((pick -= candidate.Weight) < 0)
-                break;
+            var pick = rng.Next(pool.TotalWeight);
+            var family = pool.Families[0];
+            foreach (var candidate in pool.Families)
+            {
+                family = candidate;
+                if ((pick -= candidate.Weight) < 0)
+                    break;
+            }
+            drawn = family.Rules[rng.Next(family.Rules.Count)];
         }
-        var (rule, high) = family.Rules[rng.Next(family.Rules.Count)];
-
-        var members = Enumerable.Range(1, high).Where(rule.Fits).ToArray();
-        for (var i = 0; i < MostExamples; i++)
-        {
-            var from = i + rng.Next(members.Length - i);
-            (members[i], members[from]) = (members[from], members[i]);
-        }
-
-        var find = ToFind(round);
-        var others = pool.Families.SelectMany(f => f.Rules).Select(r => r.Rule).ToList();
-        var shown = FewestExamples;
-        while (shown < MostExamples && SafeCount(others, members.AsSpan(0, shown), high) < find)
-            shown++;
+        while (recent is not null && recent.Contains(drawn.Rule) && ++tries < 100);
+        var (rule, high, shown) = drawn;
         return new Round(
-            rule, high, find, WrongToLose(round), members.Take(shown).OrderBy(n => n).ToArray());
-    }
-
-    /// <summary>How many numbers in range, beyond the examples, fit
-    /// every rule that fits all the examples.</summary>
-    internal static int SafeCount(IReadOnlyList<Rule> rules, ReadOnlySpan<int> examples, int high)
-    {
-        var space = new List<Rule>();
-        foreach (var rule in rules)
-        {
-            var fitsAll = true;
-            foreach (var example in examples)
-                fitsAll &= rule.Fits(example);
-            if (fitsAll)
-                space.Add(rule);
-        }
-        var safe = 0;
-        for (var number = 1; number <= high; number++)
-            if (!examples.Contains(number) && space.TrueForAll(rule => rule.Fits(number)))
-                safe++;
-        return safe;
+            rule, high, ToFind(round), WrongToLose(round), rule.Leading.Take(shown).ToArray());
     }
 
     // -- The game --
@@ -251,6 +266,7 @@ public sealed class FindTheRules : Puzzle
     private Round _round = null!;
     private readonly List<int> _found = new();
     private readonly List<int> _missed = new();
+    private readonly Queue<Rule> _recent = new();
 
     public int Lives { get; private set; }
 
@@ -265,6 +281,7 @@ public sealed class FindTheRules : Puzzle
         Lives = LivesSetting.Value;
         Cleared = 0;
         _roundIndex = -1;
+        _recent.Clear();
         NextRound();
         // Where things stand is said next, and for a round with nothing
         // tried yet that is the whole of its opening.
@@ -273,13 +290,16 @@ public sealed class FindTheRules : Puzzle
 
     private string[] NextRound()
     {
-        _round = Draw(_streams, ++_roundIndex);
+        _round = Draw(_streams, ++_roundIndex, _recent);
+        _recent.Enqueue(_round.Rule);
+        if (_recent.Count > NoRepeatWithin)
+            _recent.Dequeue();
         _found.Clear();
         _missed.Clear();
         return new[]
         {
             $"Round {_roundIndex + 1}. 1 to {_round.High}.",
-            $"These fit: {string.Join(", ", _round.Examples)}.",
+            $"The rule starts {string.Join(", ", _round.Examples)}.",
             $"Find {_round.Find}. {_round.Wrong} wrong guesses lose the round.",
         };
     }
@@ -294,9 +314,9 @@ public sealed class FindTheRules : Puzzle
     {
         get
         {
-            var fit = _round.Examples.Concat(_found).OrderBy(n => n);
-            var not = _missed.Count == 0 ? "" : $" These do not: {string.Join(", ", _missed.OrderBy(n => n))}.";
-            return $"Round {_roundIndex + 1}, 1 to {_round.High}. These fit: {string.Join(", ", fit)}.{not} "
+            var found = _found.Count == 0 ? "" : $" Found: {string.Join(", ", _found.OrderBy(n => n))}.";
+            var not = _missed.Count == 0 ? "" : $" Wrong: {string.Join(", ", _missed.OrderBy(n => n))}.";
+            return $"Round {_roundIndex + 1}, 1 to {_round.High}. The rule starts {string.Join(", ", _round.Examples)}.{found}{not} "
                 + $"{_found.Count} of {_round.Find} found, {MoreWrong(_round.Wrong - _missed.Count)}. "
                 + $"{Count(Lives, "life", "lives")}.";
         }

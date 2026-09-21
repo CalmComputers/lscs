@@ -88,8 +88,8 @@ public sealed class FindTheRulesTests
             Assert.All(pool, c =>
             {
                 Assert.True(c.Rule.Cost <= wrong);
-                var members = Enumerable.Range(1, c.High).Count(c.Rule.Fits);
-                Assert.True(members >= FindTheRules.MostExamples + find + 2, c.Rule.Name);
+                var members = c.Rule.MembersUpTo(Array.IndexOf(Rule.Ladder, c.High));
+                Assert.True(members >= c.Shown + find, c.Rule.Name);
                 Assert.True(
                     FindTheRules.WinByLuck((double)members / c.High, find, wrong) <= FindTheRules.LuckLine(round),
                     c.Rule.Name);
@@ -108,7 +108,7 @@ public sealed class FindTheRulesTests
     }
 
     [Fact]
-    public void RuleNamesAreDistinctAndEveryExampleShownFitsItsRule()
+    public void RuleNamesAreDistinctAndARoundShowsItsRulesFirstMembers()
     {
         var names = FindTheRules.Pool(12).Select(c => c.Rule.Name).ToList();
         Assert.Equal(names.Count, names.Distinct().Count());
@@ -118,10 +118,44 @@ public sealed class FindTheRulesTests
         {
             var drawn = FindTheRules.Draw(streams, round);
             Assert.InRange(drawn.Examples.Count, FindTheRules.FewestExamples, FindTheRules.MostExamples);
-            Assert.Equal(drawn.Examples.Count, drawn.Examples.Distinct().Count());
-            Assert.All(drawn.Examples, n => Assert.True(n <= drawn.High && drawn.Rule.Fits(n)));
+            Assert.Equal(
+                Enumerable.Range(1, drawn.Examples[^1]).Where(drawn.Rule.Fits), drawn.Examples);
+            Assert.True(drawn.Examples[^1] <= drawn.High);
             _output.WriteLine(
                 $"banana {round + 1}: {drawn.Rule.Name}, 1 to {drawn.High}, shown {string.Join(", ", drawn.Examples)}");
+        }
+    }
+
+    private static Rule Named(string name) => FindTheRules.Pool(12).Single(c => c.Rule.Name == name).Rule;
+
+    [Fact]
+    public void AnotherMemberIsShownWhileARivalWouldLeadThePlayerAstray()
+    {
+        var all = FindTheRules.Pool(12).Select(c => c.Rule).ToList();
+        // 4, 8, 12 cannot be how even numbers start: three is enough.
+        Assert.Equal(new[] { 4, 8, 12 }, Named("multiples of 4").Leading.Take(3));
+        Assert.Equal(3, FindTheRules.ShownFor(Named("multiples of 4"), all, 3));
+        // 1, 2, 4 is also how "from 1, 2 and 4, each is the sum of the
+        // three before" starts, which goes on to 7; so 8 is shown too.
+        var sumOfThree = Named("from 1, 2 and 4, each is the sum of the three before");
+        Assert.Equal(4, FindTheRules.ShownFor(Named("powers of 2"), new[] { sumOfThree }, 3));
+        // And 1, 2, 4, 8 is how "either squares or powers of 2" starts,
+        // which goes on to 9; against the whole library, 16 is shown.
+        Assert.Equal(5, FindTheRules.ShownFor(Named("powers of 2"), all, 3));
+        // A rival that does not start the same way asks for nothing.
+        Assert.Equal(3, FindTheRules.ShownFor(Named("powers of 2"), new[] { Named("squares") }, 3));
+    }
+
+    [Fact]
+    public void ARuleDoesNotComeBackForTwentyRounds()
+    {
+        var game = Game("banana", lives: 9);
+        var seen = new List<string>();
+        for (var round = 0; round < 60; round++)
+        {
+            Assert.DoesNotContain(game.Current.Rule.Name, seen.TakeLast(FindTheRules.NoRepeatWithin));
+            seen.Add(game.Current.Rule.Name);
+            ClearRound(game);
         }
     }
 
@@ -172,7 +206,7 @@ public sealed class FindTheRulesTests
         Assert.Equal(12.0, last.Semitones);
         Assert.Equal($"Yes. The rule was: {rule}.", last.Lines[0]);
         Assert.StartsWith("Round 2. 1 to ", last.Lines[1]);
-        Assert.StartsWith("These fit: ", last.Lines[2]);
+        Assert.StartsWith("The rule starts ", last.Lines[2]);
         Assert.Equal("Find 3. 2 wrong guesses lose the round.", last.Lines[3]);
         Assert.Equal(1, game.Cleared);
     }
@@ -232,9 +266,9 @@ public sealed class FindTheRulesTests
         var miss = Guesses(game, fitting: false).First();
         game.Apply(hit);
         game.Apply(miss);
-        var fit = string.Join(", ", round.Examples.Append(int.Parse(hit)).OrderBy(n => n));
         Assert.Equal(
-            $"Round 1, 1 to {round.High}. These fit: {fit}. These do not: {miss}. "
+            $"Round 1, 1 to {round.High}. The rule starts {string.Join(", ", round.Examples)}. "
+            + $"Found: {hit}. Wrong: {miss}. "
             + "1 of 3 found, 1 more wrong guess loses the round. 3 lives.",
             game.Status);
     }
@@ -245,12 +279,12 @@ public sealed class FindTheRulesTests
     public void ASeedIsAPromise()
     {
         var game = new FindTheRules();
-        Assert.Equal(1, game.Version);
+        Assert.Equal(2, game.Version);
         Assert.Empty(game.Start(new Streams("banana")));
         Assert.Equal(
-            "Round 1, 1 to 100. These fit: 45, 51, 85. "
+            "Round 1, 1 to 50. The rule starts 3, 13, 23. "
             + "0 of 3 found, 2 more wrong guesses lose the round. 3 lives.",
             game.Status);
-        Assert.Equal("numbers containing the digit 5", game.Current.Rule.Name);
+        Assert.Equal("numbers containing the digit 3", game.Current.Rule.Name);
     }
 }

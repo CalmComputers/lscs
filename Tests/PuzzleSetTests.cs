@@ -109,7 +109,7 @@ public sealed class PuzzleSetTests : IDisposable
     }
 
     /// <summary>Under "banana", Find The Rules opens on numbers
-    /// containing the digit 5.</summary>
+    /// containing the digit 3.</summary>
     [Fact]
     public void FindTheRulesPlaysThroughANumberBoxAndKeepsItsLinesInTheOutputList()
     {
@@ -119,22 +119,22 @@ public sealed class PuzzleSetTests : IDisposable
         ui.Expect("Find The Rules");
         PlayWithSeed(ui, "banana");
         ui.Expect(
-            "Round 1, 1 to 100. These fit: 45, 51, 85. 0 of 3 found, 2 more wrong guesses lose the round. 3 lives.",
+            "Round 1, 1 to 50. The rule starts 3, 13, 23. 0 of 3 found, 2 more wrong guesses lose the round. 3 lives.",
             "Number edit blank");
         Assert.Equal("Find The Rules, Puzzle Set", hosted.Name);
 
-        Enter(ui, "15");
+        Enter(ui, "33");
         ui.Expect("Yes. 2 to find.");
-        Enter(ui, "45");
-        ui.Expect("45 was given.");
+        Enter(ui, "13");
+        ui.Expect("13 was given.");
 
         // Tab lands on the newest line; the moves are there unspoken.
         ui.Press("tab");
-        ui.Expect("Output list 45 was given.");
+        ui.Expect("Output list 13 was given.");
         ui.Press("up");
         ui.Expect("Yes. 2 to find.");
         ui.Press("up");
-        ui.Expect("> 15");
+        ui.Expect("> 33");
     }
 
     [Fact]
