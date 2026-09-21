@@ -1167,7 +1167,12 @@ them abandons. A refused answer comes back as the same state with
 again with the error in front. The browser login being asked a second
 time means it did not take, and ends the loop with a message rather
 than another browser. The built-in client ids are used unless the
-form's client id and secret are filled in.
+form's client id and secret are filled in. Google Drive is the one
+backend that asks something before the login, from rclone 1.75: that
+rclone's shared client id is being retired during 2026, and whether
+to go on with it. It reaches the user as any other question does -
+Yes goes on to the login, No to an edit box for a client id of their
+own - and filling in the form's client id skips it.
 
 ## 5.8 Testing
 
@@ -1187,7 +1192,8 @@ the outcome reaches the deferred delivery and the cancel path.
 the host and the drive against the real rclone - the profile's, or
 one on the PATH - over an alias remote onto a temp folder, with its
 own temp profile, so the whole rc protocol is exercised with no
-server. The question protocol is tested on a Google Drive remote by
+server. The question protocol is tested on a Dropbox remote, whose
+first question is the login, by
 answering the browser question no, which leads to rclone's
 paste-a-token question and opens nothing; the browser round trip and
 `DriveDialogs.Ask` are checked by hand. The class shares one rclone through an xUnit class fixture:

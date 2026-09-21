@@ -177,14 +177,17 @@ public sealed class RcloneTests : IClassFixture<RcloneFixture>, IDisposable
     }
 
     /// <summary>No browser opens here: the login question is answered
-    /// no, which leads to rclone's paste-a-token question instead.</summary>
+    /// no, which leads to rclone's paste-a-token question instead.
+    /// Dropbox, because its first question is the login: Google Drive's
+    /// is, from rclone 1.75, a warning that the shared client id is
+    /// being retired, which is rclone's to word and not ours to test.</summary>
     [Fact]
     public void AnOAuthBackendAsksItsQuestionsAndAnAbandonedOneLeavesNothing()
     {
         if (!_fixture.Available)
             return;
         var host = _fixture.Host;
-        var row = new RemoteDriveSettings { Name = _name, Provider = "drive" };
+        var row = new RemoteDriveSettings { Name = _name, Provider = "dropbox" };
         var login = Drives.BeginRclone(row, new Dictionary<string, string>())!;
         Assert.Equal(RcloneQuestion.BrowserLogin, login.Option.Name);
         Assert.Equal("bool", login.Option.Type);
