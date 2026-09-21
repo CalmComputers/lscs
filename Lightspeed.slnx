@@ -8,6 +8,7 @@
   <Project Path="Files/Lightspeed.Files.csproj" />
   <Project Path="Home/Lightspeed.Home.csproj" />
   <Project Path="MediaPlayer/Lightspeed.MediaPlayer.csproj" />
+  <Project Path="PuzzleSet/Lightspeed.PuzzleSet.csproj" />
   <Project Path="Settings/Lightspeed.Settings.csproj" />
   <Project Path="Testing/Lightspeed.Testing.csproj" />
   <Project Path="Tests/Lightspeed.Tests.csproj" />

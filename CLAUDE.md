@@ -35,6 +35,21 @@ almost entirely product code; the platform layer lives there.
   console until the same combo releases; full-screen programs (vim,
   nano) lock by themselves and are read by frame diffing, with the
   screen mirrored into the output box for review while released.
+- `c:\CalmcomputersCentral\repos\lscs\PuzzleSet` - small logic games, and the low-stakes place to
+  get used to Lightspeed. A menu (puzzle list, instructions, the
+  selected puzzle's settings in tab order with the seed last) and a
+  game on a `ConsolePane`. A puzzle is a `Puzzle` subclass and must be
+  deterministic - settings, `Streams` (our own seeded generator, one
+  stream per purpose), and the moves applied, nothing else - because a
+  save (`.puzzle`, a file the user names) is the settings, the seed,
+  and the list of moves, replayed into a fresh puzzle; the program
+  writes it and a puzzle holds no serialization code. `Puzzle.Version`
+  moves when old moves would play out differently, and a save from
+  another version is declined. A puzzle never withholds the answer
+  once the attempt is over. New puzzles join `PuzzleSetProgram.Catalogue`.
+  The three sounds are synthesized placeholders written by
+  `sounds\make-sounds.py`. The design notes are in the knowledge
+  base, `projects\puzzle-set.md`.
 - `c:\CalmcomputersCentral\repos\lscs\Settings` - indexed folders, the indexing log, audio.
 - `c:\CalmcomputersCentral\repos\lscs\Testing` - the test harness as a library, on SRUI's
   `Srui.Testing`: `ShellTestUi` (a `TestHost` over a headless shell),
