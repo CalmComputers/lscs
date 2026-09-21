@@ -9,6 +9,10 @@ public abstract record SearchAction
     public sealed record Spawn(string Program, string? Argument = null) : SearchAction;
     public sealed record OpenPath(string Path) : SearchAction;
 
+    /// <summary>Start something the Windows Start menu lists, by the id
+    /// the shell's apps folder knows it under.</summary>
+    public sealed record LaunchApp(string AppId) : SearchAction;
+
     /// <summary>Install a program the server publishes, where the user
     /// stands. The listing entry rides along: it is a Core type, so a
     /// provider may carry it (see CLAUDE.md 4.7).</summary>
@@ -24,7 +28,8 @@ public sealed record SearchResult(
     string Key, string Title, string Category, int Score, SearchAction? Action);
 
 /// <summary>Identity keys: "path:" plus the path as the provider had
-/// it, or "program:" plus the program name. Keys compare under
+/// it, "program:" plus the program name, or "app:" plus a Start menu
+/// entry's id. Keys compare under
 /// <see cref="Comparer"/>, case-insensitively, so a file that is
 /// recent, frequent, and indexed is one key everywhere and the pool
 /// dedupes across providers by construction. The key is never folded:
@@ -60,6 +65,19 @@ public static class SearchKeys
         name = "";
         return false;
     }
+
+    public static string ForApp(string appId) => "app:" + appId;
+
+    public static bool TryGetApp(string key, out string appId)
+    {
+        if (key.StartsWith("app:", StringComparison.Ordinal))
+        {
+            appId = key["app:".Length..];
+            return true;
+        }
+        appId = "";
+        return false;
+    }
 }
 
 /// <summary>
@@ -78,8 +96,15 @@ public static class SearchScoring
     /// Above any match quality.</summary>
     public const int LearnedTier = 300_000;
 
-    // Category bonuses: small reorderings within a match kind.
-    public const int ProgramBonus = 1_500;
+    // Category bonuses: small reorderings within a match kind. A
+    // program's sits inside the range the recent and frequent ones
+    // cover, so a file in use outranks a program matched as well, and
+    // below the fuzzy tier's detail limit, so a much better scattered
+    // match can outrank a program's poor one. A Start menu program's is
+    // lower again: there are hundreds, most never opened from here.
+    // The Start menu's documents and links get none.
+    public const int ProgramBonus = 700;
+    public const int ExternalProgramBonus = 500;
     public const int RecentBonus = 900;
     public const int FrequentBonus = 600;
     public const int MaxFrecencyBonus = 500;

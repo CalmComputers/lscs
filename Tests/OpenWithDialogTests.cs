@@ -40,6 +40,11 @@ public sealed class OpenWithDialogTests
                 new ShellHandler("Notepad", @"C:\notepad.exe"),
                 new ShellHandler("Photos", "AppX-photos-registration", IsApplication: true),
             };
+
+        public IReadOnlyList<StartMenuEntry> EnumerateStartMenu() =>
+            Array.Empty<StartMenuEntry>();
+
+        public bool LaunchStartMenuApp(string appId) => Succeeds;
     }
 
     private static ProgramDefinition Editor => new()

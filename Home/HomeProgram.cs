@@ -65,8 +65,10 @@ public static partial class HomeProgram
             // first, stable within a rung.
             var ranked = new List<(int Precedence, ISearchProvider Provider)>
             {
-                (SearchPrecedence.Learned, new LearnedProvider(shell.Learned, shell.Definitions)),
+                (SearchPrecedence.Learned, new LearnedProvider(
+                    shell.Learned, shell.Definitions, startMenu: shell.StartMenu)),
                 (SearchPrecedence.Programs, new ProgramProvider(shell.Definitions)),
+                (SearchPrecedence.Programs, new StartMenuProvider(shell.StartMenu)),
                 (SearchPrecedence.Recents, new RecentProvider(shell.Recency)),
                 (SearchPrecedence.Recents, new FrequentProvider(shell.Recency)),
             };
@@ -132,7 +134,7 @@ public static partial class HomeProgram
             // but not an activation that stays on Home: a download, the
             // install dialog, an external program that did not take
             // the window's focus.
-            if (Dispatch(shell, result.Action))
+            if (Dispatch(shell, result))
                 hub.Reset();
         };
         // The hub also resets when focus truly leaves Home - an
@@ -232,12 +234,17 @@ public static partial class HomeProgram
         };
     }
 
-    /// <summary>Run the action; true when it did something, false when
-    /// it was refused and the refusal announced.</summary>
-    private static bool Dispatch(Shell shell, SearchAction action)
+    /// <summary>Run the result's action; true when it did something,
+    /// false when it was refused and the refusal announced.</summary>
+    private static bool Dispatch(Shell shell, SearchResult result)
     {
-        switch (action)
+        switch (result.Action)
         {
+            case SearchAction.LaunchApp(var appId):
+                if (shell.Opener.LaunchStartMenuApp(appId))
+                    return true;
+                shell.Announce($"Could not start {result.Title}");
+                return false;
             case SearchAction.Spawn(var program, var argument):
                 return shell.Spawn(program, argument, SwitchAnnouncement.FocusOnly) is not null;
             case SearchAction.OpenPath(var path):

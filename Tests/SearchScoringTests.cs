@@ -42,10 +42,20 @@ public sealed class SearchScoringTests
         session.SetQuery("c");
         Assert.Equal(new[] { @"C:\", "Wick" }, session.Results.Select(r => r.Title));
 
-        // A program the query starts keeps its bonus over a folder it
-        // also starts.
+        // Matched equally well, the folder just used comes first: a
+        // program's bonus sits inside the range recency covers.
         recency.Touch(@"C:\work", true);
         session.SetQuery("w");
-        Assert.Equal(new[] { "Wick", "work" }, session.Results.Select(r => r.Title));
+        Assert.Equal(new[] { "work", "Wick" }, session.Results.Select(r => r.Title));
+    }
+
+    [Fact]
+    public void AProgramOutranksAStartMenuOneAndBothYieldToAFileInUse()
+    {
+        Assert.True(SearchScoring.ExternalProgramBonus < SearchScoring.ProgramBonus);
+        Assert.True(SearchScoring.ProgramBonus < SearchScoring.RecentBonus);
+        // A scattered match's detail can outweigh the bonus, so a file
+        // matched much better than a program is not held under it.
+        Assert.True(SearchScoring.ProgramBonus < Fuzzy.DetailLimit);
     }
 }

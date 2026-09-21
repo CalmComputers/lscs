@@ -138,7 +138,62 @@ public sealed partial class WindowsFileOpener : IFileOpener
         }
     }
 
+    /// <summary>The shell's apps folder is the Start menu as Windows
+    /// itself assembles it: the two shortcut folders and the packaged
+    /// apps, merged and named. An item's display name is what the Start
+    /// menu shows; its parsing name relative to the folder is the id
+    /// that launches it.</summary>
+    public unsafe IReadOnlyList<StartMenuEntry> EnumerateStartMenu()
+    {
+        EnsureCom();
+        var entries = new List<StartMenuEntry>();
+        try
+        {
+            if (SHCreateItemFromParsingName(AppsFolder, 0, in IidShellItem, out var folder) != 0
+                || folder is null)
+                return entries;
+            if (folder.BindToHandler(0, in BhidEnumItems, in IidEnumShellItems,
+                    out var pointer) != 0 || pointer == 0)
+                return entries;
+            var items = ComInterfaceMarshaller<IEnumShellItems>.ConvertToManaged((void*)pointer);
+            Marshal.Release(pointer);
+            while (items is not null && items.Next(1, out var item, out var fetched) == 0
+                && fetched == 1 && item is not null)
+            {
+                var name = DisplayName(item, SIGDN_NORMALDISPLAY);
+                var id = DisplayName(item, SIGDN_PARENTRELATIVEPARSING);
+                if (name.Length > 0 && id.Length > 0)
+                    entries.Add(new StartMenuEntry(name, id));
+            }
+        }
+        catch (COMException)
+        {
+        }
+        return entries;
+    }
+
+    public bool LaunchStartMenuApp(string appId) =>
+        // The shell resolves the id, whatever kind it is: a packaged
+        // app is activated, a shortcut's target is run as the shortcut
+        // would have run it.
+        TryStart(new ProcessStartInfo(AppsFolder + "\\" + appId) { UseShellExecute = true });
+
+    private static string DisplayName(IShellItem item, int form)
+    {
+        if (item.GetDisplayName(form, out var pointer) != 0 || pointer == 0)
+            return "";
+        var name = Marshal.PtrToStringUni(pointer) ?? "";
+        Marshal.FreeCoTaskMem(pointer);
+        return name;
+    }
+
+    private const string AppsFolder = "shell:AppsFolder";
+
     // From shobjidl_core.h / objidl.h.
+    private const int SIGDN_NORMALDISPLAY = 0;
+    private const int SIGDN_PARENTRELATIVEPARSING = unchecked((int)0x80018001);
+    private static readonly Guid IidEnumShellItems = new("70629033-e363-4a28-a567-0db78006e6d7");
+    private static readonly Guid BhidEnumItems = new("94f60519-2850-4924-aa5a-d15e84868039");
     private static readonly Guid IidShellItem = new("43826d1e-e718-42ee-bc55-a1e261c37bfe");
     private static readonly Guid IidDataObject = new("0000010e-0000-0000-c000-000000000046");
     private static readonly Guid BhidDataObject = new("b8c0bd9f-ed24-455c-83e6-d5390c4fe8c4");
@@ -148,8 +203,18 @@ public sealed partial class WindowsFileOpener : IFileOpener
         string path, nint bindContext, in Guid riid,
         [MarshalAs(UnmanagedType.Interface)] out IShellItem? item);
 
-    /// <summary>Only BindToHandler is used; the rest keep the vtable
-    /// honest.</summary>
+    [GeneratedComInterface]
+    [Guid("70629033-e363-4a28-a567-0db78006e6d7")]
+    internal partial interface IEnumShellItems
+    {
+        [PreserveSig]
+        int Next(uint count,
+            [MarshalAs(UnmanagedType.Interface)] out IShellItem? item,
+            out uint fetched);
+    }
+
+    /// <summary>BindToHandler and GetDisplayName are used; the rest
+    /// keep the vtable honest.</summary>
     [GeneratedComInterface]
     [Guid("43826d1e-e718-42ee-bc55-a1e261c37bfe")]
     internal partial interface IShellItem

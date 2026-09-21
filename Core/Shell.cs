@@ -57,6 +57,11 @@ public sealed class Shell
     public FileRouter Router { get; }
     public IFileOpener Opener { get; }
 
+    /// <summary>What the Windows Start menu lists, for Home's search.
+    /// Empty until someone asks for a listing: the entry point does, a
+    /// headless shell does not.</summary>
+    public StartMenuCatalogue StartMenu { get; }
+
     /// <summary>The drive registry every user path goes through (the
     /// repository CLAUDE.md, section 5). The same instance the index
     /// carries, so a remote added here is listed everywhere.</summary>
@@ -202,6 +207,7 @@ public sealed class Shell
         Speech.Apply(host.Verbosity);
         Bindings = new CommandBindings(Settings);
         Opener = opener;
+        StartMenu = new StartMenuCatalogue(opener.EnumerateStartMenu);
         Recency = RecencyService.FromSettings(
             settings.Get("recency", RecencyJsonContext.Default.RecencySettings));
         Learned = LearnedChoices.FromSettings(

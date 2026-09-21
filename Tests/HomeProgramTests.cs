@@ -81,6 +81,40 @@ public sealed class HomeProgramTests
     }
 
     [Fact]
+    public void EnterOnAStartMenuProgramLaunchesTeachesAndResets()
+    {
+        var opener = new FakeOpener();
+        opener.StartMenu.Add(new StartMenuEntry("PuTTY", "SimonTatham.PuTTY"));
+        using var ui = new ShellTestUi(opener, HomeProgram.Create());
+        ui.Shell.StartMenu.Refresh();
+        ui.Spawn("Home");
+
+        ui.Type("putty");
+        ui.Expect("PuTTY, external program 1 of 1");
+        Assert.True(ui.Press("enter"));
+
+        Assert.Equal(new[] { "app:SimonTatham.PuTTY" }, opener.Calls);
+        Assert.Equal("PuTTY", Assert.Single(ui.Shell.Learned.For("putty")).Title);
+        ui.Input(InputKind.SpeakFocus);
+        ui.Expect("Search list blank alt s");
+    }
+
+    [Fact]
+    public void AStartMenuProgramThatWillNotStartSaysSoAndKeepsTheQuery()
+    {
+        var opener = new FakeOpener { Succeeds = false };
+        opener.StartMenu.Add(new StartMenuEntry("PuTTY", "SimonTatham.PuTTY"));
+        using var ui = new ShellTestUi(opener, HomeProgram.Create());
+        ui.Shell.StartMenu.Refresh();
+        ui.Spawn("Home");
+
+        ui.Type("putty");
+        ui.Press("enter");
+
+        ui.Expect("Could not start PuTTY");
+    }
+
+    [Fact]
     public void TaughtPicksSurfaceFirstForTheirQuery()
     {
         using var ui = HomeWith(TestPrograms.Program("Editor"), TestPrograms.Program("Ed2"));

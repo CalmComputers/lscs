@@ -14,15 +14,18 @@ public sealed class LearnedProvider : ISearchProvider
     private readonly LearnedChoices _learned;
     private readonly IReadOnlyList<ProgramDefinition> _programs;
     private readonly Func<string, bool> _pathExists;
+    private readonly StartMenuCatalogue? _startMenu;
 
     public LearnedProvider(
         LearnedChoices learned,
         IReadOnlyList<ProgramDefinition> programs,
-        Func<string, bool>? pathExists = null)
+        Func<string, bool>? pathExists = null,
+        StartMenuCatalogue? startMenu = null)
     {
         _learned = learned;
         _programs = programs;
         _pathExists = pathExists ?? (path => File.Exists(path) || Directory.Exists(path));
+        _startMenu = startMenu;
     }
 
     public IEnumerable<SearchResult> Search(string query)
@@ -49,6 +52,12 @@ public sealed class LearnedProvider : ISearchProvider
         if (SearchKeys.TryGetProgram(key, out var name))
             return _programs.Any(p => string.Equals(p.Name, name, StringComparison.Ordinal))
                 ? new SearchAction.Spawn(name)
+                : null;
+        // Until the Start menu has been listed there is nothing to say
+        // an entry is gone, and the launch says so if it is.
+        if (SearchKeys.TryGetApp(key, out var appId))
+            return _startMenu is null || _startMenu.Knows(appId)
+                ? new SearchAction.LaunchApp(appId)
                 : null;
         return null;
     }
@@ -87,6 +96,42 @@ public sealed class ProgramProvider : ISearchProvider
         if (a is null)
             return b;
         return b is null ? a : Math.Max(a.Value, b.Value);
+    }
+}
+
+/// <summary>What the Windows Start menu lists, matched by name: its
+/// programs as "external program", below Lightspeed's own among equal
+/// matches, and the documents, folders, and web links beside them as
+/// "start menu various", with no bonus at all. Filters the catalogue's
+/// last listing, so a query costs no call into Windows; nothing until
+/// the first listing lands.</summary>
+public sealed class StartMenuProvider : ISearchProvider
+{
+    public const string ProgramCategory = "external program";
+    public const string VariousCategory = "start menu various";
+
+    private readonly StartMenuCatalogue _startMenu;
+
+    public StartMenuProvider(StartMenuCatalogue startMenu) => _startMenu = startMenu;
+
+    public IEnumerable<SearchResult> Search(string query)
+    {
+        if (_startMenu.Entries is not { } entries)
+            yield break;
+        foreach (var entry in entries)
+        {
+            if (Fuzzy.FuzzyScore(query, entry.Name) is not { } match)
+                continue;
+            yield return entry.IsProgram
+                ? new SearchResult(
+                    SearchKeys.ForApp(entry.AppId), entry.Name, ProgramCategory,
+                    match + SearchScoring.ExternalProgramBonus,
+                    new SearchAction.LaunchApp(entry.AppId))
+                : new SearchResult(
+                    SearchKeys.ForApp(entry.AppId), entry.Name, VariousCategory,
+                    match,
+                    new SearchAction.LaunchApp(entry.AppId));
+        }
     }
 }
 

@@ -37,6 +37,100 @@ public sealed class SearchProviderTests
         Assert.True(result.Score > Fuzzy.SubstringTier);
     }
 
+    private static StartMenuCatalogue StartMenu(params StartMenuEntry[] entries)
+    {
+        var catalogue = new StartMenuCatalogue(() => entries);
+        catalogue.Refresh();
+        return catalogue;
+    }
+
+    [Theory]
+    [InlineData("Calculator", "Microsoft.WindowsCalculator_8wekyb3d8bbwe!App", true)]
+    [InlineData("Word", "Microsoft.Office.WINWORD.EXE.15", true)]
+    [InlineData("Google Chrome", "Chrome", true)]
+    [InlineData("7-Zip File Manager", @"{6D809377-6AF0-444B-8957-A3773F02200E}\7-Zip\7zFM.exe", true)]
+    [InlineData("Event Viewer", @"{1AC14E77-02E7-4E5D-B744-2EB1AE5198B7}\eventvwr.msc", true)]
+    [InlineData("Balatro", "steam://rungameid/2379780", true)]
+    [InlineData("7-Zip Help", @"{6D809377-6AF0-444B-8957-A3773F02200E}\7-Zip\7-zip.chm", false)]
+    [InlineData("Node.js website", "https://nodejs.org/", false)]
+    [InlineData("Acer Assist on Store", "ms-windows-store://pdp/?PFN=Acer", false)]
+    [InlineData("OpenVPN Log File Directory", @"{6D809377-6AF0-444B-8957-A3773F02200E}\OpenVPN\log", false)]
+    [InlineData("Uninstall Mudlet", @"C:\Mudlet\uninstall.exe", false)]
+    public void AStartMenuEntryIsAProgramByItsId(string name, string id, bool isProgram)
+    {
+        Assert.Equal(isProgram, new StartMenuEntry(name, id).IsProgram);
+    }
+
+    [Fact]
+    public void TheStartMenuListsProgramsAndTheRestApart()
+    {
+        var provider = new StartMenuProvider(StartMenu(
+            new StartMenuEntry("PuTTY", "SimonTatham.PuTTY"),
+            new StartMenuEntry("PuTTY Manual", @"C:\PuTTY\putty.chm"),
+            new StartMenuEntry("Zoom", "zoom.us.Zoom")));
+
+        var results = provider.Search("putty").OrderByDescending(r => r.Score).ToList();
+
+        Assert.Equal(new[] { "PuTTY", "PuTTY Manual" }, results.Select(r => r.Title));
+        Assert.Equal("external program", results[0].Category);
+        Assert.Equal(new SearchAction.LaunchApp("SimonTatham.PuTTY"), results[0].Action);
+        Assert.Equal("start menu various", results[1].Category);
+        Assert.Equal(new SearchAction.LaunchApp(@"C:\PuTTY\putty.chm"), results[1].Action);
+    }
+
+    [Fact]
+    public void TheStartMenuIsSilentUntilItHasBeenListed()
+    {
+        var catalogue = new StartMenuCatalogue(
+            () => new[] { new StartMenuEntry("PuTTY", "SimonTatham.PuTTY") });
+
+        Assert.Empty(new StartMenuProvider(catalogue).Search("putty"));
+        catalogue.Refresh();
+        Assert.Single(new StartMenuProvider(catalogue).Search("putty"));
+    }
+
+    [Fact]
+    public void ALightspeedProgramOutranksAStartMenuOneOfTheSameName()
+    {
+        using var session = new SearchSession(new ISearchProvider[]
+        {
+            new ProgramProvider(new[] { Program("Terminal") }),
+            new StartMenuProvider(StartMenu(
+                new StartMenuEntry("Terminal", "Microsoft.WindowsTerminal_8wekyb3d8bbwe!App"))),
+        });
+
+        session.SetQuery("term");
+
+        Assert.Equal(
+            new[] { "program", "external program" }, session.Results.Select(r => r.Category));
+    }
+
+    [Fact]
+    public void ALearnedStartMenuPickIsRebuiltWhileTheMenuStillListsIt()
+    {
+        var learned = new LearnedChoices(() => 1);
+        learned.Learn("pu", new SearchResult(
+            SearchKeys.ForApp("SimonTatham.PuTTY"), "PuTTY", "external program", 1,
+            new SearchAction.LaunchApp("SimonTatham.PuTTY")));
+        var listed = new[] { new StartMenuEntry("PuTTY", "SimonTatham.PuTTY") };
+        var catalogue = new StartMenuCatalogue(() => listed);
+        var provider = new LearnedProvider(
+            learned, Array.Empty<ProgramDefinition>(), startMenu: catalogue);
+
+        // Not listed yet: presumed there.
+        Assert.Equal(
+            new SearchAction.LaunchApp("SimonTatham.PuTTY"),
+            Assert.Single(provider.Search("pu")).Action);
+
+        catalogue.Refresh();
+        Assert.True(Assert.Single(provider.Search("pu")).Score >= SearchScoring.LearnedTier);
+        Assert.Equal("external program", Assert.Single(provider.Search("pu")).Category);
+
+        listed = Array.Empty<StartMenuEntry>();
+        catalogue.Refresh();
+        Assert.Equal("unavailable", Assert.Single(provider.Search("pu")).Category);
+    }
+
     [Fact]
     public void RecentsMatchByDisplayNameNewestFirst()
     {

@@ -34,6 +34,18 @@ public sealed class FakeOpener : IFileOpener
 
     public IReadOnlyList<ShellHandler> EnumerateHandlers(string extension) =>
         Array.Empty<ShellHandler>();
+
+    /// <summary>What the Start menu lists. A shell reads it when a test
+    /// calls <c>Shell.StartMenu.Refresh()</c>, not before.</summary>
+    public List<StartMenuEntry> StartMenu { get; } = new();
+
+    public IReadOnlyList<StartMenuEntry> EnumerateStartMenu() => StartMenu.ToList();
+
+    public bool LaunchStartMenuApp(string appId)
+    {
+        Calls.Add($"app:{appId}");
+        return Succeeds;
+    }
 }
 
 /// <summary>An <see cref="IAudioService"/> with no device behind it:

@@ -22,6 +22,21 @@ almost entirely product code; the platform layer lives there.
   the file dialogs, Open With, the clipboard, shell interop, and the
   filesystem search provider. A library, not a program.
 - `c:\CalmcomputersCentral\repos\lscs\Home` - the launcher and task switcher. The shell root.
+  Its search also covers the Windows Start menu, read from the
+  shell's apps folder (`shell:AppsFolder`), which is the shortcut
+  folders and the packaged apps as Windows itself merges them:
+  `IFileOpener.EnumerateStartMenu` lists it (about half a second, so
+  never on the app thread), `Shell.StartMenu` (`Core/StartMenu.cs`)
+  keeps the listing - started by the entry point, refreshed on a
+  thread of its own when a search reads one older than a minute - and
+  `StartMenuProvider` filters it per keystroke. An entry's id decides
+  what it is (`StartMenuEntry.IsProgram`): "external program", or
+  "start menu various" for the help files, folders, web links, and
+  uninstallers installers leave beside one. Either launches through
+  the apps folder by that id (`SearchAction.LaunchApp`), and is
+  learnable under an `app:` key. The bonuses are in `SearchScoring`:
+  a Lightspeed program's is below a recent file's, a Start menu
+  program's below that, and the various get none.
 - `c:\CalmcomputersCentral\repos\lscs\Explorer` - the file browser. A thin wrapper over
   `DirectoryPane`.
 - `c:\CalmcomputersCentral\repos\lscs\Editor` - the text editor.

@@ -90,6 +90,8 @@ try
     // Reloads go through the loader; it hears when a program's last
     // instance closes, which is when a deferred update applies.
     loader.Attach(shell);
+    // Listed now, off this thread, so the first search finds it there.
+    shell.StartMenu.RefreshInBackground();
     shell.HomeProgram = "Home";
     shell.OpenWithChooser = (path, isDirectory) =>
     {

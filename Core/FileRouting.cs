@@ -44,6 +44,16 @@ public interface IFileOpener
 
     /// <summary>Recommended handlers for a no-dot, lowercase extension.</summary>
     IReadOnlyList<ShellHandler> EnumerateHandlers(string extension);
+
+    /// <summary>Everything the Start menu lists: the shortcut folders
+    /// and the packaged apps, as the shell's apps folder merges them.
+    /// Slow (about half a second), and never called on the app thread:
+    /// <see cref="StartMenuCatalogue"/> is the only caller.</summary>
+    IReadOnlyList<StartMenuEntry> EnumerateStartMenu();
+
+    /// <summary>Start a Start menu entry by its id. False when the
+    /// shell refused.</summary>
+    bool LaunchStartMenuApp(string appId);
 }
 
 /// <summary>An Open With candidate from the shell: a display name and
@@ -70,6 +80,10 @@ public sealed class NullFileOpener : IFileOpener
 
     public IReadOnlyList<ShellHandler> EnumerateHandlers(string extension) =>
         Array.Empty<ShellHandler>();
+
+    public IReadOnlyList<StartMenuEntry> EnumerateStartMenu() => Array.Empty<StartMenuEntry>();
+
+    public bool LaunchStartMenuApp(string appId) => true;
 }
 
 /// <summary>Extensions whose content is the program: activating one

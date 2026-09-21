@@ -11,7 +11,8 @@ public sealed record LearnedPick(string Key, string Title, string Category, int 
 /// a search result records query → result, and the same normalized
 /// query later surfaces that pick above everything else
 /// (<see cref="SearchScoring.LearnedTier"/>). Only results whose action
-/// can be rebuilt from their key (paths and programs) are learnable.
+/// can be rebuilt from their key (paths, programs, and Start menu
+/// entries) are learnable.
 /// Entries expire after two weeks unused; queries and picks-per-query
 /// are capped. App-thread only.
 /// </summary>
@@ -42,14 +43,16 @@ public sealed class LearnedChoices
         query.ToLowerInvariant().Split((char[]?)null, StringSplitOptions.RemoveEmptyEntries));
 
     /// <summary>Records that the query led to the pick. Results whose
-    /// key is neither a path nor a program are ignored - they could
-    /// not be rebuilt at recall time.</summary>
+    /// key is not a path, a program, or a Start menu entry are ignored
+    /// - they could not be rebuilt at recall time.</summary>
     public void Learn(string query, SearchResult picked)
     {
         var normalized = Normalize(query);
         if (normalized.Length == 0)
             return;
-        if (!SearchKeys.TryGetPath(picked.Key, out _) && !SearchKeys.TryGetProgram(picked.Key, out _))
+        if (!SearchKeys.TryGetPath(picked.Key, out _)
+            && !SearchKeys.TryGetProgram(picked.Key, out _)
+            && !SearchKeys.TryGetApp(picked.Key, out _))
             return;
 
         var today = _today();
