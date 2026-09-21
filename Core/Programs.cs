@@ -272,5 +272,16 @@ public sealed class ProgramContext
     /// name means a new instance.</summary>
     public Func<string, bool>? OpenClaim { get; set; }
 
+    /// <summary>Called each time the instance becomes the active task,
+    /// its first time included, after the arrival is queued and before
+    /// it is read. The argument is whether the user just heard the
+    /// task's name (<see cref="HostedApp.Name"/>): a switching combo,
+    /// Go Here, and a closing neighbour speak it, and a task-list pick
+    /// read it off the list. A fresh spawn from a list of programs did
+    /// not: what was heard there is the program's name. An instance
+    /// whose name says what its focused widget's does - Explorer's
+    /// folder - suppresses the widget's for the tick when it was.</summary>
+    public Action<bool>? Arrived { get; set; }
+
     public SruiApp App => Hosted.App;
 }

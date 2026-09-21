@@ -87,11 +87,55 @@ public sealed class ExplorerProgramTests : IDisposable
             ExplorerJsonContext.Default.ExplorerSettings);
 
         ui.Spawn("Explorer");
-        // The pane is named for the folder it shows.
-        ui.Expect("Explorer", "docs list empty");
+        // The task is named for the folder it shows, and so is the
+        // pane, which the spoken task name has just covered.
+        ui.Expect("docs, Explorer", "list empty");
 
         ui.Press("left"); // ascend: proves we started in docs
         ui.Expect($"{Path.GetFileName(Root)} docs 1 of 2");
+    }
+
+    [Fact]
+    public void TheTaskNameFollowsTheFolder()
+    {
+        using var ui = new ShellTestUi(ExplorerProgram.Create(_sandbox.Index));
+        var explorer = ui.Spawn("Explorer", argument: Root)!;
+        Assert.Equal($"{Path.GetFileName(Root)}, Explorer", explorer.Name);
+
+        ui.Press("enter"); // into docs
+        Assert.Equal("docs, Explorer", explorer.Name);
+    }
+
+    [Fact]
+    public void ASwitchThatSpokeTheTaskNameDoesNotRepeatItAsThePanes()
+    {
+        using var ui = new ShellTestUi(
+            ExplorerProgram.Create(_sandbox.Index), TestPrograms.Program("Other"));
+        var explorer = ui.Spawn("Explorer", argument: _sandbox.Path("docs"))!;
+        ui.Spawn("Other");
+
+        ui.Press("ctrl+tab");
+        ui.Expect("docs, Explorer", "list empty");
+
+        // A task-list pick read the name off the list.
+        ui.Spawn("Other");
+        ui.Drain();
+        ui.Shell.Activate(explorer, SwitchAnnouncement.FocusOnly);
+        ui.Expect("list empty");
+
+        // Inside the program the pane still says where it is.
+        ui.Press("left");
+        ui.Expect($"{Path.GetFileName(Root)} docs 1 of 2");
+    }
+
+    [Fact]
+    public void ASpawnThatDidNotSayTheFolderReadsThePaneInFull()
+    {
+        using var ui = new ShellTestUi(ExplorerProgram.Create(_sandbox.Index));
+
+        // Home's programs list: the name the user chose was "Explorer".
+        ui.Spawn("Explorer", argument: _sandbox.Path("docs"), SwitchAnnouncement.FocusOnly);
+        ui.Expect("docs list empty");
     }
 
     [Fact]

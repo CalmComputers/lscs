@@ -64,8 +64,23 @@ public static class ExplorerProgram
         {
             shell.Recency.Touch(directory, isDirectory: true);
             settings.LastFolder = directory;
+            context.Hosted.Name = TaskName(directory);
+        };
+
+        // The task is named for its folder, which tells two Explorers
+        // apart wherever tasks are listed. The pane keeps the name too:
+        // inside the program nothing else says it. So an arrival that
+        // spoke the task's name has said the pane's.
+        context.Hosted.Name = TaskName(pane.CurrentDirectory);
+        context.Arrived = nameHeard =>
+        {
+            if (nameHeard)
+                pane.Suppress(Fields.Name);
         };
     }
+
+    private static string TaskName(string directory) =>
+        $"{Drives.DisplayName(directory)}, Explorer";
 
     private static string StartDirectory(string? argument, ExplorerSettings settings) =>
         FileDialogs.StartFolder(argument, settings.LastFolder, FileDialogs.Documents);

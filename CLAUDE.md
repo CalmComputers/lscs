@@ -1253,6 +1253,18 @@ fake drive.
   folder's pane. A dialog that arrives as a consequence - a delete
   confirmation, unsaved changes, a bind dialog's current binding -
   keeps its line, because that line is the content, not a heading.
+- A task's name (`HostedApp.Name`, the nearest thing to a title bar:
+  the switching combos speak it, the task list shows it) says what
+  the instance holds, then the program: "report.txt, Editor", "docs,
+  Explorer". When that is also the focused widget's name - Explorer's
+  pane is named for its folder, because inside the program nothing
+  else says it - arriving must not say it twice:
+  `ProgramContext.Arrived` is called on every activation with whether
+  the user just heard the task's name (a switching combo, Go Here, a
+  closing neighbour, a task-list pick; not a fresh spawn from a list
+  of programs, where the name chosen was the program's), before the
+  arrival is read, and the instance suppresses the widget's name for
+  that tick.
 - A dialog delivers its result before it closes: mutate, announce,
   then `Close`. What the closing restore speaks is the user's
   "Returning from dialogs" setting (SRUI's

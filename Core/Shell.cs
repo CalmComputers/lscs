@@ -130,6 +130,11 @@ public sealed class Shell
     /// guard, so a jump to the task the user is already in counts.</summary>
     private bool _switchAttempted;
 
+    /// <summary>The instance whose first activation is under way, so
+    /// its <see cref="ProgramContext.Arrived"/> can tell a spawn from a
+    /// task-list pick: both are <see cref="SwitchAnnouncement.FocusOnly"/>.</summary>
+    private HostedApp? _spawning;
+
     /// <summary>Opens the command palette. Null disables the combo;
     /// a clean Alt tap opens it too.</summary>
     public KeyCombo? PaletteCombo { get; set; } = KeyCombo.CtrlShift(Key.Char('p'));
@@ -720,6 +725,12 @@ public sealed class Shell
         {
             _recentApps.Remove(hosted);
             _recentApps.Insert(0, hosted);
+            // FocusOnly means the user chose the task by name, except
+            // on a spawn, where the name they chose was the program's.
+            var nameHeard = hosted.LastSwitch == SwitchAnnouncement.NameAndFocus
+                || (hosted.LastSwitch == SwitchAnnouncement.FocusOnly
+                    && !ReferenceEquals(_spawning, hosted));
+            context.Arrived?.Invoke(nameHeard);
         };
         hosted.Closed += () =>
         {
@@ -755,7 +766,15 @@ public sealed class Shell
                 LastInstanceClosed?.Invoke(definition);
         };
         HotkeySourcesChanged();
-        Activate(hosted, announcement);
+        _spawning = hosted;
+        try
+        {
+            Activate(hosted, announcement);
+        }
+        finally
+        {
+            _spawning = null;
+        }
         DrainAnnouncements();
         return hosted;
     }
