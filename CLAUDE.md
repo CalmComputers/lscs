@@ -87,6 +87,16 @@ almost entirely product code; the platform layer lives there.
   `FindTheRulesTests` prints each round's pool and its entropy, the
   tuning table. Nothing that decides a draw may use `Math.Pow` or its
   kin, which are not the same on every machine.
+  The Sliding Puzzle (`SlidingPuzzle.cs`) is the first board puzzle:
+  its `BuildInput` returns a `SlidingBoard`, an SRUI `Grid` bound to
+  the puzzle's tiles, and no text box - Enter on the board is the
+  status, Space slides, Ctrl with an arrow reads a row or column, F1
+  lists them - and `Puzzle.TranscribesMoves` is false so its slides
+  stay out of the output list. A widget's own sounds (the click as
+  the cursor moves) go through `BuildInput`'s `play` callback. Boards
+  are uniform over the solvable half by the parity rule in
+  `IsSolvable`; the result line quotes a Manhattan-plus-conflicts
+  lower bound, or on 3 by 3 the exact shortest from `EightPuzzle`.
   The three sounds are synthesized placeholders written by
   `sounds\make-sounds.py`. The design notes are in the knowledge
   base, `projects\puzzle-set.md`.

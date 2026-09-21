@@ -82,6 +82,11 @@ public abstract class Puzzle
     /// into it ("Bet", "Number").</summary>
     protected virtual string InputName => "Move";
 
+    /// <summary>Whether an accepted move is put in the output list as
+    /// "> move". A typed move belongs there; a board puzzle's slides
+    /// would be a hundred lines of noise.</summary>
+    protected internal virtual bool TranscribesMoves => true;
+
     /// <summary>Build what the game is played with into
     /// <paramref name="parent"/>, and return the widgets built, in
     /// order: a game opens on the first, and the program removes them
@@ -90,11 +95,14 @@ public abstract class Puzzle
     /// with a board builds that instead. Whatever is built, a move
     /// still reaches the game as a string through
     /// <paramref name="submit"/>, because a save is the list of them,
-    /// and an empty one asks where things stand. Widgets here may read
-    /// the puzzle but hold no state of their own that a replay would
-    /// not rebuild: a loaded game arrives with its moves already
-    /// applied.</summary>
-    public virtual IReadOnlyList<Widget> BuildInput(IWidgetContainer parent, Action<string> submit)
+    /// and an empty one asks where things stand. A sound the widgets
+    /// want of their own - a click as a cursor moves - goes through
+    /// <paramref name="play"/>; the program owns the sounds. Widgets
+    /// here may read the puzzle but hold no state of their own that a
+    /// replay would not rebuild: a loaded game arrives with its moves
+    /// already applied.</summary>
+    public virtual IReadOnlyList<Widget> BuildInput(
+        IWidgetContainer parent, Action<string> submit, Action<PuzzleSound, double> play)
     {
         var box = new LineBox(parent, InputName);
         box.Submitted += submit;

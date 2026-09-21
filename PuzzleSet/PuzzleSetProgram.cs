@@ -36,6 +36,7 @@ public static class PuzzleSetProgram
     {
         () => new KellysCoin(),
         () => new FindTheRules(),
+        () => new SlidingPuzzle(),
     };
 
     public static ProgramDefinition Create(FileIndexService index) => new()
@@ -219,7 +220,8 @@ public static class PuzzleSetProgram
                     Say("This saved game could not be replayed.");
                     return false;
                 }
-                transcript.Add("> " + move);
+                if (game.TranscribesMoves)
+                    transcript.Add("> " + move);
                 transcript.AddRange(result.Lines);
             }
 
@@ -235,7 +237,7 @@ public static class PuzzleSetProgram
 
             // Nameless: the task's name carries the puzzle's, and the
             // user has just chosen it or opened its file.
-            _gameWidgets.AddRange(game.BuildInput(App, OnSubmitted));
+            _gameWidgets.AddRange(game.BuildInput(App, OnSubmitted, Play));
             var input = _gameWidgets[0];
             _output = new ListBox(App, "Output", Array.Empty<string>());
             _gameWidgets.Add(_output);
@@ -293,7 +295,8 @@ public static class PuzzleSetProgram
             if (result.Accepted)
             {
                 _moves.Add(line.Trim());
-                Append("> " + line.Trim(), speak: false);
+                if (game.TranscribesMoves)
+                    Append("> " + line.Trim(), speak: false);
                 UpdateTaskName();
             }
             foreach (var said in result.Lines)
