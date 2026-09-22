@@ -26,8 +26,8 @@ public sealed class SlidingPuzzle : Puzzle
     public override string Instructions =>
         "Numbered tiles sit in a square frame with one hole. Slide tiles into the hole until "
         + "they read 1 upward, row by row, with the hole at the bottom right. Arrows move around "
-        + "the board, Space slides the tile you are on, Enter says where things stand, and F1 "
-        + "lists the other keys. Fewer moves is better.";
+        + "the board, Space slides the tile you are on, Shift with an arrow moves the hole that way, "
+        + "Enter says where things stand, and F1 lists the other keys. Fewer moves is better.";
 
     public WholeNumberSetting Size { get; } = new("size", "Size", 4, 3, 8);
 
@@ -52,6 +52,9 @@ public sealed class SlidingPuzzle : Puzzle
 
     /// <summary>The tile at a cell, 0 for the hole.</summary>
     public int TileAt(int row, int column) => _tiles[row * _size + column];
+
+    /// <summary>Where the hole is, as a cell index in reading order.</summary>
+    public int Hole => _hole;
 
     public override IReadOnlyList<string> Start(Streams streams)
     {
@@ -271,8 +274,9 @@ public sealed class SlidingPuzzle : Puzzle
 
 /// <summary>The board: a grid whose cells are the puzzle's tiles, one
 /// item per tile so the cursor reads the tile that arrives under it,
-/// and a "hole" item. Space slides, Enter is the status, and Control
-/// with an arrow reads the row or column.</summary>
+/// and a "hole" item. Space slides the tile under the cursor, Shift
+/// with an arrow moves the hole and takes the cursor with it, Enter is
+/// the status, and Control with an arrow reads the row or column.</summary>
 internal sealed class SlidingBoard : Grid<ListItem>
 {
     private readonly SlidingPuzzle _puzzle;
@@ -291,16 +295,17 @@ internal sealed class SlidingBoard : Grid<ListItem>
         for (var tile = 1; tile < _items.Length; tile++)
             _items[tile] = new ListItem(tile.ToString());
         BindCells((row, column) => _items[puzzle.TileAt(row, column)]);
-        KeyHelp = "Space slides the tile under the cursor into the hole. Enter says where things stand. "
-            + "Control with Left or Right reads the row, Control with Up or Down reads the column. "
-            + "Typing a tile's number goes to it.";
+        KeyHelp = "Space slides the tile under the cursor into the hole. Shift with an arrow moves the "
+            + "hole one step that way, from wherever you are, and the cursor goes with it. Enter says "
+            + "where things stand. Control with Left or Right reads the row, Control with Up or Down "
+            + "reads the column. Typing a tile's number goes to it.";
         Changed += () => play(PuzzleSound.Move, 0);
         Activated += () => submit("");
     }
 
     public override bool ReservesKey(KeyCombo combo) =>
         combo == KeyCombo.Plain(Key.Space)
-        || (combo.Ctrl && !combo.Alt && !combo.Shift
+        || ((combo.Ctrl ^ combo.Shift) && !combo.Alt
             && (combo.Key == Key.Up || combo.Key == Key.Down
                 || combo.Key == Key.Left || combo.Key == Key.Right))
         || base.ReservesKey(combo);
@@ -314,6 +319,14 @@ internal sealed class SlidingBoard : Grid<ListItem>
             Post(() => _submit(tile));
             return true;
         }
+        // Shift with an arrow arrives as a selection move.
+        switch (input.Kind)
+        {
+            case InputKind.SelectLineUp: return MoveHole(-1, 0, Boundary.Top);
+            case InputKind.SelectLineDown: return MoveHole(1, 0, Boundary.Bottom);
+            case InputKind.SelectLeft: return MoveHole(0, -1, Boundary.Left);
+            case InputKind.SelectRight: return MoveHole(0, 1, Boundary.Right);
+        }
         if (input.Is(KeyCombo.WithCtrl(Key.Left)) || input.Is(KeyCombo.WithCtrl(Key.Right)))
         {
             Announce(ReadLine(SelectedCell.Row, row: true));
@@ -325,6 +338,24 @@ internal sealed class SlidingBoard : Grid<ListItem>
             return true;
         }
         return base.OnInput(input);
+    }
+
+    /// <summary>Move the hole one step: the tile on that side slides
+    /// into it, and the cursor goes to where the hole now is, so the
+    /// next press pushes on. At the frame's edge, the edge.</summary>
+    private bool MoveHole(int dr, int dc, Boundary edge)
+    {
+        var (row, column) = (_puzzle.Hole / Rows + dr, _puzzle.Hole % Rows + dc);
+        if (row < 0 || row >= Rows || column < 0 || column >= Columns)
+        {
+            AnnounceBoundary(edge);
+            return true;
+        }
+        var tile = _puzzle.TileAt(row, column).ToString();
+        ResetTypeahead();
+        Select(row, column);
+        Post(() => _submit(tile));
+        return true;
     }
 
     private string ReadLine(int line, bool row)

@@ -114,6 +114,30 @@ public sealed class SlidingPuzzleShellTests : IDisposable
     }
 
     [Fact]
+    public void ShiftWithAnArrowMovesTheHoleAndTheCursorGoesWithIt()
+    {
+        using var ui = Ui();
+        Play(ui);                   // cursor on 1 at a1; the hole at a2
+        ui.Press("shift+up");       // 1 slides down; the hole is now under the cursor
+        ui.Expect("hole");
+        Assert.Equal(Math.Pow(2, -5 / 12.0), ui.Audio.OneShots[^1].Pitch, 3);
+        ui.Press("shift+right");    // 10 slides left; the cursor follows the hole
+        ui.Expect("b1");
+        ui.Press("shift+up");
+        ui.Expect("top, hole b1");
+        ui.Press("enter");
+        ui.Expect("2 moves, 1 of 15 tiles in place, hole at b1.");
+        ui.Press("ctrl+right");
+        ui.Expect("Row 1: 10, hole, 6, 2.");
+
+        // From anywhere: the cursor jumps to where the hole went.
+        ui.Press("end");
+        ui.Expect("2 d1");
+        ui.Press("shift+down");
+        ui.Expect("hole b2");
+    }
+
+    [Fact]
     public void TypingATileGoesToIt()
     {
         using var ui = Ui();
