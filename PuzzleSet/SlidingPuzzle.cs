@@ -134,7 +134,7 @@ public sealed class SlidingPuzzle : Puzzle
         return count;
     }
 
-    private string HoleName => Grid.Alphanumeric(_hole / _size, _hole % _size);
+    private string HoleName => CoordinateScheme.Alphanumeric.Name(_hole / _size, _hole % _size);
 
     public override string Status
     {
@@ -332,7 +332,7 @@ internal sealed class SlidingBoard : Grid<ListItem>
         var tiles = new List<string>();
         for (var k = 0; k < Rows; k++)
             tiles.Add(_items[row ? _puzzle.TileAt(line, k) : _puzzle.TileAt(k, line)].Value!);
-        var name = row ? $"Row {line + 1}" : $"Column {Grid.Alphanumeric(0, line)[..^1]}";
+        var name = row ? $"Row {line + 1}" : $"Column {CoordinateScheme.Alphanumeric.Name(0, line)[..^1]}";
         return $"{name}: {string.Join(", ", tiles)}.";
     }
 }
