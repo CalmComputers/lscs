@@ -90,8 +90,8 @@ almost entirely product code; the platform layer lives there.
   The Sliding Puzzle (`SlidingPuzzle.cs`) is the first board puzzle:
   its `BuildInput` returns a `SlidingBoard`, an SRUI `Grid` bound to
   the puzzle's tiles, and no text box - Enter on the board is the
-  status, Space slides, Shift with an arrow moves the hole (the cursor
-  goes with it), Ctrl with an arrow reads a row or column, F1
+  status, Space slides, Shift with an arrow pushes the tile or hole under
+  the cursor that way (the cursor goes with it), Ctrl with an arrow reads a row or column, F1
   lists them - and `Puzzle.TranscribesMoves` is false so its slides
   stay out of the output list. A widget's own sounds (the click as
   the cursor moves) go through `BuildInput`'s `play` callback. Boards
