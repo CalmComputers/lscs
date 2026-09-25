@@ -87,7 +87,10 @@ public sealed class FileDialogTests : IDisposable
     {
         // An extension nothing claims, so the type is the shell's
         // generic line whatever this machine's registry says about txt.
-        _sandbox.File("odd.zzq", "abc");
+        // The index is already up, so the file reaches the listing
+        // through its watcher.
+        var odd = _sandbox.File("odd.zzq", "abc");
+        Poll.Until(() => _sandbox.Index.Lookup(odd) == PathState.File, "the watcher to see odd.zzq");
         _dialogs.PushOpenFile(Root, _ => { });
         _ui.Press("down"); // existing.txt
         _ui.Press("down"); // odd.zzq

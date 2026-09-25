@@ -1,12 +1,8 @@
 # Lightspeed Fixlist
 
-A working document: items are removed entirely when fixed (the commit message is the record). Line numbers are as of 2026-07-23 and will drift; the file and member names are the stable anchors. Findings come from a full architectural review of the codebase; nothing here is speculative - every item was verified in source.
+A working document: items are removed entirely when fixed (the commit message is the record). Line numbers are as of 2026-07-23 and will drift; the file and member names are the stable anchors (the index has since moved from Files/ to Core/). Findings come from a full architectural review of the codebase; nothing here is speculative - every item was verified in source. Re-verified against the source on 25 September 2026: every item then listed was still live; the index items closed that day are gone from here.
 
 # 1. Correctness and Data Integrity
-
-## 1.1 Disk enumeration under the index write lock
-
-`ApplyCreate` calls `AddPath`, which calls `IndexNewSubtree`, which recursively enumerates the created subtree from disk while holding the forest's global write lock (Files/FileIndexService.cs:515-527 and 1300-1336). `ApplyRename` does the same for cross-directory moves via `RemoveSubtree` plus `AddPath` (554-559). A watcher event for a large folder moved into an indexed root - or a UI-thread write-through from a paste (Files/DirectoryPane.cs:318, 323) - blocks every reader, including the UI thread's `ListChildren` and `Lookup`, for the whole enumeration. `ShallowFill` already does it right (enumerate outside, lock to splice, 905-919); apply the same shape here: enumerate the subtree into a detached node graph first, then take the write lock only to attach it. This is the worst concurrency defect in the codebase.
 
 ## 1.2 Playlist identity by dot-sniffing
 
@@ -50,19 +46,7 @@ These are real but bounded; none is user-visible today.
 
 ## 4.1 Searches hold the read lock across the name-cache rebuild
 
-The lazy cache rebuild is O(all names) and runs under the read lock along with the scan (277, 295-335); `ReaderWriterLockSlim` queues new readers behind waiting writers, so UI write-throughs can stall behind a big search. Rebuild the cache outside the lock, or move UI write-through off this lock entirely.
-
-## 4.2 Guarded swallows exceptions silently
-
-The empty catch at 1192-1203 is right to exist (a pool-thread escape kills the process) and wrong to be silent - `_log` is a field away. An index bug currently manifests as unexplained drift. Log it.
-
-## 4.3 Dispose never joins the builder thread
-
-573-588: a walk can still be splicing after disposal returns. Join with a timeout, or document why not.
-
-## 4.4 Walk workers lack a top-level catch
-
-823-884: safety rests on the `IOException or UnauthorizedAccessException` filter at 838 being exhaustive for `EnumerateFileSystemInfos`. One novel exception type is process death. Add the cheap insurance and route it through the (now logging) guard.
+The lazy cache rebuild is O(all names) and runs under the read lock along with the scan (277, 295-335); `ReaderWriterLockSlim` queues new readers behind waiting writers, so UI write-throughs can stall behind a big search. Rebuild the cache outside the lock, or move UI write-through off this lock entirely. (Bounded: a rebuild over 1.5 million names is tens of milliseconds, once per mutation-then-search.)
 
 # 5. Identity and Migration Liabilities
 
@@ -88,7 +72,6 @@ The merged-timeline math (`TotalDurationMs`, `SeekToGlobal`, MediaPlayer/MediaPl
 
 # 7. Small Cleanups
 
-- `IsInside` is duplicated (Files/FileIndexService.cs:1212-1218 and Files/IndexSubscriptions.cs:139-145).
 - `NullFileOpener` is dead and its comment stale (Core/FileRouting.cs:56-59).
 - `CommandBindings` header says "persists immediately" (Core/CommandBindings.cs:14) but persistence rides the write-behind flush; fix the comment.
 

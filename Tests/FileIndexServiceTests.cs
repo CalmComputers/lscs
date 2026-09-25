@@ -172,6 +172,108 @@ public sealed class FileIndexServiceTests : IDisposable
         Assert.Null(index.ListChildren(Path.Combine(_root, "docs")));
     }
 
+    /// <summary>A tree the sandbox does not watch, to move into it.</summary>
+    private static string ArrivingTree(IndexSandbox home)
+    {
+        home.File("arrival/inner/leaf.txt", "x");
+        home.File("arrival/top.txt", "x");
+        return Path.Combine(home.Root, "arrival");
+    }
+
+    [Fact]
+    public void AFolderMovedInListsAtOnceAndSearchesWhenItsFillLands()
+    {
+        var index = BuiltIndex();
+        using var elsewhere = new IndexSandbox();
+        var arrived = Path.Combine(_root, "arrival");
+        Directory.Move(ArrivingTree(elsewhere), arrived);
+        index.ApplyCreate(arrived, isDirectory: true);
+
+        // The patch is synchronous: the folder is in its parent's
+        // listing before any walk, and its contents are honestly
+        // Unknown rather than Missing.
+        Assert.Contains(index.ListChildren(_root)!, e => e.Name == "arrival" && e.IsDirectory);
+        Assert.NotEqual(PathState.Missing, index.Lookup(Path.Combine(arrived, "top.txt")));
+
+        // The walk lands on the builder thread and search sees the
+        // whole tree.
+        Poll.Until(
+            () => index.Search("leaf", 10, CancellationToken.None).Count == 1,
+            "the moved-in folder's fill to land");
+        Assert.Equal(PathState.File, index.Lookup(Path.Combine(arrived, "inner", "leaf.txt")));
+        Assert.Equal(PathState.Missing, index.Lookup(Path.Combine(arrived, "ghost.txt")));
+    }
+
+    [Fact]
+    public void AMoveWithinTheForestCarriesTheSubtreeWithoutTouchingTheDisk()
+    {
+        using var index = EmptyIndex();
+        Ensure(index, _root);
+        index.DisposeWatcher(_root);
+        // The disk goes elsewhere entirely: only memory can answer
+        // for the destination.
+        Directory.Move(Path.Combine(_root, "docs"), Path.Combine(_root, "music", "docs"));
+        index.ApplyRename(Path.Combine(_root, "docs"), Path.Combine(_root, "music", "docs"));
+
+        var hit = Assert.Single(index.Search("plan", 10, CancellationToken.None));
+        Assert.Equal(Path.Combine(_root, "music", "docs", "deep", "plan.md"), hit.Path);
+        Assert.Equal(PathState.Missing, index.Lookup(Path.Combine(_root, "docs")));
+        Assert.Equal(PathState.Directory,
+            index.Lookup(Path.Combine(_root, "music", "docs", "deep")));
+        Assert.Contains(index.ListChildren(Path.Combine(_root, "music"))!, e => e.Name == "docs");
+    }
+
+    [Fact]
+    public void ChangesDuringASubtreeWalkReplayAfterItsSplice()
+    {
+        var index = BuiltIndex();
+        using var elsewhere = new IndexSandbox();
+        var arrived = Path.Combine(_root, "arrival");
+        // Inside the window between the walk's enumeration and its
+        // splice: one change the watcher reports, one the UI writes
+        // through. Both are held and replayed, so neither is wiped by
+        // the splice.
+        index.SubtreeWalkedForTest = _ =>
+        {
+            File.WriteAllText(Path.Combine(arrived, "inner", "watched.txt"), "x");
+            File.WriteAllText(Path.Combine(arrived, "written.txt"), "x");
+            index.ApplyCreate(Path.Combine(arrived, "written.txt"), isDirectory: false);
+        };
+        Directory.Move(ArrivingTree(elsewhere), arrived);
+        index.ApplyCreate(arrived, isDirectory: true);
+
+        Poll.Until(
+            () => index.Search("watched", 10, CancellationToken.None).Count == 1
+                && index.Search("written", 10, CancellationToken.None).Count == 1,
+            "the changes made mid-walk to be indexed");
+        Assert.Single(index.Search("leaf", 10, CancellationToken.None));
+    }
+
+    [Fact]
+    public void AFolderRenamedMidWalkLandsUnderItsNewName()
+    {
+        using var index = EmptyIndex();
+        Ensure(index, _root);
+        index.DisposeWatcher(_root);
+        using var elsewhere = new IndexSandbox();
+        var arrived = Path.Combine(_root, "arrival");
+        var renamed = Path.Combine(_root, "renamed");
+        index.SubtreeWalkedForTest = _ =>
+        {
+            Directory.Move(arrived, renamed);
+            index.ApplyRename(arrived, renamed);
+        };
+        Directory.Move(ArrivingTree(elsewhere), arrived);
+        index.ApplyCreate(arrived, isDirectory: true);
+
+        Poll.Until(
+            () => index.Search("leaf", 10, CancellationToken.None).Count == 1,
+            "the fill to land");
+        var hit = Assert.Single(index.Search("leaf", 10, CancellationToken.None));
+        Assert.Equal(Path.Combine(renamed, "inner", "leaf.txt"), hit.Path);
+        Assert.Equal(PathState.Missing, index.Lookup(arrived));
+    }
+
     [Fact]
     public void RemovedDirectoriesTombstoneTheirDescendants()
     {

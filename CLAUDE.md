@@ -1070,6 +1070,21 @@ entry one at a time. The pane's `ApplyCreate`, `ApplyRemove`, and
 `ApplyRename` are no-ops for a remote path; a remote directory is
 re-listed when it is revisited or refreshed.
 
+The index's one threading rule: nothing touches the disk under its
+write lock. Queries take the read lock; a mutation gathers what it
+needs from the disk first and takes the write lock only to splice the
+result in. `EnterWrite` marks the thread and `Enumerate`, the only
+enumeration call site, throws on a marked thread, so a violation is a
+thrown bug rather than a frozen UI. The write-throughs are therefore
+pure in-memory patches: a created directory lands unenumerated and,
+under a full root, queues a subtree fill on the builder thread - a
+detached walk spliced under the node afterwards, with an in-flight pen
+holding every mutation under that directory until the splice and
+replaying it after, as a root's pen does while its forest lands. A
+move within the forest re-parents the node it already has and re-keys
+its subtree; no walk. Outside a full root nothing is filled: the
+shallow fill answers when browsing asks.
+
 ## 5.6 Drive settings
 
 The drive picker under Go To Drive lists the registry - local drives

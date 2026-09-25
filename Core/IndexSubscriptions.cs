@@ -131,12 +131,6 @@ public sealed class IndexSubscriptions
         }
     }
 
-    /// <summary>Strictly inside - a folder does not cover itself.</summary>
-    private static bool IsInside(string path, string root)
-    {
-        var prefix = root.EndsWith(Path.DirectorySeparatorChar)
-            ? root
-            : root + Path.DirectorySeparatorChar;
-        return path.StartsWith(prefix, StringComparison.OrdinalIgnoreCase);
-    }
+    private static bool IsInside(string path, string root) =>
+        FileIndexService.IsInside(path, root);
 }
