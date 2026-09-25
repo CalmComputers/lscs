@@ -64,6 +64,14 @@ public class DirectoryPane : ListBox<FileEntry>, ICommandOwner
     private readonly FileIndexService _index;
     private SortKey _sortKey = SortKey.Name;
     private bool _sortDescending;
+    // The index's stamp for the directory as last listed, and the
+    // ticker that compares it while the pane has focus.
+    private long _listedVersion;
+    private Ticker? _watch;
+
+    /// <summary>How often a focused pane asks the index whether its
+    /// listing is stale. The question is a dictionary lookup.</summary>
+    public const uint WatchIntervalMs = 500;
 
     public string CurrentDirectory { get; private set; }
     public FileClipboard Clipboard { get; set; } = FileClipboard.Shared;
@@ -174,6 +182,54 @@ public class DirectoryPane : ListBox<FileEntry>, ICommandOwner
         if (combo == KeyCombo.WithShift(Key.Enter))
             return true;
         return Commands.Reserves(combo) || base.ReservesKey(combo);
+    }
+
+    // -- Following the disk --
+    // The index stamps every directory it knows (DirectoryVersion);
+    // the pane keeps the stamp it listed under and reloads when they
+    // differ. Nothing holds the pane: it asks on every focus arrival
+    // and, while focused, from a ticker that stops itself once focus
+    // has gone elsewhere. The pane's own operations reload and record
+    // the stamp afterwards, so they never trigger a second reload.
+
+    protected override void OnFocusGained()
+    {
+        base.OnFocusGained();
+        // A crumb has no watcher; one stat on arrival catches what
+        // changed while the user was away.
+        _index.RevalidateCrumb(CurrentDirectory);
+        FollowDisk();
+        if (_watch is not null)
+            return;
+        _watch = App.StartTicker(WatchIntervalMs);
+        _watch.Tick += () =>
+        {
+            if (!IsFocused)
+            {
+                _watch?.Stop();
+                _watch = null;
+                return;
+            }
+            FollowDisk();
+        };
+    }
+
+    /// <summary>Reload when the index knows the listing has changed.
+    /// Silent while the entry under the cursor survives - the count
+    /// and position moving around the user is not news they need read
+    /// - and the arrow-move reading of the survivor when it is gone.
+    /// A prefix being typed is kept.</summary>
+    private void FollowDisk()
+    {
+        if (_index.DirectoryVersion(CurrentDirectory) == _listedVersion)
+            return;
+        var was = SelectedItem;
+        if (!Reload(rememberName: was?.Name, keepTypeahead: true))
+            return;
+        if (ReferenceEquals(SelectedItem, was))
+            Suppress(Fields.Count, Fields.Position);
+        else
+            PostChanged();
     }
 
     // -- Navigation --
@@ -614,7 +670,13 @@ public class DirectoryPane : ListBox<FileEntry>, ICommandOwner
 
     // -- Loading and sorting --
 
-    private bool Reload(string? rememberName)
+    /// <summary>List the directory afresh. The cursor lands on
+    /// <paramref name="rememberName"/> when it is there, else at its
+    /// old place clamped - the nearest survivor, as a list's own
+    /// removal lands - or at the top when nothing was asked for. A
+    /// reload the user did not ask for keeps the prefix they are
+    /// typing (<paramref name="keepTypeahead"/>).</summary>
+    private bool Reload(string? rememberName, bool keepTypeahead = false)
     {
         var entries = ListEntries();
         if (entries is null)
@@ -622,20 +684,29 @@ public class DirectoryPane : ListBox<FileEntry>, ICommandOwner
             Announce($"Cannot read {DisplayName(CurrentDirectory)}");
             return false;
         }
+        // Recorded after the listing, which may itself have filled a
+        // crumb and moved the stamp.
+        _listedVersion = _index.DirectoryVersion(CurrentDirectory);
         // A new listing invalidates any half-typed prefix: entering a
         // folder and typing right away must start a fresh search, not
         // wait out the typeahead timeout.
-        ResetTypeahead();
+        if (!keepTypeahead)
+            ResetTypeahead();
         // The pane is named for the folder it shows; the tick end reads
         // the name when it changed, unless the navigation flow keeps it
         // out (Descend: the user just chose the folder).
         Name = DisplayName(CurrentDirectory);
         SortEntries(entries);
-        Items = entries;
+        var found = rememberName is null
+            ? -1
+            : entries.FindIndex(e =>
+                string.Equals(e.Name, rememberName, StringComparison.OrdinalIgnoreCase));
         var landing = rememberName is null
             ? 0
-            : Math.Max(0, entries.FindIndex(e =>
-                string.Equals(e.Name, rememberName, StringComparison.OrdinalIgnoreCase)));
+            : found >= 0
+                ? found
+                : Math.Clamp(SelectedIndex, 0, Math.Max(0, entries.Count - 1));
+        Items = entries;
         SelectedIndex = landing;
         return true;
     }

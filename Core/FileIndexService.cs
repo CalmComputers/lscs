@@ -96,6 +96,12 @@ public sealed class FileIndexService : IDisposable
         public long Size;
         public long Modified;
         public long Created;
+        /// <summary>Directory only: the stamp of the last change to
+        /// what a listing of it would show - its child set, or a
+        /// child's figures. Stamps come from one counter, so a node
+        /// that replaced another at the same path never repeats the
+        /// old one's value. See <see cref="DirectoryVersion"/>.</summary>
+        public long Version;
 
         public void Take(FileSystemInfo info)
         {
@@ -147,6 +153,8 @@ public sealed class FileIndexService : IDisposable
     private readonly HashSet<string> _fullRoots = new(StringComparer.OrdinalIgnoreCase);
     private volatile bool _ready;
     private bool _disposed;
+    /// <summary>The version counter; under the write lock.</summary>
+    private long _stamp;
 
     // -- The name cache --
     // Search runs over a contiguous lowercase buffer of every live
@@ -608,6 +616,7 @@ public sealed class FileIndexService : IDisposable
                         RemoveDescendants(child, Path.Combine(key, _nodes[child].Name));
                 node.Children = new List<int>();
                 node.Enumerated = false;
+                Bump(index);
             }
         }
         finally
@@ -671,6 +680,77 @@ public sealed class FileIndexService : IDisposable
             _lock.ExitReadLock();
         }
     }
+
+    /// <summary>A stamp that moves whenever a listing of the directory
+    /// would read differently - an entry came, went, was renamed or
+    /// moved, its figures changed, the directory was filled or
+    /// refreshed - and 0 for a directory the index has no node for (a
+    /// remote path, a folder never listed). A pane compares the stamp
+    /// it listed under with the current one and reloads on a
+    /// difference; the index holds no reference to anyone. A
+    /// dictionary lookup under the read lock, so fit for a ticker.</summary>
+    public long DirectoryVersion(string directory)
+    {
+        if (!Drives.IsLocal(directory))
+            return 0;
+        _lock.EnterReadLock();
+        try
+        {
+            return _directories.TryGetValue(NormalizeDir(directory), out var index)
+                && !_nodes[index].Deleted
+                ? _nodes[index].Version
+                : 0;
+        }
+        finally
+        {
+            _lock.ExitReadLock();
+        }
+    }
+
+    /// <summary>One stat to catch what no watcher would: a directory
+    /// outside full coverage is a crumb listed once, and a folder's
+    /// own modified time moves exactly when an entry is added, removed
+    /// or renamed in it. When the disk's time differs from the one
+    /// the crumb was filled under, the crumb is refreshed and its
+    /// version moves. Under a full root, or for a remote path, nothing
+    /// is done - the watcher, or nothing, is the authority there. For
+    /// a pane's focus arrival, not a ticker.</summary>
+    public void RevalidateCrumb(string directory)
+    {
+        if (!Drives.IsLocal(directory) || IsCovered(directory))
+            return;
+        long known;
+        _lock.EnterReadLock();
+        try
+        {
+            if (!_directories.TryGetValue(NormalizeDir(directory), out var index)
+                || _nodes[index].Deleted || !_nodes[index].Enumerated)
+                return;
+            known = _nodes[index].Modified;
+        }
+        finally
+        {
+            _lock.ExitReadLock();
+        }
+        long now;
+        try
+        {
+            var info = new DirectoryInfo(directory);
+            if (!info.Exists)
+                return;
+            now = info.LastWriteTimeUtc.Ticks;
+        }
+        catch (Exception e) when (e is IOException or UnauthorizedAccessException)
+        {
+            return;
+        }
+        if (now != known)
+            Refresh(directory);
+    }
+
+    /// <summary>Stamp a directory's version: something a listing of it
+    /// shows changed. Under the write lock.</summary>
+    private void Bump(int directoryIndex) => _nodes[directoryIndex].Version = ++_stamp;
 
     private void Sum(int index, ref long bytes, ref int files, ref int folders)
     {
@@ -790,6 +870,8 @@ public sealed class FileIndexService : IDisposable
                     RepathDirectory(index, fromPath, newName, node);
                 else
                     node.Name = newName;
+                if (node.Parent >= 0)
+                    Bump(node.Parent);
             }
             else
             {
@@ -811,10 +893,14 @@ public sealed class FileIndexService : IDisposable
                 if (node.IsDirectory)
                     RemoveDirKeys(index, fromPath);
                 if (node.Parent >= 0)
+                {
                     _nodes[node.Parent].Children?.Remove(index);
+                    Bump(node.Parent);
+                }
                 node.Parent = newParentIndex;
                 node.Name = newName;
                 (_nodes[newParentIndex].Children ??= new List<int>()).Add(index);
+                Bump(newParentIndex);
                 if (node.IsDirectory)
                     AddDirKeys(index, PathOf(index)!);
             }
@@ -1139,6 +1225,7 @@ public sealed class FileIndexService : IDisposable
                 walkRoot.Children = null;
                 walkRoot.Deleted = true;
                 AddDirKeys(index, prefix);
+                Bump(index);
                 return IndexOutcome.Indexed;
             }
             finally
@@ -1360,8 +1447,15 @@ public sealed class FileIndexService : IDisposable
     private IReadOnlyList<IndexHit>? ShallowFill(string directory)
     {
         List<FileSystemInfo> entries;
+        DirectoryInfo self;
         try
         {
+            // The directory's own figures, taken before the listing:
+            // an entry that arrives between the two moves the modified
+            // time past the one recorded, so RevalidateCrumb errs
+            // towards a refresh, never away from one.
+            self = new DirectoryInfo(directory);
+            _ = self.LastWriteTimeUtc;
             entries = Enumerate(directory);
         }
         catch (Exception e) when (e is IOException or UnauthorizedAccessException
@@ -1392,6 +1486,8 @@ public sealed class FileIndexService : IDisposable
             var node = _nodes[index];
             if (!node.Enumerated)
             {
+                node.Take(self);
+                Bump(index);
                 node.Children ??= new List<int>();
                 foreach (var entry in entries)
                 {
@@ -1444,6 +1540,9 @@ public sealed class FileIndexService : IDisposable
     private void Splice(List<Node> nodes, Dictionary<string, int> directories)
     {
         var offset = _nodes.Count;
+        // One fresh stamp for every directory arriving: a pane that
+        // listed a crumb this forest replaces must see a change.
+        var stamp = ++_stamp;
         foreach (var node in nodes)
         {
             if (node.Parent >= 0)
@@ -1451,6 +1550,8 @@ public sealed class FileIndexService : IDisposable
             if (node.Children is { } children)
                 for (var i = 0; i < children.Count; i++)
                     children[i] += offset;
+            if (node.IsDirectory)
+                node.Version = stamp;
             _nodes.Add(node);
         }
         foreach (var (path, index) in directories)
@@ -1672,7 +1773,12 @@ public sealed class FileIndexService : IDisposable
         try
         {
             if (FindNode(path) is { } index && !_nodes[index].Deleted)
+            {
                 _nodes[index].Take(info);
+                // A listing sorted by size or date reads differently.
+                if (_nodes[index].Parent >= 0)
+                    Bump(_nodes[index].Parent);
+            }
         }
         finally
         {
@@ -1869,6 +1975,7 @@ public sealed class FileIndexService : IDisposable
             node.Take(info);
         _nodes.Add(node);
         (_nodes[parentIndex].Children ??= new List<int>()).Add(index);
+        Bump(parentIndex);
         if (!isDirectory)
             return false;
         _directories[key] = index;
@@ -1880,7 +1987,10 @@ public sealed class FileIndexService : IDisposable
         var node = _nodes[index];
         node.Deleted = true;
         if (node.Parent >= 0)
+        {
             _nodes[node.Parent].Children?.Remove(index);
+            Bump(node.Parent);
+        }
         if (node.IsDirectory)
             _directories.Remove(NormalizeDir(path));
         if (node.Children is null)

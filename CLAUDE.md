@@ -1099,6 +1099,22 @@ the lock, without invalidating the name cache. The buffer is 256 KB
 per root (local paths take more than the 64 KB a network path allows;
 an overflow still means a rewalk of that root).
 
+The pane follows the disk by pull, never by subscription. The index
+stamps every directory it knows (`DirectoryVersion`, a dictionary
+lookup under the read lock) whenever a listing of it would read
+differently; the pane records the stamp it listed under and reloads
+on a difference - on every focus arrival, and while focused from a
+ticker that stops itself once focus has gone. The index holds no
+reference to any pane, and nothing registers or enumerates them. A
+reload is silent while the entry under the cursor survives (count and
+position suppressed, the prefix being typed kept) and reads the
+nearest survivor as an arrow move would when it is gone. On arrival a
+pane over a crumb - a folder outside every root, which no watcher
+covers - also has the index stat the folder once (`RevalidateCrumb`):
+a folder's own modified time moves exactly when an entry is added,
+removed or renamed in it, so a crumb that changed while the user was
+away is refreshed without F5.
+
 ## 5.6 Drive settings
 
 The drive picker under Go To Drive lists the registry - local drives

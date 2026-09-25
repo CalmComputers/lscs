@@ -90,6 +90,119 @@ public sealed class DirectoryPaneTests : IDisposable
         Assert.Contains(pane.Items, e => e.Name == "fresh.md");
     }
 
+    // -- Following the disk --
+
+    /// <summary>Real time until the watcher has moved the index's
+    /// stamp for the root past what the pane listed under, then the
+    /// pane's own tick.</summary>
+    private void LetThePaneNotice(TestApp ui, long before)
+    {
+        Poll.Until(() => _sandbox.Index.DirectoryVersion(Root) != before,
+            "the watcher to stamp the root");
+        ui.Wait(DirectoryPane.WatchIntervalMs);
+    }
+
+    [Fact]
+    public void AFileAppearingElsewhereJoinsTheListingSilently()
+    {
+        using var fixture = new DisposableTuple(Open());
+        var (ui, pane) = fixture.Value;
+        ui.Drain();
+        var before = _sandbox.Index.DirectoryVersion(Root);
+        _sandbox.File("banana.txt", "x");
+
+        LetThePaneNotice(ui, before);
+
+        Assert.Contains(pane.Items, e => e.Name == "banana.txt");
+        Assert.Equal("docs", pane.SelectedItem?.Name);
+        ui.ExpectNoSpeech();
+    }
+
+    [Fact]
+    public void TheEntryUnderTheCursorVanishingReadsTheSurvivor()
+    {
+        using var fixture = new DisposableTuple(Open());
+        var (ui, pane) = fixture.Value;
+        ui.Press("down"); // music
+        ui.Press("down"); // apple.txt
+        ui.Drain();
+        var before = _sandbox.Index.DirectoryVersion(Root);
+        File.Delete(_sandbox.Path("apple.txt"));
+
+        LetThePaneNotice(ui, before);
+
+        // The next entry slid into the cursor's place and is read as
+        // an arrow move would read it.
+        Assert.Equal("zebra.txt", pane.SelectedItem?.Name);
+        ui.Expect("zebra.txt 3 of 3");
+    }
+
+    [Fact]
+    public void AReloadKeepsThePrefixBeingTyped()
+    {
+        using var fixture = new DisposableTuple(Open());
+        var (ui, pane) = fixture.Value;
+        var other = new ListBox(ui.App, "Other", new[] { "item" });
+        ui.Type('z'); // zebra.txt
+        var before = _sandbox.Index.DirectoryVersion(Root);
+        _sandbox.File("zulu.txt", "x");
+        Poll.Until(() => _sandbox.Index.DirectoryVersion(Root) != before,
+            "the watcher to stamp the root");
+
+        // A reload driven by the arrival check, with no clock moved:
+        // the prefix is still live, and the second letter extends it
+        // instead of starting over.
+        other.Focus();
+        pane.Focus();
+        Assert.Contains(pane.Items, e => e.Name == "zulu.txt");
+        ui.Type('u');
+
+        Assert.Equal("zulu.txt", pane.SelectedItem?.Name);
+    }
+
+    [Fact]
+    public void ThePaneStopsAskingOnceFocusHasLeft()
+    {
+        using var fixture = new DisposableTuple(Open());
+        var (ui, pane) = fixture.Value;
+        var other = new ListBox(ui.App, "Other", new[] { "item" });
+        other.Focus();
+        ui.Wait(DirectoryPane.WatchIntervalMs); // the ticker notices and stops
+        ui.Drain();
+        var before = _sandbox.Index.DirectoryVersion(Root);
+        _sandbox.File("banana.txt", "x");
+        Poll.Until(() => _sandbox.Index.DirectoryVersion(Root) != before,
+            "the watcher to stamp the root");
+        ui.Wait(DirectoryPane.WatchIntervalMs * 2);
+        Assert.DoesNotContain(pane.Items, e => e.Name == "banana.txt");
+
+        // The arrival is the check.
+        pane.Focus();
+        Assert.Contains(pane.Items, e => e.Name == "banana.txt");
+    }
+
+    [Fact]
+    public void ACrumbIsRevalidatedOnArrival()
+    {
+        // No roots: the pane's folder is a crumb nothing watches.
+        using var bare = new FileIndexService(Array.Empty<string>());
+        bare.Start();
+        using var ui = new TestApp();
+        var pane = new DirectoryPane(ui.App, bare, Root);
+        var other = new ListBox(ui.App, "Other", new[] { "item" });
+        pane.Focus();
+        other.Focus();
+        // The folder's own modified time must move, and NTFS keeps it
+        // to a resolution a fast test can beat.
+        Directory.SetLastWriteTimeUtc(Root, DateTime.UtcNow.AddSeconds(-5));
+        _sandbox.File("banana.txt", "x");
+        Assert.DoesNotContain(pane.Items, e => e.Name == "banana.txt");
+
+        pane.Focus();
+
+        Assert.Contains(pane.Items, e => e.Name == "banana.txt");
+    }
+
     [Fact]
     public void ListsFoldersFirstThenFilesByName()
     {
