@@ -1,7 +1,26 @@
+using System.Globalization;
 using Lightspeed.Core;
 using Srui;
 
 namespace Lightspeed.Files;
+
+/// <summary>One line of the properties dialog: "Size: 1.2 MB". A
+/// line is replaced, never edited, so a size that lands later is
+/// heard as a landed item when the cursor is on it and not at all
+/// when it is elsewhere.</summary>
+public sealed partial class PropertyLine : Element
+{
+    public PropertyLine(string label, string text)
+    {
+        Label = label;
+        Text = text;
+    }
+
+    public string Label { get; }
+    public string Text { get; }
+
+    [Field] public string Value => $"{Label}: {Text}";
+}
 
 /// <summary>
 /// The shared file dialogs, all over a <see cref="DirectoryPane"/>.
@@ -146,6 +165,181 @@ public sealed class FileDialogs
         };
         app.SetCancel(no);
         dialog.AnnounceOpened();
+    }
+
+    /// <summary>The properties of the selected entry: name, size, last
+    /// modified, created, type, one line each. The list has no name -
+    /// the first line is the name - and the one button, OK, is both
+    /// primary and cancel, so Enter and Escape both close. A folder's
+    /// size is walked on a worker: its line reads "calculating" and
+    /// is replaced when the walk lands; closing the dialog cancels
+    /// it.</summary>
+    public static void PushProperties(DirectoryPane pane)
+    {
+        if (pane.SelectedItem is not { } entry)
+            return;
+        var app = pane.App;
+        var path = pane.FullPathOf(entry);
+        DriveEntry? stat;
+        try
+        {
+            stat = pane.Drives.Stat(path);
+        }
+        catch (DriveException e)
+        {
+            app.Announce(e.Message);
+            return;
+        }
+        if (stat is null)
+        {
+            app.Announce($"{entry.Name} is no longer there");
+            return;
+        }
+
+        var dialog = app.OpenDialog();
+        var list = new ListBox<PropertyLine>(dialog, "", new[]
+        {
+            new PropertyLine("Name", entry.Name),
+            new PropertyLine("Size", stat.IsDirectory
+                ? "calculating"
+                : stat.Size is { } size ? FormatSize(size) : "unknown"),
+            new PropertyLine("Last modified", FormatTime(stat.Modified)),
+            new PropertyLine("Created", FormatTime(stat.Created)),
+            new PropertyLine("Type", stat.IsDirectory ? "Folder" : TypeName(entry.Name)),
+        });
+        var ok = new Button(dialog, "OK");
+        ok.Activated += dialog.Close;
+        app.SetPrimary(ok);
+        app.SetCancel(ok);
+
+        if (stat.IsDirectory)
+        {
+            var cancel = new CancellationTokenSource();
+            var drive = pane.Drives.Of(path);
+            // A dedicated thread, as transfers get: a big tree is a
+            // long walk, and the pool is everyone's.
+            var walk = Task.Factory.StartNew(() => FolderContents(drive, path, cancel.Token),
+                cancel.Token, TaskCreationOptions.LongRunning, TaskScheduler.Default);
+            var ticker = app.StartTicker(100);
+            ticker.Tick += () =>
+            {
+                if (!walk.IsCompleted)
+                    return;
+                ticker.Stop();
+                list.SetItem(1, new PropertyLine("Size", walk.IsCompletedSuccessfully
+                    ? FormatContents(walk.Result)
+                    : "unknown"));
+            };
+            dialog.Closed += () =>
+            {
+                ticker.Stop();
+                cancel.Cancel();
+            };
+        }
+
+        list.Focus();
+        dialog.AnnounceOpened();
+    }
+
+    private static string TypeName(string name)
+    {
+        var extension = Executables.ExtensionOf(name);
+        if (extension.Length == 0)
+            return "File";
+        // The shell names an unclaimed extension "ZZQ File" itself;
+        // the fallback is for a query that fails outright.
+        return ShellFileOps.FriendlyTypeName(extension) ?? $"{extension.ToUpperInvariant()} File";
+    }
+
+    /// <summary>"1.2 MB (1,258,291 bytes)": the round figure to hear,
+    /// the exact one when it matters.</summary>
+    internal static string FormatSize(long bytes)
+    {
+        if (bytes < 1024)
+            return bytes == 1 ? "1 byte" : $"{bytes} bytes";
+        string[] units = { "KB", "MB", "GB", "TB" };
+        double value = bytes;
+        var unit = -1;
+        while (value >= 1024 && unit < units.Length - 1)
+        {
+            value /= 1024;
+            unit++;
+        }
+        return $"{value.ToString("0.#", CultureInfo.InvariantCulture)} {units[unit]} "
+            + $"({bytes.ToString("N0", CultureInfo.InvariantCulture)} bytes)";
+    }
+
+    private static string FormatTime(DateTime? utc) => utc is { } time
+        ? time.ToLocalTime().ToString("d MMMM yyyy, HH:mm", CultureInfo.InvariantCulture)
+        : "unknown";
+
+    private static string FormatContents((long Bytes, int Files, int Folders) contents)
+    {
+        var (bytes, files, folders) = contents;
+        return $"{FormatSize(bytes)}, {files} {(files == 1 ? "file" : "files")}, "
+            + $"{folders} {(folders == 1 ? "folder" : "folders")}";
+    }
+
+    /// <summary>The bytes, files and folders under a folder. Local
+    /// walks skip junctions and links, so a loop cannot run forever,
+    /// and count what they cannot read as absent; a remote walk lists
+    /// folder by folder through the drive.</summary>
+    private static (long Bytes, int Files, int Folders) FolderContents(
+        IDrive drive, string path, CancellationToken token)
+    {
+        long bytes = 0;
+        int files = 0, folders = 0;
+        if (drive.IsLocal)
+        {
+            var options = new EnumerationOptions
+            {
+                RecurseSubdirectories = true,
+                IgnoreInaccessible = true,
+                AttributesToSkip = FileAttributes.ReparsePoint,
+            };
+            foreach (var info in new DirectoryInfo(path).EnumerateFileSystemInfos("*", options))
+            {
+                token.ThrowIfCancellationRequested();
+                if ((info.Attributes & FileAttributes.Directory) != 0)
+                    folders++;
+                else
+                {
+                    files++;
+                    bytes += ((FileInfo)info).Length;
+                }
+            }
+            return (bytes, files, folders);
+        }
+        var pending = new Stack<string>();
+        pending.Push(path);
+        while (pending.Count > 0)
+        {
+            token.ThrowIfCancellationRequested();
+            var directory = pending.Pop();
+            IReadOnlyList<DriveEntry> listed;
+            try
+            {
+                listed = drive.List(directory, token);
+            }
+            catch (Exception e) when (e is DriveException or IOException)
+            {
+                continue;
+            }
+            foreach (var child in listed)
+            {
+                if (child.IsDirectory)
+                {
+                    folders++;
+                    pending.Push(Drives.Combine(directory, child.Name));
+                }
+                else
+                {
+                    files++;
+                    bytes += child.Size ?? 0;
+                }
+            }
+        }
+        return (bytes, files, folders);
     }
 
     /// <summary>The drive picker: the registry's drives - ready local

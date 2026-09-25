@@ -3,9 +3,11 @@ using Srui;
 namespace Lightspeed.Core;
 
 /// <summary>One entry of a drive listing, or the answer to a stat.
-/// Size is null for a directory; Modified is UTC and null when the
-/// backend does not report one.</summary>
-public sealed record DriveEntry(string Name, bool IsDirectory, long? Size, DateTime? Modified);
+/// Size is null for a directory; Modified and Created are UTC and
+/// null when the backend does not report them - a listing never
+/// carries Created, and a remote's stat rarely does.</summary>
+public sealed record DriveEntry(string Name, bool IsDirectory, long? Size, DateTime? Modified,
+    DateTime? Created = null);
 
 /// <summary>The one exception the drive layer throws. The message is
 /// fit to be spoken as it stands.</summary>
@@ -572,12 +574,13 @@ public sealed class LocalDrive : IDrive
         if (Directory.Exists(path))
         {
             var dir = new DirectoryInfo(path);
-            return new DriveEntry(dir.Name, true, null, dir.LastWriteTimeUtc);
+            return new DriveEntry(dir.Name, true, null, dir.LastWriteTimeUtc, dir.CreationTimeUtc);
         }
         if (File.Exists(path))
         {
             var file = new FileInfo(path);
-            return new DriveEntry(file.Name, false, file.Length, file.LastWriteTimeUtc);
+            return new DriveEntry(file.Name, false, file.Length, file.LastWriteTimeUtc,
+                file.CreationTimeUtc);
         }
         return null;
     }

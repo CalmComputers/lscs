@@ -83,6 +83,62 @@ public sealed class FileDialogTests : IDisposable
     }
 
     [Fact]
+    public void PropertiesListTheEntryAndCloseOnEnterOrEscape()
+    {
+        // An extension nothing claims, so the type is the shell's
+        // generic line whatever this machine's registry says about txt.
+        _sandbox.File("odd.zzq", "abc");
+        _dialogs.PushOpenFile(Root, _ => { });
+        _ui.Press("down"); // existing.txt
+        _ui.Press("down"); // odd.zzq
+
+        Assert.True(_ui.Press("alt+enter"));
+        _ui.Expect("list Name: odd.zzq");
+        var list = Assert.IsType<ListBox<PropertyLine>>(_ui.App.FocusedWidget);
+        var lines = list.Items.Select(l => l.Value).ToList();
+        Assert.Equal("Size: 3 bytes", lines[1]);
+        Assert.StartsWith("Last modified: ", lines[2]);
+        Assert.StartsWith("Created: ", lines[3]);
+        Assert.Equal("Type: ZZQ File", lines[4]);
+
+        _ui.Press("enter"); // OK is the primary
+        Assert.IsType<DirectoryPane>(_ui.App.FocusedWidget);
+        _ui.Press("alt+enter");
+        _ui.Press("escape"); // and the cancel
+        Assert.IsType<DirectoryPane>(_ui.App.FocusedWidget);
+    }
+
+    [Fact]
+    public void FolderPropertiesWalkTheFolderForItsSize()
+    {
+        _sandbox.File(@"sub\a.bin", "abcd");
+        _sandbox.Folder(@"sub\deeper");
+        _sandbox.File(@"sub\deeper\b.bin", "ab");
+        _dialogs.PushOpenFile(Root, _ => { });
+
+        _ui.Press("alt+enter"); // sub
+        var list = Assert.IsType<ListBox<PropertyLine>>(_ui.App.FocusedWidget);
+        Assert.Equal("Type: Folder", list.Items[4].Value);
+        _ui.Press("down");
+        _ui.Expect("Size: calculating");
+
+        // The walk lands on a worker; its line is replaced under the
+        // cursor and read as landed.
+        _ui.UntilHeard(s => s.StartsWith("Size: 6 bytes"), "the folder size");
+        Assert.Equal("Size: 6 bytes, 2 files, 1 folder", list.Items[1].Value);
+    }
+
+    [Fact]
+    public void SizesReadRoundWithTheExactFigureAfter()
+    {
+        Assert.Equal("1 byte", FileDialogs.FormatSize(1));
+        Assert.Equal("1023 bytes", FileDialogs.FormatSize(1023));
+        Assert.Equal("1 KB (1,024 bytes)", FileDialogs.FormatSize(1024));
+        Assert.Equal("1.2 MB (1,258,291 bytes)", FileDialogs.FormatSize(1_258_291));
+        Assert.Equal("2 TB (2,199,023,255,552 bytes)", FileDialogs.FormatSize(2L << 40));
+    }
+
+    [Fact]
     public void OpenDialogEscapeDeliversNull()
     {
         string? result = "unset";

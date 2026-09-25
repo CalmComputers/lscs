@@ -819,6 +819,15 @@ public class DirectoryPane : ListBox<FileEntry>, ICommandOwner
         });
         Commands.Add(new Command
         {
+            Name = "Properties",
+            Category = "File",
+            Description = "Name, size, dates and type of the selected entry",
+            Binding = KeyCombo.WithAlt(Key.Enter),
+            Execute = () => FileDialogs.PushProperties(this),
+            Enabled = () => SelectedItem is not null,
+        });
+        Commands.Add(new Command
+        {
             Name = "Find",
             Category = "Edit",
             Description = "Search this folder and everything under it",

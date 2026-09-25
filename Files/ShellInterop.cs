@@ -352,4 +352,31 @@ public static partial class ShellFileOps
 
     [LibraryImport("shell32.dll")]
     private static unsafe partial int SHFileOperationW(SHFILEOPSTRUCTW* op);
+
+    /// <summary>The shell's name for an extension's kind of file -
+    /// "Text Document" for txt, "Application" for exe - or null when
+    /// the registry has none, as for an extension nothing claims. The
+    /// extension arrives dotless, as the router stores it.</summary>
+    public static unsafe string? FriendlyTypeName(string extension)
+    {
+        extension = extension.TrimStart('.');
+        if (extension.Length == 0)
+            return null;
+        var buffer = stackalloc char[260];
+        uint length = 260;
+        fixed (char* assoc = "." + extension)
+        {
+            if (AssocQueryStringW(0, ASSOCSTR_FRIENDLYDOCNAME, assoc, null, buffer, &length) != 0
+                || length <= 1)
+                return null;
+        }
+        // The length counts the terminator.
+        return new string(buffer, 0, (int)length - 1);
+    }
+
+    private const uint ASSOCSTR_FRIENDLYDOCNAME = 3;
+
+    [LibraryImport("shlwapi.dll")]
+    private static unsafe partial int AssocQueryStringW(uint flags, uint str, char* assoc,
+        char* extra, char* buffer, uint* length);
 }
