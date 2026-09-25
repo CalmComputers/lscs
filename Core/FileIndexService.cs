@@ -17,9 +17,13 @@ public enum PathState
 /// the entry: a file's size, and UTC times, null when the source did
 /// not report one (a remote never reports Created; a local node
 /// always carries all three). For a local hit the figures are as of
-/// the enumeration or event that last touched the node.</summary>
+/// the enumeration or event that last touched the node, and Id is the
+/// node's identity - the same across a rename or move the index saw,
+/// so a listing's consumer can keep its place on an entry whose name
+/// changed. 0 for a remote entry, which has none.</summary>
 public sealed record IndexHit(string Path, string Name, bool IsDirectory,
-    long? Size = null, DateTime? Modified = null, DateTime? Created = null);
+    long? Size = null, DateTime? Modified = null, DateTime? Created = null,
+    long Id = 0);
 
 /// <summary>How an <see cref="FileIndexService.EnsureIndexed"/> request
 /// ended.</summary>
@@ -76,6 +80,11 @@ public sealed class FileIndexService : IDisposable
 {
     private sealed class Node
     {
+        /// <summary>The node's identity for its lifetime: kept across
+        /// a rename or move the watcher reports, and across a crumb
+        /// refresh that matches the entry by name or creation time.
+        /// What a pane keys its cursor and marks by.</summary>
+        public required long Id;
         public required string Name;
         public required int Parent;
         public required bool IsDirectory;
@@ -113,8 +122,15 @@ public sealed class FileIndexService : IDisposable
         public IndexHit Hit(string path) => new(path, Name, IsDirectory,
             IsDirectory ? null : Size,
             Modified == 0 ? null : new DateTime(Modified, DateTimeKind.Utc),
-            Created == 0 ? null : new DateTime(Created, DateTimeKind.Utc));
+            Created == 0 ? null : new DateTime(Created, DateTimeKind.Utc),
+            Id);
     }
+
+    /// <summary>Ids come from one counter, from any thread (the walk's
+    /// workers make nodes in parallel).</summary>
+    private static long _nextId;
+
+    private static long NewId() => Interlocked.Increment(ref _nextId);
 
     /// <summary>Builder-thread work: a root to ensure or recover, or -
     /// with <paramref name="Subtree"/> - a directory that landed in the
@@ -567,15 +583,9 @@ public sealed class FileIndexService : IDisposable
         {
             _lock.ExitReadLock();
         }
-        return ShallowFill(directory);
+        return ShallowFill(directory, force: false);
     }
 
-    /// <summary>Force one directory's shallow entry back in line with
-    /// the disk - the refresh command's path for anything a watcher
-    /// does not cover. Directories inside a full root are already
-    /// live and are left alone. Clears any sub-crumbs below it: a
-    /// refresh means "trust nothing cached here". False when the
-    /// directory cannot be read.</summary>
     /// <summary>A remote directory, straight from its drive every time:
     /// nothing is cached, so nothing needs a watcher or a write-through
     /// to stay honest. Null when the drive cannot list it.</summary>
@@ -598,32 +608,21 @@ public sealed class FileIndexService : IDisposable
             .ToList();
     }
 
+    /// <summary>Bring one directory's shallow entry back in line with
+    /// the disk - the refresh command's path, and the crumb
+    /// revalidation's, for anything a watcher does not cover.
+    /// Directories inside a full root are already live and are left
+    /// alone. The listing is reconciled, not replaced: an entry still
+    /// there keeps its node, and so its identity and whatever hangs
+    /// below it (see <see cref="Reconcile"/>). False when the
+    /// directory cannot be read.</summary>
     public bool Refresh(string directory)
     {
         if (!Drives.IsLocal(directory))
             return true;
         if (IsCovered(directory))
             return true;
-        var key = NormalizeDir(directory);
-        EnterWrite();
-        try
-        {
-            if (_directories.TryGetValue(key, out var index) && !_nodes[index].Deleted)
-            {
-                var node = _nodes[index];
-                if (node.Children is { } children)
-                    foreach (var child in children)
-                        RemoveDescendants(child, Path.Combine(key, _nodes[child].Name));
-                node.Children = new List<int>();
-                node.Enumerated = false;
-                Bump(index);
-            }
-        }
-        finally
-        {
-            ExitWrite();
-        }
-        return ListChildren(directory) is not null;
+        return ShallowFill(directory, force: true) is not null;
     }
 
     public PathState Lookup(string path)
@@ -1327,6 +1326,7 @@ public sealed class FileIndexService : IDisposable
         var rootIndex = nodes.Count;
         nodes.Add(new Node
         {
+            Id = NewId(),
             Name = NormalizeDir(root),
             Parent = -1,
             IsDirectory = true,
@@ -1395,6 +1395,7 @@ public sealed class FileIndexService : IDisposable
                     var index = nodes.Count;
                     var node = new Node
                     {
+                        Id = NewId(),
                         Name = entry.Name,
                         Parent = item.Index,
                         IsDirectory = isDirectory,
@@ -1443,8 +1444,10 @@ public sealed class FileIndexService : IDisposable
     /// <summary>Walk one directory - not recursively - into the index
     /// and return its listing. Null when it cannot be read. The
     /// enumeration happens outside the lock; the splice re-checks, so
-    /// concurrent fills of the same directory stay consistent.</summary>
-    private IReadOnlyList<IndexHit>? ShallowFill(string directory)
+    /// concurrent fills of the same directory stay consistent. With
+    /// <paramref name="force"/> an enumerated node is reconciled with
+    /// the disk again; without, its listing is served as it is.</summary>
+    private IReadOnlyList<IndexHit>? ShallowFill(string directory, bool force)
     {
         List<FileSystemInfo> entries;
         DirectoryInfo self;
@@ -1476,6 +1479,7 @@ public sealed class FileIndexService : IDisposable
                 index = _nodes.Count;
                 _nodes.Add(new Node
                 {
+                    Id = NewId(),
                     Name = key,
                     Parent = -1,
                     IsDirectory = true,
@@ -1484,45 +1488,12 @@ public sealed class FileIndexService : IDisposable
                 _directories[key] = index;
             }
             var node = _nodes[index];
-            if (!node.Enumerated)
+            if (force || !node.Enumerated)
             {
                 node.Take(self);
-                Bump(index);
-                node.Children ??= new List<int>();
-                foreach (var entry in entries)
-                {
-                    var isDirectory = (entry.Attributes & FileAttributes.Directory) != 0;
-                    if (FindChild(index, entry.Name) is not null)
-                        continue;
-                    var childKey = NormalizeDir(entry.FullName);
-                    if (isDirectory && _directories.TryGetValue(childKey, out var fragment)
-                        && _nodes[fragment].Parent < 0 && !_nodes[fragment].Deleted)
-                    {
-                        // An earlier free-standing fill of this child:
-                        // link it in rather than duplicate it.
-                        _nodes[fragment].Parent = index;
-                        _nodes[fragment].Name = entry.Name;
-                        _nodes[fragment].Take(entry);
-                        node.Children.Add(fragment);
-                        continue;
-                    }
-                    var childIndex = _nodes.Count;
-                    var child = new Node
-                    {
-                        Name = entry.Name,
-                        Parent = index,
-                        IsDirectory = isDirectory,
-                        Children = isDirectory ? new List<int>() : null,
-                        IsReparse = isDirectory
-                            && (entry.Attributes & FileAttributes.ReparsePoint) != 0,
-                    };
-                    child.Take(entry);
-                    _nodes.Add(child);
-                    node.Children.Add(childIndex);
-                    if (isDirectory)
-                        _directories[childKey] = childIndex;
-                }
+                Reconcile(index, key, entries);
                 node.Enumerated = true;
+                Bump(index);
             }
             return ChildrenOf(index, directory);
         }
@@ -1531,6 +1502,115 @@ public sealed class FileIndexService : IDisposable
             ExitWrite();
         }
     }
+
+    /// <summary>Bring a directory node's children in line with a fresh
+    /// listing while keeping every node that is still there - and so
+    /// its identity, its marks in any pane, and whatever crumbs hang
+    /// below it. Three passes: an entry matches the child of the same
+    /// name and kind; an entry left over matches a leftover child of
+    /// the same creation time, when that time names exactly one of
+    /// each (a rename from outside - creation time survives a rename,
+    /// a move, an edit, and even a save that replaces the file, which
+    /// NTFS tunnels; only a genuinely new file gets a new one); the
+    /// rest are gone or new. A new directory entry that an earlier
+    /// free-standing fill already describes links that fragment in
+    /// rather than duplicating it. Under the write lock.</summary>
+    private void Reconcile(int index, string key, List<FileSystemInfo> entries)
+    {
+        var node = _nodes[index];
+        var old = (node.Children ?? new List<int>())
+            .Where(child => !_nodes[child].Deleted)
+            .ToList();
+        var kept = new int[entries.Count];
+        Array.Fill(kept, -1);
+        var used = new HashSet<int>();
+
+        var byName = new Dictionary<string, int>(StringComparer.OrdinalIgnoreCase);
+        foreach (var child in old)
+            byName[_nodes[child].Name] = child;
+        for (var i = 0; i < entries.Count; i++)
+            if (byName.TryGetValue(entries[i].Name, out var child)
+                && _nodes[child].IsDirectory == IsDirectoryEntry(entries[i]))
+            {
+                kept[i] = child;
+                used.Add(child);
+            }
+
+        var byCreated = new Dictionary<long, List<int>>();
+        foreach (var child in old)
+            if (!used.Contains(child) && _nodes[child].Created != 0)
+                (byCreated.TryGetValue(_nodes[child].Created, out var list)
+                    ? list
+                    : byCreated[_nodes[child].Created] = new List<int>()).Add(child);
+        var byCreatedEntries = new Dictionary<long, int>();
+        for (var i = 0; i < entries.Count; i++)
+            if (kept[i] < 0)
+                byCreatedEntries[entries[i].CreationTimeUtc.Ticks] =
+                    byCreatedEntries.ContainsKey(entries[i].CreationTimeUtc.Ticks) ? -1 : i;
+        foreach (var (created, candidates) in byCreated)
+        {
+            if (candidates.Count != 1 || !byCreatedEntries.TryGetValue(created, out var i) || i < 0)
+                continue;
+            var child = candidates[0];
+            if (_nodes[child].IsDirectory != IsDirectoryEntry(entries[i]))
+                continue;
+            // The same node under a new name.
+            if (_nodes[child].IsDirectory)
+                RepathDirectory(child, Path.Combine(key, _nodes[child].Name),
+                    entries[i].Name, _nodes[child]);
+            else
+                _nodes[child].Name = entries[i].Name;
+            kept[i] = child;
+            used.Add(child);
+        }
+
+        foreach (var child in old)
+            if (!used.Contains(child))
+                RemoveDescendants(child, Path.Combine(key, _nodes[child].Name));
+
+        var children = new List<int>(entries.Count);
+        for (var i = 0; i < entries.Count; i++)
+        {
+            var entry = entries[i];
+            var isDirectory = IsDirectoryEntry(entry);
+            if (kept[i] >= 0)
+            {
+                _nodes[kept[i]].Take(entry);
+                children.Add(kept[i]);
+                continue;
+            }
+            var childKey = NormalizeDir(entry.FullName);
+            if (isDirectory && _directories.TryGetValue(childKey, out var fragment)
+                && _nodes[fragment].Parent < 0 && !_nodes[fragment].Deleted)
+            {
+                _nodes[fragment].Parent = index;
+                _nodes[fragment].Name = entry.Name;
+                _nodes[fragment].Take(entry);
+                children.Add(fragment);
+                continue;
+            }
+            var childIndex = _nodes.Count;
+            var child = new Node
+            {
+                Id = NewId(),
+                Name = entry.Name,
+                Parent = index,
+                IsDirectory = isDirectory,
+                Children = isDirectory ? new List<int>() : null,
+                IsReparse = isDirectory
+                    && (entry.Attributes & FileAttributes.ReparsePoint) != 0,
+            };
+            child.Take(entry);
+            _nodes.Add(child);
+            children.Add(childIndex);
+            if (isDirectory)
+                _directories[childKey] = childIndex;
+        }
+        node.Children = children;
+    }
+
+    private static bool IsDirectoryEntry(FileSystemInfo entry) =>
+        (entry.Attributes & FileAttributes.Directory) != 0;
 
     // -- Splicing and coverage bookkeeping --
 
@@ -1964,6 +2044,7 @@ public sealed class FileIndexService : IDisposable
         var index = _nodes.Count;
         var node = new Node
         {
+            Id = NewId(),
             Name = name,
             Parent = parentIndex,
             IsDirectory = isDirectory,

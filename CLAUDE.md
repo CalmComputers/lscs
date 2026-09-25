@@ -1115,6 +1115,21 @@ a folder's own modified time moves exactly when an entry is added,
 removed or renamed in it, so a crumb that changed while the user was
 away is refreshed without F5.
 
+Entries have identity. Every node carries an `Id` for its lifetime,
+kept across a rename or move the watcher reports, and `IndexHit`
+carries it (0 for a remote entry). The pane keys its `FileEntry`
+objects by it - by name for a remote listing - so the cursor and the
+marks stay on an entry renamed from outside, and its new name is read
+as the one thing that changed under the cursor. A crumb refresh
+reconciles rather than replaces: an entry matches the child of the
+same name and kind, a leftover entry matches a leftover child of the
+same creation time when that time names exactly one of each (creation
+time survives a rename, a move, an edit, and a save that replaces the
+file, which NTFS tunnels; only a new file gets a new one), and the
+rest are gone or new. A matched directory keeps its subtree, re-keyed.
+The fallback chain when the pane reloads is therefore id, then name,
+then the cursor's old place clamped.
+
 ## 5.6 Drive settings
 
 The drive picker under Go To Drive lists the registry - local drives

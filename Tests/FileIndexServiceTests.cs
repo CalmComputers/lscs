@@ -459,6 +459,34 @@ public sealed class FileIndexServiceTests : IDisposable
     }
 
     [Fact]
+    public void ARefreshKeepsTheNodesOfEntriesStillThereEvenRenamed()
+    {
+        using var index = EmptyIndex();
+        var docs = Assert.Single(index.ListChildren(_root)!, e => e.Name == "docs");
+        var music = Assert.Single(index.ListChildren(_root)!, e => e.Name == "music");
+        // The crumb below docs, which a refresh of the root must not
+        // throw away with the rename.
+        Assert.NotNull(index.ListChildren(Path.Combine(_root, "docs")));
+        Assert.Equal(PathState.File, index.Lookup(Path.Combine(_root, "docs", "notes.txt")));
+
+        Directory.Move(Path.Combine(_root, "docs"), Path.Combine(_root, "papers"));
+        Directory.Delete(Path.Combine(_root, "music"), recursive: true);
+        _sandbox.File("fresh.txt", "x");
+        Assert.True(index.Refresh(_root));
+
+        var listing = index.ListChildren(_root)!;
+        // Matched by creation time: the same node, under its new name,
+        // with its subtree re-keyed beneath it.
+        var papers = Assert.Single(listing, e => e.Name == "papers");
+        Assert.Equal(docs.Id, papers.Id);
+        Assert.Equal(PathState.File, index.Lookup(Path.Combine(_root, "papers", "notes.txt")));
+        Assert.Equal(PathState.Missing, index.Lookup(Path.Combine(_root, "docs")));
+        // Gone is gone, new is new.
+        Assert.DoesNotContain(listing, e => e.Id == music.Id);
+        Assert.Contains(listing, e => e.Name == "fresh.txt");
+    }
+
+    [Fact]
     public void EnsureIndexedGrantsCoverageAndSearch()
     {
         using var index = EmptyIndex();

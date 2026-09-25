@@ -182,6 +182,52 @@ public sealed class DirectoryPaneTests : IDisposable
     }
 
     [Fact]
+    public void AnOutsideRenameKeepsTheCursorAndMarkAndReadsTheNewName()
+    {
+        using var fixture = new DisposableTuple(Open());
+        var (ui, pane) = fixture.Value;
+        ui.Press("down"); // music
+        ui.Press("down"); // apple.txt
+        ui.Press("ctrl+space"); // marked
+        var entry = pane.SelectedItem!;
+        ui.Drain();
+        var before = _sandbox.Index.DirectoryVersion(Root);
+        File.Move(_sandbox.Path("apple.txt"), _sandbox.Path("apricot.txt"));
+
+        LetThePaneNotice(ui, before);
+
+        // The watcher's rename kept the index's node, so the pane kept
+        // its entry: same object, same mark, new name - which is the
+        // one thing that changed under the cursor, so it is read.
+        Assert.Same(entry, pane.SelectedItem);
+        Assert.Equal("apricot.txt", pane.SelectedItem!.Name);
+        Assert.True(pane.SelectedItem.Marked);
+        ui.Expect("apricot.txt, marked");
+    }
+
+    [Fact]
+    public void ACrumbRenameIsMatchedByCreationTime()
+    {
+        using var bare = new FileIndexService(Array.Empty<string>());
+        bare.Start();
+        using var ui = new TestApp();
+        var pane = new DirectoryPane(ui.App, bare, Root);
+        var other = new ListBox(ui.App, "Other", new[] { "item" });
+        pane.Focus();
+        ui.Press("down"); // music
+        ui.Press("down"); // apple.txt
+        var entry = pane.SelectedItem!;
+        other.Focus();
+        Directory.SetLastWriteTimeUtc(Root, DateTime.UtcNow.AddSeconds(-5));
+        File.Move(_sandbox.Path("apple.txt"), _sandbox.Path("apricot.txt"));
+
+        pane.Focus();
+
+        Assert.Same(entry, pane.SelectedItem);
+        Assert.Equal("apricot.txt", pane.SelectedItem!.Name);
+    }
+
+    [Fact]
     public void ACrumbIsRevalidatedOnArrival()
     {
         // No roots: the pane's folder is a crumb nothing watches.

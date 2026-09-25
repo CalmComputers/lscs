@@ -4,25 +4,33 @@ using Srui;
 namespace Lightspeed.Files;
 
 /// <summary>One line of a directory listing. Marked state rides the
-/// entry and is read live through its line.</summary>
+/// entry and is read live through its line. An entry is the same
+/// object across reloads of the same directory for as long as the
+/// index keeps the node's identity - across a rename or move it saw -
+/// so the cursor and marks stay on it while its name and figures are
+/// brought up to date.</summary>
 public sealed partial class FileEntry : Element
 {
-    public FileEntry(string name, bool isDirectory)
+    public FileEntry(string name, bool isDirectory, long id)
     {
         Name = name;
         IsDirectory = isDirectory;
+        Id = id;
     }
 
-    public string Name { get; }
+    public string Name { get; internal set; }
     public bool IsDirectory { get; }
     public bool Marked { get; internal set; }
+
+    /// <summary>The index's node identity, 0 for a remote entry.</summary>
+    public long Id { get; }
 
     /// <summary>Size and modification time as the listing carried them
     /// - the index's figures for a local entry, the drive's for a
     /// remote one; null means stat on demand, which only a listing
     /// from before the index knew the entry leaves.</summary>
-    public long? Size { get; init; }
-    public DateTime? Modified { get; init; }
+    public long? Size { get; internal set; }
+    public DateTime? Modified { get; internal set; }
 
     // Folders read as their bare name - no role suffix; the browsing
     // context carries it.
@@ -197,6 +205,9 @@ public class DirectoryPane : ListBox<FileEntry>, ICommandOwner
         base.OnFocusGained();
         // A crumb has no watcher; one stat on arrival catches what
         // changed while the user was away.
+        // A crumb has no watcher; one stat on arrival catches what
+        // changed while the user was away and moves the stamp if
+        // anything did. The ticker asks only about the stamp.
         _index.RevalidateCrumb(CurrentDirectory);
         FollowDisk();
         if (_watch is not null)
@@ -224,7 +235,7 @@ public class DirectoryPane : ListBox<FileEntry>, ICommandOwner
         if (_index.DirectoryVersion(CurrentDirectory) == _listedVersion)
             return;
         var was = SelectedItem;
-        if (!Reload(rememberName: was?.Name, keepTypeahead: true))
+        if (!Reload(rememberName: was?.Name, keepTypeahead: true, rememberId: was?.Id ?? 0))
             return;
         if (ReferenceEquals(SelectedItem, was))
             Suppress(Fields.Count, Fields.Position);
@@ -643,7 +654,7 @@ public class DirectoryPane : ListBox<FileEntry>, ICommandOwner
         // Cached shallow entries have no watcher; refresh is their
         // way back in line with the disk.
         _index.Refresh(CurrentDirectory);
-        Reload(rememberName: SelectedItem?.Name);
+        Reload(rememberName: SelectedItem?.Name, rememberId: SelectedItem?.Id ?? 0);
         // The listing is rebuilt but the user is where they were.
         Suppress(Fields.Value, Fields.Position, Fields.Count);
         Announce("Refreshed");
@@ -660,7 +671,7 @@ public class DirectoryPane : ListBox<FileEntry>, ICommandOwner
             _sortKey = key;
             _sortDescending = false;
         }
-        Reload(rememberName: SelectedItem?.Name);
+        Reload(rememberName: SelectedItem?.Name, rememberId: SelectedItem?.Id ?? 0);
         // The same entry: the sort is the news, not where it left it.
         Suppress(Fields.Value, Fields.Position);
         Announce($"Sorted by {_sortKey.ToString().ToLowerInvariant()}"
@@ -670,14 +681,19 @@ public class DirectoryPane : ListBox<FileEntry>, ICommandOwner
 
     // -- Loading and sorting --
 
-    /// <summary>List the directory afresh. The cursor lands on
-    /// <paramref name="rememberName"/> when it is there, else at its
-    /// old place clamped - the nearest survivor, as a list's own
-    /// removal lands - or at the top when nothing was asked for. A
-    /// reload the user did not ask for keeps the prefix they are
-    /// typing (<paramref name="keepTypeahead"/>).</summary>
-    private bool Reload(string? rememberName, bool keepTypeahead = false)
+    /// <summary>List the directory afresh. The cursor lands on the
+    /// entry whose identity is <paramref name="rememberId"/> - the
+    /// same entry whatever it is now called - else on
+    /// <paramref name="rememberName"/>, else at its old place clamped,
+    /// the nearest survivor as a list's own removal lands, or at the
+    /// top when nothing was asked for. A reload the user did not ask
+    /// for keeps the prefix they are typing
+    /// (<paramref name="keepTypeahead"/>).</summary>
+    private bool Reload(string? rememberName, bool keepTypeahead = false, long rememberId = 0)
     {
+        // A crumb is checked against the disk once whenever it is
+        // listed; under a full root this returns at once.
+        _index.RevalidateCrumb(CurrentDirectory);
         var entries = ListEntries();
         if (entries is null)
         {
@@ -697,11 +713,11 @@ public class DirectoryPane : ListBox<FileEntry>, ICommandOwner
         // out (Descend: the user just chose the folder).
         Name = DisplayName(CurrentDirectory);
         SortEntries(entries);
-        var found = rememberName is null
-            ? -1
-            : entries.FindIndex(e =>
+        var found = rememberId != 0 ? entries.FindIndex(e => e.Id == rememberId) : -1;
+        if (found < 0 && rememberName is not null)
+            found = entries.FindIndex(e =>
                 string.Equals(e.Name, rememberName, StringComparison.OrdinalIgnoreCase));
-        var landing = rememberName is null
+        var landing = rememberName is null && rememberId == 0
             ? 0
             : found >= 0
                 ? found
@@ -711,13 +727,16 @@ public class DirectoryPane : ListBox<FileEntry>, ICommandOwner
         return true;
     }
 
-    // The entries of the directory last listed, by name: a reload of
-    // the same directory hands back the same objects, so the cursor
-    // keeps its entry (and a refresh, a sort, a paste that pasted
-    // nothing read as nothing new), and marks survive a refresh. A
-    // different directory starts afresh.
+    // The entries of the directory last listed, by the index's node
+    // identity - by name for a remote listing, which has none: a
+    // reload of the same directory hands back the same objects, so
+    // the cursor keeps its entry (and a refresh, a sort, a paste that
+    // pasted nothing read as nothing new), marks survive a refresh,
+    // and an entry renamed from outside is still the entry, under its
+    // new name. A different directory starts afresh.
     private string? _listedDirectory;
-    private Dictionary<string, FileEntry> _listed = new(StringComparer.OrdinalIgnoreCase);
+    private Dictionary<long, FileEntry> _listedById = new();
+    private Dictionary<string, FileEntry> _listedByName = new(StringComparer.OrdinalIgnoreCase);
 
     private List<FileEntry>? ListEntries()
     {
@@ -728,21 +747,34 @@ public class DirectoryPane : ListBox<FileEntry>, ICommandOwner
         if (hits is null)
             return null;
         var same = string.Equals(_listedDirectory, CurrentDirectory, StringComparison.OrdinalIgnoreCase);
-        var listed = new Dictionary<string, FileEntry>(StringComparer.OrdinalIgnoreCase);
+        var byId = new Dictionary<long, FileEntry>();
+        var byName = new Dictionary<string, FileEntry>(StringComparer.OrdinalIgnoreCase);
         var entries = new List<FileEntry>();
         foreach (var hit in hits)
         {
-            if (!same || !_listed.TryGetValue(hit.Name, out var entry) || entry.IsDirectory != hit.IsDirectory)
-                entry = new FileEntry(hit.Name, hit.IsDirectory)
-                {
-                    Size = hit.Size,
-                    Modified = hit.Modified,
-                };
-            listed[hit.Name] = entry;
+            FileEntry? entry = null;
+            if (same)
+            {
+                if (hit.Id != 0)
+                    _listedById.TryGetValue(hit.Id, out entry);
+                else
+                    _listedByName.TryGetValue(hit.Name, out entry);
+                if (entry is not null && entry.IsDirectory != hit.IsDirectory)
+                    entry = null;
+            }
+            entry ??= new FileEntry(hit.Name, hit.IsDirectory, hit.Id);
+            entry.Name = hit.Name;
+            entry.Size = hit.Size;
+            entry.Modified = hit.Modified;
+            if (hit.Id != 0)
+                byId[hit.Id] = entry;
+            else
+                byName[hit.Name] = entry;
             entries.Add(entry);
         }
         _listedDirectory = CurrentDirectory;
-        _listed = listed;
+        _listedById = byId;
+        _listedByName = byName;
         return entries;
     }
 
