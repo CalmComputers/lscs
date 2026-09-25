@@ -28,10 +28,6 @@ For this product a frozen UI is total silence, so these rank just below correctn
 
 Paste copies whole trees synchronously on the app thread (Files/DirectoryPane.cs:293-344); permanent delete recurses likewise (357-377). Move to a worker with spoken progress ("Copying, 40 of 120 files") and Escape-to-cancel; on completion, write through to the index as today.
 
-## 2.2 Sort by size and date stats the disk per comparison
-
-The comparers construct `FileInfo` per comparison (Files/DirectoryPane.cs:534-583) - O(n log n) disk hits per sort. Snapshot the metadata once into the entry list, then sort in memory.
-
 ## 2.3 Media player folder loads probe every file
 
 `load folder` runs a recursive scan plus a synchronous duration probe per file (MediaPlayer/MediaPlayerProgram.cs:250-257, 292-304). A thousand-file folder freezes the app for the whole pass. Stream results from a worker: entries appear with durations back-filled as probes complete, matching how index search already streams.

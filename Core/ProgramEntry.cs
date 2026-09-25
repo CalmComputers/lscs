@@ -94,9 +94,9 @@ public sealed class ProgramAssemblyAttribute : Attribute
     /// 8: frecency scores are decayed reals, not whole counts
     /// (<c>RecencyService.FrecencyScore</c>, <c>FrequentPath.Score</c>),
     /// and the search providers' constructors take more. 9:
-    /// <c>DriveEntry</c> carries <c>Created</c>, so its constructor
-    /// took a fifth parameter; a drive built against the four-argument
-    /// one fails to load.</summary>
+    /// <c>DriveEntry</c> and <c>IndexHit</c> carry <c>Created</c>, so
+    /// their constructors took a parameter; a drive built against the
+    /// four-argument one fails to load.</summary>
     public const int CurrentContractVersion = 9;
 
     public ProgramAssemblyAttribute(Type entry) => Entry = entry;

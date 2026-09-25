@@ -141,6 +141,55 @@ public sealed class FileIndexServiceTests : IDisposable
     }
 
     [Fact]
+    public void ListingsAndHitsCarryTheFiguresTheWalkSaw()
+    {
+        var index = BuiltIndex();
+        var notes = new FileInfo(Path.Combine(_root, "docs", "notes.txt"));
+
+        var listed = Assert.Single(index.ListChildren(Path.Combine(_root, "docs"))!,
+            e => e.Name == "notes.txt");
+        Assert.Equal(1, listed.Size);
+        Assert.Equal(notes.LastWriteTimeUtc, listed.Modified);
+        Assert.Equal(notes.CreationTimeUtc, listed.Created);
+        var folder = Assert.Single(index.ListChildren(_root)!, e => e.Name == "docs");
+        Assert.Null(folder.Size);
+        Assert.NotNull(folder.Modified);
+
+        var hit = Assert.Single(index.Search("notes", 10, CancellationToken.None));
+        Assert.Equal(1, hit.Size);
+        Assert.Equal(notes.LastWriteTimeUtc, hit.Modified);
+    }
+
+    [Fact]
+    public void AWriteThroughLandsWithItsFigures()
+    {
+        using var index = EmptyIndex();
+        Ensure(index, _root);
+        index.DisposeWatcher(_root);
+        var fresh = _sandbox.File("docs/fresh.txt", "seven b");
+        index.ApplyCreate(fresh, isDirectory: false);
+
+        var hit = Assert.Single(index.Search("fresh", 10, CancellationToken.None));
+        Assert.Equal(7, hit.Size);
+        Assert.Equal(new FileInfo(fresh).LastWriteTimeUtc, hit.Modified);
+    }
+
+    [Fact]
+    public void SubtreeTotalsAnswerOnlyForFullCoverage()
+    {
+        using var index = EmptyIndex();
+        // A crumb: one level known, nothing below it.
+        Assert.NotNull(index.ListChildren(_root));
+        Assert.Null(index.SubtreeTotals(_root));
+
+        Ensure(index, _root);
+        Assert.Equal((3L, 3, 3), index.SubtreeTotals(_root));
+        Assert.Equal((2L, 2, 1), index.SubtreeTotals(Path.Combine(_root, "docs")));
+        Assert.Null(index.SubtreeTotals(Path.Combine(_root, "nowhere")));
+        Assert.Null(index.SubtreeTotals("nas:/music"));
+    }
+
+    [Fact]
     public void WriteThroughCreateRemoveRename()
     {
         var index = BuiltIndex();

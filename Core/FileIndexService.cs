@@ -13,12 +13,13 @@ public enum PathState
     Directory,
 }
 
-/// <summary>A name-index match.</summary>
-/// <summary>One listing or search hit. Size and Modified come only
-/// with a remote listing, whose backend reports them for free; local
-/// hits carry null and the pane stats on demand.</summary>
+/// <summary>One listing or search hit, with what the listing knew of
+/// the entry: a file's size, and UTC times, null when the source did
+/// not report one (a remote never reports Created; a local node
+/// always carries all three). For a local hit the figures are as of
+/// the enumeration or event that last touched the node.</summary>
 public sealed record IndexHit(string Path, string Name, bool IsDirectory,
-    long? Size = null, DateTime? Modified = null);
+    long? Size = null, DateTime? Modified = null, DateTime? Created = null);
 
 /// <summary>How an <see cref="FileIndexService.EnsureIndexed"/> request
 /// ended.</summary>
@@ -86,6 +87,25 @@ public sealed class FileIndexService : IDisposable
         /// never descended, so its unenumerated state is by design and
         /// no fill is owed.</summary>
         public bool IsReparse;
+        /// <summary>Bytes (a file's; a directory's is 0) and UTC ticks,
+        /// from the enumeration that listed the node - the find data
+        /// carries them, so they cost nothing to keep - or from the one
+        /// stat a write-through makes. Zero ticks means unknown.</summary>
+        public long Size;
+        public long Modified;
+        public long Created;
+
+        public void Take(FileSystemInfo info)
+        {
+            Size = info is FileInfo file ? file.Length : 0;
+            Modified = info.LastWriteTimeUtc.Ticks;
+            Created = info.CreationTimeUtc.Ticks;
+        }
+
+        public IndexHit Hit(string path) => new(path, Name, IsDirectory,
+            IsDirectory ? null : Size,
+            Modified == 0 ? null : new DateTime(Modified, DateTimeKind.Utc),
+            Created == 0 ? null : new DateTime(Created, DateTimeKind.Utc));
     }
 
     /// <summary>Builder-thread work: a root to ensure or recover, or -
@@ -490,7 +510,7 @@ public sealed class FileIndexService : IDisposable
         if (!Eligible(nodeIndex, scope, eligibleRoots))
             return;
         if (PathOf(nodeIndex) is { } path)
-            hits.Add(new IndexHit(path, node.Name, node.IsDirectory));
+            hits.Add(node.Hit(path));
     }
 
     /// <summary>Whether the node sits strictly inside the scope (when
@@ -556,7 +576,8 @@ public sealed class FileIndexService : IDisposable
         }
         var prefix = directory.TrimEnd('/', '\\') + "/";
         return entries
-            .Select(e => new IndexHit(prefix + e.Name, e.Name, e.IsDirectory, e.Size, e.Modified))
+            .Select(e => new IndexHit(prefix + e.Name, e.Name, e.IsDirectory,
+                e.Size, e.Modified, e.Created))
             .ToList();
     }
 
@@ -615,6 +636,55 @@ public sealed class FileIndexService : IDisposable
         }
     }
 
+    /// <summary>The bytes, files and folders under a directory the
+    /// index knows in full - fully enumerated to the leaves, junctions
+    /// skipped as a walk skips them - or null when it does not (a
+    /// shallow crumb, a fill still owed, a remote path) and the caller
+    /// must walk. The figures are as the index has them. Safe from any
+    /// thread.</summary>
+    public (long Bytes, int Files, int Folders)? SubtreeTotals(string directory)
+    {
+        if (!Drives.IsLocal(directory))
+            return null;
+        _lock.EnterReadLock();
+        try
+        {
+            if (!_directories.TryGetValue(NormalizeDir(directory), out var index)
+                || _nodes[index].Deleted || !FullyEnumerated(index))
+                return null;
+            long bytes = 0;
+            int files = 0, folders = 0;
+            Sum(index, ref bytes, ref files, ref folders);
+            return (bytes, files, folders);
+        }
+        finally
+        {
+            _lock.ExitReadLock();
+        }
+    }
+
+    private void Sum(int index, ref long bytes, ref int files, ref int folders)
+    {
+        if (_nodes[index].Children is not { } children)
+            return;
+        foreach (var child in children)
+        {
+            var node = _nodes[child];
+            if (node.Deleted || node.IsReparse)
+                continue;
+            if (node.IsDirectory)
+            {
+                folders++;
+                Sum(child, ref bytes, ref files, ref folders);
+            }
+            else
+            {
+                files++;
+                bytes += node.Size;
+            }
+        }
+    }
+
     // -- Write-through (also the watcher's application path) --
     // Each is a pure in-memory patch under the write lock, so the
     // caller's next listing sees the change at once. A directory's
@@ -636,11 +706,25 @@ public sealed class FileIndexService : IDisposable
 
     private void CreateNow(string path, bool isDirectory)
     {
+        // The one stat a patch makes, before the lock: a node lands
+        // with its size and times as a walked one does. A path already
+        // gone (a temp file the watcher reported late) lands blank.
+        FileSystemInfo? info = null;
+        try
+        {
+            FileSystemInfo candidate = isDirectory ? new DirectoryInfo(path) : new FileInfo(path);
+            if (candidate.Exists)
+                info = candidate;
+        }
+        catch (Exception e) when (e is IOException or UnauthorizedAccessException
+            or ArgumentException or NotSupportedException)
+        {
+        }
         bool fill;
         EnterWrite();
         try
         {
-            fill = AddPath(path, isDirectory);
+            fill = AddPath(path, isDirectory, info);
         }
         finally
         {
@@ -1212,14 +1296,16 @@ public sealed class FileIndexService : IDisposable
                     var isDirectory = (entry.Attributes & FileAttributes.Directory) != 0;
                     var isReparse = (entry.Attributes & FileAttributes.ReparsePoint) != 0;
                     var index = nodes.Count;
-                    nodes.Add(new Node
+                    var node = new Node
                     {
                         Name = entry.Name,
                         Parent = item.Index,
                         IsDirectory = isDirectory,
                         Children = isDirectory ? new List<int>() : null,
                         IsReparse = isDirectory && isReparse,
-                    });
+                    };
+                    node.Take(entry);
+                    nodes.Add(node);
                     nodes[item.Index].Children!.Add(index);
                     if (!isDirectory)
                         continue;
@@ -1310,11 +1396,12 @@ public sealed class FileIndexService : IDisposable
                         // link it in rather than duplicate it.
                         _nodes[fragment].Parent = index;
                         _nodes[fragment].Name = entry.Name;
+                        _nodes[fragment].Take(entry);
                         node.Children.Add(fragment);
                         continue;
                     }
                     var childIndex = _nodes.Count;
-                    _nodes.Add(new Node
+                    var child = new Node
                     {
                         Name = entry.Name,
                         Parent = index,
@@ -1322,7 +1409,9 @@ public sealed class FileIndexService : IDisposable
                         Children = isDirectory ? new List<int>() : null,
                         IsReparse = isDirectory
                             && (entry.Attributes & FileAttributes.ReparsePoint) != 0,
-                    });
+                    };
+                    child.Take(entry);
+                    _nodes.Add(child);
                     node.Children.Add(childIndex);
                     if (isDirectory)
                         _directories[childKey] = childIndex;
@@ -1595,8 +1684,7 @@ public sealed class FileIndexService : IDisposable
         return children
             .Select(child => _nodes[child])
             .Where(child => !child.Deleted)
-            .Select(child => new IndexHit(
-                Path.Combine(directory, child.Name), child.Name, child.IsDirectory))
+            .Select(child => child.Hit(Path.Combine(directory, child.Name)))
             .ToList();
     }
 
@@ -1643,7 +1731,7 @@ public sealed class FileIndexService : IDisposable
     /// is owed: true when the parent sits under a full root. A path
     /// whose parent is unknown is outside the forest and is ignored;
     /// one already present is left as it is.</summary>
-    private bool AddPath(string path, bool isDirectory)
+    private bool AddPath(string path, bool isDirectory, FileSystemInfo? info)
     {
         var (parent, name) = SplitPath(path);
         if (parent is null || name.Length == 0)
@@ -1661,18 +1749,23 @@ public sealed class FileIndexService : IDisposable
             && !_nodes[fragment].Deleted && _nodes[fragment].Parent < 0)
             RemoveSubtree(fragment, key);
         var index = _nodes.Count;
-        _nodes.Add(new Node
+        var node = new Node
         {
             Name = name,
             Parent = parentIndex,
             IsDirectory = isDirectory,
             Children = isDirectory ? new List<int>() : null,
-        });
+            IsReparse = isDirectory && info is not null
+                && (info.Attributes & FileAttributes.ReparsePoint) != 0,
+        };
+        if (info is not null)
+            node.Take(info);
+        _nodes.Add(node);
         (_nodes[parentIndex].Children ??= new List<int>()).Add(index);
         if (!isDirectory)
             return false;
         _directories[key] = index;
-        return IsCoveredUnlocked(parentKey);
+        return !node.IsReparse && IsCoveredUnlocked(parentKey);
     }
 
     private void RemoveSubtree(int index, string path)

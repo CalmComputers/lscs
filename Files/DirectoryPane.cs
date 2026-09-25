@@ -17,8 +17,10 @@ public sealed partial class FileEntry : Element
     public bool IsDirectory { get; }
     public bool Marked { get; internal set; }
 
-    /// <summary>Size and modification time when the listing carried
-    /// them (a remote drive's does); null means stat on demand.</summary>
+    /// <summary>Size and modification time as the listing carried them
+    /// - the index's figures for a local entry, the drive's for a
+    /// remote one; null means stat on demand, which only a listing
+    /// from before the index knew the entry leaves.</summary>
     public long? Size { get; init; }
     public DateTime? Modified { get; init; }
 
@@ -698,8 +700,9 @@ public class DirectoryPane : ListBox<FileEntry>, ICommandOwner
         });
     }
 
-    // The listing's own figures when it carried them; a local stat
-    // otherwise. Never the gate: a remote listing always carries them.
+    // The listing's own figures, which it now always carries; the stat
+    // is the fallback for an entry that arrived without them. Never
+    // the gate: a remote listing always carries them.
 
     private long SizeOf(FileEntry entry)
     {
