@@ -112,16 +112,36 @@ public sealed class FileDialogTests : IDisposable
     }
 
     [Fact]
-    public void FolderPropertiesWalkTheFolderForItsSize()
+    public void FolderPropertiesComeFromTheIndexWhenItKnowsTheFolder()
     {
         _sandbox.File(@"sub\a.bin", "abcd");
-        _sandbox.Folder(@"sub\deeper");
         _sandbox.File(@"sub\deeper\b.bin", "ab");
+        // Under the sandbox's full root: the watcher lands the files
+        // and the new folder's fill, and then the index knows sub to
+        // the leaves.
+        Poll.Until(() => _sandbox.Index.SubtreeTotals(_sandbox.Path("sub")) is (6, 2, 1),
+            "the index to know sub in full");
         _dialogs.PushOpenFile(Root, _ => { });
 
         _ui.Press("alt+enter"); // sub
         var list = Assert.IsType<ListBox<PropertyLine>>(_ui.App.FocusedWidget);
         Assert.Equal("Type: Folder", list.Items[4].Value);
+        // No walk: the figure is there on open.
+        Assert.Equal("Size: 6 bytes, 2 files, 1 folder", list.Items[1].Value);
+    }
+
+    [Fact]
+    public void FolderPropertiesWalkAFolderTheIndexDoesNotKnow()
+    {
+        // A folder outside every root: browsing there is a shallow
+        // crumb, which the totals refuse, so the dialog walks.
+        using var outside = new IndexSandbox();
+        outside.File(@"sub\a.bin", "abcd");
+        outside.File(@"sub\deeper\b.bin", "ab");
+        _dialogs.PushOpenFile(outside.Root, _ => { });
+
+        _ui.Press("alt+enter"); // sub
+        var list = Assert.IsType<ListBox<PropertyLine>>(_ui.App.FocusedWidget);
         _ui.Press("down");
         _ui.Expect("Size: calculating");
 

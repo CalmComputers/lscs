@@ -175,6 +175,25 @@ public sealed class FileIndexServiceTests : IDisposable
     }
 
     [Fact]
+    public void TheWatcherKeepsTheFiguresTrue()
+    {
+        var index = BuiltIndex();
+        var notes = Path.Combine(_root, "docs", "notes.txt");
+        // Several writes in quick succession: one restat when the
+        // window closes, and the figures are the last write's.
+        for (var i = 0; i < 5; i++)
+            File.AppendAllText(notes, "y");
+
+        Poll.Until(
+            () => index.ListChildren(Path.Combine(_root, "docs"))!
+                .Single(e => e.Name == "notes.txt").Size == 6,
+            "the watcher to restat notes.txt");
+        Assert.Equal((8L, 3, 3), index.SubtreeTotals(_root));
+        var hit = Assert.Single(index.Search("notes", 10, CancellationToken.None));
+        Assert.Equal(new FileInfo(notes).LastWriteTimeUtc, hit.Modified);
+    }
+
+    [Fact]
     public void SubtreeTotalsAnswerOnlyForFullCoverage()
     {
         using var index = EmptyIndex();

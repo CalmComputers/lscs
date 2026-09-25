@@ -1085,6 +1085,20 @@ move within the forest re-parents the node it already has and re-keys
 its subtree; no walk. Outside a full root nothing is filled: the
 shallow fill answers when browsing asks.
 
+Every node carries size, modified and created, taken from the find
+data an enumeration returns (free: the packet already holds them) or
+from the one stat a write-through makes before the lock. Listings and
+search hits carry them for local entries as they do for remote ones,
+so the pane sorts by size and date in memory, and
+`FileIndexService.SubtreeTotals` sums a directory the index knows to
+the leaves - which is how the properties dialog answers a folder under
+a full root without a walk. The watcher keeps the figures true: it
+asks for size and last-write events as well as names, and a
+coalescer restats each written path once per quarter second, outside
+the lock, without invalidating the name cache. The buffer is 256 KB
+per root (local paths take more than the 64 KB a network path allows;
+an overflow still means a rewalk of that root).
+
 ## 5.6 Drive settings
 
 The drive picker under Go To Drive lists the registry - local drives

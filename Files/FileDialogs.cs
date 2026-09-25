@@ -171,9 +171,10 @@ public sealed class FileDialogs
     /// modified, created, type, one line each. The list has no name -
     /// the first line is the name - and the one button, OK, is both
     /// primary and cancel, so Enter and Escape both close. A folder's
-    /// size is walked on a worker: its line reads "calculating" and
-    /// is replaced when the walk lands; closing the dialog cancels
-    /// it.</summary>
+    /// size comes from the index when it knows the folder to the
+    /// leaves; otherwise it is walked on a worker, its line reads
+    /// "calculating" and is replaced when the walk lands, and closing
+    /// the dialog cancels it.</summary>
     public static void PushProperties(DirectoryPane pane)
     {
         if (pane.SelectedItem is not { } entry)
@@ -196,12 +197,16 @@ public sealed class FileDialogs
             return;
         }
 
+        // A folder the index knows to the leaves (under a full root,
+        // its figures kept true by the watcher) is summed in memory;
+        // any other is walked.
+        var totals = stat.IsDirectory ? pane.Index.SubtreeTotals(path) : null;
         var dialog = app.OpenDialog();
         var list = new ListBox<PropertyLine>(dialog, "", new[]
         {
             new PropertyLine("Name", entry.Name),
             new PropertyLine("Size", stat.IsDirectory
-                ? "calculating"
+                ? totals is { } known ? FormatContents(known) : "calculating"
                 : stat.Size is { } size ? FormatSize(size) : "unknown"),
             new PropertyLine("Last modified", FormatTime(stat.Modified)),
             new PropertyLine("Created", FormatTime(stat.Created)),
@@ -212,7 +217,7 @@ public sealed class FileDialogs
         app.SetPrimary(ok);
         app.SetCancel(ok);
 
-        if (stat.IsDirectory)
+        if (stat.IsDirectory && totals is null)
         {
             var cancel = new CancellationTokenSource();
             var drive = pane.Drives.Of(path);

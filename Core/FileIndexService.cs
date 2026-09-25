@@ -52,8 +52,10 @@ public enum IndexOutcome
 /// Walk errors are triaged, not spoken: a walk whose errors reach ten
 /// times its files is presumed broken and discarded (refused, or
 /// dropped when it was already indexed); anything less is kept and
-/// logged. Watchers keep full roots live, file operations write
-/// through synchronously, and a watcher error silently rebuilds its
+/// logged. Watchers keep full roots live - names, and the size and
+/// times on each node, a write restatting its path once per quarter
+/// second - file operations write through synchronously, and a
+/// watcher error silently rebuilds its
 /// root - a root that stopped existing announces itself dropped but
 /// stays configured, since a drive or share may be back next launch.
 ///
@@ -137,6 +139,7 @@ public sealed class FileIndexService : IDisposable
     private readonly HashSet<string> _recovering = new(StringComparer.OrdinalIgnoreCase);
     private readonly BlockingCollection<WorkItem> _work = new();
     private readonly List<InFlightFill> _inFlight = new();
+    private readonly ChangeCoalescer _changes;
     private Thread? _builder;
 
     private List<Node> _nodes = new();
@@ -177,11 +180,16 @@ public sealed class FileIndexService : IDisposable
 
     [ThreadStatic] private static bool _writing;
 
-    private void EnterWrite()
+    /// <summary>Take the write lock. Every mutation but a restat
+    /// changes names, so the name cache is invalidated by default; a
+    /// restat says <paramref name="names"/> false and a trickle of
+    /// writes leaves the cache standing.</summary>
+    private void EnterWrite(bool names = true)
     {
         _lock.EnterWriteLock();
         _writing = true;
-        InvalidateNameCache();
+        if (names)
+            InvalidateNameCache();
     }
 
     private void ExitWrite()
@@ -210,6 +218,7 @@ public sealed class FileIndexService : IDisposable
         _roots = roots ?? Array.Empty<string>();
         _log = log;
         Drives = drives ?? new Drives();
+        _changes = new ChangeCoalescer(Restat);
     }
 
     /// <summary>The drive registry the browsing layer reaches through
@@ -839,6 +848,7 @@ public sealed class FileIndexService : IDisposable
                 watcher.Dispose();
             _watchers.Clear();
         }
+        _changes.Dispose();
         // The builder notices disposal within a walk worker's wait
         // slice and drops out; a join bounds the wait so a caller's
         // sandbox is not deleted under a splice that has not seen the
@@ -1583,6 +1593,93 @@ public sealed class FileIndexService : IDisposable
         }
     }
 
+    /// <summary>Changed events, coalesced: a path noted any number of
+    /// times in a window is restatted once when the window closes -
+    /// a download's thousands of events become a few dozen stats. The
+    /// window is a one-shot timer armed by the first note after a
+    /// drain; the drain runs on a pool thread and each restat goes
+    /// through the root's pen (its forest may still be landing) and
+    /// then the in-flight pens, as any mutation does.</summary>
+    private sealed class ChangeCoalescer : IDisposable
+    {
+        public const int WindowMs = 250;
+
+        private readonly object _gate = new();
+        private readonly Dictionary<string, PendingEvents> _noted =
+            new(StringComparer.OrdinalIgnoreCase);
+        private readonly Action<string, PendingEvents> _restat;
+        private readonly Timer _timer;
+        private bool _armed;
+
+        public ChangeCoalescer(Action<string, PendingEvents> restat)
+        {
+            _restat = restat;
+            _timer = new Timer(_ => Drain(), null, Timeout.Infinite, Timeout.Infinite);
+        }
+
+        public void Note(string path, PendingEvents pen)
+        {
+            lock (_gate)
+            {
+                _noted[path] = pen;
+                if (_armed)
+                    return;
+                _armed = true;
+                try
+                {
+                    _timer.Change(WindowMs, Timeout.Infinite);
+                }
+                catch (ObjectDisposedException)
+                {
+                    // A watcher event outliving disposal.
+                }
+            }
+        }
+
+        private void Drain()
+        {
+            List<KeyValuePair<string, PendingEvents>> batch;
+            lock (_gate)
+            {
+                batch = _noted.ToList();
+                _noted.Clear();
+                _armed = false;
+            }
+            foreach (var (path, pen) in batch)
+                _restat(path, pen);
+        }
+
+        public void Dispose() => _timer.Dispose();
+    }
+
+    private void Restat(string path, PendingEvents pen) =>
+        pen.Dispatch(() => Dispatch(path, () => Guarded(() => RestatNow(path))));
+
+    /// <summary>Bring one node's figures back in line with the disk:
+    /// the stat outside the lock, the patch inside it, no names
+    /// touched. A path the forest does not know is nothing to do - its
+    /// create is still penned, and will stat for itself.</summary>
+    private void RestatNow(string path)
+    {
+        FileSystemInfo info = new FileInfo(path);
+        if (!info.Exists)
+        {
+            info = new DirectoryInfo(path);
+            if (!info.Exists)
+                return;
+        }
+        EnterWrite(names: false);
+        try
+        {
+            if (FindNode(path) is { } index && !_nodes[index].Deleted)
+                _nodes[index].Take(info);
+        }
+        finally
+        {
+            ExitWrite();
+        }
+    }
+
     /// <summary>Arm a root's watcher with its events held in a
     /// <see cref="PendingEvents"/> pen - call before the walk, and
     /// <see cref="PendingEvents.Deliver"/> once the forest is spliced
@@ -1599,11 +1696,21 @@ public sealed class FileIndexService : IDisposable
             var watcher = new FileSystemWatcher(root)
             {
                 IncludeSubdirectories = true,
-                NotifyFilter = NotifyFilters.FileName | NotifyFilters.DirectoryName,
-                InternalBufferSize = 64 * 1024,
+                // Names keep the forest true; size and last-write keep
+                // the figures on its nodes true.
+                NotifyFilter = NotifyFilters.FileName | NotifyFilters.DirectoryName
+                    | NotifyFilters.Size | NotifyFilters.LastWrite,
+                // Non-paged memory, so not free, but an overflow costs
+                // a rewalk of the whole root. Roots are local (a remote
+                // is never one), where the 64 KB ceiling of a network
+                // path does not apply.
+                InternalBufferSize = 256 * 1024,
             };
             watcher.Created += (_, e) => pending.Dispatch(() => Guarded(() =>
                 ApplyCreate(e.FullPath, Directory.Exists(e.FullPath))));
+            // A write is a stream of events; the coalescer turns them
+            // into one restat per path per quarter second.
+            watcher.Changed += (_, e) => _changes.Note(e.FullPath, pending);
             watcher.Deleted += (_, e) => pending.Dispatch(() => Guarded(() =>
                 ApplyRemove(e.FullPath)));
             watcher.Renamed += (_, e) => pending.Dispatch(() => Guarded(() =>
