@@ -42,7 +42,7 @@
       "modifiers": [
         {
           "condition": "(!standalone)",
-          "exclude": ["MyProgram.Tests/**", "MyProgram.slnx", "CLAUDE.md", ".gitignore", "Directory.Build.props"]
+          "exclude": ["MyProgram.Tests/**", "MyProgram.slnx", "CLAUDE.md", ".gitignore", "Directory.Build.props", "LICENSE"]
         },
         {
           "condition": "(standalone)",

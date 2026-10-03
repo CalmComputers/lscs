@@ -6,6 +6,9 @@ version is installed, and refuses if it does not verify. Lightspeed's
 own project guide (`CLAUDE.md` in the Lightspeed checkout, section 4) is the
 contract; this file covers what is specific to this repository.
 
+It is GPL-3.0-only (`LICENSE`), as Lightspeed and every program it
+loads are.
+
 # 1. Layout
 
 - `MyProgram\` - the program: `Lightspeed.MyProgram.csproj` and

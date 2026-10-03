@@ -9,6 +9,11 @@ It is built on SRUI (`c:\CalmcomputersCentral\repos\srui`), which provides the a
 tree, focus, dialogs, shortcuts, speech, and audio. This repository is
 almost entirely product code; the platform layer lives there.
 
+Lightspeed is GPL-3.0-only (`LICENSE`), and so is every program it
+loads: a program runs in the shell's process, so the two are one work.
+Rory holds the copyright and takes no outside contributions;
+`c:\CalmComputersCentral\guidelines\licensing.md` says why.
+
 # 1. Layout
 
 - `c:\CalmcomputersCentral\repos\lscs\Lightspeed` - the entry point. Services, the program
