@@ -114,7 +114,8 @@ Rory holds the copyright and takes no outside contributions;
   own. See section 6.
 - `c:\CalmcomputersCentral\repos\lscs\Tests` - the whole suite, xUnit, headless.
 - `c:\CalmcomputersCentral\repos\lscs\docs` - `fixlist.md`, the working list of known defects.
-- `c:\CalmcomputersCentral\repos\lscs\devlogs` - plaintext journal posts where plans live while
+- `c:\CalmcomputersCentral\projects\lightspeed\devlogs` (in the knowledge base,
+  not this repository) - plaintext journal posts where plans live while
   they are still soft; `0 primer.txt` sets the conventions. Not a
   source of truth: they change freely and are never cited from docs,
   the fixlist, or code comments. Material that settles moves

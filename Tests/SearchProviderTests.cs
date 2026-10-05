@@ -183,15 +183,15 @@ public sealed class SearchProviderTests
     {
         var learned = new LearnedChoices(() => 1);
         learned.Learn("ev", new SearchResult(
-            SearchKeys.ForPath(@"C:\Users\Rory\Everything [_EcvAbOwpug].opus"),
-            "Everything [_EcvAbOwpug].opus", "recent file", 1,
-            new SearchAction.OpenPath(@"C:\Users\Rory\Everything [_EcvAbOwpug].opus")));
+            SearchKeys.ForPath(@"C:\Music\Everything [Live].opus"),
+            "Everything [Live].opus", "recent file", 1,
+            new SearchAction.OpenPath(@"C:\Music\Everything [Live].opus")));
         var provider = new LearnedProvider(
             learned, Array.Empty<ProgramDefinition>(), pathExists: _ => true);
 
         var result = Assert.Single(provider.Search("ev"));
         Assert.Equal(
-            new SearchAction.OpenPath(@"C:\Users\Rory\Everything [_EcvAbOwpug].opus"),
+            new SearchAction.OpenPath(@"C:\Music\Everything [Live].opus"),
             result.Action);
     }
 

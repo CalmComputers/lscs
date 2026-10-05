@@ -521,8 +521,8 @@ public static class TerminalProgram
         /// answering; a frame arriving later is the program's own.</summary>
         private const int NavAttributionMs = 2000;
 
-        /// <summary>The speech policy of devlog 36 section 5, one frame
-        /// at a time. The caret suppresses the diff, as NVDA's does: a
+        /// <summary>The full-screen speech policy, one frame at a
+        /// time. The caret suppresses the diff, as NVDA's does: a
         /// frame that answers navigation reads from where the cursor
         /// landed, and the rows that changed alongside it - vim's ruler
         /// on every motion - stay quiet. Keys we forwarded ourselves
