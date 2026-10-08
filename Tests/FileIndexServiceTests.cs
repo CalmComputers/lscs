@@ -461,6 +461,12 @@ public sealed class FileIndexServiceTests : IDisposable
     [Fact]
     public void ARefreshKeepsTheNodesOfEntriesStillThereEvenRenamed()
     {
+        // Creation times are stamped coarsely, so the sandbox can give
+        // docs and music the same one - and a time that names two
+        // entries matches neither. Apart, the match is the case under
+        // test rather than a coin toss.
+        Directory.SetCreationTimeUtc(Path.Combine(_root, "music"),
+            Directory.GetCreationTimeUtc(Path.Combine(_root, "docs")).AddSeconds(-10));
         using var index = EmptyIndex();
         var docs = Assert.Single(index.ListChildren(_root)!, e => e.Name == "docs");
         var music = Assert.Single(index.ListChildren(_root)!, e => e.Name == "music");

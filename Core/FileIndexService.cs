@@ -553,8 +553,13 @@ public sealed class FileIndexService : IDisposable
     {
         var scopeSeen = scope is null;
         var rootSeen = false;
+        var depth = 0;
         for (var current = _nodes[index].Parent; current >= 0; current = _nodes[current].Parent)
         {
+            // A loop is corruption (see MaxDepth); under the read lock
+            // the most a search can do is not list it.
+            if (++depth > MaxDepth)
+                return false;
             if (scope == current)
                 scopeSeen = true;
             if (eligibleRoots.Contains(current))
@@ -792,22 +797,108 @@ public sealed class FileIndexService : IDisposable
         Dispatch(path, () => CreateNow(path, isDirectory));
     }
 
-    private void CreateNow(string path, bool isDirectory)
+    /// <summary>The watcher's create: it says a name appeared, not
+    /// what it is, and by the time the event is applied the thing may
+    /// be gone or renamed - a build makes a folder under a temporary
+    /// name, fills it, and renames it, all before the first event is
+    /// read. So the disk decides at apply time, and a name already
+    /// gone lands nothing: its rename, applied next, brings the new
+    /// name in. Deciding "folder" when the event arrived and landing
+    /// a file because the folder had moved on lost everything later
+    /// created under it.</summary>
+    internal void ObserveCreate(string path) => Dispatch(path, () => ObserveCreateNow(path));
+
+    /// <summary>The watcher's rename. One with a side outside the
+    /// watched tree arrives with that side's name empty and its full
+    /// path the watched folder itself - taken literally, "rename the
+    /// root to x", which moved the whole forest under its own
+    /// descendant and made the loop that filled memory (rustc moves
+    /// files into its session folders from elsewhere). It is an
+    /// arrival or a departure, and is applied as one.</summary>
+    internal void ObserveRename(string oldFullPath, string fullPath, string? oldName, string? name)
     {
-        // The one stat a patch makes, before the lock: a node lands
-        // with its size and times as a walked one does. A path already
-        // gone (a temp file the watcher reported late) lands blank.
-        FileSystemInfo? info = null;
+        if (string.IsNullOrEmpty(oldName))
+            ObserveCreate(fullPath);
+        else if (string.IsNullOrEmpty(name))
+            ApplyRemove(oldFullPath);
+        else
+            ApplyRename(oldFullPath, fullPath);
+    }
+
+    private void ObserveCreateNow(string path)
+    {
+        if (Stat(path) is { } info)
+        {
+            CreateNow(path, info is DirectoryInfo, info);
+            return;
+        }
+        // Gone. Usually it was short-lived, and the events still to
+        // come say so. But if an ancestor is gone too, the ancestor
+        // was renamed - rustc makes a session folder "-working",
+        // fills it, and renames it - and this create, applied too
+        // late, can no longer be stated. The ancestor's rename is
+        // still to come; marking it unlisted makes that rename walk
+        // the new name in, with whatever was made inside it.
+        var gone = new List<string>();
+        for (var ancestor = SplitPath(path).Parent;
+             ancestor is not null && Stat(ancestor) is null;
+             ancestor = SplitPath(ancestor).Parent)
+            gone.Add(NormalizeDir(ancestor));
+        if (gone.Count == 0)
+            return;
+        EnterWrite(names: false);
         try
         {
-            FileSystemInfo candidate = isDirectory ? new DirectoryInfo(path) : new FileInfo(path);
-            if (candidate.Exists)
-                info = candidate;
+            foreach (var key in gone)
+                if (DirectoryAt(key) is { } index)
+                {
+                    _nodes[index].Enumerated = false;
+                    break;
+                }
+        }
+        finally
+        {
+            ExitWrite();
+        }
+    }
+
+    /// <summary>What is at a path now: a directory, a file, or null.
+    /// Never under the write lock.</summary>
+    private static FileSystemInfo? Stat(string path)
+    {
+        try
+        {
+            var directory = new DirectoryInfo(path);
+            if (directory.Exists)
+                return directory;
+            var file = new FileInfo(path);
+            return file.Exists ? file : null;
         }
         catch (Exception e) when (e is IOException or UnauthorizedAccessException
             or ArgumentException or NotSupportedException)
         {
+            return null;
         }
+    }
+
+    private void CreateNow(string path, bool isDirectory, FileSystemInfo? known = null)
+    {
+        // The one stat a patch makes, before the lock: a node lands
+        // with its size and times as a walked one does. A path already
+        // gone (a write-through for something its caller made and a
+        // watcher removed first) lands blank.
+        var info = known;
+        if (info is null)
+            try
+            {
+                FileSystemInfo candidate = isDirectory ? new DirectoryInfo(path) : new FileInfo(path);
+                if (candidate.Exists)
+                    info = candidate;
+            }
+            catch (Exception e) when (e is IOException or UnauthorizedAccessException
+                or ArgumentException or NotSupportedException)
+            {
+            }
         bool fill;
         EnterWrite();
         try
@@ -834,8 +925,9 @@ public sealed class FileIndexService : IDisposable
         EnterWrite();
         try
         {
-            if (FindNode(path) is { } index)
-                RemoveSubtree(index, PathOf(index)!);
+            if (FindNode(path) is { } index && PathOf(index) is { } found)
+                RemoveSubtree(index, found);
+            CompactIfMostlyDead();
         }
         finally
         {
@@ -854,17 +946,34 @@ public sealed class FileIndexService : IDisposable
     private void RenameNow(string oldPath, string newPath)
     {
         var fill = false;
+        // What arrived, stated before the lock: the rename of a name
+        // the index never knew - a folder made and renamed before its
+        // create was read - is that name's arrival.
+        var arrived = Stat(newPath);
         EnterWrite();
         try
         {
             var (oldParent, _) = SplitPath(oldPath);
             var (newParent, newName) = SplitPath(newPath);
-            if (FindNode(oldPath) is not { } index || newParent is null)
+            if (newParent is null)
                 return;
+            if (FindNode(oldPath) is not { } index)
+            {
+                if (arrived is not null)
+                    fill = AddPath(newPath, arrived is DirectoryInfo, arrived);
+                return;
+            }
             var node = _nodes[index];
             var fromPath = PathOf(index)!;
             if (string.Equals(oldParent, newParent, StringComparison.OrdinalIgnoreCase))
             {
+                // As for a move: whatever the index still holds under
+                // the new name is stale (the disk has one thing there,
+                // and it is this), and two siblings of one name would
+                // leave the map naming the wrong one.
+                if (node.Parent >= 0 && FindChild(node.Parent, newName) is { } occupant
+                    && occupant != index)
+                    RemoveSubtree(occupant, Path.Combine(newParent, _nodes[occupant].Name));
                 if (node.IsDirectory)
                     RepathDirectory(index, fromPath, newName, node);
                 else
@@ -879,10 +988,18 @@ public sealed class FileIndexService : IDisposable
                 // the new, re-key every directory below. Nothing is
                 // read from disk. Moved out of the forest, the node is
                 // simply gone.
-                if (!_directories.TryGetValue(NormalizeDir(newParent), out var newParentIndex)
-                    || _nodes[newParentIndex].Deleted)
+                if (DirectoryAt(NormalizeDir(newParent)) is not { } newParentIndex)
                 {
                     RemoveSubtree(index, fromPath);
+                    return;
+                }
+                // The disk cannot move a folder into itself, so a
+                // destination inside the node means the tree is wrong;
+                // linking it would make a loop. Rewalk instead.
+                if (IsWithin(newParentIndex, index))
+                {
+                    _log?.Invoke($"index inconsistency: moving {fromPath} under {newParent} would loop; rewalking");
+                    RecoverRootOf(NormalizeDir(fromPath));
                     return;
                 }
                 // A stale occupant of the destination name (a fragment
@@ -916,9 +1033,10 @@ public sealed class FileIndexService : IDisposable
         finally
         {
             ExitWrite();
+            // Here, not after: the arrival above returns early.
+            if (fill)
+                QueueSubtreeFill(newPath);
         }
-        if (fill)
-            QueueSubtreeFill(newPath);
     }
 
     public void Dispose()
@@ -1032,6 +1150,39 @@ public sealed class FileIndexService : IDisposable
         AnnounceWatchTrouble(item.Root, watchTrouble);
         pending?.Deliver();
         return IndexOutcome.Indexed;
+    }
+
+    /// <summary>Test seam: point a key at another directory's node -
+    /// the stale entry no code path should leave, for the tests that
+    /// prove one is never acted on.</summary>
+    internal void MisdirectForTest(string key, string at)
+    {
+        EnterWrite(names: false);
+        try
+        {
+            _directories[NormalizeDir(key)] = _directories[NormalizeDir(at)];
+        }
+        finally
+        {
+            ExitWrite();
+        }
+    }
+
+    /// <summary>Test seam: nodes held, tombstones included.</summary>
+    internal int NodeCountForTest
+    {
+        get
+        {
+            _lock.EnterReadLock();
+            try
+            {
+                return _nodes.Count;
+            }
+            finally
+            {
+                _lock.ExitReadLock();
+            }
+        }
     }
 
     /// <summary>Test seam: runs on the builder thread after a root's
@@ -1204,7 +1355,7 @@ public sealed class FileIndexService : IDisposable
             try
             {
                 var prefix = fill.Prefix;
-                if (!_directories.TryGetValue(prefix, out var index) || _nodes[index].Deleted)
+                if (DirectoryAt(prefix) is not { } index)
                     return IndexOutcome.Cancelled;
                 var node = _nodes[index];
                 if (node.Children is { } stale)
@@ -1223,8 +1374,10 @@ public sealed class FileIndexService : IDisposable
                 node.Enumerated = walkRoot.Enumerated;
                 walkRoot.Children = null;
                 walkRoot.Deleted = true;
+                _dead++;
                 AddDirKeys(index, prefix);
                 Bump(index);
+                CompactIfMostlyDead();
                 return IndexOutcome.Indexed;
             }
             finally
@@ -1873,9 +2026,17 @@ public sealed class FileIndexService : IDisposable
     /// in <paramref name="trouble"/> (logged here; the caller
     /// announces it only if the root actually lands - a refused root's
     /// refusal is the whole story).</summary>
+    /// <summary>Test seam: false arms no watcher, so a test delivers
+    /// the events itself (<see cref="ObserveCreate"/>,
+    /// <see cref="ObserveRename"/>) in the late, reordered way a busy
+    /// watcher does, without the real one racing it.</summary>
+    internal bool WatchesDisk { get; init; } = true;
+
     private PendingEvents? Watch(string root, out string? trouble)
     {
         trouble = null;
+        if (!WatchesDisk)
+            return new PendingEvents();
         try
         {
             var pending = new PendingEvents();
@@ -1893,14 +2054,14 @@ public sealed class FileIndexService : IDisposable
                 InternalBufferSize = 256 * 1024,
             };
             watcher.Created += (_, e) => pending.Dispatch(() => Guarded(() =>
-                ApplyCreate(e.FullPath, Directory.Exists(e.FullPath))));
+                ObserveCreate(e.FullPath)));
             // A write is a stream of events; the coalescer turns them
             // into one restat per path per quarter second.
             watcher.Changed += (_, e) => _changes.Note(e.FullPath, pending);
             watcher.Deleted += (_, e) => pending.Dispatch(() => Guarded(() =>
                 ApplyRemove(e.FullPath)));
             watcher.Renamed += (_, e) => pending.Dispatch(() => Guarded(() =>
-                ApplyRename(e.OldFullPath, e.FullPath)));
+                ObserveRename(e.OldFullPath, e.FullPath, e.OldName, e.Name)));
             watcher.Error += (_, _) => BeginRecovery(root);
             watcher.EnableRaisingEvents = true;
             lock (_watchers)
@@ -1939,6 +2100,24 @@ public sealed class FileIndexService : IDisposable
         try
         {
             apply();
+        }
+        catch (IndexCorruptException e)
+        {
+            // Nowhere to say which root; rewalk them all. Rare by
+            // construction, and a rewalk is the one cure.
+            _log?.Invoke($"index inconsistency: {e.Message}; rewalking");
+            List<string> roots;
+            _lock.EnterReadLock();
+            try
+            {
+                roots = _fullRoots.ToList();
+            }
+            finally
+            {
+                _lock.ExitReadLock();
+            }
+            foreach (var root in roots)
+                BeginRecovery(root);
         }
         catch (Exception e)
         {
@@ -1981,6 +2160,17 @@ public sealed class FileIndexService : IDisposable
             .ToList();
     }
 
+    /// <summary>Deeper than any path Windows can name: a long path is
+    /// 32,767 characters, so at least one per segment and a separator
+    /// between. A parent chain longer than this is a loop, which the
+    /// tree must never hold - before the move guard in
+    /// <see cref="RenameNow"/>, one did, and walking it filled memory
+    /// until the runtime refused an array that large.</summary>
+    private const int MaxDepth = 16_384;
+
+    /// <summary>A node's path, or null when it or an ancestor is
+    /// deleted. Throws <see cref="IndexCorruptException"/> on a loop,
+    /// rather than walking it.</summary>
     private string? PathOf(int index)
     {
         var segments = new Stack<string>();
@@ -1990,18 +2180,57 @@ public sealed class FileIndexService : IDisposable
             var node = _nodes[current];
             if (node.Deleted)
                 return null;
+            if (segments.Count >= MaxDepth)
+                throw new IndexCorruptException($"the parents of {node.Name} loop");
             segments.Push(node.Name);
             current = node.Parent;
         }
         return Path.Combine(segments.ToArray());
     }
 
+    /// <summary>The tree is not what the disk says, in a way a patch
+    /// cannot fix. Thrown under the write lock; caught by
+    /// <see cref="Guarded"/>, which rewalks every root.</summary>
+    private sealed class IndexCorruptException(string message) : Exception(message);
+
+    /// <summary>The directory a key names, checked: the node is alive
+    /// and its path is the key. The map is only ever written from
+    /// paths the tree agrees with, so a key that fails this is
+    /// corruption - an entry that outlived its node's move or
+    /// removal - and acting on it is how a node once moved under its
+    /// own descendant. The stale entry is dropped and the root it was
+    /// under is rewalked. Under the write lock.</summary>
+    private int? DirectoryAt(string key)
+    {
+        if (!_directories.TryGetValue(key, out var index))
+            return null;
+        var node = _nodes[index];
+        if (!node.Deleted && node.IsDirectory
+            && string.Equals(PathOf(index) is { } path ? NormalizeDir(path) : null, key,
+                StringComparison.OrdinalIgnoreCase))
+            return index;
+        _directories.Remove(key);
+        _log?.Invoke($"index inconsistency: {key} named a node that is not there; rewalking");
+        RecoverRootOf(key);
+        return null;
+    }
+
+    private void RecoverRootOf(string key)
+    {
+        foreach (var root in _fullRoots)
+            if (string.Equals(key, root, StringComparison.OrdinalIgnoreCase) || IsInside(key, root))
+            {
+                BeginRecovery(root);
+                return;
+            }
+    }
+
     private int? FindNode(string path)
     {
-        if (_directories.TryGetValue(NormalizeDir(path), out var directory))
+        if (DirectoryAt(NormalizeDir(path)) is { } directory)
             return directory;
         var (parent, name) = SplitPath(path);
-        if (parent is null || !_directories.TryGetValue(NormalizeDir(parent), out var parentIndex))
+        if (parent is null || DirectoryAt(NormalizeDir(parent)) is not { } parentIndex)
             return null;
         return FindChild(parentIndex, name);
     }
@@ -2030,8 +2259,7 @@ public sealed class FileIndexService : IDisposable
         if (parent is null || name.Length == 0)
             return false;
         var parentKey = NormalizeDir(parent);
-        if (!_directories.TryGetValue(parentKey, out var parentIndex)
-            || _nodes[parentIndex].Deleted)
+        if (DirectoryAt(parentKey) is not { } parentIndex)
             return false;
         if (FindChild(parentIndex, name) is not null)
             return false;
@@ -2067,13 +2295,14 @@ public sealed class FileIndexService : IDisposable
     {
         var node = _nodes[index];
         node.Deleted = true;
+        _dead++;
         if (node.Parent >= 0)
         {
             _nodes[node.Parent].Children?.Remove(index);
             Bump(node.Parent);
         }
         if (node.IsDirectory)
-            _directories.Remove(NormalizeDir(path));
+            ForgetKey(path, index);
         if (node.Children is null)
             return;
         foreach (var child in node.Children)
@@ -2084,14 +2313,60 @@ public sealed class FileIndexService : IDisposable
     private void RemoveDescendants(int index, string path)
     {
         var node = _nodes[index];
+        // Already gone: nothing below it to visit, and on a corrupt
+        // tree this is what stops the recursion going round.
+        if (node.Deleted)
+            return;
         node.Deleted = true;
+        _dead++;
         if (node.IsDirectory)
-            _directories.Remove(NormalizeDir(path));
+            ForgetKey(path, index);
         if (node.Children is null)
             return;
         foreach (var child in node.Children)
             RemoveDescendants(child, Path.Combine(path, _nodes[child].Name));
         node.Children = null;
+    }
+
+    /// <summary>Drop a removed directory's key - only if it is that
+    /// directory's. Another node may hold the path by now (a folder
+    /// made again under the same name), and taking its key would lose
+    /// it from the map.</summary>
+    private void ForgetKey(string path, int index)
+    {
+        var key = NormalizeDir(path);
+        if (_directories.TryGetValue(key, out var holder) && holder == index)
+            _directories.Remove(key);
+    }
+
+    /// <summary>Whether <paramref name="index"/> is
+    /// <paramref name="ancestor"/> or below it. Bounded like
+    /// <see cref="PathOf"/>.</summary>
+    private bool IsWithin(int index, int ancestor)
+    {
+        var depth = 0;
+        for (var current = index; current >= 0; current = _nodes[current].Parent)
+        {
+            if (current == ancestor || ++depth > MaxDepth)
+                return true;
+        }
+        return false;
+    }
+
+    /// <summary>Tombstones counted since the last compaction. A
+    /// removal leaves its nodes in place, so a folder a build fills
+    /// and empties all day would otherwise grow the list without
+    /// limit; once the dead outnumber the living, one O(n) pass is
+    /// paid for by the removals that made them.</summary>
+    private int _dead;
+
+    /// <summary>Compact when the dead outnumber the living. Under the
+    /// write lock, from a mutation that already invalidated the name
+    /// cache, whose entries are node indices.</summary>
+    private void CompactIfMostlyDead()
+    {
+        if (_dead > 4096 && _dead * 2 > _nodes.Count)
+            Compact();
     }
 
     /// <summary>Rebuild the node list without tombstones, remapping
@@ -2124,6 +2399,7 @@ public sealed class FileIndexService : IDisposable
                 rekeyed[path] = map[index];
         _nodes = survivors;
         _directories = rekeyed;
+        _dead = 0;
     }
 
     /// <summary>Renaming a directory: the node's name changes, and the

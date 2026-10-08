@@ -1157,6 +1157,27 @@ a folder's own modified time moves exactly when an entry is added,
 removed or renamed in it, so a crumb that changed while the user was
 away is refreshed without F5.
 
+The watcher reports late: by the time an event is applied the disk
+may have moved on, and a build moves fastest (`Tests/FileIndexChurnTests.cs`,
+from a cargo build under an indexed folder). So a create is typed
+by the disk at apply time and lands nothing if the name is already
+gone - its rename, applied next, brings the new name in, and a
+rename of a name the index never knew is that name's arrival; if a
+gone name's ancestor is gone too, that ancestor was renamed (rustc's
+"-working" session folders), and is marked unlisted so its rename
+walks the new name in. A rename with one side outside the watched
+tree arrives with that side's name empty and its full path the root
+itself: it is an arrival or a departure (`ObserveRename`). Taken
+literally it once moved the root under its own descendant - a parent
+loop that `PathOf` walked until memory ran out, every time a search
+reached it. Defence in depth stands behind that: every map lookup a
+mutation acts on is checked against the tree (`DirectoryAt` - alive,
+and at the path the key says), a stale entry is dropped and the root
+rewalked, a move into the node's own subtree is refused the same
+way, a removal forgets only its own nodes' keys, and parent walks
+are bounded (`MaxDepth`) so a loop throws rather than allocates.
+Tombstones are compacted once they outnumber the living.
+
 Entries have identity. Every node carries an `Id` for its lifetime,
 kept across a rename or move the watcher reports, and `IndexHit`
 carries it (0 for a remote entry). The pane keys its `FileEntry`
