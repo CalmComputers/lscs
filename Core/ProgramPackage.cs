@@ -80,7 +80,9 @@ public sealed partial class ProgramManifestJsonContext : JsonSerializerContext
 /// keep in step with it.
 ///
 /// Verification is the same check at both ends. A package: the
-/// signature is a trusted key's over the manifest bytes, every entry is
+/// signature is a trusted key's over the manifest bytes - or the user
+/// approved this unsigned manifest, or this key for this program (see
+/// <see cref="PackageTrust.Origin"/>) - every entry is
 /// in the manifest's file table, every listed file is present, and
 /// each hashes to what the table says. An installed folder: the same,
 /// over the files on disk, at every launch. A failure names its reason
@@ -110,28 +112,44 @@ public static class ProgramPackage
     // -- Reading --
 
     /// <summary>Read and verify a package's manifest without extracting
-    /// anything. Throws <see cref="InvalidDataException"/> for a
-    /// package that is not one, or not a trusted one - no manifest, no
-    /// signature, an untrusted key, a field missing, a version that
-    /// does not parse, an entry not in the table, a listed file not in
-    /// the zip. Hashes are checked at <see cref="Install"/>, as the
-    /// bytes come out.</summary>
+    /// anything, accepting only a package that needs nobody's word -
+    /// CalmComputers', or from a key the user already trusted for it.
+    /// Throws <see cref="InvalidDataException"/> for anything else: a
+    /// package that is not one, an unsigned one, an untrusted key, a
+    /// field missing, a version that does not parse, an entry not in
+    /// the table, a listed file not in the zip. Hashes are checked at
+    /// <see cref="Install"/>, as the bytes come out.</summary>
     public static ProgramManifest ReadManifest(string packagePath, PackageTrust trust)
     {
-        using var archive = ZipFile.OpenRead(packagePath);
-        return ReadManifest(archive, trust);
+        var (manifest, origin) = Inspect(packagePath, trust);
+        if (origin.NeedsApproval)
+            throw new InvalidDataException(origin.Refusal);
+        return manifest;
     }
 
-    private static ProgramManifest ReadManifest(ZipArchive archive, PackageTrust trust)
+    /// <summary>What <see cref="ReadManifest"/> checks, with the
+    /// package's standing returned rather than enforced: an unsigned
+    /// package, or one from a key not trusted for it, comes back with
+    /// <see cref="PackageOrigin.NeedsApproval"/> set, for the install
+    /// dialog to put to the user. A package that is damaged or
+    /// tampered with still throws - there is nothing to approve.</summary>
+    public static (ProgramManifest Manifest, PackageOrigin Origin) Inspect(
+        string packagePath, PackageTrust trust)
+    {
+        using var archive = ZipFile.OpenRead(packagePath);
+        return Inspect(archive, trust);
+    }
+
+    private static (ProgramManifest Manifest, PackageOrigin Origin) Inspect(
+        ZipArchive archive, PackageTrust trust)
     {
         var manifestBytes = ReadEntry(archive, ManifestFileName, MaxManifestBytes)
             ?? throw new InvalidDataException($"no {ManifestFileName} at the package root");
         var manifest = Parse(manifestBytes);
         Validate(manifest);
-        var signatureBytes = ReadEntry(archive, SignatureFileName, MaxSignatureBytes)
-            ?? throw new InvalidDataException($"unsigned (no {SignatureFileName})");
-        if (!trust.Verify(manifestBytes, PackageTrust.Deserialize(signatureBytes), out var reason))
-            throw new InvalidDataException(reason);
+        var signatureBytes = ReadEntry(archive, SignatureFileName, MaxSignatureBytes);
+        var origin = trust.Origin(manifestBytes, manifest.Key,
+            signatureBytes is null ? null : PackageTrust.Deserialize(signatureBytes));
         var listed = FileTable(manifest);
         foreach (var entry in archive.Entries)
         {
@@ -146,7 +164,7 @@ public static class ProgramPackage
         foreach (var path in listed.Keys)
             if (archive.GetEntry(path) is null)
                 throw new InvalidDataException($"{path} is listed but missing");
-        return manifest;
+        return (manifest, origin);
     }
 
     /// <summary>An entry's bytes, or null when there is none. Reading
@@ -246,12 +264,27 @@ public static class ProgramPackage
     /// is nothing to do, and that directory is returned; other bits
     /// land as the next generation of the version, in a path nothing
     /// in the process has ever loaded from. Throws
-    /// <see cref="InvalidDataException"/> for a bad or untrusted
-    /// package.</summary>
-    public static string Install(string packagePath, string programsRoot, PackageTrust trust)
+    /// <see cref="InvalidDataException"/> for a bad package, and for
+    /// one that needs the user's word unless
+    /// <paramref name="approved"/> says they gave it - in which case
+    /// the approval is recorded once the files have landed, so the
+    /// install loads at the next start too.</summary>
+    public static string Install(
+        string packagePath, string programsRoot, PackageTrust trust, bool approved = false)
     {
         using var archive = ZipFile.OpenRead(packagePath);
-        var manifest = ReadManifest(archive, trust);
+        var (manifest, origin) = Inspect(archive, trust);
+        if (origin.NeedsApproval && !approved)
+            throw new InvalidDataException(origin.Refusal);
+        var target = Extract(archive, manifest, programsRoot, trust);
+        if (origin.NeedsApproval)
+            trust.Approve(manifest, origin);
+        return target;
+    }
+
+    private static string Extract(
+        ZipArchive archive, ProgramManifest manifest, string programsRoot, PackageTrust trust)
+    {
         var table = FileTable(manifest);
         var generation = 1;
         foreach (var existing in Generations(programsRoot, manifest.Key, manifest.Version, trust))
@@ -271,8 +304,8 @@ public static class ProgramPackage
         {
             File.WriteAllBytes(Path.Combine(staging, ManifestFileName),
                 ReadEntry(archive, ManifestFileName, MaxManifestBytes)!);
-            File.WriteAllBytes(Path.Combine(staging, SignatureFileName),
-                ReadEntry(archive, SignatureFileName, MaxSignatureBytes)!);
+            if (ReadEntry(archive, SignatureFileName, MaxSignatureBytes) is { } signature)
+                File.WriteAllBytes(Path.Combine(staging, SignatureFileName), signature);
             var sizes = manifest.Files.ToDictionary(
                 f => NormalizePath(f.Path), f => f.Size, StringComparer.Ordinal);
             foreach (var (path, expected) in table)
@@ -389,9 +422,11 @@ public static class ProgramPackage
     /// goes in, hashed into the manifest, which is then signed and
     /// written beside its signature. What the signing tool and the
     /// tests both call; the manifest's file table is filled here, not
-    /// by the caller.</summary>
+    /// by the caller. With no key the package is unsigned: it carries
+    /// the file table all the same, so it installs intact, but only on
+    /// the user's word, every version.</summary>
     public static void Pack(
-        string sourceDirectory, ProgramManifest manifest, ECDsa signingKey, string outputPath)
+        string sourceDirectory, ProgramManifest manifest, ECDsa? signingKey, string outputPath)
     {
         manifest.Files = new List<ManifestFile>();
         var files = Directory.EnumerateFiles(sourceDirectory, "*", SearchOption.AllDirectories)
@@ -414,13 +449,16 @@ public static class ProgramPackage
         FileTable(manifest);
         var manifestBytes = JsonSerializer.SerializeToUtf8Bytes(
             manifest, ProgramManifestJsonContext.Default.ProgramManifest);
-        var signature = PackageTrust.Serialize(PackageTrust.Sign(signingKey, manifestBytes));
+        var signature = signingKey is null
+            ? null
+            : PackageTrust.Serialize(PackageTrust.Sign(signingKey, manifestBytes));
 
         if (File.Exists(outputPath))
             File.Delete(outputPath);
         using var archive = ZipFile.Open(outputPath, ZipArchiveMode.Create);
         WriteEntry(archive, ManifestFileName, manifestBytes);
-        WriteEntry(archive, SignatureFileName, signature);
+        if (signature is not null)
+            WriteEntry(archive, SignatureFileName, signature);
         foreach (var file in manifest.Files)
             archive.CreateEntryFromFile(
                 Path.Combine(sourceDirectory, file.Path.Replace('/', Path.DirectorySeparatorChar)),
@@ -533,11 +571,10 @@ public static class ProgramPackage
             return manifest;
         }
         var signaturePath = Path.Combine(versionDirectory, SignatureFileName);
-        if (!File.Exists(signaturePath))
-            throw new InvalidDataException($"unsigned (no {SignatureFileName})");
-        if (!trust.Verify(manifestBytes, PackageTrust.Deserialize(File.ReadAllBytes(signaturePath)),
-                out var reason))
-            throw new InvalidDataException(reason);
+        var origin = trust.Origin(manifestBytes, manifest.Key,
+            File.Exists(signaturePath) ? PackageTrust.Deserialize(File.ReadAllBytes(signaturePath)) : null);
+        if (origin.NeedsApproval)
+            throw new InvalidDataException(origin.Refusal);
         var table = FileTable(manifest);
         foreach (var (path, expected) in table)
         {

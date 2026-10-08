@@ -34,11 +34,11 @@ public sealed class ProgramInstallDialogTests : IDisposable
 
     /// <summary>A shell wired the way the entry point wires it: a
     /// package activated anywhere opens the dialog on the active app.</summary>
-    private ShellTestUi Open()
+    private ShellTestUi Open(PackageTrust? trust = null)
     {
         var ui = new ShellTestUi(TestPrograms.Program("Home"), TestPrograms.Program("Explorer"));
         ui.Shell.PackageOpened = (hosted, path) => ProgramInstallDialog.Push(
-            hosted.App, path, _root, TestSigning.Trust, _report);
+            hosted.App, path, _root, trust ?? TestSigning.Trust, _report);
         return ui;
     }
 
@@ -47,11 +47,13 @@ public sealed class ProgramInstallDialogTests : IDisposable
     private static string Size() =>
         ProgramInstallDialog.Size(new FileInfo(typeof(WikipediaEntry).Assembly.Location).Length);
 
-    private string Package(string version = "1.2.3")
+    private string Package(string version = "1.2.3", System.Security.Cryptography.ECDsa? signer = null,
+        bool unsigned = false)
     {
         var path = Path.Combine(_dir, "wick-" + version + ProgramPackage.Extension);
         TestSigning.Pack(
-            path, typeof(WikipediaEntry).Assembly.Location, "wikipedia", version, "Wick");
+            path, typeof(WikipediaEntry).Assembly.Location, "wikipedia", version, "Wick",
+            signer, unsigned: unsigned);
         return path;
     }
 
@@ -100,6 +102,71 @@ public sealed class ProgramInstallDialogTests : IDisposable
         ui.Press("down");
         ui.Press("down");
         ui.Expect("Replaces Wick 1.0.0");
+    }
+
+    [Fact]
+    public void AnUnsignedPackageOpensOnTheWarningAndEnterCancels()
+    {
+        var trust = TestSigning.FreshTrust();
+        using var ui = Open(trust);
+        ui.Spawn("Home");
+        ui.Expect("Home", "Home list list empty");
+
+        ui.Shell.OpenPath(Package(unsigned: true), isDirectory: false);
+        ui.Expect("list Warning: unsigned. Nothing shows who made this");
+        ui.Press("down");
+        ui.Expect("It would run inside Lightspeed and could do anything your account can. "
+            + "Install it only if you trust whoever gave it to you");
+        ui.Press("down");
+        ui.Expect("Wick 1.2.3");
+        ui.Press("down");
+        ui.Expect("Says it is by CalmComputers");
+
+        ui.Press("enter");
+        ui.Expect("Home list list empty");
+        Assert.False(Directory.Exists(_root));
+        Assert.Empty(trust.Approvals.Unsigned);
+    }
+
+    [Fact]
+    public void InstallAnywayInstallsAndRemembersTheWord()
+    {
+        var trust = TestSigning.FreshTrust();
+        using var ui = Open(trust);
+        ui.Spawn("Home");
+        ui.Expect("Home", "Home list list empty");
+
+        ui.Shell.OpenPath(Package(signer: TestSigning.StrangerKey), isDirectory: false);
+        ui.Expect("list Warning: not from CalmComputers, and signed by a key you have not trusted");
+        ui.Press("tab");
+        ui.Expect("Install anyway button");
+        ui.Press("space");
+        ui.Expect("Installed. Restart Lightspeed to use it.", "Home list list empty");
+        Assert.Equal(new[] { "wikipedia" }, Assert.Single(trust.Approvals.Keys).Programs);
+
+        // The next version from the same key is an ordinary install.
+        ui.Shell.OpenPath(Package("2.0.0", signer: TestSigning.StrangerKey), isDirectory: false);
+        ui.Expect("list Wick 2.0.0");
+        ui.Press("down");
+        ui.Expect("By CalmComputers");
+        ui.Press("down");
+        ui.Expect("Signed by a key you trusted");
+    }
+
+    [Fact]
+    public void AKeyChangeOnATrustedProgramSaysSo()
+    {
+        var trust = TestSigning.FreshTrust();
+        ProgramPackage.Install(Package(signer: TestSigning.StrangerKey), _root, trust, approved: true);
+        var before = PackageTrust.KeyId(TestSigning.StrangerKey.ExportSubjectPublicKeyInfo());
+        using var other = System.Security.Cryptography.ECDsa.Create(
+            System.Security.Cryptography.ECCurve.NamedCurves.nistP256);
+        using var ui = Open(trust);
+        ui.Spawn("Home");
+        ui.Expect("Home", "Home list list empty");
+
+        ui.Shell.OpenPath(Package("2.0.0", signer: other), isDirectory: false);
+        ui.Expect($"list Warning: signed by a different key from the one you trusted for Wick ({before})");
     }
 
     [Theory]

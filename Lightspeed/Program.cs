@@ -64,6 +64,9 @@ try
         Subscriptions = subscriptions,
         IndexLog = log,
         Settings = settings,
+        // CalmComputers' keys, plus what the user chose to trust,
+        // saved the moment they choose it.
+        Trust = PackageTrust.Default.WithApprovals(TrustApprovals.From(settings), settings.Flush),
     };
     IProgramEntry[] builtIn =
     {

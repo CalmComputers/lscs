@@ -18,11 +18,17 @@ public static class TestSigning
     public static PackageTrust Trust { get; } =
         PackageTrust.FromPublicKeys(Key.ExportSubjectPublicKeyInfo());
 
+    /// <summary>A trust over the suite's key with approvals of its own,
+    /// for a test that approves something: <see cref="Trust"/> is
+    /// shared by every test, so its approvals must stay empty.</summary>
+    public static PackageTrust FreshTrust() => Trust.WithApprovals(new TrustApprovals());
+
     /// <summary>Pack one assembly (plus any extra files) into a signed
-    /// package at <paramref name="outputPath"/>.</summary>
+    /// package at <paramref name="outputPath"/>, or an unsigned one.</summary>
     public static ProgramManifest Pack(
         string outputPath, string assemblyPath, string key, string version, string name,
-        ECDsa? signingKey = null, IReadOnlyDictionary<string, byte[]>? extraFiles = null)
+        ECDsa? signingKey = null, IReadOnlyDictionary<string, byte[]>? extraFiles = null,
+        bool unsigned = false, string publisher = "CalmComputers")
     {
         var staging = Path.Combine(
             Path.GetTempPath(), "lightspeed-pack-" + Guid.NewGuid().ToString("N"));
@@ -40,9 +46,9 @@ public static class TestSigning
             var manifest = new ProgramManifest
             {
                 Key = key, Version = version, Assembly = Path.GetFileName(assemblyPath), Name = name,
-                Publisher = "CalmComputers",
+                Publisher = publisher,
             };
-            ProgramPackage.Pack(staging, manifest, signingKey ?? Key, outputPath);
+            ProgramPackage.Pack(staging, manifest, unsigned ? null : signingKey ?? Key, outputPath);
             return manifest;
         }
         finally

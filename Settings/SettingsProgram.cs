@@ -401,6 +401,9 @@ public static partial class SettingsProgram
                 "Programs", "What is installed, and what did not load.",
                 () => PushPrograms(app, programs)));
             items.Add(new ScreenItem(
+                "Trusted keys", "Programs not from CalmComputers that you chose to install.",
+                () => PushTrust(app, trust)));
+            items.Add(new ScreenItem(
                 "Get programs", "Install and update programs from the server.",
                 page.Open));
             items.Add(new ScreenItem(
@@ -452,6 +455,53 @@ public static partial class SettingsProgram
             lines.Add("No programs");
         // Nameless: the user activated "Programs" to get here.
         var list = new ListBox(dialog, "", lines);
+        list.Focus();
+        dialog.AnnounceOpened();
+    }
+
+    /// <summary>The user's trust beyond CalmComputers, one line each: a
+    /// key with the programs it may sign, or an unsigned package that
+    /// was let in. Remove takes one back; the shell checks trust when
+    /// it loads a program, so what it covered stops loading at the
+    /// next start - and the line says so, since nothing else would.</summary>
+    private static void PushTrust(SruiApp app, PackageTrust trust)
+    {
+        var dialog = app.OpenDialog();
+        var removers = new List<Action>();
+        List<string> Lines()
+        {
+            removers.Clear();
+            var lines = new List<string>();
+            foreach (var key in trust.Approvals.Keys.ToList())
+            {
+                var by = key.Publisher.Length > 0 ? $"{key.Publisher}, key" : "Key";
+                lines.Add($"{by} {key.KeyId}, for {string.Join(", ", key.Programs)}");
+                removers.Add(() => trust.Approvals.Keys.Remove(key));
+            }
+            foreach (var unsigned in trust.Approvals.Unsigned.ToList())
+            {
+                lines.Add($"Unsigned {unsigned.Program} {unsigned.Version}");
+                removers.Add(() => trust.Approvals.Unsigned.Remove(unsigned));
+            }
+            if (lines.Count == 0)
+                lines.Add("Nothing trusted beyond CalmComputers");
+            return lines;
+        }
+        // Nameless: the user activated "Trusted keys" to get here.
+        var list = new ListBox(dialog, "", Lines());
+        var remove = new Button(dialog, "Remove");
+        remove.Activated += () =>
+        {
+            if (list.SelectedIndex is var index && (index < 0 || index >= removers.Count))
+            {
+                app.Announce("Nothing to remove");
+                return;
+            }
+            removers[index]();
+            trust.Save();
+            list.SetItems(Lines());
+            app.Announce("Removed. What it covered stops loading when Lightspeed next starts.");
+        };
         list.Focus();
         dialog.AnnounceOpened();
     }

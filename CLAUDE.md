@@ -400,9 +400,10 @@ nothing of the program's - rather than by `MetadataLoadContext`, which
 would earn its place only in an installer inspecting a package before
 extracting it.
 
-**Packages are signed, and a shell loads only CalmComputers' ones.**
-The claim is origin, not safety: a program got in because it was
-packed with one of the keys in `PackageTrust.CalmComputersKeys`. What
+**Packages are signed, and a shell loads CalmComputers' ones without
+asking.** The claim is origin, not safety: a program got in because it
+was packed with one of the keys in `PackageTrust.CalmComputersKeys`,
+or because the user said so (below). What
 is signed is the manifest's exact bytes, and the manifest carries a
 table of every file with its SHA-256, so the signature covers the code
 and not the description of it (`Core/PackageSigning.cs`,
@@ -437,6 +438,35 @@ us and signing relies on: a signed-but-old version cannot be
 reinstalled over a newer one, because the highest version loads; and
 an install lands where the signed manifest says, so a package cannot
 be relocated under another key.
+
+**Anyone else's package installs on the user's word, scoped.** Not
+blocked: a user, or a developer testing their own build, may need to,
+and an installer that forbids it outright is the thing we would be
+working around. A signature carries its public key (`PublicKey`
+beside `KeyId`), so a package from a key the shell has never seen can
+still be shown intact, and one that is present and does not verify
+is a refusal no approval can wave through - that is damage or
+tampering. What can be approved (`PackageTrust.Origin`,
+`OriginKind`): a key not trusted for this program, or no signature at
+all. The install dialog then opens on a warning line, worst case
+first ("signed by a different key from the one you trusted for Wick"
+is what a hijacked update looks like), then what the program could
+do; the publisher is quoted as a claim ("Says it is by"); Enter is
+Cancel, and installing is the "Install anyway" button. The word is
+recorded in the shell's `trust` document (`TrustApprovals`), saved at
+once rather than at the next flush, and is scoped so it cannot grow:
+a key is trusted for the programs it was approved for and signs their
+updates silently, but the same key on another program asks again, and
+approving a new key for a program moves the pin rather than sharing
+it. An unsigned package has no author to carry trust, so what is
+approved is its manifest's SHA-256 - those bytes, through the file
+table every file - and each new version asks again. Approvals are
+checked at every load like signatures are, so Settings' Trusted keys
+page, which lists them and removes one, takes effect at the next
+start. The server's installs never ask: a download that needs the
+user's word is refused, since the server only publishes ours.
+`Tests/PackageTrustTests.cs` covers the model, `ProgramInstallDialogTests`
+the warning, `TrustedKeysPageTests` the page.
 
 Installation extracts to
 `%USERPROFILE%\.lightspeed\programs\<key>\<version>\` (4.13). The version in

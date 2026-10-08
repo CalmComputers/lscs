@@ -25,8 +25,10 @@ public sealed class ProgramServices
     /// layout. Tests point it at a temp directory.</summary>
     public string ProgramsRoot { get; init; } = ProgramPackage.DefaultRoot;
 
-    /// <summary>Whose packages are accepted: CalmComputers' keys. Tests
-    /// trust an ephemeral key of their own.</summary>
+    /// <summary>Whose packages are accepted: CalmComputers' keys, and
+    /// the keys and unsigned packages the user approved (the entry
+    /// point binds the <c>trust</c> document). Tests trust an
+    /// ephemeral key of their own.</summary>
     public PackageTrust Trust { get; init; } = PackageTrust.Default;
 
     private ProgramInstaller? _installer;
@@ -98,7 +100,7 @@ public sealed class ProgramAssemblyAttribute : Attribute
     /// carries <c>Created</c> and <c>Id</c>, so their constructors took
     /// parameters, and <c>FileEntry</c>'s takes the id; a drive built
     /// against the four-argument <c>DriveEntry</c> fails to load.</summary>
-    public const int CurrentContractVersion = 9;
+    public const int CurrentContractVersion = 10;
 
     public ProgramAssemblyAttribute(Type entry) => Entry = entry;
 
