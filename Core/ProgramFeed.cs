@@ -125,6 +125,11 @@ public sealed class ProgramFeedClient : IProgramFeed
             if (!Uri.TryCreate(text, UriKind.Absolute, out var uri)
                 || (uri.Scheme != Uri.UriSchemeHttps && uri.Scheme != Uri.UriSchemeHttp))
                 throw new ProgramFeedException($"{text} is not a server address");
+            // The key goes in every request, so plain http would send
+            // it in the clear. Loopback is the one exception: a server
+            // under test on this machine, where there is no wire.
+            if (uri.Scheme == Uri.UriSchemeHttp && !uri.IsLoopback)
+                throw new ProgramFeedException($"{text} is not secure; the address must start with https");
             return uri;
         }
     }

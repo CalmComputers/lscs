@@ -165,6 +165,50 @@ public sealed class PackageSigningTests : IDisposable
     }
 
     [Fact]
+    public void AnOversizedManifestIsRefusedBeforeItIsRead()
+    {
+        // Zeros compress to almost nothing: a few kilobytes in the zip
+        // that would be two megabytes in memory.
+        var bloated = new byte[ProgramPackage.MaxManifestBytes * 2];
+        var reason = Refusal(Tampered(Packed(), ProgramPackage.ManifestFileName, bloated));
+        Assert.Equal("manifest.json is too large", reason);
+    }
+
+    [Fact]
+    public void AFileLargerThanItsSignedSizeStopsTheExtraction()
+    {
+        var real = File.ReadAllBytes(WikipediaAssembly);
+        var reason = Refusal(Tampered(Packed(), "Lightspeed.Wikipedia.dll", new byte[real.Length + 1]));
+        Assert.Equal("Lightspeed.Wikipedia.dll is larger than its manifest says", reason);
+        Assert.False(Directory.Exists(ProgramPackage.VersionDirectory(_root, "wikipedia", "1.0.0")));
+    }
+
+    [Fact]
+    public void AnInstallMovedUnderAnotherKeyIsRefusedAtLoad()
+    {
+        var directory = ProgramPackage.Install(Packed(), _root, TestSigning.Trust);
+        var moved = ProgramPackage.VersionDirectory(_root, "editor", "1.0.0");
+        Directory.CreateDirectory(Path.GetDirectoryName(moved)!);
+        Directory.Move(directory, moved);
+
+        var (installed, refused) = ProgramPackage.Scan(_root, TestSigning.Trust);
+        Assert.Empty(installed);
+        Assert.Equal("installed under editor but its manifest says wikipedia", Assert.Single(refused).Reason);
+    }
+
+    [Fact]
+    public void AnInstallMovedUnderAHigherVersionIsRefusedAtLoad()
+    {
+        var directory = ProgramPackage.Install(Packed(), _root, TestSigning.Trust);
+        Directory.Move(directory, ProgramPackage.VersionDirectory(_root, "wikipedia", "99.0.0"));
+
+        var (installed, refused) = ProgramPackage.Scan(_root, TestSigning.Trust);
+        Assert.Empty(installed);
+        Assert.Equal(
+            "installed as version 99.0.0 but its manifest says 1.0.0", Assert.Single(refused).Reason);
+    }
+
+    [Fact]
     public void AnInstalledFolderTamperedAfterInstallIsRefusedAtLoad()
     {
         var directory = ProgramPackage.Install(Packed(), _root, TestSigning.Trust);

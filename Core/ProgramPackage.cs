@@ -95,6 +95,15 @@ public static class ProgramPackage
     public const string ManifestFileName = "manifest.json";
     public const string SignatureFileName = "manifest.sig";
 
+    /// <summary>The most a manifest or a signature may decompress to.
+    /// Both are read whole before the signature says whether the
+    /// package is ours, so a hostile one must not get to choose how
+    /// much memory that takes. A manifest of a thousand files is about
+    /// 150 KB.</summary>
+    public const int MaxManifestBytes = 1024 * 1024;
+
+    public const int MaxSignatureBytes = 4096;
+
     /// <summary>Where installed programs live for this user.</summary>
     public static string DefaultRoot => Profile.User.Programs;
 
@@ -115,11 +124,11 @@ public static class ProgramPackage
 
     private static ProgramManifest ReadManifest(ZipArchive archive, PackageTrust trust)
     {
-        var manifestBytes = ReadEntry(archive, ManifestFileName)
+        var manifestBytes = ReadEntry(archive, ManifestFileName, MaxManifestBytes)
             ?? throw new InvalidDataException($"no {ManifestFileName} at the package root");
         var manifest = Parse(manifestBytes);
         Validate(manifest);
-        var signatureBytes = ReadEntry(archive, SignatureFileName)
+        var signatureBytes = ReadEntry(archive, SignatureFileName, MaxSignatureBytes)
             ?? throw new InvalidDataException($"unsigned (no {SignatureFileName})");
         if (!trust.Verify(manifestBytes, PackageTrust.Deserialize(signatureBytes), out var reason))
             throw new InvalidDataException(reason);
@@ -140,13 +149,23 @@ public static class ProgramPackage
         return manifest;
     }
 
-    private static byte[]? ReadEntry(ZipArchive archive, string name)
+    /// <summary>An entry's bytes, or null when there is none. Reading
+    /// stops one byte past <paramref name="limit"/> whatever the zip
+    /// claims the size is, since the claim is the attacker's.</summary>
+    private static byte[]? ReadEntry(ZipArchive archive, string name, int limit)
     {
         if (archive.GetEntry(name) is not { } entry)
             return null;
         using var stream = entry.Open();
         using var buffer = new MemoryStream();
-        stream.CopyTo(buffer);
+        var chunk = new byte[8192];
+        int read;
+        while ((read = stream.Read(chunk, 0, chunk.Length)) > 0)
+        {
+            buffer.Write(chunk, 0, read);
+            if (buffer.Length > limit)
+                throw new InvalidDataException($"{name} is too large");
+        }
         return buffer.ToArray();
     }
 
@@ -250,10 +269,19 @@ public static class ProgramPackage
         Directory.CreateDirectory(staging);
         try
         {
-            foreach (var name in new[] { ManifestFileName, SignatureFileName })
-                File.WriteAllBytes(Path.Combine(staging, name), ReadEntry(archive, name)!);
+            File.WriteAllBytes(Path.Combine(staging, ManifestFileName),
+                ReadEntry(archive, ManifestFileName, MaxManifestBytes)!);
+            File.WriteAllBytes(Path.Combine(staging, SignatureFileName),
+                ReadEntry(archive, SignatureFileName, MaxSignatureBytes)!);
+            var sizes = manifest.Files.ToDictionary(
+                f => NormalizePath(f.Path), f => f.Size, StringComparer.Ordinal);
             foreach (var (path, expected) in table)
             {
+                // The signed size bounds the extraction: a file swapped
+                // for a larger one fails at the first byte past it,
+                // not when the disk is full.
+                var size = sizes[path];
+                long written = 0;
                 var destination = Path.Combine(staging, path.Replace('/', Path.DirectorySeparatorChar));
                 Directory.CreateDirectory(Path.GetDirectoryName(destination)!);
                 using var source = archive.GetEntry(path)!.Open();
@@ -264,6 +292,9 @@ public static class ProgramPackage
                     int read;
                     while ((read = source.Read(buffer, 0, buffer.Length)) > 0)
                     {
+                        written += read;
+                        if (written > size)
+                            throw new InvalidDataException($"{path} is larger than its manifest says");
                         hash.AppendData(buffer, 0, read);
                         file.Write(buffer, 0, read);
                     }
@@ -457,6 +488,7 @@ public static class ProgramPackage
                 try
                 {
                     manifest = ReadInstalledManifest(versionDirectory, trust);
+                    CheckPlace(manifest, key, version);
                 }
                 catch (Exception e) when (e is IOException or InvalidDataException
                     or JsonException or UnauthorizedAccessException)
@@ -469,6 +501,21 @@ public static class ProgramPackage
             installed.AddRange(versions.OrderDescending());
         }
         return (installed, refused);
+    }
+
+    /// <summary>An install sits where its manifest says: the key
+    /// directory is its key and the version directory its version. The
+    /// loader takes both from the folder names, so without this a
+    /// signed package copied under another key, or under a higher
+    /// version, would load as that program or outrank the real
+    /// update.</summary>
+    private static void CheckPlace(ProgramManifest manifest, string key, Version version)
+    {
+        if (!string.Equals(manifest.Key, key, StringComparison.OrdinalIgnoreCase))
+            throw new InvalidDataException($"installed under {key} but its manifest says {manifest.Key}");
+        if (System.Version.Parse(manifest.Version) != version)
+            throw new InvalidDataException(
+                $"installed as version {version} but its manifest says {manifest.Version}");
     }
 
     private static ProgramManifest ReadInstalledManifest(string versionDirectory, PackageTrust? trust)

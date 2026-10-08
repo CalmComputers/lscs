@@ -91,6 +91,16 @@ public sealed class ProgramFeedClientTests : IDisposable
     }
 
     [Fact]
+    public async Task PlainHttpIsRefusedExceptOnThisMachine()
+    {
+        var (client, handler) = Make(url: "http://rmichie.com");
+        var e = await Assert.ThrowsAsync<ProgramFeedException>(
+            () => client.ProgramsAsync(CancellationToken.None));
+        Assert.Equal("http://rmichie.com is not secure; the address must start with https", e.Message);
+        Assert.Empty(handler.Requests);
+    }
+
+    [Fact]
     public async Task WithoutAKeyNothingIsSent()
     {
         var (client, handler) = Make(key: "");

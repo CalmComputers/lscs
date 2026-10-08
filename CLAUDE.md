@@ -410,9 +410,14 @@ and not the description of it (`Core/PackageSigning.cs`,
 every failure is a refusal that names its reason: a trusted key's
 signature over the manifest; every entry in the table (an unlisted DLL
 is what the resolver would load); every listed file present and
-matching; safe relative paths. At install, files are hashed as they
-are extracted and a mismatch lands nothing. At load, `Scan` verifies
-the installed folder the same way, which makes a damaged or tampered
+matching; safe relative paths. The manifest and signature are read
+whole before the signature is checked, so each has a cap (1 MB, 4 KB)
+whatever the zip claims. At install, files are hashed as they
+are extracted, and stopped at the size the table signs, so a mismatch
+lands nothing and a swapped-in giant does not fill the disk first. At
+load, `Scan` verifies the installed folder the same way, and also
+that it sits under its manifest's key and version, since the loader
+reads both from the folder names, which makes a damaged or tampered
 install a named refusal rather than a crash; against an attacker who
 can already write to the user's profile it is defence in depth, not a
 boundary - that attacker can replace the shell. The one unsigned root
@@ -487,7 +492,8 @@ Lightspeed build; and the two `/download` routes serve the files.
 `server` document - the address, defaulting to the site, and the
 key), `IProgramFeed` (what tests fake), and `ProgramFeedClient`,
 which reads the document on every call, sends the key only to the
-configured host, streams a download through a `.part` file, and
+configured host and only over https (plain http is refused except on
+loopback, for a server under test), streams a download through a `.part` file, and
 checks it against the listing's hash before it lands. Every failure
 is a `ProgramFeedException` in the words the user hears - no key, a
 refused key, an unreachable host, a checksum that did not match.
