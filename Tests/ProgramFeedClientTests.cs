@@ -132,22 +132,6 @@ public sealed class ProgramFeedClientTests : IDisposable
     }
 
     [Fact]
-    public async Task NoShellBuildIsNull()
-    {
-        var (client, handler) = Make();
-        handler.Respond = _ => new HttpResponseMessage(HttpStatusCode.NotFound);
-        Assert.Null(await client.ShellAsync(CancellationToken.None));
-
-        handler.Respond = _ => Json("""
-            {"version": "0.3.0", "size": 14, "sha256": "def", "uploaded": "2026-08-23T09:00:00Z",
-             "download_url": "https://rmichie.com/api/v1/shell/download"}
-            """);
-        var shell = await client.ShellAsync(CancellationToken.None);
-        Assert.Equal("0.3.0", shell!.Version);
-        Assert.Equal("https://rmichie.com/api/v1/shell/download", shell.DownloadUrl);
-    }
-
-    [Fact]
     public async Task ADownloadLandsOnlyWhenItMatchesItsChecksum()
     {
         var (client, handler) = Make();

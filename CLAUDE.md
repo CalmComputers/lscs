@@ -512,12 +512,13 @@ closed, or why it did not load. A package that fails verification
 gets no dialog; the refusal is announced with its reason.
 
 Packages also come from the server. rmichie.com (its own repository,
-`c:\CalmcomputersCentral\website`) publishes programs and Lightspeed
-builds behind an API
+`c:\CalmcomputersCentral\website`) publishes programs behind an API
 keyed by the user's account (`Authorization: Bearer CCI-...`):
 `/api/v1/programs` lists every published program with its latest
-version, size, SHA-256, and download URL; `/api/v1/shell` the latest
-Lightspeed build; and the two `/download` routes serve the files.
+version, size, SHA-256, and download URL, and its `/download` route
+serves the file. Lightspeed itself is not offered from inside
+Lightspeed (Rory's call, 9 October 2026): the shell is got from the
+site, by a person, and the server code is not public.
 `Core/ProgramFeed.cs` is the client: `ServerSettings` (the shell's
 `server` document - the address, defaulting to the site, and the
 key), `IProgramFeed` (what tests fake), and `ProgramFeedClient`,
@@ -534,15 +535,13 @@ at a time, "Downloading 3.8 MB..." then the outcome through
 It runs the same `ProgramInstallDialog.Install` a file takes, so the
 outcome is spoken in the same words, and never says the program's
 name - the line the user chose already did. The downloaded package is
-deleted once installed; a Lightspeed build is saved to the user's
-Downloads folder instead, since a running shell cannot replace itself.
+deleted once installed.
 Completions are moved onto the app thread by `Pump`, which Settings
 ticks. Two things ask it. Settings' "Get programs"
 (`Settings/ProgramFeedPage.cs`) says "Loading", fetches the listing,
 then opens one line per program with its standing against what is
 installed - not installed, installed, an update from the running
-version, or older than it - and a Lightspeed build last if one is
-published; Install is the primary. And `ProgramFeedSearchProvider`,
+version, or older than it; Install is the primary. And `ProgramFeedSearchProvider`,
 which Settings contributes to Home's search: what the server publishes
 that the user does not have ("Wick 1.2.3, not installed", "Wick 1.2.3,
 update from 1.0.0"), fetched once and filtered per keystroke, silent

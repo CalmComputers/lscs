@@ -100,7 +100,7 @@ public sealed class ProgramAssemblyAttribute : Attribute
     /// carries <c>Created</c> and <c>Id</c>, so their constructors took
     /// parameters, and <c>FileEntry</c>'s takes the id; a drive built
     /// against the four-argument <c>DriveEntry</c> fails to load.</summary>
-    public const int CurrentContractVersion = 10;
+    public const int CurrentContractVersion = 11;
 
     public ProgramAssemblyAttribute(Type entry) => Entry = entry;
 

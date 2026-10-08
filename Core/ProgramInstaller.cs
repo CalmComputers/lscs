@@ -7,9 +7,8 @@ namespace Lightspeed.Core;
 /// completion - the page it was asked from may be gone by the time it
 /// lands - and the outcome is spoken through the shell, wherever the
 /// user is by then. <see cref="Pump"/> moves completions onto the app
-/// thread; Settings ticks it. A Lightspeed build is saved to the user's
-/// Downloads folder instead of installed, since a running shell cannot
-/// replace itself.
+/// thread; Settings ticks it. Programs only: Lightspeed itself is not
+/// offered from inside Lightspeed.
 /// </summary>
 public sealed class ProgramInstaller
 {
@@ -56,15 +55,6 @@ public sealed class ProgramInstaller
             _downloads, $"{program.Key}-{program.Version}{ProgramPackage.Extension}");
         Start(shell, program.Size, program.DownloadUrl, program.Sha256, path,
             () => InstallDownloaded(path), done);
-    }
-
-    /// <summary>Save a Lightspeed build to the Downloads folder - a
-    /// file for the user to act on, not the shell.</summary>
-    public void SaveShell(Shell shell, FeedShell build, Action? done = null)
-    {
-        var path = Path.Combine(DownloadsFolder(), $"lightspeed-{build.Version}.zip");
-        Start(shell, build.Size, build.DownloadUrl, build.Sha256, path,
-            () => $"Saved {Path.GetFileName(path)} to {Path.GetDirectoryName(path)}", done);
     }
 
     private void Start(
@@ -154,11 +144,4 @@ public sealed class ProgramInstaller
         System.Version.TryParse(a, out var va) && System.Version.TryParse(b, out var vb)
             ? va.CompareTo(vb)
             : string.CompareOrdinal(a, b);
-
-    private static string DownloadsFolder()
-    {
-        var profile = Environment.GetFolderPath(Environment.SpecialFolder.UserProfile);
-        var downloads = Path.Combine(profile, "Downloads");
-        return Directory.Exists(downloads) ? downloads : profile;
-    }
 }

@@ -39,15 +39,11 @@ public sealed record FeedProgram(
     string Key, string Name, string Description, string Publisher, string Version,
     long Size, string Sha256, DateTimeOffset Uploaded, string DownloadUrl);
 
-/// <summary>The latest published Lightspeed build.</summary>
-public sealed record FeedShell(
-    string Version, long Size, string Sha256, DateTimeOffset Uploaded, string DownloadUrl);
 
 /// <summary>The server's wire shapes: snake_case, as Django Ninja
 /// writes them.</summary>
 [JsonSourceGenerationOptions(PropertyNamingPolicy = JsonKnownNamingPolicy.SnakeCaseLower)]
 [JsonSerializable(typeof(List<FeedProgram>))]
-[JsonSerializable(typeof(FeedShell))]
 public sealed partial class FeedJsonContext : JsonSerializerContext
 {
 }
@@ -76,9 +72,6 @@ public interface IProgramFeed
     /// <summary>Every published program with its latest release.</summary>
     Task<IReadOnlyList<FeedProgram>> ProgramsAsync(CancellationToken cancellation);
 
-    /// <summary>The latest published Lightspeed build, or null when
-    /// none is.</summary>
-    Task<FeedShell?> ShellAsync(CancellationToken cancellation);
 
     /// <summary>Fetch one file to <paramref name="destination"/>,
     /// verified against <paramref name="sha256"/> on the way down. A
@@ -88,8 +81,8 @@ public interface IProgramFeed
 }
 
 /// <summary>
-/// rmichie.com's API over HTTPS: <c>/api/v1/programs</c>,
-/// <c>/api/v1/shell</c>, and the downloads they link to, every request
+/// rmichie.com's API over HTTPS: <c>/api/v1/programs</c> and the
+/// downloads it links to, every request
 /// carrying <c>Authorization: Bearer CCI-...</c>. Reads the server and
 /// key from the shared <see cref="ServerSettings"/> document on each
 /// call, so a key pasted into Settings works on the next request with
@@ -199,16 +192,6 @@ public sealed class ProgramFeedClient : IProgramFeed
         await using var stream = await response.Content.ReadAsStreamAsync(cancellation);
         return await Parse(stream, FeedJsonContext.Default.ListFeedProgram, cancellation)
             ?? new List<FeedProgram>();
-    }
-
-    public async Task<FeedShell?> ShellAsync(CancellationToken cancellation)
-    {
-        using var response = await SendAsync(Endpoint("/shell"), cancellation, ListingTimeout);
-        if (response.StatusCode == HttpStatusCode.NotFound)
-            return null;
-        await Expect(response, HttpStatusCode.OK);
-        await using var stream = await response.Content.ReadAsStreamAsync(cancellation);
-        return await Parse(stream, FeedJsonContext.Default.FeedShell, cancellation);
     }
 
     private async Task Expect(HttpResponseMessage response, HttpStatusCode expected)

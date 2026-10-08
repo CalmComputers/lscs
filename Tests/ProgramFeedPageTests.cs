@@ -50,7 +50,6 @@ public sealed class ProgramFeedPageTests : IDisposable
     private sealed class FakeFeed : IProgramFeed
     {
         public List<FeedProgram> Programs { get; } = new();
-        public FeedShell? Shell { get; set; }
         public string? Failure { get; set; }
         public Dictionary<string, string> Files { get; } = new();
         public List<string> Downloaded { get; } = new();
@@ -59,9 +58,6 @@ public sealed class ProgramFeedPageTests : IDisposable
             Failure is { } reason
                 ? Task.FromException<IReadOnlyList<FeedProgram>>(new ProgramFeedException(reason))
                 : Task.FromResult<IReadOnlyList<FeedProgram>>(Programs);
-
-        public Task<FeedShell?> ShellAsync(CancellationToken cancellation) =>
-            Task.FromResult(Shell);
 
         public Task DownloadAsync(
             string url, string destination, string sha256, CancellationToken cancellation)
@@ -109,8 +105,6 @@ public sealed class ProgramFeedPageTests : IDisposable
         _feed.Programs.Add(Program("editor", "Editor", "2.0.0"));
         _feed.Programs.Add(Program("media-player", "Media Player", "3.0.0"));
         _feed.Programs.Add(Program("timer", "Timer", "0.1.0"));
-        _feed.Shell = new FeedShell("0.3.0", 14, "sha", DateTimeOffset.UnixEpoch,
-            "https://rmichie.com/api/v1/shell/download");
         using var ui = Open();
 
         OpenPage(ui);
@@ -122,8 +116,6 @@ public sealed class ProgramFeedPageTests : IDisposable
         ui.Expect("Media Player 3.0.0, older than installed 3.1.0");
         Assert.True(ui.Press("down"));
         ui.Expect("Timer 0.1.0, not installed");
-        Assert.True(ui.Press("down"));
-        ui.Expect("Lightspeed 0.3.0");
     }
 
     [Fact]

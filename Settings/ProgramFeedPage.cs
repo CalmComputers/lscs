@@ -12,9 +12,7 @@ namespace Lightspeed.Settings;
 /// words a package opened from a file gets. The listing is fetched
 /// before the dialog opens - "Loading", then the list - so nothing in
 /// the dialog ever changes under the user except the line an install
-/// just changed. A Lightspeed build, if one is published, is the last
-/// line; Install saves it to the Downloads folder, since a running
-/// shell cannot replace itself. Closing the page abandons a listing
+/// just changed. Closing the page abandons a listing
 /// still loading; a download runs on and is announced wherever the
 /// user is when it lands.
 /// </summary>
@@ -25,13 +23,8 @@ internal sealed class ProgramFeedPage
     private readonly ProgramInstaller _installer;
     private readonly ProgramReport _programs;
 
-    private sealed record Listing(IReadOnlyList<FeedProgram> Programs, FeedShell? Shell)
-    {
-        public int Count => Programs.Count + (Shell is null ? 0 : 1);
-    }
-
     private CancellationTokenSource? _cancel;
-    private Task<Listing>? _pendingListing;
+    private Task<IReadOnlyList<FeedProgram>>? _pendingListing;
 
     public ProgramFeedPage(SruiApp app, Shell shell, ProgramInstaller installer, ProgramReport programs)
     {
@@ -56,15 +49,8 @@ internal sealed class ProgramFeedPage
         _cancel?.Cancel();
         _cancel?.Dispose();
         _cancel = new CancellationTokenSource();
-        _pendingListing = ListAsync(_cancel.Token);
+        _pendingListing = _installer.Feed.ProgramsAsync(_cancel.Token);
         _app.Announce("Loading");
-    }
-
-    private async Task<Listing> ListAsync(CancellationToken cancellation)
-    {
-        var programs = await _installer.Feed.ProgramsAsync(cancellation);
-        var shell = await _installer.Feed.ShellAsync(cancellation);
-        return new Listing(programs, shell);
     }
 
     private void OnTick()
@@ -83,7 +69,7 @@ internal sealed class ProgramFeedPage
         Push(listed.Result);
     }
 
-    private void Push(Listing listing)
+    private void Push(IReadOnlyList<FeedProgram> listing)
     {
         var dialog = _app.OpenDialog();
         // Nameless: the user activated "Get programs" to get here.
@@ -116,10 +102,7 @@ internal sealed class ProgramFeedPage
                 _app.Announce("Nothing to install");
                 return;
             }
-            if (index < listing.Programs.Count)
-                _installer.Install(_shell, listing.Programs[index], Refresh);
-            else
-                _installer.SaveShell(_shell, listing.Shell!, Refresh);
+            _installer.Install(_shell, listing[index], Refresh);
         };
         dialog.Closed += () =>
         {
@@ -133,17 +116,13 @@ internal sealed class ProgramFeedPage
 
     /// <summary>Name and version, then its standing against the
     /// installed one: not installed, installed, an update, or older
-    /// than what is running. The shell build, last, is just its
-    /// version.</summary>
-    private IReadOnlyList<string> Lines(Listing listing)
+    /// than what is running.</summary>
+    private IReadOnlyList<string> Lines(IReadOnlyList<FeedProgram> listing)
     {
         if (listing.Count == 0)
             return new[] { "No programs published" };
-        var lines = listing.Programs
+        return listing
             .Select(p => $"{p.Name} {p.Version}, {ProgramInstaller.Standing(_programs, p.Key, p.Version)}")
             .ToList();
-        if (listing.Shell is { } shell)
-            lines.Add($"Lightspeed {shell.Version}");
-        return lines;
     }
 }

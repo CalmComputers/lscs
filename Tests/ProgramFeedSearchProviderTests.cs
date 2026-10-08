@@ -62,9 +62,6 @@ public sealed class ProgramFeedSearchProviderTests : IDisposable
                 : Task.FromResult<IReadOnlyList<FeedProgram>>(Programs);
         }
 
-        public Task<FeedShell?> ShellAsync(CancellationToken cancellation) =>
-            Task.FromResult<FeedShell?>(null);
-
         public Task DownloadAsync(
             string url, string destination, string sha256, CancellationToken cancellation)
         {
