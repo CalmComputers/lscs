@@ -53,6 +53,13 @@ public interface IAudioChannel : IDisposable
     /// when the file will not open.</summary>
     void Load(string path, bool preload = false);
 
+    /// <summary>Load samples the program made itself - a tone it
+    /// synthesised, a graph played as sound - interleaved frame by
+    /// frame, at their own rate, which the engine converts. The
+    /// samples cross as data, and the channel keeps its own copy, so
+    /// the caller may reuse the array.</summary>
+    void LoadSamples(float[] samples, uint channels, uint sampleRate);
+
     void Play();
     void Pause();
     void Stop();
@@ -309,10 +316,21 @@ public sealed class AudioService : IAudioService
                 Sound.Load(path);
             else
                 Sound.LoadStreamed(path);
-            // Volume, pitch, looping, and effects belong to the
-            // channel, not to the file: replay them onto the new
-            // source so a load never silently drops what the caller
-            // already asked for.
+            Replay();
+        }
+
+        public void LoadSamples(float[] samples, uint channels, uint sampleRate)
+        {
+            Sound.LoadPull(new SampleSource((float[])samples.Clone(), channels, sampleRate));
+            Replay();
+        }
+
+        /// <summary>Volume, pitch, looping, and effects belong to the
+        /// channel, not to the file: replayed onto the new source so a
+        /// load never silently drops what the caller already asked
+        /// for.</summary>
+        private void Replay()
+        {
             Sound.BaseVolume = _volume;
             Sound.Pitch = _pitch;
             Sound.Looping = _looping;
@@ -346,6 +364,40 @@ public sealed class AudioService : IAudioService
 
         private void ApplyEffects() =>
             Sound.SetFxChain(_effects.Count == 0 ? null : _effects);
+
+        /// <summary>Samples held in memory, read out as the engine pulls
+        /// them. The array is the channel's own copy, so nothing the
+        /// program holds is touched on the audio thread.</summary>
+        private sealed class SampleSource : PullAudioSource
+        {
+            private readonly float[] _samples;
+            private readonly uint _channels;
+            private ulong _frame;
+
+            public SampleSource(float[] samples, uint channels, uint sampleRate)
+                : base(channels, sampleRate, (ulong)(samples.Length / (int)channels))
+            {
+                _samples = samples;
+                _channels = channels;
+            }
+
+            public override ulong Read(Span<float> buffer, ulong frameCount)
+            {
+                var frames = Math.Min(frameCount, LengthFrames - Math.Min(_frame, LengthFrames));
+                var count = (int)(frames * _channels);
+                _samples.AsSpan((int)(_frame * _channels), count).CopyTo(buffer);
+                _frame += frames;
+                return frames;
+            }
+
+            public override bool Seek(ulong frameIndex)
+            {
+                if (frameIndex > LengthFrames)
+                    return false;
+                _frame = frameIndex;
+                return true;
+            }
+        }
 
         public void Dispose()
         {

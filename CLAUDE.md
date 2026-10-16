@@ -683,7 +683,10 @@ program code is back on the audio thread. The service also answers the
 duration probe (`ProbeDurationMs`), so a program building a timeline
 never calls a decoder itself. A channel also carries pitch,
 looping, a length, a playing flag, and a preload option (decoded whole
-for earcons that must start on the instant), and the service fires
+for earcons that must start on the instant); it also loads samples a
+program made itself (`LoadSamples`, a synthesised tone, a graph played
+as sound), which cross as an array and are copied, so they are data
+too; and the service fires
 fire-and-forget one-shots on a program's bus
 (`ProgramContext.PlayOneShot`) - a game's whole audio vocabulary, still
 as plain values. Custom effects are not a good

@@ -106,12 +106,17 @@ public sealed class FakeAudioService : IAudioService
 
 public sealed record FakeOneShot(string Owner, string Path, float Pitch, float Volume);
 
+public sealed record FakeSamples(float[] Samples, uint Channels, uint SampleRate);
+
 public sealed class FakeAudioChannel : IAudioChannel
 {
     public FakeAudioChannel(string owner) => Owner = owner;
 
     public string Owner { get; }
     public List<string> Loaded { get; } = new();
+
+    /// <summary>Every buffer of samples loaded, in order.</summary>
+    public List<FakeSamples> LoadedSamples { get; } = new();
     public List<string> Calls { get; } = new();
     public List<IReadOnlyList<SoundEffect>> Chains { get; } = new();
     public bool IsDisposed { get; private set; }
@@ -163,6 +168,15 @@ public sealed class FakeAudioChannel : IAudioChannel
             throw new AudioException("fake load failure");
         }
         Loaded.Add(path);
+        _loaded = true;
+        _atEnd = false;
+        _playing = false;
+        _position = 0;
+    }
+
+    public void LoadSamples(float[] samples, uint channels, uint sampleRate)
+    {
+        LoadedSamples.Add(new FakeSamples((float[])samples.Clone(), channels, sampleRate));
         _loaded = true;
         _atEnd = false;
         _playing = false;
