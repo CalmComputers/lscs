@@ -14,9 +14,9 @@
 
            <Project Path="Terminal/Lightspeed.Terminal.csproj" />
 
-       Either way, `dotnet build` copies the program into Lightspeed's
-       programs-dev\ for the Debug shell, and `dotnet publish` packs a
-       signed .lsi into Lightspeed's artifacts\. -->
+       Either way, `dotnet build` packs a signed .lsi into Lightspeed's
+       artifacts\dev\ for the Debug shell to install, and `dotnet
+       publish` packs one into Lightspeed's artifacts\. -->
 
   <PropertyGroup>
     <TargetFramework>net10.0</TargetFramework>

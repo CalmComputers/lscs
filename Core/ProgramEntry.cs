@@ -31,6 +31,10 @@ public sealed class ProgramServices
     /// ephemeral key of their own.</summary>
     public PackageTrust Trust { get; init; } = PackageTrust.Default;
 
+    /// <summary>The folders programs install from by themselves.
+    /// Null where nothing watches (tests, unless one is given).</summary>
+    public ProgramWatch? Watch { get; init; }
+
     private ProgramInstaller? _installer;
 
     /// <summary>The server and installing from it: one feed client,

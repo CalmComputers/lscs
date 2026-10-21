@@ -84,7 +84,7 @@ public sealed class ReloadTests : IDisposable
     {
         var loader = new ProgramLoader(_services);
         loader.AddBuiltIn(builtIn);
-        var definitions = builtIn.Concat(loader.LoadAll(new[] { new ProgramRoot(_root, Signed: true) }).SelectMany(p => p.Definitions));
+        var definitions = builtIn.Concat(loader.LoadAll(new[] { new ProgramRoot(_root) }).SelectMany(p => p.Definitions));
         var ui = new ShellTestUi(definitions.ToArray());
         loader.Attach(ui.Shell);
         return (ui, loader);

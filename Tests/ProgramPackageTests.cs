@@ -169,7 +169,7 @@ public sealed class ProgramPackageTests : IDisposable
     {
         var first = ProgramPackage.Install(Pack("wick"), _root, TestSigning.Trust);
         var services = Services();
-        var loaded = new ProgramLoader(services).LoadAll(new[] { new ProgramRoot(_root, Signed: true) });
+        var loaded = new ProgramLoader(services).LoadAll(new[] { new ProgramRoot(_root) });
         Assert.Single(loaded);
         // Locked: the assembly is mapped by the loaded context.
         Assert.ThrowsAny<Exception>(() => File.Delete(Path.Combine(first, "Lightspeed.Wikipedia.dll")));

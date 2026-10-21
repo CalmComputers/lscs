@@ -75,7 +75,7 @@ public sealed class ProgramLoaderTests : IDisposable
     private string LoadOneAndReadRefusal(string key, string assemblyPath)
     {
         Place(key, "1.0.0", assemblyPath);
-        var loaded = new ProgramLoader(_services).LoadAll(new[] { new ProgramRoot(_root, Signed: true) });
+        var loaded = new ProgramLoader(_services).LoadAll(new[] { new ProgramRoot(_root) });
         Assert.Empty(loaded);
         var refusal = Assert.Single(_services.Programs.Refused);
         Assert.Equal(key, refusal.Key);
@@ -87,7 +87,7 @@ public sealed class ProgramLoaderTests : IDisposable
     public void WickLoadsFromTheLayout()
     {
         Place("wikipedia", "1.2.3", WikipediaAssembly);
-        var loaded = new ProgramLoader(_services).LoadAll(new[] { new ProgramRoot(_root, Signed: true) });
+        var loaded = new ProgramLoader(_services).LoadAll(new[] { new ProgramRoot(_root) });
 
         var program = Assert.Single(loaded);
         var definition = Assert.Single(program.Definitions);
@@ -106,7 +106,7 @@ public sealed class ProgramLoaderTests : IDisposable
     public void ALoadedProgramRunsUnderTheShell()
     {
         Place("wikipedia", "1.0.0", WikipediaAssembly);
-        var loaded = new ProgramLoader(_services).LoadAll(new[] { new ProgramRoot(_root, Signed: true) });
+        var loaded = new ProgramLoader(_services).LoadAll(new[] { new ProgramRoot(_root) });
         using var ui = new ShellTestUi(loaded.SelectMany(p => p.Definitions).ToArray());
 
         Assert.NotNull(ui.Spawn(WikipediaProgram.ProgramName));
@@ -119,7 +119,7 @@ public sealed class ProgramLoaderTests : IDisposable
     {
         Place("wikipedia", "1.0.0", Emit("Stale", contractVersion: 0));
         Place("wikipedia", "2.0.0", WikipediaAssembly);
-        var loaded = new ProgramLoader(_services).LoadAll(new[] { new ProgramRoot(_root, Signed: true) });
+        var loaded = new ProgramLoader(_services).LoadAll(new[] { new ProgramRoot(_root) });
 
         Assert.Equal(new Version(2, 0, 0), Assert.Single(loaded).Installed.Version);
         Assert.Empty(_services.Programs.Refused);
@@ -130,7 +130,7 @@ public sealed class ProgramLoaderTests : IDisposable
     {
         Place("wikipedia", "1.0.0", WikipediaAssembly);
         Place("wikipedia", "2.0.0", Emit("Stale", contractVersion: 0));
-        var loaded = new ProgramLoader(_services).LoadAll(new[] { new ProgramRoot(_root, Signed: true) });
+        var loaded = new ProgramLoader(_services).LoadAll(new[] { new ProgramRoot(_root) });
 
         Assert.Equal(new Version(1, 0, 0), Assert.Single(loaded).Installed.Version);
         // The refusal is still heard: the user installed 2.0.0 and
@@ -148,7 +148,7 @@ public sealed class ProgramLoaderTests : IDisposable
         Place("wikipedia", "2.0.0", WikipediaAssembly);
         Place("wikipedia", "3.0.0", Emit("Stale", contractVersion: 0));
         Directory.CreateDirectory(Path.Combine(_root, "wikipedia", "not-a-version"));
-        var loaded = new ProgramLoader(_services).LoadAll(new[] { new ProgramRoot(_root, Signed: true) });
+        var loaded = new ProgramLoader(_services).LoadAll(new[] { new ProgramRoot(_root) });
         Assert.Equal(new Version(2, 0, 0), Assert.Single(loaded).Installed.Version);
 
         var removed = ProgramPackage.Sweep(_root, new ProgramLoader(_services).DirectoriesToKeep(_root, loaded));
@@ -171,7 +171,7 @@ public sealed class ProgramLoaderTests : IDisposable
         Place("wikipedia", "9.0.0", Emit("Stale", contractVersion: 0));
         Directory.Move(Path.Combine(_root, "wikipedia"), Path.Combine(second, "wikipedia"));
         Place("wikipedia", "1.0.0", WikipediaAssembly);
-        var loaded = new ProgramLoader(_services).LoadAll(new[] { new ProgramRoot(_root, Signed: true), new ProgramRoot(second, Signed: true) });
+        var loaded = new ProgramLoader(_services).LoadAll(new[] { new ProgramRoot(_root), new ProgramRoot(second) });
 
         Assert.Equal(new Version(1, 0, 0), Assert.Single(loaded).Installed.Version);
         Assert.Empty(_services.Programs.Refused);
@@ -234,7 +234,7 @@ public sealed class ProgramLoaderTests : IDisposable
         });
         Place("wikipedia", "1.0.0", WikipediaAssembly);
 
-        Assert.Empty(loader.LoadAll(new[] { new ProgramRoot(_root, Signed: true) }));
+        Assert.Empty(loader.LoadAll(new[] { new ProgramRoot(_root) }));
         var refusal = Assert.Single(_services.Programs.Refused);
         Assert.Contains($"named {WikipediaProgram.ProgramName} already exists", refusal.Reason);
         // The built-in is still listed; the refused program is not.
@@ -246,7 +246,7 @@ public sealed class ProgramLoaderTests : IDisposable
     {
         Directory.CreateDirectory(ProgramPackage.VersionDirectory(_root, "broken", "1.0.0"));
         Directory.CreateDirectory(Path.Combine(_root, "odd", "latest"));
-        var loaded = new ProgramLoader(_services).LoadAll(new[] { new ProgramRoot(_root, Signed: true) });
+        var loaded = new ProgramLoader(_services).LoadAll(new[] { new ProgramRoot(_root) });
 
         Assert.Empty(loaded);
         Assert.Equal(2, _services.Programs.Refused.Count);
@@ -260,7 +260,7 @@ public sealed class ProgramLoaderTests : IDisposable
     public void AMissingRootIsEmpty()
     {
         var loaded = new ProgramLoader(_services)
-            .LoadAll(new[] { new ProgramRoot(Path.Combine(_dir, "nowhere"), Signed: true) });
+            .LoadAll(new[] { new ProgramRoot(Path.Combine(_dir, "nowhere")) });
         Assert.Empty(loaded);
         Assert.Empty(_services.Programs.Refused);
     }
@@ -295,7 +295,7 @@ public sealed class ProgramLoaderTests : IDisposable
     private (ShellTestUi Ui, HostedApp Home) OpenWithWick()
     {
         Place("wikipedia", "1.0.0", WikipediaAssembly);
-        _loaded = Assert.Single(new ProgramLoader(_services).LoadAll(new[] { new ProgramRoot(_root, Signed: true) }));
+        _loaded = Assert.Single(new ProgramLoader(_services).LoadAll(new[] { new ProgramRoot(_root) }));
         var ui = new ShellTestUi(
             new[] { HomeProgram.Create() }.Concat(_loaded.Definitions).ToArray());
         var home = ui.Spawn("Home")!;

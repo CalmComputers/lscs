@@ -58,6 +58,12 @@ try
     // What every program may ask the shell for. Compiled-in programs come
     // through the same entry points loaded ones do, so there is one path
     // rather than two.
+    // The trust is built first: the watched folders install against
+    // it, before anything loads.
+    var trust = PackageTrust.Default.WithApprovals(TrustApprovals.From(settings), settings.Flush);
+    var report = new ProgramReport();
+    var watch = new ProgramWatch(
+        () => WatchedFolders(settings), report, ProgramPackage.DefaultRoot, trust, log.Append);
     var services = new ProgramServices
     {
         Index = index,
@@ -66,7 +72,9 @@ try
         Settings = settings,
         // CalmComputers' keys, plus what the user chose to trust,
         // saved the moment they choose it.
-        Trust = PackageTrust.Default.WithApprovals(TrustApprovals.From(settings), settings.Flush),
+        Trust = trust,
+        Programs = report,
+        Watch = watch,
     };
     IProgramEntry[] builtIn =
     {
@@ -75,17 +83,18 @@ try
     };
     var definitions = builtIn.SelectMany(entry => entry.Programs(services)).ToList();
 
-    // Installed programs: every root in order, first to claim a key wins.
-    // A program that fails to load is refused and reported, and the shell
-    // starts without it - it must start, reach Home, and be usable with
-    // an empty or damaged programs folder.
+    // What a build put in a watched folder lands first, so this launch
+    // runs it. Then the installed programs: a program that fails to
+    // load is refused and reported, and the shell starts without it -
+    // it must start, reach Home, and be usable with an empty or
+    // damaged programs folder.
+    watch.InstallWaiting();
     var loader = new ProgramLoader(services);
     loader.AddBuiltIn(definitions);
-    var loaded = loader.LoadAll(ProgramRoots());
+    var loaded = loader.LoadAll(new[] { new ProgramRoot(services.ProgramsRoot) });
     foreach (var program in loaded)
         definitions.AddRange(program.Definitions);
     // Stale versions go now, while nothing but the loaded ones is held.
-    // Only the user's root: programs-dev\ is the build's to manage.
     ProgramPackage.Sweep(
         services.ProgramsRoot, loader.DirectoriesToKeep(services.ProgramsRoot, loaded));
 
@@ -149,17 +158,22 @@ catch (Exception e)
 }
 return 0;
 
-/// <summary>Where programs are looked for, in precedence order: the
-/// repository's programs-dev\ when this is a Debug build (stamped into
-/// the assembly by the project file; the build's own output, so not
-/// signed), then the user's installed programs, which must be.</summary>
-static IEnumerable<ProgramRoot> ProgramRoots()
+/// <summary>The folders programs install from by themselves: the
+/// user's, from the server document, read live so a change in
+/// Settings applies at the next look; and for a Debug build the
+/// repository's artifacts\dev\, where every Debug build of a program
+/// packs itself (stamped into the assembly by the project file). A
+/// Release build has no default.</summary>
+static IReadOnlyList<string> WatchedFolders(SettingsService settings)
 {
+    var folders = new List<string>();
+    if (ServerSettings.From(settings).InstallFolder is { Length: > 0 } chosen)
+        folders.Add(chosen);
     foreach (var metadata in Assembly.GetExecutingAssembly()
         .GetCustomAttributes<AssemblyMetadataAttribute>())
-        if (metadata.Key == "DevProgramsRoot" && metadata.Value is { Length: > 0 } dev)
-            yield return new ProgramRoot(Path.GetFullPath(dev), Signed: false);
-    yield return new ProgramRoot(ProgramPackage.DefaultRoot, Signed: true);
+        if (metadata.Key == "DevPackages" && metadata.Value is { Length: > 0 } dev)
+            folders.Add(Path.GetFullPath(dev));
+    return folders;
 }
 
 /// <summary>The crash reporter's one import. Everything else the shell

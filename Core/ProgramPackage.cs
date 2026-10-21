@@ -57,7 +57,7 @@ public sealed class ProgramManifest
     /// <summary>Every file in the package, with its hash. Complete: a
     /// file in the package or the installed folder that is not listed
     /// here is a refusal, because the dependency resolver would load
-    /// it. Empty only in the unsigned developer layout.</summary>
+    /// it.</summary>
     public List<ManifestFile> Files { get; set; } = new();
 }
 
@@ -86,10 +86,8 @@ public sealed partial class ProgramManifestJsonContext : JsonSerializerContext
 /// in the manifest's file table, every listed file is present, and
 /// each hashes to what the table says. An installed folder: the same,
 /// over the files on disk, at every launch. A failure names its reason
-/// and refuses; nothing is extracted or loaded past it. The developer
-/// layout (<c>programs-dev\</c>) is read with no trust and is not
-/// checked - it is the build's own output, and only a Debug shell
-/// scans it.
+/// and refuses; nothing is extracted or loaded past it. There is no
+/// unchecked layout: a developer's build is a signed package too.
 /// </summary>
 public static class ProgramPackage
 {
@@ -317,7 +315,8 @@ public static class ProgramPackage
                 long written = 0;
                 var destination = Path.Combine(staging, path.Replace('/', Path.DirectorySeparatorChar));
                 Directory.CreateDirectory(Path.GetDirectoryName(destination)!);
-                using var source = archive.GetEntry(path)!.Open();
+                var entry = archive.GetEntry(path)!;
+                using var source = entry.Open();
                 using var hash = IncrementalHash.CreateHash(HashAlgorithmName.SHA256);
                 using (var file = File.Create(destination))
                 {
@@ -334,6 +333,10 @@ public static class ProgramPackage
                 }
                 if (Convert.ToHexStringLower(hash.GetHashAndReset()) != expected)
                     throw new InvalidDataException($"{path} does not match its manifest hash");
+                // The packer took each file's time from the build, and
+                // the Programs page's "built" is read from it
+                // (BuildStamp). Not signed, and nothing trusts it.
+                File.SetLastWriteTimeUtc(destination, entry.LastWriteTime.UtcDateTime);
             }
             Directory.Move(staging, target);
         }
@@ -453,16 +456,23 @@ public static class ProgramPackage
             ? null
             : PackageTrust.Serialize(PackageTrust.Sign(signingKey, manifestBytes));
 
-        if (File.Exists(outputPath))
-            File.Delete(outputPath);
-        using var archive = ZipFile.Open(outputPath, ZipArchiveMode.Create);
-        WriteEntry(archive, ManifestFileName, manifestBytes);
-        if (signature is not null)
-            WriteEntry(archive, SignatureFileName, signature);
-        foreach (var file in manifest.Files)
-            archive.CreateEntryFromFile(
-                Path.Combine(sourceDirectory, file.Path.Replace('/', Path.DirectorySeparatorChar)),
-                file.Path);
+        // Written beside and moved into place, so a folder being
+        // watched (ProgramWatch) never sees half a package under the
+        // real name.
+        var partial = outputPath + ".part";
+        if (File.Exists(partial))
+            File.Delete(partial);
+        using (var archive = ZipFile.Open(partial, ZipArchiveMode.Create))
+        {
+            WriteEntry(archive, ManifestFileName, manifestBytes);
+            if (signature is not null)
+                WriteEntry(archive, SignatureFileName, signature);
+            foreach (var file in manifest.Files)
+                archive.CreateEntryFromFile(
+                    Path.Combine(sourceDirectory, file.Path.Replace('/', Path.DirectorySeparatorChar)),
+                    file.Path);
+        }
+        File.Move(partial, outputPath, overwrite: true);
     }
 
     private static void WriteEntry(ZipArchive archive, string name, byte[] bytes)
@@ -493,14 +503,13 @@ public static class ProgramPackage
     /// <summary>Walk one root: every key directory, every parseable
     /// version under it, highest first within a key - the loader takes
     /// the first that loads, so a broken update falls back to the
-    /// version before it. With trust, every version is verified as a
-    /// package is (signature, table, hashes, no strays); with null,
-    /// nothing is checked - the developer layout. Directories that are
+    /// version before it. Every version is verified as a package is
+    /// (signature, table, hashes, no strays). Directories that are
     /// not a version, or fail verification, are reported rather than
     /// skipped, so a damaged install is heard. A root that does not
     /// exist is simply empty - the recovery position.</summary>
     public static (IReadOnlyList<Installed> Installed, IReadOnlyList<ProgramRefusal> Refused)
-        Scan(string programsRoot, PackageTrust? trust)
+        Scan(string programsRoot, PackageTrust trust)
     {
         var installed = new List<Installed>();
         var refused = new List<ProgramRefusal>();
@@ -556,7 +565,7 @@ public static class ProgramPackage
                 $"installed as version {version} but its manifest says {manifest.Version}");
     }
 
-    private static ProgramManifest ReadInstalledManifest(string versionDirectory, PackageTrust? trust)
+    private static ProgramManifest ReadInstalledManifest(string versionDirectory, PackageTrust trust)
     {
         var manifestPath = Path.Combine(versionDirectory, ManifestFileName);
         if (!File.Exists(manifestPath))
@@ -564,12 +573,6 @@ public static class ProgramPackage
         var manifestBytes = File.ReadAllBytes(manifestPath);
         var manifest = Parse(manifestBytes);
         Validate(manifest);
-        if (trust is null)
-        {
-            if (!File.Exists(Path.Combine(versionDirectory, manifest.Assembly)))
-                throw new FileNotFoundException($"{manifest.Assembly} is missing");
-            return manifest;
-        }
         var signaturePath = Path.Combine(versionDirectory, SignatureFileName);
         var origin = trust.Origin(manifestBytes, manifest.Key,
             File.Exists(signaturePath) ? PackageTrust.Deserialize(File.ReadAllBytes(signaturePath)) : null);

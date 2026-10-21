@@ -33,10 +33,11 @@ never copied beside this one. The same goes for `Lightspeed.Files`,
 
 - `dotnet build` - builds the program and, because
   `Lightspeed.Core` is a project reference, whatever of Lightspeed it
-  needs. A Debug build also copies the program into Lightspeed's
-  `programs-dev\`, which a Debug Lightspeed shell scans ahead of the
-  user's installed programs: build here, then run Lightspeed, and the
-  program is there.
+  needs. A Debug build also packs and signs the program into
+  Lightspeed's `artifacts\dev\`, which a Debug Lightspeed shell
+  installs from at startup and while it runs: build here, and the
+  program is there, in a shell already running too. Packing needs this
+  machine's signing key (`Pack keygen` in Lightspeed's `Tools\Pack`).
 - `dotnet test` - the whole suite, headless, in a few seconds.
   `SRUI_RECORD=1 dotnet test` re-records every scenario file a run
   touches, for re-approving an intentional speech change as a diff.

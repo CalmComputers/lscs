@@ -72,8 +72,8 @@
   </ItemGroup>
 
   <!-- Building the shell builds the programs too, so a Debug build
-       refreshes programs-dev\ and `dotnet run` sees current code; a
-       publish packs each one into artifacts\ as an .lsi. -->
+       packs each into artifacts\dev\ and `dotnet run` installs and runs
+       current code; a publish packs each one into artifacts\. -->
   <Target Name="BuildPrograms" AfterTargets="Build">
     <MSBuild Projects="@(ProgramProject)" Targets="Build" Properties="Configuration=$(Configuration)" />
   </Target>
@@ -91,11 +91,12 @@
     </ItemGroup>
   </Target>
 
-  <!-- A Debug shell scans the repository's programs-dev\ ahead of the
-       user's installed programs; the path travels as assembly
-       metadata so the entry point needs no configuration. -->
+  <!-- A Debug shell installs from the repository's artifacts\dev\,
+       where every Debug build of a program packs itself; the path
+       travels as assembly metadata so the entry point needs no
+       configuration. -->
   <ItemGroup Condition="'$(Configuration)' == 'Debug'">
-    <AssemblyMetadata Include="DevProgramsRoot" Value="$(MSBuildProjectDirectory)\..\programs-dev" />
+    <AssemblyMetadata Include="DevPackages" Value="$(MSBuildProjectDirectory)\..\artifacts\dev" />
   </ItemGroup>
 
   <!-- Native dependencies staged by srui's native/build-native.ps1:

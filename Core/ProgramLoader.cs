@@ -11,11 +11,10 @@ public sealed record ProgramRefusal(string Key, string? Version, string Reason)
         Version is null ? $"{Key}: {Reason}" : $"{Key} {Version}: {Reason}";
 }
 
-/// <summary>A directory the loader scans. <paramref name="Signed"/>
-/// roots are verified against the shell's trust; the one unsigned root
-/// is the repository's <c>programs-dev\</c>, which only a Debug shell
-/// scans.</summary>
-public sealed record ProgramRoot(string Path, bool Signed);
+/// <summary>A directory the loader scans, verified against the shell's
+/// trust. There is no unsigned root: a developer's build reaches the
+/// shell as a signed package through <see cref="ProgramWatch"/>.</summary>
+public sealed record ProgramRoot(string Path);
 
 /// <summary>Where a program came from, for the Programs page.</summary>
 public enum ProgramSource
@@ -226,8 +225,8 @@ public sealed class ProgramLoader : IProgramReloader
     /// <summary>Scan every root and load what each holds: per key, the
     /// highest version that loads - a refused update falls back to the
     /// version below it, with the refusal still reported - and the
-    /// first root to claim a key wins. A signed root is verified
-    /// against the services' trust; the developer layout is not. What
+    /// first root to claim a key wins. Every root is verified
+    /// against the services' trust. What
     /// loaded is returned and its definitions are in
     /// <see cref="ProgramReport.Programs"/>.</summary>
     public IReadOnlyList<LoadedProgram> LoadAll(IEnumerable<ProgramRoot> roots)
@@ -237,7 +236,7 @@ public sealed class ProgramLoader : IProgramReloader
         foreach (var root in roots)
         {
             var (installed, refused) = ProgramPackage.Scan(
-                root.Path, root.Signed ? _services.Trust : null);
+                root.Path, _services.Trust);
             foreach (var refusal in refused)
                 _services.Programs.Refuse(refusal);
             foreach (var versions in installed.GroupBy(p => p.Key, StringComparer.OrdinalIgnoreCase))

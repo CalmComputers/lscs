@@ -242,21 +242,6 @@ public sealed class PackageSigningTests : IDisposable
         Assert.Contains("unsigned", Assert.Single(refused).Reason);
     }
 
-    [Fact]
-    public void TheDeveloperLayoutIsReadWithoutTrust()
-    {
-        // What build/Program.targets writes: a manifest with no table,
-        // no signature, beside the build output.
-        var directory = ProgramPackage.VersionDirectory(_root, "wikipedia", "1.0.0");
-        Directory.CreateDirectory(directory);
-        File.Copy(WikipediaAssembly, Path.Combine(directory, "Lightspeed.Wikipedia.dll"));
-        File.WriteAllText(Path.Combine(directory, ProgramPackage.ManifestFileName),
-            """{ "key": "wikipedia", "version": "1.0.0", "assembly": "Lightspeed.Wikipedia.dll", "name": "Wick" }""");
-
-        Assert.Single(ProgramPackage.Scan(_root, trust: null).Installed);
-        Assert.Contains("unsigned", Assert.Single(ProgramPackage.Scan(_root, TestSigning.Trust).Refused).Reason);
-    }
-
     [Theory]
     [InlineData("../escape.dll")]
     [InlineData("C:/absolute.dll")]

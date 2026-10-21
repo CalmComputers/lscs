@@ -7,9 +7,13 @@
 
        Three things happen:
        1. Build writes manifest.json beside the assembly.
-       2. A Debug build copies the program into <repo>\programs-dev\
-          <key>\<version>\, which a Debug shell scans first, so
-          `dotnet build` then `dotnet run` is the whole dev loop.
+       2. A Debug build packs and signs the program into
+          <repo>\artifacts\dev\<key>-<version>.lsi, which a Debug shell
+          installs from at startup and while it runs (Core's
+          ProgramWatch), so `dotnet build` then `dotnet run` is the
+          whole dev loop, and `dotnet build` alone updates a running
+          shell. Packing needs the machine's signing key; without one
+          the build warns and the shell keeps what it had.
        3. Publish zips the publish directory into
           <repo>\artifacts\<key>-<version>.lsi - the package the
           installer takes. `dotnet publish Lightspeed` publishes every
@@ -24,8 +28,8 @@
 
   <PropertyGroup>
     <LightspeedRoot>$(MSBuildThisFileDirectory)..\</LightspeedRoot>
-    <ProgramsDevRoot>$(LightspeedRoot)programs-dev\</ProgramsDevRoot>
     <LsiOutputDir>$(LightspeedRoot)artifacts\</LsiOutputDir>
+    <DevLsiOutputDir>$(LsiOutputDir)dev\</DevLsiOutputDir>
     <ProgramDisplayName Condition="'$(ProgramDisplayName)' == ''">$(ProgramKey)</ProgramDisplayName>
     <!-- Who built it, as the install dialog says it. -->
     <ProgramPublisher Condition="'$(ProgramPublisher)' == ''">CalmComputers</ProgramPublisher>
@@ -36,7 +40,7 @@
          package assemblies in the NuGet cache. The loader resolves a
          program's private dependencies from its own folder and nowhere
          else, so they have to travel: copy them into the build output,
-         which is what the dev copy and the package are made from. -->
+         which is what both packages are made from. -->
     <CopyLocalLockFileAssemblies>true</CopyLocalLockFileAssemblies>
   </PropertyGroup>
 
@@ -71,21 +75,6 @@
     <WriteLinesToFile File="$(OutDir)manifest.json" Lines="$(ProgramManifestJson)" Overwrite="true" WriteOnlyWhenDifferent="true" />
   </Target>
 
-  <Target Name="CopyToDevPrograms" AfterTargets="WriteProgramManifest" Condition="'$(Configuration)' == 'Debug'">
-    <ItemGroup>
-      <_DevProgramFile Include="$(OutDir)**" />
-      <_DevProgramFile Remove="@(SharedAssemblyName->'$(OutDir)%(Identity).dll');@(SharedAssemblyName->'$(OutDir)%(Identity).pdb');@(SharedAssemblyName->'$(OutDir)%(Identity).xml')" />
-    </ItemGroup>
-    <PropertyGroup>
-      <_DevProgramDir>$(ProgramsDevRoot)$(ProgramKey)\$(Version)\</_DevProgramDir>
-    </PropertyGroup>
-    <!-- A stale file in the dev copy (a renamed dependency) would load
-         beside the fresh ones; start clean. A locked file means the
-         shell is running from here, which a build cannot fix. -->
-    <RemoveDir Directories="$(_DevProgramDir)" ContinueOnError="true" />
-    <Copy SourceFiles="@(_DevProgramFile)" DestinationFiles="@(_DevProgramFile->'$(_DevProgramDir)%(RecursiveDir)%(Filename)%(Extension)')" SkipUnchangedFiles="false" />
-  </Target>
-
   <!-- Packing is signing: Tools/Pack hashes the publish directory into
        the manifest, signs it with the machine's key in Windows key
        storage, and writes the .lsi. No key, no package - a Release
@@ -94,6 +83,29 @@
     <PackProject>$(LightspeedRoot)Tools\Pack\Pack.csproj</PackProject>
     <PackTool>$(LightspeedRoot)Tools\Pack\bin\$(Configuration)\net10.0\Pack.dll</PackTool>
   </PropertyGroup>
+
+  <!-- The Debug package: the build output less the shared assemblies,
+       staged and packed when any of it is newer than the package, so
+       a build with nothing to compile packs nothing. -->
+  <Target Name="ComputeDevPackage" Condition="'$(Configuration)' == 'Debug'">
+    <ItemGroup>
+      <_DevProgramFile Include="$(OutDir)**" />
+      <_DevProgramFile Remove="@(SharedAssemblyName->'$(OutDir)%(Identity).dll');@(SharedAssemblyName->'$(OutDir)%(Identity).pdb');@(SharedAssemblyName->'$(OutDir)%(Identity).xml')" />
+    </ItemGroup>
+    <PropertyGroup>
+      <_DevStage>$(MSBuildProjectDirectory)\$(IntermediateOutputPath)lsi\</_DevStage>
+      <_DevLsi>$(DevLsiOutputDir)$(ProgramKey)-$(Version).lsi</_DevLsi>
+    </PropertyGroup>
+  </Target>
+
+  <Target Name="PackDevLsi" AfterTargets="WriteProgramManifest" DependsOnTargets="ComputeDevPackage"
+      Condition="'$(Configuration)' == 'Debug'" Inputs="@(_DevProgramFile)" Outputs="$(_DevLsi)">
+    <RemoveDir Directories="$(_DevStage)" />
+    <Copy SourceFiles="@(_DevProgramFile)" DestinationFiles="@(_DevProgramFile->'$(_DevStage)%(RecursiveDir)%(Filename)%(Extension)')" />
+    <MSBuild Projects="$(PackProject)" Targets="Build" Properties="Configuration=$(Configuration)" />
+    <MakeDir Directories="$(DevLsiOutputDir)" />
+    <Exec ContinueOnError="WarnAndContinue" Command="dotnet &quot;$(PackTool)&quot; pack &quot;$(_DevStage).&quot; &quot;$(ProgramKey)&quot; &quot;$(Version)&quot; &quot;$(TargetFileName)&quot; &quot;$(ProgramDisplayName)&quot; &quot;$(Description)&quot; &quot;$(ProgramPublisher)&quot; &quot;$(_DevLsi)&quot;" />
+  </Target>
 
   <Target Name="PackLsi" AfterTargets="Publish">
     <Delete Files="$(PublishDir)manifest.json;$(PublishDir)manifest.sig;@(SharedAssemblyName->'$(PublishDir)%(Identity).dll');@(SharedAssemblyName->'$(PublishDir)%(Identity).pdb');@(SharedAssemblyName->'$(PublishDir)%(Identity).xml')" />

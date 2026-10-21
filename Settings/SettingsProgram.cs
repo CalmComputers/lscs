@@ -24,7 +24,7 @@ public sealed class SettingsEntry : IProgramEntry
         {
             SettingsProgram.Create(
                 services.Subscriptions, services.IndexLog, services.Programs,
-                services.ProgramsRoot, services.Trust, services.Installer),
+                services.ProgramsRoot, services.Trust, services.Installer, services.Watch),
         };
 }
 
@@ -38,7 +38,7 @@ public static partial class SettingsProgram
     public static ProgramDefinition Create(
         IndexSubscriptions subscriptions, IndexLog log, ProgramReport? programs = null,
         string? programsRoot = null, PackageTrust? trust = null,
-        ProgramInstaller? installer = null)
+        ProgramInstaller? installer = null, ProgramWatch? watch = null)
     {
         var report = programs ?? new ProgramReport();
         var root = programsRoot ?? ProgramPackage.DefaultRoot;
@@ -60,7 +60,11 @@ public static partial class SettingsProgram
                 new Capability.ContributesStreamingSearch(shell => new ProgramFeedSearchProvider(
                     Installer(shell).Feed, report,
                     enabled: () => ServerSettings.From(shell.Settings).ApiKey.Length > 0)),
-                new Capability.Ticks(shell => Installer(shell).Pump(shell)),
+                new Capability.Ticks(shell =>
+                {
+                    Installer(shell).Pump(shell);
+                    watch?.Poll(shell);
+                }),
                 new Capability.DeclaresSettings(shell => new SettingDescriptor[]
                 {
                     IndexedFolders(subscriptions),
@@ -80,6 +84,7 @@ public static partial class SettingsProgram
                     DriveCache(shell),
                     ApiKey(shell),
                     Server(shell),
+                    InstallFolder(shell),
                 }),
             },
             Build = context => Build(
@@ -140,6 +145,23 @@ public static partial class SettingsProgram
             })
         {
             Keywords = new[] { "rmichie", "url", "address", "download" },
+        };
+
+    /// <summary>The folder programs install from by themselves
+    /// (<see cref="ProgramWatch"/>): a program's build output, so a
+    /// publish there is the whole update. Blank is none.</summary>
+    private static SettingDescriptor InstallFolder(Shell shell) =>
+        new SettingDescriptor.Path(
+            "Install programs from",
+            "A folder whose programs install and update by themselves, when signed by a key you trust for them. Others there are ignored.",
+            Get: () => ServerSettings.From(shell.Settings).InstallFolder,
+            Set: value =>
+            {
+                ServerSettings.From(shell.Settings).InstallFolder = value.Trim();
+                return null;
+            })
+        {
+            Keywords = new[] { "develop", "watch", "artifacts", "lsi", "package", "update" },
         };
 
     /// <summary>The indexed-folder list: what filesystem search

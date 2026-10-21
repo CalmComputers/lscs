@@ -122,9 +122,10 @@ Rory holds the copyright and takes no outside contributions;
   into docs or the code; a doc that needs a devlog to make sense is
   not finished.
 - `c:\CalmcomputersCentral\repos\lscs\build\Program.targets` - imported by every program that
-  ships as an assembly: writes its manifest, copies a Debug build into
-  `c:\CalmcomputersCentral\repos\lscs\programs-dev\` (gitignored; the Debug shell scans it first),
-  and has `Tools\Pack` pack a publish into
+  ships as an assembly: writes its manifest, has `Tools\Pack` pack and
+  sign a Debug build into
+  `c:\CalmcomputersCentral\repos\lscs\artifacts\dev\<key>-<version>.lsi` (gitignored; the Debug
+  shell installs from it, 4.14) and a publish into
   `c:\CalmcomputersCentral\repos\lscs\artifacts\<key>-<version>.lsi`.
 - `c:\CalmcomputersCentral\repos\lscs\Tools\Pack` - the packer and signer: `keygen` makes the
   signing key, `pack` hashes a publish directory into a signed manifest
@@ -157,9 +158,13 @@ one of them. A new program needs no registration beyond its line in
   fails without it, because a shell would refuse the result anyway.
 - `dotnet build` then `dotnet run --project Lightspeed` is the whole
   dev loop for an external program: building the shell builds the
-  programs, a Debug build of a program lands in `programs-dev\`, and
-  the Debug shell loads from there ahead of the user's installed
-  programs. `dotnet build Wikipedia` refreshes one program alone.
+  programs, a Debug build of a program packs itself into
+  `artifacts\dev\`, and the Debug shell installs what is new there
+  before it loads anything (4.14). `dotnet build Wikipedia` refreshes
+  one program alone, and a running shell picks it up within a few
+  seconds: updated at once, or when its last instance closes. A Debug
+  build packs too, so it needs the signing key; without one the pack
+  is a warning and the shell keeps what it had.
 - A new program: `dotnet new install ./templates/lightspeed-program`
   once, then from the repository root `dotnet new lightspeed-program
   -n Timer --description "Countdowns and alarms"`, then one line in
@@ -177,7 +182,7 @@ one of them. A new program needs no registration beyond its line in
   is unset, a plain error naming the variable when nothing is there -
   so both project files reach Core, the build targets, the packer, and
   the test harness through `LightspeedRoot`, and `dotnet build` there still lands in this
-  repository's `programs-dev\` and `dotnet publish` in its `artifacts\`.
+  repository's `artifacts\dev\` and `dotnet publish` in its `artifacts\`.
   Blindatro (`c:\CalmcomputersCentral\repos\blindatro`) and Road
   (`c:\CalmcomputersCentral\repos\road`, here until 20 September 2026)
   are the two so far; this suite does not compile them, so a change
@@ -421,9 +426,8 @@ that it sits under its manifest's key and version, since the loader
 reads both from the folder names, which makes a damaged or tampered
 install a named refusal rather than a crash; against an attacker who
 can already write to the user's profile it is defence in depth, not a
-boundary - that attacker can replace the shell. The one unsigned root
-is `programs-dev\`, the build's own output, scanned by a Debug shell
-only.
+boundary - that attacker can replace the shell. There is no unsigned
+root: a Debug build is a signed package like any other (4.14).
 
 ECDSA over P-256 with SHA-256, in the BCL. The algorithm is not where
 the security is; the key is. Each signing machine's private key is
@@ -494,7 +498,7 @@ next launch finds, and it never writes into a directory that exists.
 After loading, the entry point sweeps the user's root: the loaded
 install, its rollback, and anything newer stay (a newer version that
 refused is waiting for a shell that can load it, not stale); older
-versions and older generations go. `programs-dev\` is never swept.
+versions and older generations go.
 
 Installing is the shell's own contract with the user, so a package is
 not routed to a program: `Shell.OpenPath` hands an `.lsi` activated
@@ -558,7 +562,7 @@ program, whose resolver sends every shared name - `Lightspeed.Core`,
 default context - back to the default context whatever the program's
 folder holds, and resolves the rest from that folder through its
 `.deps.json`. Roots are scanned in precedence order and the first to
-claim a key wins; a Debug shell puts `programs-dev\` first. Refusals go
+claim a key wins; the shell has one, the user's. Refusals go
 to `ProgramReport`, which the launch dialog reads once and Settings'
 Programs page reads on demand. Program assemblies ship as plain IL
 and are JIT-compiled: the runtime ignores ReadyToRun code in a
@@ -917,6 +921,62 @@ defaults to the settings folder, so a test's one temp directory is
 still its whole store. The home folder's `.lightspeed\config.toml`,
 where there is one, is the scrapped Rust version's and nothing reads
 it.
+
+## 4.14 Installing from a folder
+
+A folder whose packages install by themselves (`Core/ProgramWatch.cs`).
+It replaced `programs-dev\`, an unsigned copy of each Debug build that
+a Debug shell loaded ahead of the user's programs, on 22 October 2026:
+that folder was one path per program, so a running shell held its
+files and the next build could not write them, and it was the one way
+in that no signature covered. Installs never collide with a running
+shell, because no two share a path (4.6).
+
+Two kinds of folder are watched. A Debug shell watches the
+repository's `artifacts\dev\`, stamped into it by the project file
+(`DevPackages`), where every Debug build of a program packs and signs
+itself (`build\Program.targets`, only when something in the output is
+newer than the package). Any shell also watches the "Install programs
+from" setting (`ServerSettings.InstallFolder`), blank by default and
+with no default in Release: someone else's shell has no checkout.
+That is the case of a developer working on one program under an
+installed shell, with `dotnet publish` - or a Debug build pointed at
+`artifacts\dev\` - as the whole update.
+
+What lands is what needs nobody's word: CalmComputers' keys, or a key
+the user already trusted for that program (4.6), which is also why a
+key approved for one program cannot bring a new one in by this route.
+The installer decides what is new, as it does for every install:
+another version or other bits land, the same bits do nothing. Per
+key, only the highest version in a look is considered. Everything
+else - an unknown key, an unsigned package, a damaged one - is
+ignored without a sound, because anyone who can write to the folder
+could fill it with packages to be warned about; the reason is a line
+in the indexing log ("Program folder: x.lsi ignored: ..."), read on
+demand.
+
+At startup, `InstallWaiting` runs before the loader, silently, so a
+launch runs what the build just made and anything that refuses is in
+the launch dialog. After that the shell looks every two seconds on a
+worker (Settings ticks it, as it does the server installer): a
+package installs once its size and time held for two looks running -
+the packer's own lands by a rename, but a copy does not - and the
+reload happens on the app thread, announced with the program's name,
+since nothing the user is looking at asked for it: "Updated Wick",
+"Installed Wick", "Wick will update when it is closed", "Wick did not
+load: ...". The same bits again reload to up to date and say nothing.
+While running, a version older than the running one is skipped and
+logged; at startup nothing is skipped, since the loader already runs
+the highest that loads. The package file stays where it is: it is the
+build's output. The installer restores each file's write time from
+the package, so the Programs page's "built" is the build's time, not
+the install's.
+
+Dev builds land in the user's real profile, which a Release shell
+shares, and the newest generation of a version is the one that runs:
+so a Release shell runs the latest dev build of a program too.
+Publishing again lands as a still newer generation.
+`Tests/ProgramWatchTests.cs` covers it.
 
 # 5. Drives
 

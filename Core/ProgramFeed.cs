@@ -23,6 +23,12 @@ public sealed class ServerSettings
     /// section of any page on the site. Blank means not signed in.</summary>
     public string ApiKey { get; set; } = "";
 
+    /// <summary>A folder whose packages install by themselves
+    /// (<see cref="ProgramWatch"/>), for a developer working on a
+    /// program under an installed shell. Blank means none; a Debug
+    /// shell watches the repository's own drop folder besides.</summary>
+    public string InstallFolder { get; set; } = "";
+
     public static ServerSettings From(SettingsService settings) =>
         settings.Get(Key, ServerJsonContext.Default.ServerSettings);
 }
