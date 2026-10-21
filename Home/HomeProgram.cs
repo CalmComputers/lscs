@@ -167,11 +167,28 @@ public static partial class HomeProgram
         programs.AddShortcut(KeyCombo.WithAlt(Key.Char('p')));
         // Polled like the task list: the registry changes when a
         // program is dropped, and a list still naming it would keep
-        // its definition - and so its assembly - alive.
-        IReadOnlyList<ProgramItem> ProgramItems() => shell.Definitions
-            .Where(definition => definition.UserVisible)
-            .Select(definition => new ProgramItem(definition))
-            .ToList();
+        // its definition - and so its assembly - alive. A program
+        // that is still there under the same name keeps its item,
+        // pointed at the new definition: an update installing while
+        // the user is in this list changes nothing they can hear.
+        List<ProgramItem> ProgramItems()
+        {
+            var kept = new Dictionary<string, ProgramItem>(StringComparer.Ordinal);
+            foreach (var item in programs.Items)
+                kept[item.Definition.Name] = item;
+            var items = new List<ProgramItem>();
+            foreach (var definition in shell.Definitions)
+            {
+                if (!definition.UserVisible)
+                    continue;
+                if (kept.TryGetValue(definition.Name, out var item))
+                    item.Definition = definition;
+                else
+                    item = new ProgramItem(definition);
+                items.Add(item);
+            }
+            return items;
+        }
         programs.Items = ProgramItems();
         var seenDefinitions = shell.DefinitionsVersion;
         void RefreshPrograms()
@@ -179,6 +196,8 @@ public static partial class HomeProgram
             if (seenDefinitions == shell.DefinitionsVersion)
                 return;
             seenDefinitions = shell.DefinitionsVersion;
+            // The list finds its selected item again by identity, so a
+            // kept item keeps the cursor wherever it moved to.
             programs.Items = ProgramItems();
             hub.ReplaceSession(BuildSession());
         }
@@ -277,7 +296,7 @@ public static partial class HomeProgram
 
     private sealed partial class ProgramItem : Element
     {
-        public ProgramDefinition Definition { get; }
+        public ProgramDefinition Definition { get; set; }
 
         public ProgramItem(ProgramDefinition definition) => Definition = definition;
 

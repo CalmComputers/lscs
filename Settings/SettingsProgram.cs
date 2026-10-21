@@ -320,16 +320,33 @@ public static partial class SettingsProgram
     /// set to" without opening anything.</summary>
     private sealed partial class ScreenItem : Element
     {
-        private readonly SettingDescriptor? _descriptor;
+        private SettingDescriptor? _descriptor;
         private readonly string _name;
         private readonly string _description;
-        private readonly IReadOnlyList<string> _keywords;
+        private IReadOnlyList<string> _keywords;
 
         /// <summary>Under <see cref="Fuzzy.BonusLimit"/>: a name match
         /// wins only over a description match of the same kind.</summary>
         private const int NameBonus = 1_000;
 
-        public Action Open { get; }
+        public Action Open { get; private set; }
+
+        /// <summary>What a line is the same line as, across a rebuild:
+        /// its name and description, which a reloaded program's
+        /// setting keeps.</summary>
+        public (string Name, string Description) Identity => (_name, _description);
+
+        /// <summary>Take the rebuilt line's descriptor and action,
+        /// staying the same item, so the cursor on it neither moves nor
+        /// speaks. The old ones are dropped: they are delegates into the
+        /// program's old assembly.</summary>
+        public ScreenItem Adopt(ScreenItem rebuilt)
+        {
+            _descriptor = rebuilt._descriptor;
+            _keywords = rebuilt._keywords;
+            Open = rebuilt.Open;
+            return this;
+        }
 
         public ScreenItem(SettingDescriptor descriptor, Action open)
         {
@@ -388,6 +405,9 @@ public static partial class SettingsProgram
             Score = static (item, query) => item.Score(query);
         }
 
+        /// <summary>The bound source changed; read it at the tick end.</summary>
+        public void SourceChanged() => Touch();
+
         protected override bool OnInput(in InputEvent input)
         {
             if (input.Kind == InputKind.Activate && SelectedItem is not null)
@@ -442,7 +462,14 @@ public static partial class SettingsProgram
             return items;
         }
 
-        var list = new SettingsList(app, Items());
+        // Bound rather than set, because setting a filter list's items
+        // resets its cursor; bound, the cursor follows its item. A
+        // rebuild keeps every line that is still there as the same
+        // item (Adopt), so a program updating while the user is on
+        // one of its settings changes nothing they hear.
+        var current = Items();
+        var list = new SettingsList(app, Array.Empty<ScreenItem>());
+        list.BindItems(() => current);
         list.Activated += () => list.SelectedItem?.Open();
         var seenDefinitions = shell.DefinitionsVersion;
         app.StartTicker(200).Tick += () =>
@@ -450,7 +477,15 @@ public static partial class SettingsProgram
             if (seenDefinitions == shell.DefinitionsVersion)
                 return;
             seenDefinitions = shell.DefinitionsVersion;
-            list.Items = Items();
+            var kept = current
+                .GroupBy(item => item.Identity)
+                .ToDictionary(group => group.Key, group => new Queue<ScreenItem>(group));
+            current = Items()
+                .Select(rebuilt => kept.TryGetValue(rebuilt.Identity, out var same) && same.Count > 0
+                    ? same.Dequeue().Adopt(rebuilt)
+                    : rebuilt)
+                .ToList();
+            list.SourceChanged();
         };
     }
 

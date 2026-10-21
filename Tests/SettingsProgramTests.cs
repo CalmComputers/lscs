@@ -294,6 +294,31 @@ public sealed class SettingsProgramTests : IDisposable
         ui.Expect("list Dark mode: on 1 of 10 filter theme");
     }
 
+    /// <summary>A program reloads while the user is on one of its
+    /// settings, under a filter: the cursor stays on the line, nothing
+    /// is said, and the line now edits the new program's setting.</summary>
+    [Fact]
+    public void AReloadLeavesTheCursorOnItsLineAndBindsTheNewSetting()
+    {
+        var old = new FakeState();
+        var declaring = Declaring(old);
+        using var ui = Open(declaring);
+        ui.Type("theme");
+        ui.Expect("Dark mode: off 1 of 10");
+
+        var fresh = new FakeState();
+        var at = ui.Shell.Definitions.ToList().IndexOf(declaring);
+        ui.Shell.Unregister(declaring);
+        ui.Shell.Register(Declaring(fresh), at);
+        ui.Wait(400);
+        ui.ExpectNoSpeech();
+
+        Assert.True(ui.Press("enter"));
+        ui.Expect("Dark mode: on");
+        Assert.True(fresh.Dark);
+        Assert.False(old.Dark);
+    }
+
     [Fact]
     public void ATextSettingEditsThroughItsDialog()
     {

@@ -18,6 +18,37 @@ public sealed class HomeProgramTests
         return new ShellTestUi(definitions.ToArray());
     }
 
+    /// <summary>An update reloads a program while the user is in the
+    /// Programs list: the line under the cursor stays, says nothing,
+    /// and starts the new definition; a program arriving above it
+    /// moves the line down without a sound either.</summary>
+    [Fact]
+    public void AReloadLeavesTheProgramsListWhereItWas()
+    {
+        var player = TestPrograms.Program("Player");
+        using var ui = HomeWith(TestPrograms.Program("Editor"), player);
+        ui.Spawn("Home");
+        ui.Press("alt+p");
+        ui.Press("down");
+        ui.Expect("Player");
+
+        var updated = TestPrograms.Program("Player");
+        var at = ui.Shell.Definitions.ToList().IndexOf(player);
+        ui.Shell.Unregister(player);
+        ui.Shell.Register(updated, at);
+        ui.Wait(200);
+        ui.ExpectNoSpeech();
+
+        ui.Shell.Register(TestPrograms.Program("Atlas"), 1);
+        ui.Wait(200);
+        ui.ExpectNoSpeech();
+        ui.Press("up");
+        ui.Expect("Editor");
+        ui.Press("down");
+        ui.Press("enter");
+        Assert.Same(updated, ui.Shell.DefinitionOf(Assert.Single(ui.Shell.InstancesOf("Player"))));
+    }
+
     [Fact]
     public void HomeFocusLandsOnTheBlankSearchHub()
     {
