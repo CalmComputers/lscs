@@ -35,6 +35,55 @@ public sealed class FileRoutingTests
         Assert.Null(router.Resolve(@"C:\Users", isDirectory: true));
     }
 
+    private static readonly ProgramDefinition Terminal = new()
+    {
+        Name = "Terminal",
+        Capabilities = new Capability[] { new Capability.OpensFolders(Priority: -1) },
+        Build = _ => { },
+    };
+
+    [Fact]
+    public void ARemoteFolderSkipsProgramsThatCannotListIt()
+    {
+        var eager = new ProgramDefinition
+        {
+            Name = "Terminal",
+            Capabilities = new Capability[] { new Capability.OpensFolders(Priority: 5) },
+            Build = _ => { },
+        };
+        var explorer = new ProgramDefinition
+        {
+            Name = "Explorer",
+            Capabilities = new Capability[] { new Capability.OpensFolders { Remote = true } },
+            Build = _ => { },
+        };
+        var router = new FileRouter(new[] { eager, explorer });
+
+        Assert.Equal(new OpenRoute.Internal("Terminal"), router.Resolve(@"C:\Users", isDirectory: true));
+        Assert.Equal(new OpenRoute.Internal("Explorer"), router.Resolve("nas:/music", isDirectory: true));
+        Assert.Null(new FileRouter(new[] { eager }).Resolve("nas:/music", isDirectory: true));
+    }
+
+    [Fact]
+    public void AFolderOverrideOutranksPriorityForThatFolderOnly()
+    {
+        var router = new FileRouter(new[] { Explorer, Terminal });
+        router.SetFolderOverride(@"C:\Src\", new SavedOpener { Kind = OpenerKind.Internal, Program = "Terminal" });
+
+        Assert.Equal(new OpenRoute.Internal("Terminal"), router.Resolve(@"c:\src", isDirectory: true));
+        Assert.Equal(new OpenRoute.Internal("Explorer"), router.Resolve(@"C:\Src\sub", isDirectory: true));
+        Assert.Null(router.FileOverrideFor(@"C:\Src"));
+
+        var restored = new FileRouter(new[] { Explorer, Terminal });
+        restored.LoadSettings(router.ToSettings());
+        Assert.Equal(new OpenRoute.Internal("Terminal"), restored.Resolve(@"C:\Src", isDirectory: true));
+
+        // A program that went away falls through to the priorities.
+        var without = new FileRouter(new[] { Explorer });
+        without.LoadSettings(router.ToSettings());
+        Assert.Equal(new OpenRoute.Internal("Explorer"), without.Resolve(@"C:\Src", isDirectory: true));
+    }
+
     [Fact]
     public void RegistryMatchesByExtensionCaseInsensitively()
     {

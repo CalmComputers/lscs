@@ -73,8 +73,15 @@ public abstract record Capability
 
     /// <summary>I can open folders. Activated directories go to the
     /// claimant with the highest <paramref name="Priority"/>;
-    /// registration order breaks ties.</summary>
-    public sealed record OpensFolders(int Priority = 0) : Capability;
+    /// registration order breaks ties. <see cref="Remote"/> says I
+    /// list a folder on a remote drive through the drive layer; a
+    /// program that hands the folder to <c>System.IO</c> or a child
+    /// process (Terminal's working directory) leaves it false and is
+    /// neither routed nor offered one.</summary>
+    public sealed record OpensFolders(int Priority = 0) : Capability
+    {
+        public bool Remote { get; init; }
+    }
 
     /// <summary>I contribute results to the launcher's search (saved
     /// playlists, and whatever else a program wants findable). The
@@ -156,6 +163,12 @@ public sealed class ProgramDefinition
     public required Action<ProgramContext> Build { get; init; }
 
     public bool OpensFolders => Capabilities.OfType<Capability.OpensFolders>().Any();
+
+    /// <summary>Whether the program can open this folder: it claims
+    /// folders, and remote ones when the path is remote.</summary>
+    public bool CanOpenFolder(string path) => Capabilities
+        .OfType<Capability.OpensFolders>()
+        .Any(c => c.Remote || Drives.IsLocal(path));
 
     public bool CanOpen(string extension) => Capabilities
         .OfType<Capability.OpensFiles>()

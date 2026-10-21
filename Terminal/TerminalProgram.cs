@@ -60,7 +60,8 @@ public static class TerminalProgram
                 // Below Explorer, so a folder opens there by default and
                 // here through Open With. An executable or a script runs
                 // on activation as Windows would; here through Open With
-                // it runs in a shell, its output read.
+                // it runs in a shell, its output read. A remote folder
+                // cannot be a working directory, so none is taken.
                 new Capability.OpensFolders(Priority: -1),
                 new Capability.OpensFiles("exe", "com", "bat", "cmd"),
                 new Capability.DeclaresSettings(shell =>

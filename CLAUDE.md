@@ -1069,7 +1069,12 @@ and the file comes down once, never touching the disk. `CachedFile`
 finds it in the cache. `Refused`, the default, is a program on
 `System.IO`: the shell says "Mud cannot open files on a remote drive"
 and fetches nothing, for the reason the dialogs default to local
-(5.2). Until 19 September 2026 the shell materialized for every
+(5.2). A folder is the same on a smaller scale:
+`Capability.OpensFolders.Remote`, false by default, says the program
+lists a remote folder through the drive layer (Explorer, Media
+Player); one without it (Terminal, whose folder is a working
+directory) is skipped by the router and Open With for a remote
+folder, and refused by name if routed one anyway. Until 19 September 2026 the shell materialized for every
 program and handed the cache copy to `Read`, which put every opened
 document in the cache against 5.4. A program that announced
 itself before a deferred result arrived re-announces when it lands

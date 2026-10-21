@@ -920,6 +920,13 @@ public sealed class Shell
         switch (route)
         {
             case OpenRoute.Internal(var program):
+                if (isDir && !Drives.IsLocal(path)
+                    && Definitions.FirstOrDefault(d => d.Name == program) is { } taker
+                    && !taker.CanOpenFolder(path))
+                {
+                    Active?.App.Announce($"{program} cannot open folders on a remote drive");
+                    return false;
+                }
                 // The user just activated this path from a list, so the
                 // program name would be noise on top of the focus read.
                 if (Drives.IsLocal(path) || isDir || Active is not { } opener)

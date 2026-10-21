@@ -41,7 +41,7 @@ public static class ExplorerProgram
         // The folder program. Others that take a folder - a player
         // opening one as a playlist - sit below, whatever order they
         // loaded in.
-        Capabilities = new Capability[] { new Capability.OpensFolders(Priority: 1) },
+        Capabilities = new Capability[] { new Capability.OpensFolders(Priority: 1) { Remote = true } },
         Build = context => Build(context, index),
     };
 

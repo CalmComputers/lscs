@@ -9,7 +9,8 @@ namespace Lightspeed.Files;
 /// then the shell's recommended handlers, then the system dialog as
 /// the catch-all - with two "always use" checkboxes, for this file
 /// and for its extension, that write the router overrides. For a
-/// folder: only the folder-opening programs.
+/// folder: the folder-opening programs that can open it, and one
+/// "always use" for that folder.
 /// The dialog closes before dispatching, so a spawn's app switch never
 /// fights the layer pop.
 /// </summary>
@@ -27,7 +28,7 @@ public static partial class OpenWithDialog
     public static void Push(SruiApp app, Shell shell, string path, bool isDirectory)
     {
         var extension = Executables.ExtensionOf(path);
-        var items = isDirectory ? FolderItems(shell) : FileItems(shell, path, extension);
+        var items = isDirectory ? FolderItems(shell, path) : FileItems(shell, path, extension);
         var name = DirectoryPane.DisplayName(path);
         if (items.Count == 0)
         {
@@ -42,7 +43,9 @@ public static partial class OpenWithDialog
             numbered: true, activateItems: true);
         CheckBox? rememberFile = null;
         CheckBox? remember = null;
-        if (!isDirectory)
+        if (isDirectory)
+            rememberFile = new CheckBox(dialog, "Always use for this folder");
+        else
         {
             rememberFile = new CheckBox(dialog, "Always use for this file");
             if (extension.Length > 0)
@@ -58,7 +61,9 @@ public static partial class OpenWithDialog
                 return;
             if (item.Remember is { } saved)
             {
-                if (rememberFile is { Checked: true })
+                if (rememberFile is { Checked: true } && isDirectory)
+                    shell.Router.SetFolderOverride(path, saved);
+                else if (rememberFile is { Checked: true })
                     shell.Router.SetFileOverride(path, saved);
                 if (remember is { Checked: true })
                     shell.Router.SetOverride(extension, saved);
@@ -122,13 +127,13 @@ public static partial class OpenWithDialog
         return items;
     }
 
-    private static List<OpenerItem> FolderItems(Shell shell) => shell.Definitions
-        .Where(program => program.OpensFolders)
+    private static List<OpenerItem> FolderItems(Shell shell, string path) => shell.Definitions
+        .Where(program => program.CanOpenFolder(path))
         .Select(program => new OpenerItem
         {
             Label = $"{program.Name}, internal",
             Route = (OpenRoute)new OpenRoute.Internal(program.Name),
-            Remember = null,
+            Remember = new SavedOpener { Kind = OpenerKind.Internal, Program = program.Name },
         })
         .ToList();
 }

@@ -252,4 +252,63 @@ public sealed class OpenWithDialogTests
         ui.Input(InputKind.SpeakFocus);
         ui.Expect("list Explorer, internal 1 of 1");
     }
+
+    private static readonly ProgramDefinition RemoteExplorer = new()
+    {
+        Name = "Explorer",
+        Capabilities = new Capability[] { new Capability.OpensFolders(Priority: 1) { Remote = true } },
+        Build = context => _ = new ListBox(context.App, "Files", Array.Empty<string>()),
+    };
+
+    private static readonly ProgramDefinition LocalTerminal = new()
+    {
+        Name = "Terminal",
+        Capabilities = new Capability[] { new Capability.OpensFolders(Priority: -1) },
+        Build = context => _ = new ListBox(context.App, "Console", Array.Empty<string>()),
+    };
+
+    [Fact]
+    public void RememberForThisFolderWritesAFolderOverride()
+    {
+        using var ui = new ShellTestUi(new HandlerOpener(), Editor, RemoteExplorer, LocalTerminal);
+        var hosted = ui.Spawn("Editor")!;
+
+        OpenWithDialog.Push(hosted.App, ui.Shell, @"C:\src", isDirectory: true);
+        ui.Press("down");
+        ui.Expect("Terminal, internal 2 of 2");
+        ui.Press("tab");
+        ui.Expect("Always use for this folder check box not checked");
+        ui.Press("space");
+        ui.Press("shift+tab");
+        ui.Press("enter");
+
+        Assert.Equal("Terminal", ui.Shell.Router.FolderOverrideFor(@"C:\src")!.Program);
+        Assert.Equal(new OpenRoute.Internal("Terminal"),
+            ui.Shell.Router.Resolve(@"C:\SRC", isDirectory: true));
+        Assert.Equal(new OpenRoute.Internal("Explorer"),
+            ui.Shell.Router.Resolve(@"C:\other", isDirectory: true));
+    }
+
+    [Fact]
+    public void ARemoteFolderListsOnlyProgramsThatCanListIt()
+    {
+        using var ui = new ShellTestUi(new HandlerOpener(), Editor, RemoteExplorer, LocalTerminal);
+        var hosted = ui.Spawn("Editor")!;
+
+        OpenWithDialog.Push(hosted.App, ui.Shell, "nas:/music", isDirectory: true);
+        ui.Input(InputKind.SpeakFocus);
+        ui.Expect("list Explorer, internal 1 of 1");
+    }
+
+    [Fact]
+    public void ARemoteFolderRoutedToALocalOnlyProgramIsRefused()
+    {
+        using var ui = new ShellTestUi(new HandlerOpener(), Editor, RemoteExplorer, LocalTerminal);
+        ui.Spawn("Editor");
+        ui.Drain();
+
+        Assert.False(ui.Shell.OpenVia(new OpenRoute.Internal("Terminal"), "nas:/music", isDir: true));
+        ui.Expect("Terminal cannot open folders on a remote drive");
+        Assert.DoesNotContain(ui.Shell.Host.Apps, app => app.Name.Contains("Terminal"));
+    }
 }

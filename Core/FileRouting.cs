@@ -113,8 +113,9 @@ public static class Executables
 /// Resolves how a path opens. The ladder for a file: the user's
 /// remembered choice for the file itself, then the remembered choice
 /// for its extension, then the executable rule, then the
-/// program registry by extension; a folder goes to the first
-/// folder-opening program. Executables run on activation as they do
+/// program registry by extension. A folder takes the remembered
+/// choice for that folder, then the strongest folder-opening program
+/// that can open it (remote folders only go where they can be listed). Executables run on activation as they do
 /// in Windows, whatever programs claim them - a program claiming
 /// "exe" (Terminal does) is offered in Open With and becomes the
 /// default only as a remembered choice. Null means unresolved - the caller shows
@@ -128,6 +129,8 @@ public sealed class FileRouter
         new(StringComparer.OrdinalIgnoreCase);
     private readonly Dictionary<string, SavedOpener> _fileOverrides =
         new(StringComparer.OrdinalIgnoreCase);
+    private readonly Dictionary<string, SavedOpener> _folderOverrides =
+        new(StringComparer.OrdinalIgnoreCase);
 
     public FileRouter(IReadOnlyList<ProgramDefinition> programs) => _programs = programs;
 
@@ -137,10 +140,14 @@ public sealed class FileRouter
     {
         if (isDirectory)
         {
+            if (_folderOverrides.TryGetValue(NormalizePath(path), out var forFolder)
+                && RouteFor(forFolder) is OpenRoute.Internal(var chosen)
+                && _programs.Any(p => p.Name == chosen && p.CanOpenFolder(path)))
+                return new OpenRoute.Internal(chosen);
             // Highest declared priority wins; OrderByDescending is
             // stable, so ties keep registration order.
             var opener = _programs
-                .Where(p => p.OpensFolders)
+                .Where(p => p.CanOpenFolder(path))
                 .OrderByDescending(p => p.FolderPriority)
                 .FirstOrDefault();
             return opener is null ? null : new OpenRoute.Internal(opener.Name);
@@ -205,11 +212,26 @@ public sealed class FileRouter
     public SavedOpener? FileOverrideFor(string path) =>
         _fileOverrides.TryGetValue(NormalizePath(path), out var saved) ? saved : null;
 
+    /// <summary>A remembered choice for one folder, ahead of the
+    /// folder-opening programs' priorities. Only an internal program
+    /// opens a folder, so only an internal choice is honoured.</summary>
+    public void SetFolderOverride(string path, SavedOpener opener) =>
+        _folderOverrides[NormalizePath(path)] = opener;
+
+    public void ClearFolderOverride(string path) =>
+        _folderOverrides.Remove(NormalizePath(path));
+
+    public SavedOpener? FolderOverrideFor(string path) =>
+        _folderOverrides.TryGetValue(NormalizePath(path), out var saved) ? saved : null;
+
     private static string Normalize(string extension) =>
         extension.TrimStart('.').ToLowerInvariant();
 
-    private static string NormalizePath(string path) =>
-        Path.GetFullPath(path).TrimEnd(Path.DirectorySeparatorChar);
+    // GetFullPath would resolve "nas:/a" against the working directory
+    // (section 5.1), so a remote path is only made separator-uniform.
+    private static string NormalizePath(string path) => Drives.IsLocal(path)
+        ? Path.GetFullPath(path).TrimEnd(Path.DirectorySeparatorChar)
+        : path.Replace('/', '\\').TrimEnd('\\');
 
     public RoutingSettings ToSettings() => new()
     {
@@ -218,6 +240,10 @@ public sealed class FileRouter
             .Select(pair => new OverrideEntry { Extension = pair.Key, Opener = pair.Value })
             .ToList(),
         FileOverrides = _fileOverrides
+            .OrderBy(pair => pair.Key, StringComparer.Ordinal)
+            .Select(pair => new FileOverrideEntry { Path = pair.Key, Opener = pair.Value })
+            .ToList(),
+        FolderOverrides = _folderOverrides
             .OrderBy(pair => pair.Key, StringComparer.Ordinal)
             .Select(pair => new FileOverrideEntry { Path = pair.Key, Opener = pair.Value })
             .ToList(),
@@ -232,6 +258,10 @@ public sealed class FileRouter
         foreach (var entry in settings.FileOverrides)
             if (entry.Path.Length > 0)
                 _fileOverrides[NormalizePath(entry.Path)] = entry.Opener;
+        _folderOverrides.Clear();
+        foreach (var entry in settings.FolderOverrides)
+            if (entry.Path.Length > 0)
+                _folderOverrides[NormalizePath(entry.Path)] = entry.Opener;
     }
 }
 
@@ -241,6 +271,7 @@ public sealed class RoutingSettings
 {
     public List<OverrideEntry> Overrides { get; set; } = new();
     public List<FileOverrideEntry> FileOverrides { get; set; } = new();
+    public List<FileOverrideEntry> FolderOverrides { get; set; } = new();
 }
 
 public sealed class FileOverrideEntry
