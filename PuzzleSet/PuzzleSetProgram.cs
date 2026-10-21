@@ -37,6 +37,7 @@ public static class PuzzleSetProgram
         () => new KellysCoin(),
         () => new FindTheRules(),
         () => new SlidingPuzzle(),
+        () => new TwentyFortyEight(),
     };
 
     public static ProgramDefinition Create(FileIndexService index) => new()

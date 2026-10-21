@@ -103,6 +103,10 @@ Rory holds the copyright and takes no outside contributions;
   are uniform over the solvable half by the parity rule in
   `IsSolvable`; the result line quotes a Manhattan-plus-conflicts
   lower bound, or on 3 by 3 the exact shortest from `EightPuzzle`.
+  2048 (`TwentyFortyEight.cs`) is the second board: Shift with an
+  arrow is the move ("up"), the new tiles come from one stream in
+  order, and the board keeps one item per cell and value, since two
+  cells sharing an item read as one.
   The three sounds are synthesized placeholders written by
   `sounds\make-sounds.py`. The design notes are in the knowledge
   base, `projects\puzzle-set.md`.
