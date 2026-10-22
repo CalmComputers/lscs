@@ -107,6 +107,11 @@ Rory holds the copyright and takes no outside contributions;
   arrow is the move ("up"), the new tiles come from one stream in
   order, and the board keeps one item per cell and value, since two
   cells sharing an item read as one.
+  Pattern Tennis (`PatternTennis.cs`) plays the same library as
+  sequences, with bounded families of its own (`PatternLibrary`)
+  that go down and repeat, under a largest number; `Court` is the
+  rally and works out what is in play from it, keeping only the
+  forgotten set. The design is section 15 of the notes below.
   The three sounds are synthesized placeholders written by
   `sounds\make-sounds.py`. The design notes are in the knowledge
   base, `projects\puzzle-set.md`.

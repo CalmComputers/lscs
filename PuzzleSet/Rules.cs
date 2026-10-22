@@ -117,6 +117,10 @@ public sealed class Rule
         }
     }
 
+    /// <summary>Every member in order, as far as the rule's limit:
+    /// Pattern Tennis plays a rule as the sequence it is.</summary>
+    internal IEnumerable<int> Members => _sequence ?? Enumerable.Range(1, ScanLimit).Where(_fits!);
+
     public override string ToString() => Name;
 }
 
