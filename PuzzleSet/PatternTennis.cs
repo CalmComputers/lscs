@@ -258,7 +258,16 @@ internal sealed class Court
 {
     /// <summary>How many of the latest places the patterns answer to.
     /// Older ones have left the court.</summary>
-    internal const int Width = 12;
+    internal const int Width = 8;
+
+    /// <summary>How many numbers a pattern must have agreed with to be
+    /// forgotten when it breaks: more than a serve and an exchange.
+    /// One that has not is a guess, and breaking it only drops it from
+    /// play. Without this a serve's long shots, and its near twins
+    /// (counting to 7, to 8, to 9 over and over, after 3, 4, 5, 6),
+    /// were forgotten by the handful at the first shot that told them
+    /// apart.</summary>
+    internal const int Established = 6;
 
     /// <summary>How many shots an unsupported number lasts.</summary>
     internal const int Teeter = 3;
@@ -427,6 +436,7 @@ internal sealed class Court
         var events = new List<string>();
         var before = InPlay();
         var places = _numbers.Count;
+        var standingBefore = _numbers.Count(n => n is not null);
         var predicted = before.Count(live => live.Next(places).Contains(number));
         var clean = before.Where(live => live.Strikes == 0).ToList();
         if (clean.Count == 0)
@@ -447,7 +457,7 @@ internal sealed class Court
             _ages.RemoveAt(0);
         }
         Shots++;
-        Forget(before, events);
+        Forget(before.Where(live => standingBefore - live.Strikes >= Established).ToList(), events);
         Bring(events);
 
         // Teetering: a number nothing in play agrees with ages; one
@@ -489,18 +499,45 @@ internal sealed class Court
         return false;
     }
 
-    /// <summary>Hyperstition: what was in play and now has two strikes
-    /// is forgotten. A sentence each, since the names have commas and
-    /// "and"s of their own.</summary>
+    /// <summary>Hyperstition: what was in play, established, and now
+    /// has two strikes is forgotten. A sentence each, since the names
+    /// have commas and "and"s of their own; past two, the rest are
+    /// counted.</summary>
     private void Forget(List<Live> wereInPlay, List<string> events)
     {
+        var gone = new List<string>();
         foreach (var live in wereInPlay)
         {
             if (_forgotten.ContainsKey(live.Pattern) || Align(live.Pattern, _numbers).Any < 2)
                 continue;
             _forgotten[live.Pattern] = Shots;
-            events.Add($"Forgotten: {live.Pattern.Name}.");
+            gone.Add(live.Pattern.Name);
         }
+        foreach (var name in gone.Take(gone.Count > 3 ? 2 : 3))
+            events.Add($"Forgotten: {name}.");
+        if (gone.Count > 3)
+            events.Add($"And {gone.Count - 2} more forgotten.");
+    }
+
+    /// <summary>The swerves from the court as it stands: numbers that
+    /// some pattern not forgotten has right after the last number
+    /// played, with a pattern each, in order. A swerve is how a rally
+    /// held by one pattern changes hands: it is in, at a cost, and
+    /// strikes what was in play.</summary>
+    public SortedDictionary<int, Pattern> Swerves()
+    {
+        var swerves = new SortedDictionary<int, Pattern>();
+        if (_numbers.Count == 0 || _numbers[^1] is not { } last)
+            return swerves;
+        foreach (var pattern in _library)
+        {
+            if (_forgotten.ContainsKey(pattern))
+                continue;
+            foreach (var place in pattern.PlacesOf(last))
+                if (place + 1 < pattern.Terms.Length)
+                    swerves.TryAdd(pattern.Terms[place + 1], pattern);
+        }
+        return swerves;
     }
 
     /// <summary>Forgotten for a while: back after <see cref="Return"/>
@@ -545,13 +582,18 @@ public sealed class PatternTennis : Puzzle
 
     public override string Name => "Pattern Tennis";
 
+    /// <summary>2: established patterns, swerves, and a court of 8.</summary>
+    public override int Version => 2;
+
     public override string Instructions =>
         "Four numbers of a pattern are served, then you and the computer take turns adding the next. "
         + "Your number is in if any pattern still in play has it coming, and the computer may change "
         + "patterns on you. A pattern that has two numbers against it is forgotten, and numbers no "
         + "pattern explains teeter for a few shots, then blip out, which can bring others down. Break "
         + "every pattern in play and you lose a life; break some and it is a glancing miss, and enough "
-        + "of those cost a life too. Enter on an empty line reads the rally.";
+        + "of those cost a life too. A number nothing in play has coming, but that some pattern has "
+        + "right after the last number, is a swerve: it is in, at a cost, and it is how you change "
+        + "patterns. Enter on an empty line reads the rally.";
 
     public ChoiceSetting Computer { get; } = Choice("computer", "Computer", "steady",
         ("off", "You alone"), ("steady", "Steady"), ("tricky", "Tricky"), ("mean", "Mean"));
@@ -598,6 +640,14 @@ public sealed class PatternTennis : Puzzle
     private int _shots;
     private int _streak;
     private int _lastPlayed;
+    private int _lone;
+
+    /// <summary>What a swerve costs, in percent of a whole miss.</summary>
+    internal const int SwerveCost = 30;
+
+    /// <summary>How many of its turns the computer lets one pattern
+    /// hold the rally before Tricky or Mean swerves.</summary>
+    internal const int LoneTurns = 3;
 
     internal Court CourtForTests => _court;
 
@@ -637,6 +687,7 @@ public sealed class PatternTennis : Puzzle
         _rallies++;
         _glanced = 0;
         _streak = 0;
+        _lone = 0;
         return true;
     }
 
@@ -665,9 +716,28 @@ public sealed class PatternTennis : Puzzle
         // The answer, should this be out, worked out before the shot
         // changes what is in play.
         var expected = Expected();
+        var swerve = _court.Swerves().ContainsKey(number);
         var shot = _court.Play(number);
         _lastPlayed = number;
 
+        if (!shot.Predicted && swerve)
+        {
+            _shots++;
+            _streak = 0;
+            lines.Add("Swerve.");
+            lines.AddRange(shot.Events);
+            _glanced += SwerveCost;
+            if (_glanced >= Tolerance.Value)
+            {
+                lines.Add("That costs a life.");
+                return LoseLife(lines);
+            }
+            if (shot.Void)
+                FromTheVoid(lines);
+            else if (Computer.Value != "off")
+                Reply(lines);
+            return new MoveResult(true, lines, PuzzleSound.Move, -5);
+        }
         if (!shot.Predicted)
         {
             lines.Add(expected is { } e ? $"Out. {e.Number} was next: {e.Name}." : "Out.");
@@ -740,9 +810,23 @@ public sealed class PatternTennis : Puzzle
     /// play is passed over while another is there.</summary>
     private void Reply(List<string> lines)
     {
-        var predictions = _court.Predictions(_court.InPlay());
+        var inPlay = _court.InPlay();
+        var predictions = _court.Predictions(inPlay);
         if (predictions.Count == 0)
             return;
+        // One pattern holding the rally: Tricky and Mean change hands
+        // after a few turns of it, with a swerve of their own.
+        _lone = inPlay.Count == 1 ? _lone + 1 : 0;
+        if (_lone >= LoneTurns && Computer.Value is "tricky" or "mean")
+        {
+            var swerves = _court.Swerves().Keys.Where(n => !predictions.ContainsKey(n)).ToList();
+            if (swerves.Count > 0)
+            {
+                _lone = 0;
+                Shoot(swerves[_computer.Next(swerves.Count)], lines);
+                return;
+            }
+        }
         var candidates = predictions.Keys.Where(n => _court.AmbiguityAfter(n) > 0).ToList();
         if (candidates.Count == 0)
             candidates = predictions.Keys.ToList();
@@ -772,8 +856,13 @@ public sealed class PatternTennis : Puzzle
                 break;
             }
         }
-        var shot = _court.Play(chosen);
-        lines.Add($"{chosen}.");
+        Shoot(chosen, lines);
+    }
+
+    private void Shoot(int number, List<string> lines)
+    {
+        var shot = _court.Play(number);
+        lines.Add($"{number}.");
         lines.AddRange(shot.Events);
         if (shot.Void)
             FromTheVoid(lines);

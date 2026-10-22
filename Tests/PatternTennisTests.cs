@@ -20,6 +20,12 @@ public sealed class PatternTennisTests : IDisposable
     /// <summary>1 to 4, then 6 onwards: agrees with counting until 5.</summary>
     private static readonly Pattern Skipping = P("skipping five", Enumerable.Range(1, 40).Where(n => n != 5));
 
+    /// <summary>1 to 6, then 8 onwards: agrees with counting for six
+    /// numbers, which is enough to be established.</summary>
+    private static readonly Pattern SkippingSeven = P("skipping seven", Enumerable.Range(1, 40).Where(n => n != 7));
+
+    private static readonly Pattern Evens = P("evens", Enumerable.Range(1, 40).Select(n => 2 * n));
+
     private static Court Court(ForgetMode forgetting, params Pattern[] library)
     {
         var court = new Court(library, forgetting);
@@ -30,23 +36,45 @@ public sealed class PatternTennisTests : IDisposable
     private static Court Court(params Pattern[] library) => Court(ForgetMode.Forever, library);
 
     [Fact]
-    public void APatternBrokenTwiceIsForgotten()
+    public void AnEstablishedPatternBrokenTwiceIsForgotten()
+    {
+        var court = Court(Counting, SkippingSeven);
+        Assert.Equal(new[] { "counting", "skipping seven" }, court.InPlay().Select(l => l.Pattern.Name));
+        court.Play(5);
+        court.Play(6);
+
+        // Skipping seven had 8 coming: one strike, and still in play.
+        var seven = court.Play(7);
+        Assert.True(seven.Predicted);
+        Assert.Equal((1, 2, 0), (seven.Broken, seven.InPlay, seven.Cost));
+        Assert.Empty(seven.Events);
+        Assert.Equal(1, court.InPlay().Single(l => l.Pattern == SkippingSeven).Strikes);
+
+        // It had agreed with six numbers; the second strike forgets it.
+        var eight = court.Play(8);
+        Assert.Equal(new[] { "Forgotten: skipping seven." }, eight.Events);
+        Assert.True(court.IsForgotten(SkippingSeven));
+        Assert.Equal(new[] { Counting }, court.InPlay().Select(l => l.Pattern));
+    }
+
+    [Fact]
+    public void APatternThatBreaksBeforeItIsEstablishedOnlyLeavesPlay()
     {
         var court = Court(Counting, Skipping);
-        Assert.Equal(new[] { "counting", "skipping five" }, court.InPlay().Select(l => l.Pattern.Name));
-
-        // Skipping five had 6 coming: one strike, and still in play.
-        var five = court.Play(5);
-        Assert.True(five.Predicted);
-        Assert.Equal((1, 2, 0), (five.Broken, five.InPlay, five.Cost));
-        Assert.Empty(five.Events);
-        Assert.Equal(1, court.InPlay().Single(l => l.Pattern == Skipping).Strikes);
-
-        // The second strike forgets it.
+        court.Play(5);
+        // Skipping five's second strike, having agreed with four numbers.
         var six = court.Play(6);
-        Assert.Equal(new[] { "Forgotten: skipping five." }, six.Events);
-        Assert.True(court.IsForgotten(Skipping));
+        Assert.Empty(six.Events);
+        Assert.False(court.IsForgotten(Skipping));
         Assert.Equal(new[] { Counting }, court.InPlay().Select(l => l.Pattern));
+    }
+
+    [Fact]
+    public void ASwerveIsWhatAnyPatternHasAfterTheLastNumber()
+    {
+        var court = Court(Counting, Evens);
+        // Counting has 5 after 4, evens 6.
+        Assert.Equal(new[] { 5, 6 }, court.Swerves().Keys);
     }
 
     [Fact]
@@ -71,9 +99,7 @@ public sealed class PatternTennisTests : IDisposable
     {
         var court = Court(Counting);
         Assert.False(court.Play(50).Void);
-        var shot = court.Play(51);
-        Assert.Equal(new[] { "Forgotten: counting." }, shot.Events);
-        Assert.True(shot.Void);
+        Assert.True(court.Play(51).Void);
     }
 
     [Fact]
@@ -89,15 +115,15 @@ public sealed class PatternTennisTests : IDisposable
     [Fact]
     public void AForgottenPatternComesBackAfterAWhileWhenSetTo()
     {
-        var court = Court(ForgetMode.ForAWhile, Counting, Skipping);
-        court.Play(5);
-        court.Play(6);
-        Assert.True(court.IsForgotten(Skipping));
+        var court = Court(ForgetMode.ForAWhile, Counting, SkippingSeven);
+        for (var n = 5; n <= 8; n++)
+            court.Play(n);
+        Assert.True(court.IsForgotten(SkippingSeven));
         var events = new List<string>();
-        for (var n = 7; n < 7 + Lightspeed.PuzzleSet.Court.Return; n++)
+        for (var n = 9; n < 9 + Lightspeed.PuzzleSet.Court.Return; n++)
             events.AddRange(court.Play(n).Events);
-        Assert.Contains("Back: skipping five.", events);
-        Assert.False(court.IsForgotten(Skipping));
+        Assert.Contains("Back: skipping seven.", events);
+        Assert.False(court.IsForgotten(SkippingSeven));
     }
 
     [Fact]
@@ -145,10 +171,25 @@ public sealed class PatternTennisTests : IDisposable
         Assert.Equal(new[] { "Whole numbers only." }, game.Apply("cubes").Lines);
         Assert.Equal(new[] { "Nothing goes past 1000." }, game.Apply("1001").Lines);
 
-        var result = game.Apply("100");
+        // A number nothing has coming, and nothing has after 64 either.
+        var swerves = game.CourtForTests.Swerves();
+        var nowhere = Enumerable.Range(100, 900).First(n => n != 125 && !swerves.ContainsKey(n));
+        var result = game.Apply(nowhere.ToString());
         Assert.Equal(new[] { "Out. 125 was next: cubes.", "Game over: 0 shots in 1 rally, 0 patterns forgotten." }, result.Lines);
         Assert.Equal(PuzzleSound.Fail, result.Sound);
         Assert.True(game.Finished);
+    }
+
+    [Fact]
+    public void ASwerveIsInAtACostAndAnythingElseIsOut()
+    {
+        var game = new PatternTennis();
+        game.Start(new Streams("banana"));
+        // Cubes have 125 coming; counting has 65 after 64.
+        var result = game.Apply("65");
+        Assert.Equal("Swerve.", result.Lines[0]);
+        Assert.True(result.Accepted);
+        Assert.Equal(3, game.Lives.Value);
     }
 
     [Fact]
