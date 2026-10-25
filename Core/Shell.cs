@@ -52,6 +52,11 @@ public sealed class Shell
     /// Srui.Audio, so every native object belongs to the shell.</summary>
     public IAudioService Audio { get; }
 
+    /// <summary>Sentence embeddings for any program that ranks by
+    /// meaning (Core/Embeddings.cs). None until the entry point gives
+    /// the shell the real service; a headless test sets a fake.</summary>
+    public IEmbeddingService Embeddings { get; set; } = NoEmbeddings.Instance;
+
     public RecencyService Recency { get; }
     public LearnedChoices Learned { get; }
     public FileRouter Router { get; }
@@ -689,13 +694,15 @@ public sealed class Shell
             return running;
         }
 
+        var activeBefore = Active;
         if (argument is not null && ClaimingInstance(name, argument) is { } taker)
         {
             // The taker stays in the background - the user is feeding
             // it from wherever they are - so the shell says where the
             // argument went, by the taker's task name, unless the user
-            // has switched that off.
-            if (Speech.AnnounceSentTo)
+            // has switched that off, or the taker came forward itself
+            // and its arrival already said it.
+            if (Speech.AnnounceSentTo && !(taker.IsActive && !ReferenceEquals(activeBefore, taker)))
                 Active?.App.Announce($"Sent to {taker.Name}");
             return taker;
         }

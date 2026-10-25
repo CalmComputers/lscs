@@ -1,0 +1,429 @@
+using Lightspeed.Core;
+using Lightspeed.Organizer;
+using Lightspeed.Testing;
+using Srui;
+using Xunit;
+
+namespace Lightspeed.Tests;
+
+/// <summary>The organizer as it is heard: the sort list, the Add box,
+/// completing, the archive, the item view, systems opening and closing.
+/// The clock is Wednesday 28 October 2026, 10 am.</summary>
+public sealed class OrganizerProgramTests : IDisposable
+{
+    private static readonly DateTime Now = new(2026, 10, 28, 10, 0, 0);
+    private readonly IndexSandbox _sandbox = new();
+    private readonly ProgramDefinition _definition;
+
+    public OrganizerProgramTests() => _definition = OrganizerProgram.Create(_sandbox.Index, () => Now);
+
+    public void Dispose() => _sandbox.Dispose();
+
+    private ShellTestUi Ui() => new(_definition, TestPrograms.Program("Other"));
+
+    private static HostedApp Start(ShellTestUi ui)
+    {
+        var hosted = ui.Spawn(OrganizerProgram.ProgramName)!;
+        ui.Drain();
+        return hosted;
+    }
+
+    /// <summary>Add items through the Add box, then come back to the
+    /// list, unasserted.</summary>
+    private static void Add(ShellTestUi ui, params string[] lines)
+    {
+        ui.Press("tab");
+        foreach (var line in lines)
+        {
+            ui.Type(line);
+            ui.Press("enter");
+        }
+        ui.Press("shift+tab");
+        ui.Drain();
+    }
+
+    [Fact]
+    public void ANewSystemIsNamedForWhenItWasMade()
+    {
+        using var ui = Ui();
+        var hosted = ui.Spawn(OrganizerProgram.ProgramName)!;
+        Assert.Equal("Oct 28 10:00, Organizer", hosted.Name);
+        ui.Expect("Oct 28 10:00, Organizer", "Items list no results with help");
+    }
+
+    [Fact]
+    public void AddingConfirmsWhatWasUnderstood()
+    {
+        using var ui = Ui();
+        Start(ui);
+        ui.Press("tab");
+        ui.Expect("Add edit blank");
+        ui.Type("physics lecture, tomorow 2 pm, high priorety");
+        ui.Drain();
+        ui.Press("enter");
+        ui.Expect("Added, tomorrow 2 pm, high priority");
+        ui.Type("buy milk");
+        ui.Drain();
+        ui.Press("enter");
+        ui.Expect("Added");
+        ui.Type("friday");
+        ui.Drain();
+        ui.Press("enter");
+        ui.Expect("Nothing to add, only a date or priority");
+    }
+
+    [Fact]
+    public void QuotesKeepADateAsContent()
+    {
+        using var ui = Ui();
+        Start(ui);
+        ui.Press("tab");
+        ui.Type('"');
+        ui.Expect("raw on");
+        ui.Type("friday");
+        ui.Drain();
+        ui.Type('"');
+        ui.Expect("raw off");
+        ui.Press("enter");
+        ui.Expect("Added");
+        ui.Press("shift+tab");
+        ui.Expect("Items list friday 1 of 1 with help");
+    }
+
+    [Fact]
+    public void TheEmptyListIsTheAgenda()
+    {
+        using var ui = Ui();
+        Start(ui);
+        Add(ui, "undated thing", "later thing, nov 20", "today thing, today 3 pm", "late thing, yesterday");
+        ui.Input(InputKind.SpeakFocus);
+        ui.Expect("Items list late thing, yesterday 1 of 4 with help");
+        ui.Press("down");
+        ui.Expect("today thing, today 3 pm 2 of 4");
+        ui.Press("down");
+        ui.Expect("later thing, nov 20 3 of 4");
+        ui.Press("down");
+        ui.Expect("undated thing 4 of 4");
+    }
+
+    [Fact]
+    public void TypingSpeaksOnlyWhenTheTopItemChanges()
+    {
+        using var ui = Ui();
+        Start(ui);
+        Add(ui, "physics lecture, tomorrow", "buy milk");
+        ui.Type('m');
+        ui.Expect("buy milk 1 of 2");
+        ui.Type('i');
+        ui.ExpectNoSpeech();
+        ui.Type('l');
+        ui.ExpectNoSpeech();
+        ui.Press("backspace");
+        ui.ExpectNoSpeech();
+        ui.Press("backspace");
+        ui.ExpectNoSpeech();
+        ui.Press("backspace");
+        ui.Expect("physics lecture, tomorrow 1 of 2");
+    }
+
+    [Fact]
+    public void ACommaCommitsAndBackspaceTakesTheWholeConceptBack()
+    {
+        using var ui = Ui();
+        Start(ui);
+        Add(ui, "physics lecture, tomorrow", "buy milk", "milk physics");
+        ui.Type("milk,");
+        ui.Drain();
+        ui.Type("phys");
+        ui.Drain();
+        ui.Input(InputKind.SpeakFocus);
+        ui.Expect("Items list filter milk, phys milk physics 1 of 3 with help");
+        for (var i = 0; i < 4; i++)
+            ui.Press("backspace");
+        ui.Drain();
+        // The concept being typed is gone; the next Backspace takes
+        // "milk" whole.
+        ui.Press("backspace");
+        ui.Expect("physics lecture, tomorrow 1 of 3");
+        ui.Input(InputKind.SpeakFocus);
+        ui.Expect("Items list physics lecture, tomorrow 1 of 3 with help");
+    }
+
+    [Fact]
+    public void CtrlBackspaceClearsEveryConcept()
+    {
+        using var ui = Ui();
+        Start(ui);
+        Add(ui, "physics lecture, tomorrow", "buy milk");
+        ui.Type("milk, cheese");
+        ui.Drain();
+        ui.Press("ctrl+backspace");
+        ui.Expect("Cleared", "physics lecture, tomorrow 1 of 2");
+    }
+
+    [Fact]
+    public void MetadataConceptsFilter()
+    {
+        using var ui = Ui();
+        Start(ui);
+        Add(ui, "physics lecture, tomorrow, high", "chemistry lab, tomorrow", "buy milk");
+        // The top item is the same before and after: nothing to hear
+        // but what the filter left.
+        ui.Type("high,");
+        ui.ExpectNoSpeech();
+        ui.Input(InputKind.SpeakFocus);
+        ui.Expect("Items list filter high physics lecture, tomorrow high 1 of 1 with help");
+        ui.Press("ctrl+backspace");
+        ui.Drain();
+        ui.Type("overdue,");
+        ui.Expect("no results");
+    }
+
+    [Fact]
+    public void ConceptsFadeWhenTheUserNextTypes()
+    {
+        using var ui = Ui();
+        Start(ui);
+        Add(ui, "physics lecture, tomorrow", "buy milk");
+        ui.Type("milk,");
+        ui.Expect("buy milk 1 of 2");
+        // Three and a half half-lives: below a tenth.
+        ui.Wait(630_000);
+        ui.ExpectNoSpeech();
+        // Reading the list does not move it.
+        ui.Press("down");
+        ui.Expect("physics lecture, tomorrow 2 of 2");
+        ui.Press("up");
+        ui.Expect("buy milk 1 of 2");
+        ui.Type(' ');
+        ui.Expect("physics lecture, tomorrow 1 of 2");
+        ui.Input(InputKind.SpeakFocus);
+        ui.Expect("Items list physics lecture, tomorrow 1 of 2 with help");
+    }
+
+    [Fact]
+    public void MeaningFindsWhatLettersDoNot()
+    {
+        using var ui = Ui();
+        ui.Embeddings.Synonyms.Add(["physics", "mechanics"]);
+        Start(ui);
+        Add(ui, "buy milk, tomorrow", "physics lecture");
+        ui.Type("mechanics,");
+        ui.Expect("physics lecture 1 of 2");
+    }
+
+    [Fact]
+    public void BothConceptsBeatOne()
+    {
+        using var ui = Ui();
+        Start(ui);
+        Add(ui, "thermodynamics notes", "exam timetable", "thermodynamics exam");
+        ui.Type("thermodynamics, exam,");
+        ui.Drain();
+        ui.Input(InputKind.SpeakFocus);
+        ui.Expect("Items list filter thermodynamics, exam thermodynamics exam 1 of 3 with help");
+    }
+
+    [Fact]
+    public void CompletingArchivesAndTheArchiveRestores()
+    {
+        using var ui = Ui();
+        Start(ui);
+        Add(ui, "buy milk", "post letter");
+        ui.Press("ctrl+d");
+        ui.Expect("Done", "buy milk 1 of 1");
+        ui.Type("archived,");
+        ui.Expect("post letter 1 of 1");
+        ui.Press("ctrl+d");
+        ui.Expect("Restored", "no results");
+        ui.Press("ctrl+backspace");
+        ui.Drain();
+        ui.Input(InputKind.SpeakFocus);
+        ui.Expect("Items list post letter 1 of 2 with help");
+    }
+
+    [Fact]
+    public void CompletingARecurringItemMovesItOn()
+    {
+        using var ui = Ui();
+        Start(ui);
+        Add(ui, "standup, every weekday 9 am");
+        ui.Input(InputKind.SpeakFocus);
+        // At 10 am today's has passed, so the next is tomorrow: what
+        // "every weekday 9 am" says by itself.
+        ui.Expect("Items list standup, every weekday 9 am 1 of 1 with help");
+        ui.Press("ctrl+d");
+        ui.Expect("Done, next friday 9 am");
+    }
+
+    [Fact]
+    public void DeletingAsksFirst()
+    {
+        using var ui = Ui();
+        Start(ui);
+        Add(ui, "buy milk", "post letter");
+        ui.Press("delete");
+        ui.Expect("Delete post letter? Yes button alt y");
+        ui.Press("enter");
+        ui.Expect("Deleted", "Items list buy milk 1 of 1 with help");
+    }
+
+    [Fact]
+    public void TheItemViewEditsTheLineAndKeepsNotes()
+    {
+        using var ui = Ui();
+        Start(ui);
+        Add(ui, "physics lecture, tomorrow 2 pm");
+        ui.Press("enter");
+        ui.Expect("edit physics lecture, tomorrow 2 pm");
+        ui.Press("ctrl+a");
+        ui.Type("physics lecture, friday 2 pm, high");
+        ui.Press("tab");
+        ui.Expect("Notes edit multi line blank");
+        ui.Type("room 4");
+        ui.Press("escape");
+        ui.Expect("Items list physics lecture, friday 2 pm high 1 of 1 with help");
+        ui.Press("enter");
+        ui.Press("tab");
+        ui.Expect("Notes edit multi line room 4");
+    }
+
+    [Fact]
+    public void AnEmptySystemIsNotKept()
+    {
+        using var ui = Ui();
+        Start(ui);
+        Add(ui, "buy milk");
+        ui.Press("ctrl+n");
+        ui.Expect("New system, Oct 28 10:00", "no results");
+        // While a system is open SQLite keeps its journal beside it; at
+        // rest a system is one file.
+        var folder = Path.Combine(ui.Shell.Settings.DataPath, "organizer", "systems");
+        Assert.Equal(["2026-10-28 10.00.00.organizer", "2026-10-28 10.00.00 2.organizer"],
+            Directory.GetFiles(folder, "*.organizer").Select(Path.GetFileName).Order().Reverse());
+        // Leaving the empty one for another: it goes, the first stays.
+        ui.Press("ctrl+n");
+        Assert.Equal(["2026-10-28 10.00.00.organizer", "2026-10-28 10.00.00 3.organizer"],
+            Directory.GetFiles(folder, "*.organizer").Select(Path.GetFileName).Order().Reverse());
+    }
+
+    [Fact]
+    public void TheLastSystemOpensAgain()
+    {
+        using var ui = Ui();
+        var first = Start(ui);
+        Add(ui, "buy milk");
+        first.Close();
+        ui.Drain();
+        Start(ui);
+        ui.Input(InputKind.SpeakFocus);
+        ui.Expect("Items list buy milk 1 of 1 with help");
+    }
+
+    [Fact]
+    public void ASecondOrganizerGetsANewSystem()
+    {
+        using var ui = Ui();
+        var first = Start(ui);
+        Add(ui, "buy milk");
+        var second = Start(ui);
+        Assert.NotEqual(first.Name, second.Name.Replace(" 2", ""));
+        ui.Input(InputKind.SpeakFocus);
+        ui.Expect("Items list no results with help");
+    }
+
+    [Fact]
+    public void OpeningAnOpenSystemGoesToItsOrganizer()
+    {
+        using var ui = Ui();
+        var first = Start(ui);
+        Add(ui, "buy milk");
+        var path = Directory.GetFiles(Path.Combine(ui.Shell.Settings.DataPath, "organizer", "systems"), "*.organizer")[0];
+        ui.Spawn("Other");
+        ui.Drain();
+        var again = ui.Spawn(OrganizerProgram.ProgramName, path);
+        Assert.Same(first, again);
+        Assert.True(first.IsActive);
+        ui.Expect("Oct 28 10:00, Organizer", "Items list buy milk 1 of 1 with help");
+    }
+
+    [Fact]
+    public void AnotherProcessCannotOpenAHeldSystem()
+    {
+        var path = _sandbox.Path("held.organizer");
+        using var store = SystemStore.Open(path);
+        var e = Assert.Throws<SystemStoreException>(() => SystemStore.Open(path));
+        Assert.Equal("That system is open in another Lightspeed", e.Message);
+    }
+
+    [Fact]
+    public void AStoreKeepsEverything()
+    {
+        var path = _sandbox.Path("kept.organizer");
+        using (var store = SystemStore.Open(path))
+        {
+            var item = new Item
+            {
+                Concepts = [new ItemConcept { Text = "physics", Vector = [1, -2, 3], Scale = 0.5f, Model = "m" }],
+                Schedule = Parser.Schedule([Parser.Parse("every friday 9 am", Now, ParseMode.Add)!, Parser.Parse("remind me 10 minutes before", Now, ParseMode.Add)!], Now),
+                Priority = Priority.High,
+                Notes = "room 4",
+                Files = [@"c:\a.txt"],
+                Created = Now,
+                Touched = Now,
+            };
+            store.Add(item);
+            store.Settings.MaxResults = 50;
+            store.SaveSettings();
+        }
+        using (var store = SystemStore.Open(path))
+        {
+            var item = Assert.Single(store.Items);
+            Assert.Equal("physics", item.Concepts[0].Text);
+            Assert.Equal(new sbyte[] { 1, -2, 3 }, item.Concepts[0].Vector);
+            Assert.Equal(0.5f, item.Concepts[0].Scale);
+            Assert.Equal([DayOfWeek.Friday], item.Schedule.Recurrence!.Days);
+            Assert.Equal(new TimeOnly(9, 0), item.Schedule.Time);
+            Assert.Equal([new Reminder(Before: TimeSpan.FromMinutes(10))], item.Schedule.Reminders);
+            Assert.Equal(Priority.High, item.Priority);
+            Assert.Equal("room 4", item.Notes);
+            Assert.Equal([@"c:\a.txt"], item.Files);
+            Assert.Equal(50, store.Settings.MaxResults);
+        }
+    }
+
+    [Fact]
+    public void VectorsArriveWhenTheModelIsReady()
+    {
+        using var ui = Ui();
+        ui.Embeddings.Current = EmbeddingState.Loading;
+        Start(ui);
+        Add(ui, "physics lecture");
+        Assert.Empty(ui.Embeddings.Embedded);
+        ui.Embeddings.Current = EmbeddingState.Ready;
+        ui.Until(() => ui.Embeddings.Embedded.Contains("physics lecture"), "the backlog to be embedded");
+    }
+
+    [Fact]
+    public void QuantizedCosinesAreClose()
+    {
+        var rng = new Random(4);
+        for (var n = 0; n < 50; n++)
+        {
+            var a = Unit(rng);
+            var b = Unit(rng);
+            var exact = a.Zip(b).Sum(p => p.First * p.Second);
+            var (qa, sa) = Vectors.Quantize(a);
+            var (qb, sb) = Vectors.Quantize(b);
+            Assert.InRange(Vectors.Cosine(qa, sa, qb, sb) - exact, -0.02, 0.02);
+        }
+
+        static float[] Unit(Random rng)
+        {
+            var v = Enumerable.Range(0, 384).Select(_ => (float)(rng.NextDouble() * 2 - 1)).ToArray();
+            var norm = MathF.Sqrt(v.Sum(x => x * x));
+            return v.Select(x => x / norm).ToArray();
+        }
+    }
+}
+

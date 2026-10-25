@@ -1,4 +1,7 @@
+using System.Globalization;
+using System.Text.Json.Serialization;
 using Lightspeed.Core;
+using Lightspeed.Files;
 using Srui;
 
 // The loader reads this one attribute rather than scanning every type.
@@ -13,18 +16,337 @@ public sealed class OrganizerEntry : IProgramEntry
 {
     /// <inheritdoc/>
     public IEnumerable<ProgramDefinition> Programs(ProgramServices services) =>
-        new[] { OrganizerProgram.Create() };
+        new[] { OrganizerProgram.Create(services.Index) };
+}
+
+/// <summary>The program's settings document: the system last open, so
+/// it opens again.</summary>
+public sealed class OrganizerSettings
+{
+    public string? LastSystem { get; set; }
+}
+
+[JsonSourceGenerationOptions(WriteIndented = true)]
+[JsonSerializable(typeof(OrganizerSettings))]
+public sealed partial class OrganizerJsonContext : JsonSerializerContext
+{
 }
 
 public static class OrganizerProgram
 {
     public const string ProgramName = "Organizer";
 
-    public static ProgramDefinition Create() => new()
+    /// <summary>The registration. <paramref name="clock"/> is the
+    /// wall clock, which tests fix.</summary>
+    public static ProgramDefinition Create(FileIndexService index, Func<DateTime>? clock = null)
     {
-        Name = ProgramName,
-        Tagline = "notes and tasks",
-        SettingsKey = "organizer",
-        Build = context => _ = new Label(context.App, "Not built yet"),
-    };
+        // Which instance holds which system, by full path: a system is
+        // open in one instance at a time, and opening it again goes to
+        // that instance. Entries leave with their instance.
+        var open = new Dictionary<string, Instance>(StringComparer.OrdinalIgnoreCase);
+        var now = clock ?? (() => DateTime.Now);
+        return new ProgramDefinition
+        {
+            Name = ProgramName,
+            Tagline = "notes and tasks",
+            SettingsKey = "organizer",
+            Capabilities = [new Capability.OpensFiles("organizer")],
+            Build = context => _ = new Instance(context, index, now, open),
+        };
+    }
+
+    internal sealed class Instance
+    {
+        private const string Help = """
+            Type to rank the items by what you are thinking about; a comma ends a concept.
+            Concepts fade with time. Backspace on an empty concept deletes the last one; Ctrl+Backspace clears them all.
+            A double quote starts and ends raw text, where a comma is part of the concept and dates are not read.
+            Words like tomorrow, friday, overdue, high priority, or archived filter instead of ranking.
+            Enter opens an item. Ctrl+D completes it, or restores it in the archive. Delete deletes it.
+            Tab reaches the Add box: type an item, with commas between its concepts, then Enter.
+            Ctrl+N makes a new system, Ctrl+O opens one, Ctrl+S saves this one under a name, Ctrl+Comma is its settings.
+            """;
+
+        private readonly ProgramContext _context;
+        private readonly Shell _shell;
+        private readonly Func<DateTime> _clock;
+        private readonly Dictionary<string, Instance> _open;
+        private readonly OrganizerSettings _settings;
+        private readonly FileDialogs _dialogs;
+        private readonly Dictionary<Item, ItemRow> _rows = new(ReferenceEqualityComparer.Instance);
+        private readonly Belt _belt;
+        private readonly AddBox _add;
+        private Session _session;
+
+        public Instance(ProgramContext context, FileIndexService index, Func<DateTime> clock,
+            Dictionary<string, Instance> open)
+        {
+            _context = context;
+            _shell = context.Shell;
+            _clock = clock;
+            _open = open;
+            _settings = context.Settings(OrganizerJsonContext.Default.OrganizerSettings);
+            _dialogs = new FileDialogs(App, index, _shell.Bindings);
+
+            _session = Open(StartingPath(context.Argument), out var problem);
+            _belt = new Belt(App, _session, Row) { KeyHelp = Help };
+            _add = new AddBox(App, "Add");
+
+            _belt.Activated += OpenItem;
+            _belt.DeleteRequested += DeleteItem;
+            _add.Submitted += line =>
+            {
+                var added = _session.Add(line);
+                _add.Say(added.Speech);
+                if (added.Item is not null)
+                    _belt.Refresh();
+            };
+
+            AddCommands();
+            context.OpenClaim = Claim;
+            context.Hosted.Closed += () => Close(_session);
+            App.StartTicker(250).Tick += () => _session.Pump();
+            UpdateName();
+            _belt.Focus();
+            if (problem is not null)
+                App.ShowMessage(problem);
+        }
+
+        private SruiApp App => _context.App;
+
+        private string Systems => Path.Combine(_context.DataDirectory, "systems");
+
+        public HostedApp Hosted => _context.Hosted;
+
+        // ── Systems ──
+
+        /// <summary>What to open: a file the program was asked to open,
+        /// else the system last open (unless another instance has it),
+        /// else a new one.</summary>
+        private string StartingPath(string? argument)
+        {
+            if (argument is { Length: > 0 })
+                return Path.GetFullPath(argument);
+            if (_settings.LastSystem is { } last && File.Exists(last) && !_open.ContainsKey(last))
+                return last;
+            return NewPath();
+        }
+
+        /// <summary>A new system's file: in the program's own folder,
+        /// named for the moment it was made.</summary>
+        private string NewPath()
+        {
+            var stem = Path.Combine(Systems, _clock().ToString("yyyy-MM-dd HH.mm.ss", CultureInfo.InvariantCulture));
+            var path = stem + SystemStore.Extension;
+            for (var n = 2; File.Exists(path) || _open.ContainsKey(path); n++)
+                path = $"{stem} {n}{SystemStore.Extension}";
+            return path;
+        }
+
+        private bool IsUnnamed(string path) =>
+            string.Equals(Path.GetDirectoryName(Path.GetFullPath(path)), Path.GetFullPath(Systems),
+                StringComparison.OrdinalIgnoreCase);
+
+        /// <summary>Open a system into a session, registered as this
+        /// instance's. One that will not open is replaced by a new one,
+        /// and why is returned to be shown.</summary>
+        private Session Open(string path, out string? problem)
+        {
+            problem = null;
+            SystemStore store;
+            try
+            {
+                store = SystemStore.Open(path);
+            }
+            catch (Exception e) when (e is SystemStoreException or IOException or UnauthorizedAccessException)
+            {
+                problem = $"{Path.GetFileNameWithoutExtension(path)} did not open: {e.Message}";
+                path = NewPath();
+                store = SystemStore.Open(path);
+            }
+            if (store.Settings.Name is null)
+            {
+                // A system the user never named goes by when it was made.
+                store.Settings.Name = IsUnnamed(path)
+                    ? _clock().ToString("MMM d HH:mm", CultureInfo.InvariantCulture)
+                    : Path.GetFileNameWithoutExtension(path);
+                store.SaveSettings();
+            }
+            _open[store.Path] = this;
+            _settings.LastSystem = store.Path;
+            return new Session(store, _shell.Embeddings, _clock);
+        }
+
+        /// <summary>Let a session go. Everything was written as it
+        /// happened; an unnamed system with nothing in it is not kept.</summary>
+        private void Close(Session session)
+        {
+            var path = session.Store.Path;
+            _open.Remove(path);
+            var empty = session.Store.Items.Count == 0 && IsUnnamed(path);
+            session.Dispose();
+            if (!empty)
+                return;
+            try
+            {
+                File.Delete(path);
+            }
+            catch (IOException)
+            {
+            }
+            if (string.Equals(_settings.LastSystem, path, StringComparison.OrdinalIgnoreCase))
+                _settings.LastSystem = null;
+        }
+
+        /// <summary>Show another system here, or go to the instance
+        /// that already has it.</summary>
+        private void SwitchTo(string path, string verb)
+        {
+            path = Path.GetFullPath(path);
+            if (_open.TryGetValue(path, out var holder))
+            {
+                if (holder != this)
+                    _shell.Activate(holder.Hosted);
+                return;
+            }
+            var old = _session;
+            Close(old);
+            _session = Open(path, out var problem);
+            _rows.Clear();
+            _belt.Use(_session);
+            UpdateName();
+            _belt.Focus();
+            if (problem is not null)
+                App.ShowMessage(problem);
+            else
+                App.Announce($"{verb} {_session.Name}");
+        }
+
+        /// <summary>Opening a system this instance holds comes here,
+        /// rather than to a second instance.</summary>
+        private bool Claim(string argument)
+        {
+            string path;
+            try
+            {
+                path = Path.GetFullPath(argument);
+            }
+            catch (ArgumentException)
+            {
+                return false;
+            }
+            if (!_open.TryGetValue(path, out var holder) || holder != this)
+                return false;
+            _shell.Activate(Hosted);
+            return true;
+        }
+
+        private void UpdateName() => _context.Hosted.Name = $"{_session.Name}, {ProgramName}";
+
+        private ItemRow Row(Item item)
+        {
+            if (!_rows.TryGetValue(item, out var row))
+                _rows[item] = row = new ItemRow(item, _session.Line);
+            return row;
+        }
+
+        // ── Items ──
+
+        private void OpenItem()
+        {
+            if (_belt.SelectedItem is not { } item)
+                return;
+            ItemDialog.Push(App, _shell, _session, item, _dialogs, () => _belt.Refresh(keepCursor: true));
+        }
+
+        private void DeleteItem()
+        {
+            if (_belt.SelectedItem is not { } item)
+                return;
+            App.Confirm($"Delete {Concepts.Collapse(string.Join(", ", item.ContentTexts))}?", () =>
+            {
+                _session.Delete(item);
+                _rows.Remove(item);
+                _belt.Refresh(keepCursor: true);
+                App.Announce("Deleted");
+            });
+        }
+
+        private void CompleteItem()
+        {
+            if (_belt.SelectedItem is not { } item)
+                return;
+            var speech = item.Archived is null ? _session.Complete(item) : _session.Restore(item);
+            _belt.Refresh(keepCursor: true);
+            // A recurring item stays under the cursor with a new date,
+            // which the speech has just said.
+            if (ReferenceEquals(_belt.SelectedItem, item))
+                _belt.Hush();
+            App.Announce(speech);
+        }
+
+        // ── Commands ──
+
+        private void AddCommands()
+        {
+            const string category = ProgramName;
+            Add("New system", KeyCombo.WithCtrl(Key.Char('n')), () => SwitchTo(NewPath(), "New system,"));
+            Add("Open system", KeyCombo.WithCtrl(Key.Char('o')), () =>
+                _dialogs.PushOpenFile(StartFolder(), picked =>
+                {
+                    if (picked is not null)
+                        SwitchTo(picked, "Opened");
+                }));
+            Add("Save system as", KeyCombo.WithCtrl(Key.Char('s')), SaveAs);
+            Add("System settings", KeyCombo.WithCtrl(Key.Char(',')), () =>
+                SettingsDialog.Push(App, _shell.Embeddings, _session, () => _belt.Refresh(keepCursor: true)));
+            Add("Complete item", KeyCombo.WithCtrl(Key.Char('d')), CompleteItem);
+            Add("Show the archive", null, () =>
+            {
+                _belt.Focus();
+                _belt.Commit("archived");
+            });
+
+            void Add(string name, KeyCombo? binding, Action execute) =>
+                _context.AppCommands.Add(new Command { Name = name, Category = category, Binding = binding, Execute = execute });
+        }
+
+        private string StartFolder() =>
+            IsUnnamed(_session.Store.Path)
+                ? Environment.GetFolderPath(Environment.SpecialFolder.MyDocuments)
+                : Path.GetDirectoryName(_session.Store.Path) ?? Environment.GetFolderPath(Environment.SpecialFolder.MyDocuments);
+
+        /// <summary>Save under a name: the file is already everything,
+        /// so this moves it to where the user says.</summary>
+        private void SaveAs() => _dialogs.PushSaveFile(StartFolder(), _session.Name + SystemStore.Extension, picked =>
+        {
+            if (picked is null)
+                return;
+            if (!picked.EndsWith(SystemStore.Extension, StringComparison.OrdinalIgnoreCase))
+                picked += SystemStore.Extension;
+            picked = Path.GetFullPath(picked);
+            if (_open.TryGetValue(picked, out var holder) && holder != this)
+            {
+                App.Announce("That system is open in another Organizer");
+                return;
+            }
+            var old = _session.Store.Path;
+            try
+            {
+                _session.Store.MoveTo(picked);
+            }
+            catch (Exception e) when (e is IOException or UnauthorizedAccessException)
+            {
+                App.Announce($"Could not save: {e.Message}");
+                return;
+            }
+            _open.Remove(old);
+            _open[picked] = this;
+            _session.Store.Settings.Name = Path.GetFileNameWithoutExtension(picked);
+            _session.Store.SaveSettings();
+            _settings.LastSystem = picked;
+            UpdateName();
+            App.Announce($"Saved as {_session.Name}");
+        });
+    }
 }

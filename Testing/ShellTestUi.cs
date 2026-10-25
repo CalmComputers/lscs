@@ -27,6 +27,10 @@ public class ShellTestUi : TestHost
     /// system-wide, and where a test presses one.</summary>
     public FakeSystemHotkeys Hotkeys { get; } = new();
 
+    /// <summary>The shell's embeddings, faked: hashed letters, no
+    /// model.</summary>
+    public FakeEmbeddings Embeddings { get; } = new();
+
     private readonly string _settingsDir = Path.Combine(
         Path.GetTempPath(), "lightspeed-tests-" + Guid.NewGuid().ToString("N"));
 
@@ -49,6 +53,7 @@ public class ShellTestUi : TestHost
             Host, definitions,
             new SettingsService(new SettingsStore(_settingsDir)), opener ?? Opener, Audio, drives);
         Shell.Hotkeys = Hotkeys;
+        Shell.Embeddings = Embeddings;
     }
 
     /// <summary>Press a system-wide hotkey the way the OS delivers one:
@@ -69,6 +74,12 @@ public class ShellTestUi : TestHost
 
     public override void Dispose()
     {
+        // As quitting does: every instance closes, so its close-time
+        // work runs and what it holds (an open database) is let go
+        // before the settings folder is deleted.
+        foreach (var hosted in Host.Apps.ToList())
+            if (!hosted.IsClosed)
+                hosted.Close();
         base.Dispose();
         if (Directory.Exists(_settingsDir))
             Directory.Delete(_settingsDir, recursive: true);

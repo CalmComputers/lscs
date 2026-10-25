@@ -115,6 +115,20 @@ Rory holds the copyright and takes no outside contributions;
   The three sounds are synthesized placeholders written by
   `sounds\make-sounds.py`. The design notes are in the knowledge
   base, `projects\puzzle-set.md`.
+- `c:\CalmcomputersCentral\repos\lscs\Organizer` - notes and tasks ranked by what the
+  user is thinking about. A system is one SQLite file (`Store.cs`),
+  held in SQLite's exclusive locking mode while open so a second
+  process is refused, and loaded whole; every change is written as it
+  happens. The sort list (`Belt.cs`) takes concepts typed straight
+  into it; ranking (`Ranking.cs`) is a weighted power mean of each
+  concept's best match, by the model and by letter triples, fused by
+  reciprocal rank, over agenda order. The Add box's language for
+  dates, recurrence, reminders, and priorities is `Parser.cs`, with
+  spelling tolerance in `Spelling.cs`; what an item reads back
+  (`Reading.cs`) parses to what it is. Embeddings come from the
+  shell's `IEmbeddingService` (`Core/Embeddings.cs`, `Shell.Embeddings`;
+  `FakeEmbeddings` in tests). The design and its reasons are the
+  knowledge base's `projects\organizer.md`.
 - `c:\CalmcomputersCentral\repos\lscs\Settings` - indexed folders, the indexing log, audio.
 - `c:\CalmcomputersCentral\repos\lscs\Testing` - the test harness as a library, on SRUI's
   `Srui.Testing`: `ShellTestUi` (a `TestHost` over a headless shell),
@@ -882,7 +896,9 @@ a program by name means a new instance.
 wherever they are, so the shell announces where the argument went,
 "Sent to" followed by the taker's task name, on the active app, and
 the instance's own speech follows the ordinary background rule. A
-program that wants to come forward calls `Shell.Activate` itself.
+program that wants to come forward calls `Shell.Activate` itself, and
+then "Sent to" is not said, since its arrival names it: the Organizer
+does this for a system it already has open.
 
 The shell never learns what a program's modes are; the mode
 vocabulary, its palette commands, and the task-name suffix that

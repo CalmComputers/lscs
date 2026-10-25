@@ -1,3 +1,5 @@
+using System.Text.Json.Serialization;
+
 namespace Lightspeed.Organizer;
 
 /// <summary>An item's priority. None is the absence of one, and sorts
@@ -54,10 +56,12 @@ public sealed record Recurrence(Frequency Frequency, int Interval = 1)
     public override int GetHashCode() => HashCode.Combine(Frequency, Interval, Days.Count, Until, Count, Anchor);
 
     /// <summary>The weekdays a weekly rule actually falls on.</summary>
+    [JsonIgnore]
     public IReadOnlyList<DayOfWeek> EffectiveDays => Days.Count > 0 ? Days : [Anchor.DayOfWeek];
 
     /// <summary>Whether a weekly rule falls on Monday to Friday and
     /// nothing else.</summary>
+    [JsonIgnore]
     public bool IsWeekdays => Frequency == Frequency.Weekly && Interval == 1 && Days.Count == 5
         && !Days.Contains(DayOfWeek.Saturday) && !Days.Contains(DayOfWeek.Sunday);
 
@@ -170,13 +174,16 @@ public sealed record Schedule
     public TimeSpan? Duration { get; init; }
     public IReadOnlyList<Reminder> Reminders { get; init; } = [];
 
+    [JsonIgnore]
     public bool IsDated => Date is not null;
 
+    [JsonIgnore]
     public bool AllDay => Date is not null && Time is null;
 
     /// <summary>When the item is due, for ordering: its time, or the
     /// end of the day for an all-day item, which sorts after the
     /// day's timed items.</summary>
+    [JsonIgnore]
     public DateTime? Due => Date?.ToDateTime(Time ?? new TimeOnly(23, 59, 59));
 
     public bool Equals(Schedule? other) =>
