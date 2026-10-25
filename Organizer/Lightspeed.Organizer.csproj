@@ -1,0 +1,32 @@
+<Project Sdk="Microsoft.NET.Sdk">
+
+  <PropertyGroup>
+    <TargetFramework>net10.0</TargetFramework>
+    <ImplicitUsings>enable</ImplicitUsings>
+    <Nullable>enable</Nullable>
+  </PropertyGroup>
+
+  <!-- Ships as a program assembly (see build/Program.targets). The key
+       is the stable identity and never changes; the version is what a
+       new release bumps. -->
+  <PropertyGroup>
+    <ProgramKey>organizer</ProgramKey>
+    <ProgramDisplayName>Organizer</ProgramDisplayName>
+    <Version>0.1.0</Version>
+    <Description>Notes and tasks, ranked by what you are thinking about</Description>
+  </PropertyGroup>
+
+  <ItemGroup>
+    <!-- Private=false: shared with the shell, never copied beside the
+         program (project guide, section 4.2). -->
+    <ProjectReference Include="..\Core\Lightspeed.Core.csproj" Private="false" />
+    <ProjectReference Include="..\Files\Lightspeed.Files.csproj" Private="false" />
+  </ItemGroup>
+
+  <ItemGroup>
+    <InternalsVisibleTo Include="Lightspeed.Tests" />
+  </ItemGroup>
+
+  <Import Project="..\build\Program.targets" />
+
+</Project>
