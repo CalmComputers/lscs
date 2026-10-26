@@ -4,9 +4,11 @@ namespace Lightspeed.Organizer;
 
 /// <summary>A concept the user committed in the sort list, with when
 /// it was committed (host milliseconds, which tests can move), its
-/// metadata when it is a filter, and its vector when it is content and
-/// the model gave one.</summary>
-public sealed record BeltConcept(string Text, bool Raw, ulong CommittedMs, Meta? Filter, sbyte[]? Vector, float Scale);
+/// metadata when it is a filter, and its vector and the model that made
+/// it when it is content and a model gave one. The vector is the
+/// concept's own, not the store's: it goes when the concept does.</summary>
+public sealed record BeltConcept(string Text, bool Raw, ulong CommittedMs, Meta? Filter, sbyte[]? Vector = null,
+    float Scale = 0, string? Model = null);
 
 /// <summary>
 /// One open system and everything done to it that is not a widget:
@@ -24,6 +26,11 @@ public sealed class Session : IDisposable
     private Task<List<(ItemConcept Concept, float[] Vector)>>? _batch;
     private string? _batchModel;
     private bool _preparedAsked;
+
+    // The concept being typed is embedded on every keystroke that
+    // changes it, and only then: a rerank that is not a keystroke
+    // (vectors landing, an item added) reuses the last one.
+    private (string Text, string Model, sbyte[] Vector, float Scale)? _typing;
 
     public Session(SystemStore store, IEmbeddingService embeddings, Func<DateTime> clock)
     {
@@ -250,13 +257,33 @@ public sealed class Session : IDisposable
         concept.Model = model;
     }
 
-    /// <summary>A query concept's vector, or null without a ready
-    /// model.</summary>
-    public (sbyte[]? Vector, float Scale) EmbedQuery(string text)
+    /// <summary>A content concept with a vector from this system's
+    /// model: itself when it has one, a copy with one when the model can
+    /// give it - so a concept committed before the model was ready, or
+    /// under another model, gets one at the next rank.</summary>
+    public BeltConcept Vectorize(BeltConcept concept)
     {
-        if (!ModelReady || _embeddings.Embed(Model, text) is not { } v)
-            return (null, 0);
-        return Vectors.Quantize(v);
+        if (concept.Filter is not null || concept.Vector is not null && concept.Model == Model)
+            return concept;
+        if (!ModelReady || _embeddings.Embed(Model, concept.Text) is not { } v)
+            return concept;
+        var (vector, scale) = Vectors.Quantize(v);
+        return concept with { Vector = vector, Scale = scale, Model = Model };
+    }
+
+    private QueryConcept Typing(string text)
+    {
+        var model = Model;
+        if (_typing is not { } last || last.Text != text || last.Model != model)
+        {
+            _typing = null;
+            if (ModelReady && _embeddings.Embed(model, text) is { } v)
+            {
+                var (vector, scale) = Vectors.Quantize(v);
+                _typing = (text, model, vector, scale);
+            }
+        }
+        return _typing is { } now ? new QueryConcept(text, 1, now.Vector, now.Scale) : new QueryConcept(text, 1);
     }
 
     /// <summary>
@@ -327,7 +354,7 @@ public sealed class Session : IDisposable
 
     /// <summary>The items for what the user is thinking about, at host
     /// time <paramref name="nowMs"/>: committed concepts weighted by
-    /// age, the pending one by its letters alone.</summary>
+    /// age, the one being typed at full weight.</summary>
     public List<Item> Rank(IReadOnlyList<BeltConcept> committed, string pending, ulong nowMs)
     {
         var content = new List<QueryConcept>();
@@ -340,7 +367,7 @@ public sealed class Session : IDisposable
                 content.Add(new QueryConcept(concept.Text, Weight(concept, nowMs), concept.Vector, concept.Scale));
         }
         if (Concepts.Collapse(pending) is { Length: > 0 } typing)
-            content.Add(new QueryConcept(typing, 1));
+            content.Add(Typing(typing));
         var model = Model;
         return Ranker.Rank(Store.Items, new Query(content, filters), Now, Store.Settings.MaxResults,
             cosine => _embeddings.Similarity(model, cosine));

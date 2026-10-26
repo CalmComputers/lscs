@@ -176,4 +176,43 @@ public sealed class EmbeddingServiceTests(ITestOutputHelper output)
                 Directory.Delete(folder, recursive: true);
         }
     }
+
+    /// <summary>The tuning table for <c>Ranker.Noise</c>: each prefix of
+    /// a few words as it is typed, and the three texts it sits nearest,
+    /// after the baseline. Half a word is noise; the floor sits above
+    /// most of it and below whole words' true matches.</summary>
+    [Theory]
+    [InlineData("bge-small-en-v1.5")]
+    [InlineData("all-MiniLM-L6-v2")]
+    public void FragmentsTable(string model)
+    {
+        string[] texts =
+        [
+            "physics lecture", "buy milk", "dentist appointment", "rent", "thermodynamics exam",
+            "call mum", "fix the bike", "tax return", "birthday present for Sam", "read chapter 4",
+            "water the plants", "book flights", "CS201 coursework", "pay the gas bill", "gym",
+            "learn French verbs", "car insurance", "piano practice", "email the landlord", "recycling day",
+        ];
+        var folder = Temp();
+        try
+        {
+            using var service = Real(model, folder);
+            if (service is null)
+                return;
+            var vectors = texts.Select(t => service.Embed(model, t)!).ToArray();
+            foreach (var word in new[] { "mechanics", "groceries", "doctor", "music", "travel", "money" })
+                for (var n = 1; n <= word.Length; n++)
+                {
+                    var q = service.Embed(model, word[..n])!;
+                    var sims = texts.Select((t, i) => (t, s: service.Similarity(model, Cos(q, vectors[i]))))
+                        .OrderByDescending(x => x.s).Take(3);
+                    output.WriteLine($"{word[..n],-10} " + string.Join("; ", sims.Select(x => $"{x.t} {x.s:0.00}")));
+                }
+        }
+        finally
+        {
+            if (Directory.Exists(folder))
+                Directory.Delete(folder, recursive: true);
+        }
+    }
 }

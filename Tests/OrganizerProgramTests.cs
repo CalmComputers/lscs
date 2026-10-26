@@ -213,6 +213,32 @@ public sealed class OrganizerProgramTests : IDisposable
     }
 
     [Fact]
+    public void TheConceptBeingTypedRanksByMeaningToo()
+    {
+        using var ui = Ui();
+        ui.Embeddings.Synonyms.Add(["physics", "mechanics"]);
+        Start(ui);
+        Add(ui, "buy milk, tomorrow", "physics lecture");
+        ui.Type("mechanics");
+        ui.Expect("physics lecture 1 of 2");
+    }
+
+    [Fact]
+    public void AConceptCommittedBeforeTheModelGetsAVectorWhenItIsReady()
+    {
+        using var ui = Ui();
+        ui.Embeddings.Synonyms.Add(["physics", "zebra"]);
+        Start(ui);
+        Add(ui, "buy milk, tomorrow", "physics lecture");
+        ui.Embeddings.Current = EmbeddingState.Downloading;
+        ui.Type("zebra,");
+        ui.ExpectNoSpeech(); // buy milk, dated, still on top
+        ui.Embeddings.Current = EmbeddingState.Ready;
+        ui.Type("x");
+        ui.Expect("physics lecture 1 of 2");
+    }
+
+    [Fact]
     public void BothConceptsBeatOne()
     {
         using var ui = Ui();

@@ -2,8 +2,7 @@ namespace Lightspeed.Organizer;
 
 /// <summary>One concept the user is thinking about: its text, its
 /// weight (one when typed, halving with age), and its vector when it
-/// has one. The concept still being typed has none and is scored by its
-/// letters alone.</summary>
+/// has one.</summary>
 public sealed record QueryConcept(string Text, float Weight, sbyte[]? Vector = null, float Scale = 0);
 
 /// <summary>What the sort list asks: content concepts to rank by, and
@@ -32,7 +31,14 @@ public sealed record Query(IReadOnlyList<QueryConcept> Content, IReadOnlyList<Me
 ///
 ///     fused(item) = 1 / (60 + rank_meaning) + 1 / (60 + rank_letters)
 ///
-/// which needs no calibration between their scales. Ties, and every
+/// which needs no calibration between their scales. Two rules keep
+/// the meaning half honest while a word is half typed, when its vector
+/// is mostly noise ("doct" sits nearest "CS201 coursework" under bge):
+/// a concept the letters find outright, as the start of one of the
+/// item's words, is a full meaning match too, so meaning never outvotes
+/// typeahead; and a similarity under <see cref="Noise"/> counts as
+/// none, so noise does not reorder what the concept does not touch.
+/// Ties, and every
 /// item when nothing is asked, fall into agenda order: overdue, today,
 /// upcoming, then the undated by when they were last touched (section
 /// 4 of the notes).
@@ -42,6 +48,13 @@ public static class Ranker
     public const double Exponent = 0.5;
     private const double Floor = 0.01;
     private const int FusionK = 60;
+
+    /// <summary>A similarity (after the model's baseline) below this is
+    /// noise. Measured by <c>EmbeddingServiceTests.FragmentsTable</c>
+    /// (26 October 2026): fragments reach 0.1 to 0.27 against unrelated
+    /// texts, whole words' true matches 0.22 to 0.47, under both
+    /// models.</summary>
+    public const double Noise = 0.15;
 
     /// <summary>The items to show, best first, at most
     /// <paramref name="cap"/>. <paramref name="similarity"/> turns a
@@ -62,14 +75,17 @@ public static class Ranker
             return Cap(candidates, cap);
         }
 
-        var meaningConcepts = query.Content.Where(q => q.Vector is not null).ToList();
         var grams = query.Content.Select(q => Trigrams.Of(q.Text)).ToList();
+        var meaningConcepts = query.Content.Where(q => q.Vector is not null).ToList();
+        var meaningGrams = query.Content.Select((q, k) => (q, k)).Where(x => x.q.Vector is not null)
+            .Select(x => grams[x.k]).ToList();
         var lexical = new double[candidates.Count];
         var meaning = new double[candidates.Count];
         for (var i = 0; i < candidates.Count; i++)
         {
             lexical[i] = PowerMean(query.Content, (q, k) => Letters(q, grams[k], candidates[i]));
-            meaning[i] = meaningConcepts.Count == 0 ? 0 : PowerMean(meaningConcepts, (q, _) => Meaning(q, candidates[i], similarity));
+            meaning[i] = meaningConcepts.Count == 0 ? 0 : PowerMean(meaningConcepts, (q, k) =>
+                    Letters(q, meaningGrams[k], candidates[i]) >= 1 ? 1 : Meaning(q, candidates[i], similarity));
         }
         var lexicalRank = Ranks(lexical);
         var meaningRank = Ranks(meaning);
@@ -124,7 +140,7 @@ public static class Ranker
         foreach (var c in item.Concepts)
             if (c.Vector is { } v)
                 best = Math.Max(best, similarity(Vectors.Cosine(q.Vector!, q.Scale, v, c.Scale)));
-        return best;
+        return best < Noise ? 0 : best;
     }
 
     private static double Letters(QueryConcept q, HashSet<int> query, Item item)

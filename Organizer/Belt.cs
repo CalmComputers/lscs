@@ -134,6 +134,8 @@ public sealed partial class Belt : Widget
 
     private void Rerank()
     {
+        for (var i = 0; i < _committed.Count; i++)
+            _committed[i] = _session.Vectorize(_committed[i]);
         _results = _session.Rank(_committed, _pending, NowMs)
             .Select(_row).ToList();
         _selected = 0;
@@ -212,8 +214,7 @@ public sealed partial class Belt : Widget
         if (text.Length == 0)
             return;
         var filter = raw ? null : Parser.Parse(text, _session.Now, ParseMode.Query);
-        var (vector, scale) = filter is null ? _session.EmbedQuery(text) : (null, 0f);
-        _committed.Add(new BeltConcept(text, raw, NowMs, filter, vector, scale));
+        _committed.Add(new BeltConcept(text, raw, NowMs, filter));
     }
 
     // ── Input ──
