@@ -135,7 +135,10 @@ Rory holds the copyright and takes no outside contributions;
   happens. The sort list (`Belt.cs`) takes concepts typed straight
   into it; ranking (`Ranking.cs`) is a weighted power mean of each
   concept's best match, by the model and by letter triples, fused by
-  reciprocal rank, over agenda order. The Add box's language for
+  reciprocal rank, over agenda order. A keystroke's cost, so it is built
+  for a hundred thousand items: `OrganizerScaleTests` times it there
+  when `ORGANIZER_BENCH` names a size (run in Release), and
+  `OrganizerRankerTests` holds it to a plain reference implementation. The Add box's language for
   dates, recurrence, reminders, and priorities is `Parser.cs`, with
   spelling tolerance in `Spelling.cs`; what an item reads back
   (`Reading.cs`) parses to what it is. Embeddings come from the

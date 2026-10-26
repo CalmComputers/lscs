@@ -17,6 +17,10 @@ public sealed class ItemConcept
     public sbyte[]? Vector { get; set; }
     public float Scale { get; set; }
 
+    /// <summary>The text's words and letter triples, made once for the
+    /// ranker (<see cref="Trigrams.Prepare"/>).</summary>
+    internal Trigrams.Prepared? Letters { get; set; }
+
     /// <summary>The model the vector came from; a vector from another
     /// model is looked up or embedded again.</summary>
     public string? Model { get; set; }
@@ -105,6 +109,36 @@ public sealed class SystemStore : IDisposable
 
     /// <summary>An item was added, updated, or deleted.</summary>
     public event Action? Changed;
+
+    /// <summary>Moves on every add, update, and delete: what the
+    /// ranker's caches are keyed by.</summary>
+    public long Version { get; private set; }
+
+    // The last few changes, so the ranker can follow one or two items
+    // rather than start again (<see cref="ChangedSince"/>).
+    private const int LogLength = 64;
+    private readonly Queue<(long Version, Item Item, bool Deleted)> _log = new();
+
+    /// <summary>The items changed after <paramref name="version"/>,
+    /// oldest first, each with whether it was deleted; null when the
+    /// log no longer reaches back that far.</summary>
+    public IReadOnlyList<(Item Item, bool Deleted)>? ChangedSince(long version)
+    {
+        if (version == Version)
+            return [];
+        if (_log.Count == 0 || _log.Peek().Version > version + 1)
+            return null;
+        return _log.Where(e => e.Version > version).Select(e => (e.Item, e.Deleted)).ToList();
+    }
+
+    private void Changes(Item item, bool deleted = false)
+    {
+        Version++;
+        _log.Enqueue((Version, item, deleted));
+        while (_log.Count > LogLength)
+            _log.Dequeue();
+    }
+
     public SystemSettings Settings { get; private set; } = new();
 
     private readonly Dictionary<(string Model, string Key), (sbyte[] Vector, float Scale)> _vectors = new();
@@ -339,9 +373,25 @@ public sealed class SystemStore : IDisposable
             ("$v", JsonSerializer.Serialize(Settings, StoreJsonContext.Default.SystemSettings)));
 
     /// <summary>Write a new item and its concepts, giving them ids.</summary>
-    public void Add(Item item)
+    public void Add(Item item) => Add([item]);
+
+    /// <summary>Write new items in one transaction: an import, or a
+    /// benchmark's system of a hundred thousand, which one commit
+    /// apiece would spend minutes syncing.</summary>
+    public void Add(IReadOnlyList<Item> items)
     {
         using var transaction = _db.BeginTransaction();
+        foreach (var item in items)
+            Insert(item, transaction);
+        transaction.Commit();
+        Items.AddRange(items);
+        foreach (var item in items)
+            Changes(item);
+        Changed?.Invoke();
+    }
+
+    private void Insert(Item item, SqliteTransaction transaction)
+    {
         using (var command = _db.CreateCommand())
         {
             command.Transaction = transaction;
@@ -355,9 +405,6 @@ public sealed class SystemStore : IDisposable
             item.Id = (long)command.ExecuteScalar()!;
         }
         WriteConcepts(item, transaction);
-        transaction.Commit();
-        Items.Add(item);
-        Changed?.Invoke();
     }
 
     /// <summary>Write an item's fields and concepts as they now are.</summary>
@@ -386,6 +433,7 @@ public sealed class SystemStore : IDisposable
         }
         WriteConcepts(item, transaction);
         transaction.Commit();
+        Changes(item);
         Changed?.Invoke();
     }
 
@@ -394,6 +442,7 @@ public sealed class SystemStore : IDisposable
         Execute("DELETE FROM concepts WHERE item = $id", ("$id", item.Id));
         Execute("DELETE FROM items WHERE id = $id", ("$id", item.Id));
         Items.Remove(item);
+        Changes(item, deleted: true);
         Changed?.Invoke();
     }
 

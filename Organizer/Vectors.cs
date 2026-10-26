@@ -1,4 +1,6 @@
+using System.Runtime.InteropServices;
 using System.Runtime.Intrinsics;
+using System.Runtime.Intrinsics.X86;
 
 namespace Lightspeed.Organizer;
 
@@ -37,12 +39,31 @@ public static class Vectors
         a.Length != b.Length ? 0 : scaleA * scaleB * Dot(a, b);
 
     /// <summary>The integer dot product, sixteen lanes at a time where
-    /// the processor has them.</summary>
+    /// the processor has them. With AVX2, each sixteen bytes are widened
+    /// to shorts as they load and multiplied pairwise into ints by one
+    /// instruction (vpmaddwd); the products never overflow, since each is
+    /// at most 127 squared.</summary>
     public static int Dot(ReadOnlySpan<sbyte> a, ReadOnlySpan<sbyte> b)
     {
+        // The loads below read b as far as a goes, unchecked.
+        if (a.Length != b.Length)
+            throw new ArgumentException("Vectors of different lengths");
         var sum = 0;
         var i = 0;
-        if (Vector256.IsHardwareAccelerated && a.Length >= 16)
+        if (Avx2.IsSupported && a.Length >= 16)
+        {
+            var acc = Vector256<int>.Zero;
+            ref var ra = ref MemoryMarshal.GetReference(a);
+            ref var rb = ref MemoryMarshal.GetReference(b);
+            for (; i + 16 <= a.Length; i += 16)
+            {
+                var va = Avx2.ConvertToVector256Int16(Vector128.LoadUnsafe(ref ra, (nuint)i));
+                var vb = Avx2.ConvertToVector256Int16(Vector128.LoadUnsafe(ref rb, (nuint)i));
+                acc = Avx2.Add(acc, Avx2.MultiplyAddAdjacent(va, vb));
+            }
+            sum = Vector256.Sum(acc);
+        }
+        else if (Vector256.IsHardwareAccelerated && a.Length >= 16)
         {
             var acc = Vector256<int>.Zero;
             for (; i + 16 <= a.Length; i += 16)

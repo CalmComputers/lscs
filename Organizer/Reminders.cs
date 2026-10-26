@@ -54,6 +54,8 @@ internal sealed class Reminders
 
     private static DateTime ToLocal(DateTime wall, string zone)
     {
+        if (zone == TimeZoneInfo.Local.Id)
+            return wall;
         try
         {
             var from = TimeZoneInfo.FindSystemTimeZoneById(zone);
@@ -74,6 +76,9 @@ internal sealed class Reminders
         DateTime? next = null;
         foreach (var item in items)
         {
+            // Most items have no reminders; this runs after every change.
+            if (item.Schedule.Reminders.Count == 0)
+                continue;
             var since = Since(item);
             foreach (var time in FireTimes(item))
                 if (time > since && (next is null || time < next))

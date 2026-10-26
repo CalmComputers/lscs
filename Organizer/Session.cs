@@ -32,6 +32,18 @@ public sealed class Session : IDisposable
     // (vectors landing, an item added) reuses the last one.
     private (string Text, string Model, sbyte[] Vector, float Scale)? _typing;
 
+    private readonly Ranker _ranker = new();
+
+    // Moves whenever a concept already in the store gains a vector: the
+    // ranker's scores are kept until it does. One being added or edited
+    // in is not in the store yet, and the store's change tells the
+    // ranker about it.
+    private long _vectorVersion;
+
+    // The store version and model at which every concept had a vector,
+    // so the background tick has nothing to look for until one moves.
+    private (long Version, string Model)? _settled;
+
     public Session(SystemStore store, IEmbeddingService embeddings, Func<DateTime> clock)
     {
         Store = store;
@@ -250,25 +262,29 @@ public sealed class Session : IDisposable
         var model = Model;
         foreach (var concept in concepts)
         {
-            if (Attach(concept, model) || !ModelReady)
+            if (Attach(concept, model, stored: false) || !ModelReady)
                 continue;
             if (_embeddings.Embed(model, concept.Text) is not { } v)
                 continue;
             var (vector, scale) = Vectors.Quantize(v);
             Store.PutVectors(model, [(concept.Text, vector, scale)]);
-            Attach(concept, model);
+            Attach(concept, model, stored: false);
         }
     }
 
     /// <summary>Point a concept at the system's vector for its text
-    /// under <paramref name="model"/>. False when there is none.</summary>
-    private bool Attach(ItemConcept concept, string model)
+    /// under <paramref name="model"/>. False when there is none.
+    /// <paramref name="stored"/> is whether the concept is in the store
+    /// already, where the ranker may have it without this vector.</summary>
+    private bool Attach(ItemConcept concept, string model, bool stored = true)
     {
         if (concept.Vector is not null && concept.Model == model)
             return true;
         if (!Store.TryGetVector(model, concept.Text, out var vector, out var scale))
             return false;
         (concept.Vector, concept.Scale, concept.Model) = (vector, scale, model);
+        if (stored)
+            _vectorVersion++;
         return true;
     }
 
@@ -340,6 +356,8 @@ public sealed class Session : IDisposable
                 landed = true;
             }
         }
+        if (!landed && _batch is null && _settled == (Store.Version, model))
+            return false;
         var waiting = new List<string>();
         var keys = new HashSet<string>(StringComparer.Ordinal);
         foreach (var concept in Store.Items.SelectMany(i => i.Concepts))
@@ -351,6 +369,7 @@ public sealed class Session : IDisposable
             else if (waiting.Count < 64 && keys.Add(SystemStore.VectorKey(concept.Text)))
                 waiting.Add(concept.Text);
         }
+        _settled = waiting.Count == 0 ? (Store.Version, model) : null;
         if (_batch is null && state == EmbeddingState.Ready && waiting.Count > 0)
         {
             var embeddings = _embeddings;
@@ -389,8 +408,8 @@ public sealed class Session : IDisposable
         if (Concepts.Collapse(pending) is { Length: > 0 } typing)
             content.Add(Typing(typing));
         var model = Model;
-        return Ranker.Rank(Store.Items, new Query(content, filters), Now, Store.Settings.MaxResults,
-            cosine => _embeddings.Similarity(model, cosine));
+        return _ranker.Rank(Store, new Query(content, filters), Now, Store.Settings.MaxResults,
+            cosine => _embeddings.Similarity(model, cosine), _vectorVersion);
     }
 
     /// <summary>A concept's weight: one when committed, halving every
