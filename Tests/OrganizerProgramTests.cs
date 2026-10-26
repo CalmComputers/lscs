@@ -519,7 +519,7 @@ public sealed class OrganizerProgramTests : IDisposable
         {
             var item = new Item
             {
-                Concepts = [new ItemConcept { Text = "physics", Vector = [1, -2, 3], Scale = 0.5f, Model = "m" }],
+                Concepts = [new ItemConcept { Text = "physics" }],
                 Schedule = Parser.Schedule([Parser.Parse("every friday 9 am", Now, ParseMode.Add)!, Parser.Parse("remind me 10 minutes before", Now, ParseMode.Add)!], Now),
                 Priority = Priority.High,
                 Notes = "room 4",
@@ -528,6 +528,7 @@ public sealed class OrganizerProgramTests : IDisposable
                 Touched = Now,
             };
             store.Add(item);
+            store.PutVectors("m", [("physics", [1, -2, 3], 0.5f), ("gone", [4], 1f)]);
             store.Settings.MaxResults = 50;
             store.SaveSettings();
         }
@@ -535,8 +536,11 @@ public sealed class OrganizerProgramTests : IDisposable
         {
             var item = Assert.Single(store.Items);
             Assert.Equal("physics", item.Concepts[0].Text);
-            Assert.Equal(new sbyte[] { 1, -2, 3 }, item.Concepts[0].Vector);
-            Assert.Equal(0.5f, item.Concepts[0].Scale);
+            Assert.True(store.TryGetVector("m", "  Physics ", out var vector, out var scale));
+            Assert.Equal(new sbyte[] { 1, -2, 3 }, vector);
+            Assert.Equal(0.5f, scale);
+            // No concept says "gone", so its vector went when the system opened.
+            Assert.False(store.TryGetVector("m", "gone", out _, out _));
             Assert.Equal([DayOfWeek.Friday], item.Schedule.Recurrence!.Days);
             Assert.Equal(new TimeOnly(9, 0), item.Schedule.Time);
             Assert.Equal([new Reminder(Before: TimeSpan.FromMinutes(10))], item.Schedule.Reminders);
@@ -544,6 +548,57 @@ public sealed class OrganizerProgramTests : IDisposable
             Assert.Equal("room 4", item.Notes);
             Assert.Equal([@"c:\a.txt"], item.Files);
             Assert.Equal(50, store.Settings.MaxResults);
+        }
+    }
+
+    [Fact]
+    public void ATextIsEmbeddedOnceHoweverManyItemsSayIt()
+    {
+        using var ui = Ui();
+        ui.Embeddings.Current = EmbeddingState.Loading;
+        Start(ui);
+        Add(ui, "physics, lecture", "Physics, exam", "physics");
+        ui.Embeddings.Current = EmbeddingState.Ready;
+        ui.Until(() => ui.Embeddings.Embedded.Contains("exam"), "the backlog to be embedded");
+        ui.Wait(1000);
+        Assert.Single(ui.Embeddings.Embedded, t => t.Equals("physics", StringComparison.OrdinalIgnoreCase));
+        Add(ui, "physics, homework");
+        Assert.Single(ui.Embeddings.Embedded, t => t.Equals("physics", StringComparison.OrdinalIgnoreCase));
+        ui.Type("physics");
+        Assert.Single(ui.Embeddings.Embedded, t => t.Equals("physics", StringComparison.OrdinalIgnoreCase));
+    }
+
+    [Fact]
+    public void AFormatOneSystemKeepsItsVectors()
+    {
+        var path = _sandbox.Path("old.organizer");
+        using (var db = new Microsoft.Data.Sqlite.SqliteConnection($"Data Source={path};Pooling=False"))
+        {
+            db.Open();
+            using var command = db.CreateCommand();
+            command.CommandText = """
+                CREATE TABLE meta (key TEXT PRIMARY KEY, value TEXT NOT NULL);
+                INSERT INTO meta VALUES ('format', '1');
+                CREATE TABLE items (id INTEGER PRIMARY KEY, created TEXT NOT NULL, touched TEXT NOT NULL, archived TEXT,
+                    priority INTEGER NOT NULL DEFAULT 0, schedule TEXT, notes TEXT NOT NULL DEFAULT '', files TEXT,
+                    timezone TEXT NOT NULL, reminded TEXT);
+                CREATE TABLE concepts (id INTEGER PRIMARY KEY, item INTEGER NOT NULL REFERENCES items(id) ON DELETE CASCADE,
+                    ord INTEGER NOT NULL, text TEXT NOT NULL, vector BLOB, scale REAL NOT NULL DEFAULT 0, model TEXT);
+                INSERT INTO items (id, created, touched, timezone) VALUES (1, '2026-10-26T09:00:00.000', '2026-10-26T09:00:00.000', 'UTC');
+                INSERT INTO concepts (item, ord, text, vector, scale, model) VALUES (1, 0, 'physics', x'01FE03', 0.5, 'm');
+                INSERT INTO concepts (item, ord, text) VALUES (1, 1, 'lecture');
+                """;
+            command.ExecuteNonQuery();
+        }
+        using (SystemStore.Open(path))
+        {
+        }
+        using (var store = SystemStore.Open(path))
+        {
+            Assert.Equal(["physics", "lecture"], Assert.Single(store.Items).ContentTexts);
+            Assert.True(store.TryGetVector("m", "physics", out var vector, out var scale));
+            Assert.Equal(new sbyte[] { 1, -2, 3 }, vector);
+            Assert.Equal(0.5f, scale);
         }
     }
 

@@ -4,10 +4,12 @@ using Microsoft.Data.Sqlite;
 
 namespace Lightspeed.Organizer;
 
-/// <summary>One of an item's content concepts: its text as typed, and
-/// its vector once the model has given one, quantized to bytes with one
-/// scale (<see cref="Vectors"/>). The vector is derived and may be
-/// missing: the text is the record.</summary>
+/// <summary>One of an item's content concepts: its text as typed, and,
+/// in memory only, its vector under the system's model, quantized to
+/// bytes with one scale (<see cref="Vectors"/>). The vector is the
+/// system's shared one for the text (<see cref="SystemStore.TryGetVector"/>),
+/// so two items saying the same thing hold one array. It is derived and
+/// may be missing: the text is the record.</summary>
 public sealed class ItemConcept
 {
     public long Id { get; set; }
@@ -16,7 +18,7 @@ public sealed class ItemConcept
     public float Scale { get; set; }
 
     /// <summary>The model the vector came from; a vector from another
-    /// model is re-embedded.</summary>
+    /// model is looked up or embedded again.</summary>
     public string? Model { get; set; }
 }
 
@@ -77,8 +79,10 @@ internal sealed partial class StoreJsonContext : JsonSerializerContext
 public sealed class SystemStoreException(string message, Exception? inner = null) : Exception(message, inner);
 
 /// <summary>
-/// A system: one SQLite file holding its items, their concepts and
-/// vectors, notes, files, schedules, and its settings. The whole system
+/// A system: one SQLite file holding its items, their concepts, notes,
+/// files, schedules, and its settings, and the vectors of its concepts'
+/// texts, one per text and model, shared by every item that says it.
+/// Vectors no concept uses are dropped when the system is opened. The whole system
 /// is loaded into memory when opened, and every change is written as it
 /// happens, so there is nothing to save and nothing lost on close.
 ///
@@ -92,7 +96,7 @@ public sealed class SystemStoreException(string message, Exception? inner = null
 public sealed class SystemStore : IDisposable
 {
     public const string Extension = ".organizer";
-    private const int FormatVersion = 1;
+    private const int FormatVersion = 2;
 
     private SqliteConnection _db;
 
@@ -102,6 +106,8 @@ public sealed class SystemStore : IDisposable
     /// <summary>An item was added, updated, or deleted.</summary>
     public event Action? Changed;
     public SystemSettings Settings { get; private set; } = new();
+
+    private readonly Dictionary<(string Model, string Key), (sbyte[] Vector, float Scale)> _vectors = new();
 
     private SystemStore(string path, SqliteConnection db)
     {
@@ -187,16 +193,76 @@ public sealed class SystemStore : IDisposable
                 id INTEGER PRIMARY KEY,
                 item INTEGER NOT NULL REFERENCES items(id) ON DELETE CASCADE,
                 ord INTEGER NOT NULL,
-                text TEXT NOT NULL,
-                vector BLOB,
-                scale REAL NOT NULL DEFAULT 0,
-                model TEXT);
+                text TEXT NOT NULL);
             CREATE INDEX IF NOT EXISTS concepts_item ON concepts(item);
+            CREATE TABLE IF NOT EXISTS vectors (
+                model TEXT NOT NULL,
+                key TEXT NOT NULL,
+                vector BLOB NOT NULL,
+                scale REAL NOT NULL,
+                PRIMARY KEY (model, key));
             """);
         if (Scalar("SELECT value FROM meta WHERE key = 'format'") is not string format)
             Execute("INSERT INTO meta (key, value) VALUES ('format', $v)", ("$v", FormatVersion.ToString()));
         else if (int.Parse(format) > FormatVersion)
             throw new SystemStoreException("That system was made by a newer Organizer");
+        else if (format == "1")
+            FromFormat1();
+    }
+
+    /// <summary>Format 1 kept a vector on every concept row: move them
+    /// into the shared table, one per text, and drop the columns.</summary>
+    private void FromFormat1()
+    {
+        using var transaction = _db.BeginTransaction();
+        var rows = new List<(string Model, string Key, byte[] Vector, float Scale)>();
+        using (var command = _db.CreateCommand())
+        {
+            command.Transaction = transaction;
+            command.CommandText = "SELECT model, text, vector, scale FROM concepts WHERE vector IS NOT NULL AND model IS NOT NULL";
+            using var reader = command.ExecuteReader();
+            while (reader.Read())
+                rows.Add((reader.GetString(0), VectorKey(reader.GetString(1)), (byte[])reader.GetValue(2), reader.GetFloat(3)));
+        }
+        foreach (var (model, key, vector, scale) in rows)
+            Execute("INSERT OR IGNORE INTO vectors (model, key, vector, scale) VALUES ($m, $k, $v, $s)", transaction,
+                ("$m", model), ("$k", key), ("$v", vector), ("$s", scale));
+        foreach (var column in new[] { "vector", "scale", "model" })
+            Execute($"ALTER TABLE concepts DROP COLUMN {column}", transaction);
+        Execute("UPDATE meta SET value = $v WHERE key = 'format'", transaction, ("$v", FormatVersion.ToString()));
+        transaction.Commit();
+    }
+
+    /// <summary>What a vector is kept under: the text as the models read
+    /// it. Both models are uncased, so case and spacing do not count; a
+    /// cased model would want its own key.</summary>
+    public static string VectorKey(string text) => Concepts.Collapse(text).ToLowerInvariant();
+
+    /// <summary>The system's vector for a text under a model, when it
+    /// has one.</summary>
+    public bool TryGetVector(string model, string text, out sbyte[] vector, out float scale)
+    {
+        if (_vectors.TryGetValue((model, VectorKey(text)), out var found))
+        {
+            (vector, scale) = found;
+            return true;
+        }
+        (vector, scale) = (null!, 0);
+        return false;
+    }
+
+    /// <summary>Keep vectors the model gave for item concepts' texts.</summary>
+    public void PutVectors(string model, IEnumerable<(string Text, sbyte[] Vector, float Scale)> vectors)
+    {
+        using var transaction = _db.BeginTransaction();
+        foreach (var (text, vector, scale) in vectors)
+        {
+            var key = VectorKey(text);
+            _vectors[(model, key)] = (vector, scale);
+            Execute("INSERT OR REPLACE INTO vectors (model, key, vector, scale) VALUES ($m, $k, $v, $s)", transaction,
+                ("$m", model), ("$k", key), ("$v", ToBlob(vector)), ("$s", scale));
+        }
+        transaction.Commit();
     }
 
     private void Load()
@@ -235,21 +301,36 @@ public sealed class SystemStore : IDisposable
         }
         using (var command = _db.CreateCommand())
         {
-            command.CommandText = "SELECT id, item, text, vector, scale, model FROM concepts ORDER BY item, ord";
+            command.CommandText = "SELECT id, item, text FROM concepts ORDER BY item, ord";
             using var reader = command.ExecuteReader();
             while (reader.Read())
             {
                 if (!byId.TryGetValue(reader.GetInt64(1), out var item))
                     continue;
-                item.Concepts.Add(new ItemConcept
-                {
-                    Id = reader.GetInt64(0),
-                    Text = reader.GetString(2),
-                    Vector = reader.IsDBNull(3) ? null : FromBlob((byte[])reader.GetValue(3)),
-                    Scale = reader.GetFloat(4),
-                    Model = reader.IsDBNull(5) ? null : reader.GetString(5),
-                });
+                item.Concepts.Add(new ItemConcept { Id = reader.GetInt64(0), Text = reader.GetString(2) });
             }
+        }
+        var used = Items.SelectMany(i => i.Concepts).Select(c => VectorKey(c.Text)).ToHashSet(StringComparer.Ordinal);
+        var unused = new List<(string Model, string Key)>();
+        using (var command = _db.CreateCommand())
+        {
+            command.CommandText = "SELECT model, key, vector, scale FROM vectors";
+            using var reader = command.ExecuteReader();
+            while (reader.Read())
+            {
+                var (model, key) = (reader.GetString(0), reader.GetString(1));
+                if (used.Contains(key))
+                    _vectors[(model, key)] = (FromBlob((byte[])reader.GetValue(2)), reader.GetFloat(3));
+                else
+                    unused.Add((model, key));
+            }
+        }
+        if (unused.Count > 0)
+        {
+            using var transaction = _db.BeginTransaction();
+            foreach (var (model, key) in unused)
+                Execute("DELETE FROM vectors WHERE model = $m AND key = $k", transaction, ("$m", model), ("$k", key));
+            transaction.Commit();
         }
     }
 
@@ -308,25 +389,6 @@ public sealed class SystemStore : IDisposable
         Changed?.Invoke();
     }
 
-    /// <summary>Store vectors the model gave, without touching
-    /// anything else about their items.</summary>
-    public void WriteVectors(IEnumerable<ItemConcept> concepts)
-    {
-        using var transaction = _db.BeginTransaction();
-        foreach (var concept in concepts)
-        {
-            using var command = _db.CreateCommand();
-            command.Transaction = transaction;
-            command.CommandText = "UPDATE concepts SET vector = $vector, scale = $scale, model = $model WHERE id = $id";
-            command.Parameters.AddWithValue("$vector", concept.Vector is { } v ? ToBlob(v) : DBNull.Value);
-            command.Parameters.AddWithValue("$scale", concept.Scale);
-            command.Parameters.AddWithValue("$model", (object?)concept.Model ?? DBNull.Value);
-            command.Parameters.AddWithValue("$id", concept.Id);
-            command.ExecuteNonQuery();
-        }
-        transaction.Commit();
-    }
-
     public void Delete(Item item)
     {
         Execute("DELETE FROM concepts WHERE item = $id", ("$id", item.Id));
@@ -371,16 +433,13 @@ public sealed class SystemStore : IDisposable
             using var command = _db.CreateCommand();
             command.Transaction = transaction;
             command.CommandText = """
-                INSERT INTO concepts (item, ord, text, vector, scale, model)
-                VALUES ($item, $ord, $text, $vector, $scale, $model);
+                INSERT INTO concepts (item, ord, text)
+                VALUES ($item, $ord, $text);
                 SELECT last_insert_rowid();
                 """;
             command.Parameters.AddWithValue("$item", item.Id);
             command.Parameters.AddWithValue("$ord", i);
             command.Parameters.AddWithValue("$text", concept.Text);
-            command.Parameters.AddWithValue("$vector", concept.Vector is { } v ? ToBlob(v) : DBNull.Value);
-            command.Parameters.AddWithValue("$scale", concept.Scale);
-            command.Parameters.AddWithValue("$model", (object?)concept.Model ?? DBNull.Value);
             concept.Id = (long)command.ExecuteScalar()!;
         }
     }
@@ -420,9 +479,13 @@ public sealed class SystemStore : IDisposable
     private static DateTime ReadTime(string text) =>
         DateTime.ParseExact(text, "yyyy-MM-ddTHH:mm:ss.fff", System.Globalization.CultureInfo.InvariantCulture);
 
-    private void Execute(string sql, params (string Name, object Value)[] parameters)
+    private void Execute(string sql, params (string Name, object Value)[] parameters) =>
+        Execute(sql, null, parameters);
+
+    private void Execute(string sql, SqliteTransaction? transaction, params (string Name, object Value)[] parameters)
     {
         using var command = _db.CreateCommand();
+        command.Transaction = transaction;
         command.CommandText = sql;
         foreach (var (name, value) in parameters)
             command.Parameters.AddWithValue(name, value);

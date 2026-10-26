@@ -23,7 +23,7 @@ public sealed class Session : IDisposable
 
     // Background embedding: one batch at a time, computed on a worker
     // from copied texts and applied on the app thread by Pump.
-    private Task<List<(ItemConcept Concept, float[] Vector)>>? _batch;
+    private Task<List<(string Text, float[] Vector)>>? _batch;
     private string? _batchModel;
     private bool _preparedAsked;
 
@@ -37,6 +37,9 @@ public sealed class Session : IDisposable
         Store = store;
         _embeddings = embeddings;
         _clock = clock;
+        var model = Model;
+        foreach (var concept in store.Items.SelectMany(i => i.Concepts))
+            Attach(concept, model);
     }
 
     public SystemStore Store { get; }
@@ -110,7 +113,7 @@ public sealed class Session : IDisposable
         foreach (var concept in item.Concepts)
             old.TryAdd(concept.Text, concept);
         item.Concepts = content.Select(text => old.TryGetValue(text, out var kept) ? kept : new ItemConcept { Text = text }).ToList();
-        Embed(item.Concepts.Where(c => c.Vector is null));
+        Embed(item.Concepts);
         // A new schedule's reminders count from now: one already past
         // is not fired late.
         if (!schedule.Equals(item.Schedule))
@@ -238,61 +241,79 @@ public sealed class Session : IDisposable
 
     // ── Embedding ──
 
-    /// <summary>Give concepts vectors inline when the model is ready:
-    /// a few milliseconds each, so an add is one tick. Otherwise they
-    /// wait for <see cref="Pump"/>.</summary>
+    /// <summary>Give concepts vectors without waiting: the system's own
+    /// for the text when it has one, otherwise inline from the model when
+    /// it is ready, a few milliseconds each, so an add is one tick. What
+    /// neither can give waits for <see cref="Pump"/>.</summary>
     private void Embed(IEnumerable<ItemConcept> concepts)
     {
-        if (!ModelReady)
-            return;
+        var model = Model;
         foreach (var concept in concepts)
-            Set(concept, _embeddings.Embed(Model, concept.Text), Model);
+        {
+            if (Attach(concept, model) || !ModelReady)
+                continue;
+            if (_embeddings.Embed(model, concept.Text) is not { } v)
+                continue;
+            var (vector, scale) = Vectors.Quantize(v);
+            Store.PutVectors(model, [(concept.Text, vector, scale)]);
+            Attach(concept, model);
+        }
     }
 
-    private static void Set(ItemConcept concept, float[]? vector, string model)
+    /// <summary>Point a concept at the system's vector for its text
+    /// under <paramref name="model"/>. False when there is none.</summary>
+    private bool Attach(ItemConcept concept, string model)
     {
-        if (vector is null)
-            return;
-        (concept.Vector, concept.Scale) = Vectors.Quantize(vector);
-        concept.Model = model;
+        if (concept.Vector is not null && concept.Model == model)
+            return true;
+        if (!Store.TryGetVector(model, concept.Text, out var vector, out var scale))
+            return false;
+        (concept.Vector, concept.Scale, concept.Model) = (vector, scale, model);
+        return true;
+    }
+
+    /// <summary>A query concept's vector under this system's model: the
+    /// system's own when an item says the same thing, otherwise the
+    /// model's, which is the query's alone and is not kept.</summary>
+    private (sbyte[] Vector, float Scale)? QueryVector(string text, string model)
+    {
+        if (Store.TryGetVector(model, text, out var vector, out var scale))
+            return (vector, scale);
+        if (ModelReady && _embeddings.Embed(model, text) is { } v)
+            return Vectors.Quantize(v);
+        return null;
     }
 
     /// <summary>A content concept with a vector from this system's
-    /// model: itself when it has one, a copy with one when the model can
-    /// give it - so a concept committed before the model was ready, or
+    /// model: itself when it has one, a copy with one when there is one
+    /// to give - so a concept committed before the model was ready, or
     /// under another model, gets one at the next rank.</summary>
     public BeltConcept Vectorize(BeltConcept concept)
     {
-        if (concept.Filter is not null || concept.Vector is not null && concept.Model == Model)
+        var model = Model;
+        if (concept.Filter is not null || concept.Vector is not null && concept.Model == model)
             return concept;
-        if (!ModelReady || _embeddings.Embed(Model, concept.Text) is not { } v)
+        if (QueryVector(concept.Text, model) is not { } found)
             return concept;
-        var (vector, scale) = Vectors.Quantize(v);
-        return concept with { Vector = vector, Scale = scale, Model = Model };
+        return concept with { Vector = found.Vector, Scale = found.Scale, Model = model };
     }
 
     private QueryConcept Typing(string text)
     {
         var model = Model;
         if (_typing is not { } last || last.Text != text || last.Model != model)
-        {
-            _typing = null;
-            if (ModelReady && _embeddings.Embed(model, text) is { } v)
-            {
-                var (vector, scale) = Vectors.Quantize(v);
-                _typing = (text, model, vector, scale);
-            }
-        }
+            _typing = QueryVector(text, model) is { } found ? (text, model, found.Vector, found.Scale) : null;
         return _typing is { } now ? new QueryConcept(text, 1, now.Vector, now.Scale) : new QueryConcept(text, 1);
     }
 
     /// <summary>
     /// Background work, called from the instance's ticker: ask for the
-    /// model once, and give vectors to concepts that have none or have
-    /// another model's, a batch at a time on a worker. The texts are
-    /// copied before the worker starts and the vectors applied here, on
-    /// the app thread, so the store is touched from one thread only.
-    /// True when vectors landed, so the list's order may have changed.
+    /// model once, point concepts at vectors the system already has, and
+    /// embed the texts it lacks, a batch at a time on a worker, each text
+    /// once however many items say it. The texts are copied before the
+    /// worker starts and the vectors applied here, on the app thread, so
+    /// the store is touched from one thread only. True when vectors
+    /// landed, so the list's order may have changed.
     /// </summary>
     public bool Pump()
     {
@@ -305,46 +326,45 @@ public sealed class Session : IDisposable
             _preparedAsked = true;
             _embeddings.Prepare(model);
         }
+        var landed = false;
         if (_batch is { IsCompleted: true } done)
         {
             _batch = null;
-            if (done.IsCompletedSuccessfully && _batchModel == model)
+            if (done.IsCompletedSuccessfully && _batchModel == model && done.Result.Count > 0)
             {
-                var landed = new List<ItemConcept>();
-                foreach (var (concept, vector) in done.Result)
+                Store.PutVectors(model, done.Result.Select(r =>
                 {
-                    Set(concept, vector, model);
-                    landed.Add(concept);
-                }
-                if (landed.Count > 0)
-                {
-                    Store.WriteVectors(landed);
-                    return true;
-                }
+                    var (vector, scale) = Vectors.Quantize(r.Vector);
+                    return (r.Text, vector, scale);
+                }));
+                landed = true;
             }
         }
-        if (_batch is null && state == EmbeddingState.Ready)
+        var waiting = new List<string>();
+        var keys = new HashSet<string>(StringComparer.Ordinal);
+        foreach (var concept in Store.Items.SelectMany(i => i.Concepts))
         {
-            var waiting = Store.Items.SelectMany(i => i.Concepts)
-                .Where(c => c.Vector is null || c.Model != model)
-                .Take(64)
-                .Select(c => (c, c.Text))
-                .ToList();
-            if (waiting.Count > 0)
-            {
-                var embeddings = _embeddings;
-                _batchModel = model;
-                _batch = Task.Run(() =>
-                {
-                    var results = new List<(ItemConcept, float[])>();
-                    foreach (var (concept, text) in waiting)
-                        if (embeddings.Embed(model, text) is { } v)
-                            results.Add((concept, v));
-                    return results;
-                });
-            }
+            if (concept.Vector is not null && concept.Model == model)
+                continue;
+            if (Attach(concept, model))
+                landed = true;
+            else if (waiting.Count < 64 && keys.Add(SystemStore.VectorKey(concept.Text)))
+                waiting.Add(concept.Text);
         }
-        return false;
+        if (_batch is null && state == EmbeddingState.Ready && waiting.Count > 0)
+        {
+            var embeddings = _embeddings;
+            _batchModel = model;
+            _batch = Task.Run(() =>
+            {
+                var results = new List<(string, float[])>();
+                foreach (var text in waiting)
+                    if (embeddings.Embed(model, text) is { } v)
+                        results.Add((text, v));
+                return results;
+            });
+        }
+        return landed;
     }
 
     /// <summary>Whether background embedding still has work.</summary>
