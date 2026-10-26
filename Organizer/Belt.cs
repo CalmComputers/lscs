@@ -32,7 +32,8 @@ public sealed partial class ItemRow : Element
 ///   matching is "no results".
 /// - A comma commits the concept; Backspace on an empty concept deletes
 ///   the whole of the last committed one; Ctrl+Backspace clears them
-///   all. A double quote toggles raw mode, "raw on" and "raw off": inside
+///   all. With none left they say "Nothing to delete" and "Nothing to
+///   clear", and the list stays put. A double quote toggles raw mode, "raw on" and "raw off": inside
 ///   it a comma is text and the concept is never a filter.
 /// - Concepts fade by the system's half-life and are dropped once faint.
 ///   The fading is applied when the user next types, or when focus
@@ -178,6 +179,11 @@ public sealed partial class Belt : Widget
     /// <summary>Clear every concept (Ctrl+Backspace).</summary>
     public void Clear()
     {
+        if (Expire() is var faded && _committed.Count == 0 && _pending.Length == 0)
+        {
+            Nothing("Nothing to clear", faded);
+            return;
+        }
         _committed.Clear();
         _pending = "";
         _pendingRaw = false;
@@ -235,9 +241,6 @@ public sealed partial class Belt : Widget
         }
         if (combo == KeyCombo.WithCtrl(Key.Char('v')))
             return true;
-        if (!combo.Ctrl && !combo.Alt)
-        {
-        }
         if (combo.Ctrl && !combo.Alt && !combo.Shift && combo.Key == Key.Backspace)
             return true;
         return base.ReservesKey(combo);
@@ -334,7 +337,7 @@ public sealed partial class Belt : Widget
 
     private void Backspace()
     {
-        Expire();
+        var faded = Expire();
         if (_pending.Length > 0)
         {
             var cut = _pending.Length >= 2 && char.IsLowSurrogate(_pending[^1]) ? 2 : 1;
@@ -350,7 +353,18 @@ public sealed partial class Belt : Widget
             Typed();
             return;
         }
-        // Nothing to delete: say where the user still is.
-        RereadItem();
+        Nothing("Nothing to delete", faded);
+    }
+
+    /// <summary>A key with nothing to act on. The list stays as it is,
+    /// unless concepts faded out as the key was pressed, when it is
+    /// ranked again as for any typed change.</summary>
+    private void Nothing(string speech, bool faded)
+    {
+        Announce(speech);
+        if (faded)
+            Typed();
+        else
+            Suppress();
     }
 }

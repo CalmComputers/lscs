@@ -180,6 +180,25 @@ public sealed class OrganizerProgramTests : IDisposable
     }
 
     [Fact]
+    public void BackspaceAndClearWithNothingToActOnSaySo()
+    {
+        using var ui = Ui();
+        Start(ui);
+        Add(ui, "physics lecture, tomorrow", "buy milk");
+        ui.Press("backspace");
+        ui.Expect("Nothing to delete");
+        ui.Press("ctrl+backspace");
+        ui.Expect("Nothing to clear");
+        // A concept that faded out is gone as the key is pressed, and
+        // the list it was ordering goes back to the agenda.
+        ui.Type("milk,");
+        ui.Expect("buy milk 1 of 2");
+        ui.Wait(630_000);
+        ui.Press("backspace");
+        ui.Expect("Nothing to delete", "physics lecture, tomorrow 1 of 2");
+    }
+
+    [Fact]
     public void ConceptsFadeWhenTheUserNextTypes()
     {
         using var ui = Ui();
