@@ -25,6 +25,10 @@ public sealed class OrganizerSettings
 {
     public string? LastSystem { get; set; }
 
+    /// <summary>The folder the open and save dialogs last delivered
+    /// from, where they start next.</summary>
+    public string LastFolder { get; set; } = "";
+
     /// <summary>Each system's next reminder, by path, so the tick knows
     /// which systems to open (Reminders.cs).</summary>
     public Dictionary<string, DateTime> Reminders { get; set; } = new(StringComparer.OrdinalIgnoreCase);
@@ -308,8 +312,10 @@ public static class OrganizerProgram
             Add("Open system", KeyCombo.WithCtrl(Key.Char('o')), () =>
                 _dialogs.PushOpenFile(StartFolder(), picked =>
                 {
-                    if (picked is not null)
-                        SwitchTo(picked, "Opened");
+                    if (picked is null)
+                        return;
+                    Remember(picked);
+                    SwitchTo(picked, "Opened");
                 }));
             Add("Save system as", KeyCombo.WithCtrl(Key.Char('s')), SaveAs);
             Add("System settings", KeyCombo.WithCtrl(Key.Char(',')), () =>
@@ -325,10 +331,20 @@ public static class OrganizerProgram
                 _context.AppCommands.Add(new Command { Name = name, Category = category, Binding = binding, Execute = execute });
         }
 
-        private string StartFolder() =>
-            IsUnnamed(_session.Store.Path)
-                ? Environment.GetFolderPath(Environment.SpecialFolder.MyDocuments)
-                : Path.GetDirectoryName(_session.Store.Path) ?? Environment.GetFolderPath(Environment.SpecialFolder.MyDocuments);
+        /// <summary>Where the open and save dialogs start: the folder
+        /// they last delivered from, else the folder of the system in
+        /// use when the user saved it somewhere, else the program's own
+        /// data folder, beside the unnamed systems' folder.</summary>
+        private string StartFolder()
+        {
+            Directory.CreateDirectory(_context.DataDirectory);
+            return FileDialogs.StartFolder(
+                _settings.LastFolder,
+                IsUnnamed(_session.Store.Path) ? null : Path.GetDirectoryName(_session.Store.Path),
+                _context.DataDirectory);
+        }
+
+        private void Remember(string picked) => _settings.LastFolder = Path.GetDirectoryName(picked) ?? "";
 
         /// <summary>Save under a name: the file is already everything,
         /// so this moves it to where the user says.</summary>
@@ -339,6 +355,7 @@ public static class OrganizerProgram
             if (!picked.EndsWith(SystemStore.Extension, StringComparison.OrdinalIgnoreCase))
                 picked += SystemStore.Extension;
             picked = Path.GetFullPath(picked);
+            Remember(picked);
             if (_open.TryGetValue(picked, out var holder) && holder != this)
             {
                 App.Announce("That system is open in another Organizer");

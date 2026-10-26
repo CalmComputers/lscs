@@ -348,6 +348,29 @@ public sealed class OrganizerProgramTests : IDisposable
     }
 
     [Fact]
+    public void TheFileDialogsStartInTheDataFolderThenWhereTheyLastWere()
+    {
+        using var ui = Ui();
+        Start(ui);
+        Add(ui, "buy milk");
+        ui.Press("ctrl+o");
+        ui.Expect("organizer list systems 1 of 1");
+        ui.Press("escape");
+        ui.Drain();
+
+        // Once a dialog has delivered from a folder, both start there.
+        _sandbox.File(Path.Combine("notes", "a.txt"));
+        ui.Shell.Settings.Get(OrganizerProgram.SettingsKey, OrganizerJsonContext.Default.OrganizerSettings)
+            .LastFolder = _sandbox.Path("notes");
+        ui.Press("ctrl+o");
+        ui.Expect("notes list a.txt 1 of 1");
+        ui.Press("escape");
+        ui.Drain();
+        ui.Press("ctrl+s");
+        ui.Expect("notes list a.txt 1 of 1");
+    }
+
+    [Fact]
     public void AnotherProcessCannotOpenAHeldSystem()
     {
         var path = _sandbox.Path("held.organizer");
