@@ -137,7 +137,6 @@ internal static class ItemDialog
             }
             list.SelectedIndex = list.Items.Count - 1;
             list.Focus();
-            app.Announce(added.Count == 1 ? $"Added {added[0].Value}" : $"Added {added.Count} files");
         }
 
         list.Activated += () =>
@@ -158,7 +157,6 @@ internal static class ItemDialog
             list.RemoveAt(list.Items.ToList().IndexOf(row));
             item.Files = list.Items.Select(r => r.Path).ToList();
             session.Store.Update(item);
-            app.Announce($"Removed {row.Value}");
         };
         add.Activated += () => files.PushOpenFile(StartFolder(item), picked =>
         {

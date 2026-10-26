@@ -265,7 +265,7 @@ public sealed class OrganizerProgramTests : IDisposable
         ui.Press("delete");
         ui.Expect("Delete post letter? Yes button alt y");
         ui.Press("enter");
-        ui.Expect("Deleted", "Items list buy milk 1 of 1 with help");
+        ui.Expect("Items list buy milk 1 of 1 with help");
     }
 
     [Fact]
@@ -375,7 +375,7 @@ public sealed class OrganizerProgramTests : IDisposable
         try
         {
             ui.Press("ctrl+v");
-            ui.Expect("Added 2 files");
+            ui.ExpectNoSpeech();
             ui.Press("ctrl+v");
             ui.Expect("Already here");
             ui.Press("enter");
@@ -383,6 +383,10 @@ public sealed class OrganizerProgramTests : IDisposable
             for (var i = 0; i < 4; i++)
                 ui.Press("tab");
             ui.Expect("Files list a.pdf");
+            ui.Press("delete");
+            ui.Expect("b.pdf");
+            ui.Press("ctrl+v");
+            ui.Expect("a.pdf");
         }
         finally
         {

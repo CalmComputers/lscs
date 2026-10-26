@@ -286,7 +286,6 @@ public static class OrganizerProgram
                 _session.Delete(item);
                 _rows.Remove(item);
                 _belt.Refresh(keepCursor: true);
-                App.Announce("Deleted");
             });
         }
 
@@ -313,7 +312,6 @@ public static class OrganizerProgram
             item.Files.AddRange(added);
             item.Touched = _clock();
             _session.Store.Update(item);
-            App.Announce(added.Count == 1 ? $"Added {Path.GetFileName(added[0])}" : $"Added {added.Count} files");
         }
 
         private void CompleteItem()
