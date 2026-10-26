@@ -98,6 +98,9 @@ public sealed class SystemStore : IDisposable
 
     public string Path { get; private set; }
     public List<Item> Items { get; } = [];
+
+    /// <summary>An item was added, updated, or deleted.</summary>
+    public event Action? Changed;
     public SystemSettings Settings { get; private set; } = new();
 
     private SystemStore(string path, SqliteConnection db)
@@ -273,6 +276,7 @@ public sealed class SystemStore : IDisposable
         WriteConcepts(item, transaction);
         transaction.Commit();
         Items.Add(item);
+        Changed?.Invoke();
     }
 
     /// <summary>Write an item's fields and concepts as they now are.</summary>
@@ -301,6 +305,7 @@ public sealed class SystemStore : IDisposable
         }
         WriteConcepts(item, transaction);
         transaction.Commit();
+        Changed?.Invoke();
     }
 
     /// <summary>Store vectors the model gave, without touching
@@ -327,6 +332,7 @@ public sealed class SystemStore : IDisposable
         Execute("DELETE FROM concepts WHERE item = $id", ("$id", item.Id));
         Execute("DELETE FROM items WHERE id = $id", ("$id", item.Id));
         Items.Remove(item);
+        Changed?.Invoke();
     }
 
     /// <summary>

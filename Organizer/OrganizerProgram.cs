@@ -24,6 +24,10 @@ public sealed class OrganizerEntry : IProgramEntry
 public sealed class OrganizerSettings
 {
     public string? LastSystem { get; set; }
+
+    /// <summary>Each system's next reminder, by path, so the tick knows
+    /// which systems to open (Reminders.cs).</summary>
+    public Dictionary<string, DateTime> Reminders { get; set; } = new(StringComparer.OrdinalIgnoreCase);
 }
 
 [JsonSourceGenerationOptions(WriteIndented = true)]
@@ -35,6 +39,7 @@ public sealed partial class OrganizerJsonContext : JsonSerializerContext
 public static class OrganizerProgram
 {
     public const string ProgramName = "Organizer";
+    public const string SettingsKey = "organizer";
 
     /// <summary>The registration. <paramref name="clock"/> is the
     /// wall clock, which tests fix.</summary>
@@ -45,12 +50,13 @@ public static class OrganizerProgram
         // that instance. Entries leave with their instance.
         var open = new Dictionary<string, Instance>(StringComparer.OrdinalIgnoreCase);
         var now = clock ?? (() => DateTime.Now);
+        var reminders = new Reminders(now, open);
         return new ProgramDefinition
         {
             Name = ProgramName,
             Tagline = "notes and tasks",
-            SettingsKey = "organizer",
-            Capabilities = [new Capability.OpensFiles("organizer")],
+            SettingsKey = OrganizerProgram.SettingsKey,
+            Capabilities = [new Capability.OpensFiles("organizer"), new Capability.Ticks(reminders.Tick)],
             Build = context => _ = new Instance(context, index, now, open),
         };
     }
@@ -174,6 +180,8 @@ public static class OrganizerProgram
             }
             _open[store.Path] = this;
             _settings.LastSystem = store.Path;
+            store.Changed += () => Organizer.Reminders.Record(_settings.Reminders, store);
+            Organizer.Reminders.Record(_settings.Reminders, store);
             return new Session(store, _shell.Embeddings, _clock);
         }
 
@@ -196,6 +204,7 @@ public static class OrganizerProgram
             }
             if (string.Equals(_settings.LastSystem, path, StringComparison.OrdinalIgnoreCase))
                 _settings.LastSystem = null;
+            _settings.Reminders.Remove(path);
         }
 
         /// <summary>Show another system here, or go to the instance
@@ -240,6 +249,11 @@ public static class OrganizerProgram
             _shell.Activate(Hosted);
             return true;
         }
+
+        /// <summary>Fire this instance's due reminders, for the
+        /// program's tick: its system is held here, so the tick cannot
+        /// open it itself.</summary>
+        public List<string> FireReminders(DateTime now) => Organizer.Reminders.Fire(_session.Store, now);
 
         private void UpdateName() => _context.Hosted.Name = $"{_session.Name}, {ProgramName}";
 
@@ -342,6 +356,8 @@ public static class OrganizerProgram
             }
             _open.Remove(old);
             _open[picked] = this;
+            _settings.Reminders.Remove(old);
+            Organizer.Reminders.Record(_settings.Reminders, _session.Store);
             _session.Store.Settings.Name = Path.GetFileNameWithoutExtension(picked);
             _session.Store.SaveSettings();
             _settings.LastSystem = picked;

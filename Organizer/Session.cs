@@ -86,6 +86,7 @@ public sealed class Session : IDisposable
             Priority = metas.LastOrDefault(m => m.Priority is not null)?.Priority ?? Priority.None,
             Created = now,
             Touched = now,
+            RemindedThrough = now,
         };
         Embed(item.Concepts);
         Store.Add(item);
@@ -113,10 +114,10 @@ public sealed class Session : IDisposable
         item.Concepts = content.Select(text => old.TryGetValue(text, out var kept) ? kept : new ItemConcept { Text = text }).ToList();
         Embed(item.Concepts.Where(c => c.Vector is null));
         var schedule = Parser.Schedule(metas, now);
-        // Reminders that already fired are not fired again for the same
-        // schedule; a new schedule starts over.
+        // A new schedule's reminders count from now: one already past
+        // is not fired late.
         if (!schedule.Equals(item.Schedule))
-            item.RemindedThrough = null;
+            item.RemindedThrough = now;
         item.Schedule = schedule;
         item.Priority = metas.LastOrDefault(m => m.Priority is not null)?.Priority ?? Priority.None;
         item.Touched = now;
@@ -177,7 +178,7 @@ public sealed class Session : IDisposable
         if (item.Schedule.Advance(Today) is { } next)
         {
             item.Schedule = next;
-            item.RemindedThrough = null;
+            item.RemindedThrough = now;
             Store.Update(item);
             var when = Reading.Date(next.Date!.Value, Today);
             return next.Time is { } time ? $"Done, next {when} {Reading.Time(time)}" : $"Done, next {when}";
