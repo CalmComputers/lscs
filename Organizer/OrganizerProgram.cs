@@ -73,6 +73,7 @@ public static class OrganizerProgram
             A double quote starts and ends raw text, where a comma is part of the concept and dates are not read.
             Words like tomorrow, friday, overdue, high priority, or archived filter instead of ranking.
             Enter opens an item. Ctrl+D completes it, or restores it in the archive. Delete deletes it.
+            Ctrl+V attaches the files copied in Explorer to the item. Ctrl+A switches between the archive and active items.
             Tab reaches the Add box: type an item, with commas between its concepts, then Enter.
             Ctrl+N makes a new system, Ctrl+O opens one, Ctrl+S saves this one under a name, Ctrl+Comma is its settings.
             """;
@@ -104,6 +105,7 @@ public static class OrganizerProgram
 
             _belt.Activated += OpenItem;
             _belt.DeleteRequested += DeleteItem;
+            _belt.PasteRequested += PasteFiles;
             _add.Submitted += line =>
             {
                 var added = _session.Add(line);
@@ -213,7 +215,7 @@ public static class OrganizerProgram
 
         /// <summary>Show another system here, or go to the instance
         /// that already has it.</summary>
-        private void SwitchTo(string path, string verb)
+        private void SwitchTo(string path)
         {
             path = Path.GetFullPath(path);
             if (_open.TryGetValue(path, out var holder))
@@ -231,8 +233,6 @@ public static class OrganizerProgram
             _belt.Focus();
             if (problem is not null)
                 App.ShowMessage(problem);
-            else
-                App.Announce($"{verb} {_session.Name}");
         }
 
         /// <summary>Opening a system this instance holds comes here,
@@ -290,6 +290,32 @@ public static class OrganizerProgram
             });
         }
 
+        /// <summary>Attach the files on the file clipboard to the item
+        /// under the cursor (Ctrl+V). The files stay where they are; the
+        /// item links to them.</summary>
+        private void PasteFiles()
+        {
+            if (_belt.SelectedItem is not { } item)
+                return;
+            if (FileClipboard.Shared.IsEmpty)
+            {
+                App.Announce("No files to paste");
+                return;
+            }
+            var added = FileClipboard.Shared.Paths
+                .Where(p => !item.Files.Contains(p, StringComparer.OrdinalIgnoreCase))
+                .ToList();
+            if (added.Count == 0)
+            {
+                App.Announce("Already here");
+                return;
+            }
+            item.Files.AddRange(added);
+            item.Touched = _clock();
+            _session.Store.Update(item);
+            App.Announce(added.Count == 1 ? $"Added {Path.GetFileName(added[0])}" : $"Added {added.Count} files");
+        }
+
         private void CompleteItem()
         {
             if (_belt.SelectedItem is not { } item)
@@ -308,23 +334,23 @@ public static class OrganizerProgram
         private void AddCommands()
         {
             const string category = ProgramName;
-            Add("New system", KeyCombo.WithCtrl(Key.Char('n')), () => SwitchTo(NewPath(), "New system,"));
+            Add("New system", KeyCombo.WithCtrl(Key.Char('n')), () => SwitchTo(NewPath()));
             Add("Open system", KeyCombo.WithCtrl(Key.Char('o')), () =>
                 _dialogs.PushOpenFile(StartFolder(), picked =>
                 {
                     if (picked is null)
                         return;
                     Remember(picked);
-                    SwitchTo(picked, "Opened");
+                    SwitchTo(picked);
                 }));
             Add("Save system as", KeyCombo.WithCtrl(Key.Char('s')), SaveAs);
             Add("System settings", KeyCombo.WithCtrl(Key.Char(',')), () =>
                 SettingsDialog.Push(App, _shell.Embeddings, _session, () => _belt.Refresh(keepCursor: true)));
             Add("Complete item", KeyCombo.WithCtrl(Key.Char('d')), CompleteItem);
-            Add("Show the archive", null, () =>
+            Add("Switch between the archive and active items", KeyCombo.WithCtrl(Key.Char('a')), () =>
             {
                 _belt.Focus();
-                _belt.Commit("archived");
+                _belt.ToggleArchive();
             });
 
             void Add(string name, KeyCombo? binding, Action execute) =>

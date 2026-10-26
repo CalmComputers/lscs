@@ -269,23 +269,125 @@ public sealed class OrganizerProgramTests : IDisposable
     }
 
     [Fact]
-    public void TheItemViewEditsTheLineAndKeepsNotes()
+    public void TheItemViewEditsWhatWhenAndPriority()
     {
         using var ui = Ui();
         Start(ui);
-        Add(ui, "physics lecture, tomorrow 2 pm");
+        Add(ui, "physics lecture, tomorrow 2 pm, remind me 10 minutes before");
         ui.Press("enter");
-        ui.Expect("edit physics lecture, tomorrow 2 pm");
-        ui.Press("ctrl+a");
-        ui.Type("physics lecture, friday 2 pm, high");
+        ui.Expect("edit physics lecture");
+        ui.Type(", room 4");
         ui.Press("tab");
         ui.Expect("Notes edit multi line blank");
-        ui.Type("room 4");
+        ui.Type("bring");
+        ui.Press("enter");
+        ui.Type("calculator");
+        ui.Press("tab");
+        ui.Expect("When edit tomorrow 2 pm, remind me 10 minutes before");
+        ui.Press("ctrl+a");
+        ui.Type("friday 2 pm, for 90 minutes");
+        ui.Press("tab");
+        ui.Expect("Priority list none");
+        ui.Press("end");
+        ui.Expect("high");
         ui.Press("escape");
-        ui.Expect("Items list physics lecture, friday 2 pm high 1 of 1 with help");
+        ui.Expect("Items list physics lecture, room 4, friday 2 pm high 1 of 1 with help");
+
+        ui.Press("enter");
+        ui.Drain();
+        ui.Press("tab");
+        ui.Expect("Notes edit multi line bring");
+        ui.Press("down");
+        ui.Expect("calculator");
+        ui.Press("tab");
+        ui.Expect("When edit friday 2 pm, for 90 minutes");
+    }
+
+    [Fact]
+    public void AWhenThatIsNotOneIsRefused()
+    {
+        using var ui = Ui();
+        Start(ui);
+        Add(ui, "physics lecture");
         ui.Press("enter");
         ui.Press("tab");
-        ui.Expect("Notes edit multi line room 4");
+        ui.Press("tab");
+        ui.Drain();
+        ui.Type("tomorrow, lunch");
+        ui.Press("escape");
+        ui.Expect("lunch is not a date, a time, or a reminder");
+    }
+
+    [Fact]
+    public void WhenReadsBackToTheSameSchedule()
+    {
+        using var ui = Ui();
+        Start(ui);
+        Add(ui, "standup, every weekday 9:30 am, for 15 minutes, remind me 5 minutes before, remind me tomorrow at 8 am");
+        var store = SystemStore.Open(Path.Combine(Path.GetTempPath(), Guid.NewGuid().ToString("N") + ".organizer"));
+        try
+        {
+            var session = new Session(store, ui.Embeddings, () => Now);
+            var schedule = Parser.Schedule(
+                Concepts.Split("every weekday 9:30 am, for 15 minutes, remind me 5 minutes before, remind me tomorrow at 8 am")
+                    .Select(c => Parser.Parse(c.Text, Now, ParseMode.Add)!), Now);
+            var words = session.When(schedule);
+            Assert.Equal("every weekday 9:30 am, for 15 minutes, remind me 5 minutes before, remind me tomorrow at 8 am", words);
+            Assert.Equal(schedule, session.ParseWhen(words).Schedule);
+            session.Dispose();
+        }
+        finally
+        {
+            File.Delete(store.Path);
+        }
+    }
+
+    [Fact]
+    public void CtrlATogglesTheArchive()
+    {
+        using var ui = Ui();
+        Start(ui);
+        Add(ui, "buy milk", "post letter");
+        ui.Press("ctrl+d");
+        ui.Drain();
+        ui.Press("ctrl+a");
+        ui.Expect("Archive", "post letter 1 of 1");
+        ui.Input(InputKind.SpeakFocus);
+        ui.Expect("Items list filter archived post letter 1 of 1 with help");
+        ui.Press("ctrl+a");
+        ui.Expect("Active items", "buy milk 1 of 1");
+        ui.Input(InputKind.SpeakFocus);
+        ui.Expect("Items list buy milk 1 of 1 with help");
+    }
+
+    [Fact]
+    public void CtrlVAttachesCopiedFiles()
+    {
+        using var ui = Ui();
+        Start(ui);
+        Add(ui, "taxes");
+        var a = _sandbox.File("a.pdf");
+        var b = _sandbox.File("b.pdf");
+        Lightspeed.Files.FileClipboard.Shared.Clear();
+        ui.Press("ctrl+v");
+        ui.Expect("No files to paste");
+        Lightspeed.Files.FileClipboard.Shared.SetCopy([a, b]);
+        try
+        {
+            ui.Press("ctrl+v");
+            ui.Expect("Added 2 files");
+            ui.Press("ctrl+v");
+            ui.Expect("Already here");
+            ui.Press("enter");
+            ui.Drain();
+            for (var i = 0; i < 4; i++)
+                ui.Press("tab");
+            ui.Expect("Files list a.pdf");
+        }
+        finally
+        {
+            Lightspeed.Files.FileClipboard.Shared.Clear();
+        }
     }
 
     [Fact]
@@ -295,7 +397,7 @@ public sealed class OrganizerProgramTests : IDisposable
         Start(ui);
         Add(ui, "buy milk");
         ui.Press("ctrl+n");
-        ui.Expect("New system, Oct 28 10:00", "no results");
+        ui.Expect("no results");
         // While a system is open SQLite keeps its journal beside it; at
         // rest a system is one file.
         var folder = Path.Combine(ui.Shell.Settings.DataPath, "organizer", "systems");

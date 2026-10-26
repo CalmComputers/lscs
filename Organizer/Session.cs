@@ -93,36 +93,66 @@ public sealed class Session : IDisposable
         return new Added(item, Confirmation("Added", item));
     }
 
-    /// <summary>Replace an item's concepts and metadata from a typed
-    /// line, as the item view's line is edited. Concepts whose text did
-    /// not change keep their vectors.</summary>
-    public string? Edit(Item item, string line)
+    /// <summary>Change an item as the item view does: its concepts,
+    /// its schedule, its priority. Concepts whose text did not change
+    /// keep their vectors.</summary>
+    public void Edit(Item item, IReadOnlyList<string> content, Schedule schedule, Priority priority)
     {
         var now = Now;
-        var content = new List<string>();
-        var metas = new List<Meta>();
-        foreach (var concept in Concepts.Split(line))
-        {
-            if (!concept.Raw && Parser.Parse(concept.Text, now, ParseMode.Add) is { } meta)
-                metas.Add(meta);
-            else
-                content.Add(concept.Text);
-        }
-        if (content.Count == 0)
-            return "An item needs something besides a date or priority";
-        var old = item.Concepts.ToDictionary(c => c.Text, c => c, StringComparer.Ordinal);
+        var old = new Dictionary<string, ItemConcept>(StringComparer.Ordinal);
+        foreach (var concept in item.Concepts)
+            old.TryAdd(concept.Text, concept);
         item.Concepts = content.Select(text => old.TryGetValue(text, out var kept) ? kept : new ItemConcept { Text = text }).ToList();
         Embed(item.Concepts.Where(c => c.Vector is null));
-        var schedule = Parser.Schedule(metas, now);
         // A new schedule's reminders count from now: one already past
         // is not fired late.
         if (!schedule.Equals(item.Schedule))
             item.RemindedThrough = now;
         item.Schedule = schedule;
-        item.Priority = metas.LastOrDefault(m => m.Priority is not null)?.Priority ?? Priority.None;
+        item.Priority = priority;
         item.Touched = now;
         Store.Update(item);
-        return null;
+    }
+
+    /// <summary>
+    /// An item's schedule in the parser's own words, every part of it,
+    /// so the item view's When box can be edited and parsed back:
+    /// "every weekday 9 am, for 30 minutes, remind me 5 minutes before".
+    /// </summary>
+    public string When(Schedule schedule)
+    {
+        var parts = new List<string>();
+        var when = Reading.Metadata(schedule, Priority.None, Now);
+        if (when.Length > 0)
+            parts.Add(when);
+        if (schedule.Duration is { } duration)
+            parts.Add("for " + Span(duration));
+        foreach (var reminder in schedule.Reminders)
+        {
+            if (reminder.At is { } at)
+                parts.Add(reminder.On is { } on
+                    ? $"remind me {Reading.Date(on, Today)} at {Reading.Time(at)}"
+                    : $"remind me at {Reading.Time(at)}");
+            else if (reminder.Before is { } before && before > TimeSpan.Zero)
+                parts.Add($"remind me {Span(before)} before");
+            else
+                parts.Add("remind me");
+        }
+        return string.Join(", ", parts);
+    }
+
+    /// <summary>The When box's text as a schedule, or what in it is not
+    /// a date, a time, or a reminder.</summary>
+    public (Schedule? Schedule, string? Problem) ParseWhen(string text)
+    {
+        var metas = new List<Meta>();
+        foreach (var concept in Concepts.Split(text))
+        {
+            if (concept.Raw || Parser.Parse(concept.Text, Now, ParseMode.Add) is not { } meta)
+                return (null, $"{concept.Text} is not a date, a time, or a reminder");
+            metas.Add(meta);
+        }
+        return (Parser.Schedule(metas, Now), null);
     }
 
     /// <summary>"Added, tomorrow 2 pm, for 2 hours, reminder 10 minutes
@@ -161,7 +191,8 @@ public sealed class Session : IDisposable
             return Unit(span.TotalDays / 7, "week");
         if (span.TotalDays >= 1 && span.TotalHours % 24 == 0)
             return Unit(span.TotalDays, "day");
-        if (span.TotalHours >= 1 && span.TotalMinutes % 30 == 0)
+        // Whole hours only: "90 minutes" reads back, "1.5 hours" would not.
+        if (span.TotalHours >= 1 && span.TotalMinutes % 60 == 0)
             return Unit(span.TotalHours, "hour");
         return Unit(span.TotalMinutes, "minute");
     }

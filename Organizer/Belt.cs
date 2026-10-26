@@ -97,6 +97,9 @@ public sealed partial class Belt : Widget
     /// <summary>Delete on an item (drain time).</summary>
     public event Action? DeleteRequested;
 
+    /// <summary>Ctrl+V on an item (drain time).</summary>
+    public event Action? PasteRequested;
+
     /// <summary>Show another system: its items, with nothing being
     /// thought about yet.</summary>
     public void Use(Session session)
@@ -181,12 +184,25 @@ public sealed partial class Belt : Widget
         Typed();
     }
 
-    /// <summary>Put a concept into the list as if typed and committed:
-    /// the archive command's "archived".</summary>
-    public void Commit(string text)
+    /// <summary>Whether the list is showing the archive.</summary>
+    public bool InArchive => _committed.Any(c => c.Filter?.Archived == true);
+
+    /// <summary>Switch between the archive and the live items: the
+    /// "archived" filter goes in, or every filter that says it comes
+    /// out.</summary>
+    public void ToggleArchive()
     {
         Expire();
-        CommitConcept(text, raw: false);
+        if (InArchive)
+        {
+            _committed.RemoveAll(c => c.Filter?.Archived == true);
+            Announce("Active items");
+        }
+        else
+        {
+            CommitConcept("archived", raw: false);
+            Announce("Archive");
+        }
         Typed();
     }
 
@@ -215,6 +231,11 @@ public sealed partial class Belt : Widget
                 return true;
             if (!combo.Shift && combo.Key == Key.Delete)
                 return true;
+        }
+        if (combo == KeyCombo.WithCtrl(Key.Char('v')))
+            return true;
+        if (!combo.Ctrl && !combo.Alt)
+        {
         }
         if (combo.Ctrl && !combo.Alt && !combo.Shift && combo.Key == Key.Backspace)
             return true;
@@ -257,6 +278,9 @@ public sealed partial class Belt : Widget
                 return true;
             case InputKind.DeleteForward when _results.Count > 0:
                 Post(() => DeleteRequested?.Invoke());
+                return true;
+            case InputKind.Paste when _results.Count > 0:
+                Post(() => PasteRequested?.Invoke());
                 return true;
             case InputKind.TypeChar:
                 Type(char.ConvertFromUtf32((int)input.Ch));
