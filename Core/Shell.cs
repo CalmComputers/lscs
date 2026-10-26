@@ -173,7 +173,7 @@ public sealed class Shell
     private static readonly string[] ReservedSettingsKeys =
     {
         "recency", "learned", "routing", "bindings", AudioSettings.Key, SpeechSettings.Key,
-        ServerSettings.Key, "index", DriveSettings.Key, TrustApprovals.Key,
+        ServerSettings.Key, "index", DriveSettings.Key, TrustApprovals.Key, EmbeddingSettings.Key,
     };
 
     /// <summary>The shared speech reader's verbosity switches, applied

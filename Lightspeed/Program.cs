@@ -4,6 +4,7 @@
 using System.Reflection;
 using System.Runtime.InteropServices;
 using Lightspeed.Core;
+using Lightspeed.Embeddings;
 using Lightspeed.Files;
 using Lightspeed.Home;
 using Lightspeed.Settings;
@@ -99,6 +100,10 @@ try
         services.ProgramsRoot, loader.DirectoriesToKeep(services.ProgramsRoot, loaded));
 
     var shell = new Shell(host, definitions, settings, new WindowsFileOpener(), drives: drives);
+    // Sentence embeddings for any program that ranks by meaning: one
+    // runtime and one copy of each model for the process.
+    using var embeddings = new OnnxEmbeddingService(Profile.User.Models, settings);
+    shell.Embeddings = embeddings;
     // Reloads go through the loader; it hears when a program's last
     // instance closes, which is when a deferred update applies.
     loader.Attach(shell);

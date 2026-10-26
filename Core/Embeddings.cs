@@ -1,10 +1,31 @@
+using System.Text.Json.Serialization;
+
 namespace Lightspeed.Core;
+
+/// <summary>The shell's embeddings document: the model a program uses
+/// when it names none, chosen on the Settings screen. Null is the
+/// service's own default.</summary>
+public sealed class EmbeddingSettings
+{
+    public const string Key = "embeddings";
+
+    public string? Model { get; set; }
+
+    public static EmbeddingSettings From(SettingsService settings) =>
+        settings.Get(Key, EmbeddingJsonContext.Default.EmbeddingSettings);
+}
+
+[JsonSourceGenerationOptions(WriteIndented = true)]
+[JsonSerializable(typeof(EmbeddingSettings))]
+public sealed partial class EmbeddingJsonContext : JsonSerializerContext
+{
+}
 
 /// <summary>A sentence-embedding model the shell can run: its id (what
 /// settings and stored vectors name it by), how it is spoken, its
 /// vector size, and its baseline - the typical cosine of two unrelated
 /// texts, which differs a great deal between models (bge's sit near
-/// 0.5, MiniLM's near 0) and which a caller subtracts before treating a
+/// 0.53, MiniLM's near 0.14) and which a caller subtracts before treating a
 /// cosine as a similarity (<see cref="IEmbeddingService.Similarity"/>).</summary>
 public sealed record EmbeddingModel(string Id, string Name, int Dimensions, float Baseline);
 

@@ -43,7 +43,11 @@ public sealed class Profile
     /// password (section 5.7).</summary>
     public string Rclone => Path.Combine(Root, "rclone");
 
-    /// <summary>The indexing log and the crash report.</summary>
+    /// <summary>Embedding models, a folder each, fetched on first use
+    /// (Core/Embeddings.cs). Safe to delete: they are fetched again.</summary>
+    public string Models => Path.Combine(Root, "models");
+
+        /// <summary>The indexing log and the crash report.</summary>
     public string Logs => Path.Combine(Root, "logs");
 
     /// <summary>The application-data folders used before this one.</summary>

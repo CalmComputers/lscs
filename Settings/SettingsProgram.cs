@@ -85,6 +85,7 @@ public static partial class SettingsProgram
                     ApiKey(shell),
                     Server(shell),
                     InstallFolder(shell),
+                    EmbeddingModelChoice(shell),
                 }),
             },
             Build = context => Build(
@@ -110,6 +111,28 @@ public static partial class SettingsProgram
             })
         {
             Keywords = new[] { "drives", "remote", "cache", "rclone" },
+        };
+
+    /// <summary>The model programs rank by meaning with, unless one of
+    /// their own documents names another (an Organizer system can). A
+    /// model not yet on this machine is fetched the first time it is
+    /// asked for.</summary>
+    private static SettingDescriptor EmbeddingModelChoice(Shell shell) =>
+        new SettingDescriptor.Choice(
+            "Embedding model",
+            "The model programs use to find things by meaning, fetched from Hugging Face the first time it is needed.",
+            Options: () => shell.Embeddings.Models.Select(m => m.Name).ToList(),
+            Get: () => shell.Embeddings.Models.ToList().FindIndex(m => m.Id == shell.Embeddings.DefaultModel),
+            Set: index =>
+            {
+                var models = shell.Embeddings.Models;
+                if (index < 0 || index >= models.Count)
+                    return null;
+                EmbeddingSettings.From(shell.Settings).Model = models[index].Id;
+                return null;
+            })
+        {
+            Keywords = new[] { "embeddings", "meaning", "organizer", "bge", "minilm", "search" },
         };
 
     /// <summary>The account's key on the server. Blank until the user

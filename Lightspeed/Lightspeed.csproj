@@ -56,6 +56,7 @@
        ProgramProject so publishing the shell publishes them too. -->
   <ItemGroup>
     <ProjectReference Include="..\Core\Lightspeed.Core.csproj" />
+    <ProjectReference Include="..\Embeddings\Lightspeed.Embeddings.csproj" />
     <ProjectReference Include="..\Files\Lightspeed.Files.csproj" />
     <ProjectReference Include="..\Home\Lightspeed.Home.csproj" />
     <ProjectReference Include="..\Settings\Lightspeed.Settings.csproj" />
@@ -68,7 +69,7 @@
        here. What the executable carries is excluded by name. -->
   <ItemGroup>
     <ProgramProject Include="..\*\Lightspeed.*.csproj"
-        Exclude="..\Core\Lightspeed.Core.csproj;..\Files\Lightspeed.Files.csproj;..\Home\Lightspeed.Home.csproj;..\Settings\Lightspeed.Settings.csproj;..\Testing\Lightspeed.Testing.csproj;..\Tests\Lightspeed.Tests.csproj" />
+        Exclude="..\Core\Lightspeed.Core.csproj;..\Embeddings\Lightspeed.Embeddings.csproj;..\Files\Lightspeed.Files.csproj;..\Home\Lightspeed.Home.csproj;..\Settings\Lightspeed.Settings.csproj;..\Testing\Lightspeed.Testing.csproj;..\Tests\Lightspeed.Tests.csproj" />
   </ItemGroup>
 
   <!-- Building the shell builds the programs too, so a Debug build

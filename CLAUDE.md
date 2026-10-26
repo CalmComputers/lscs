@@ -23,6 +23,19 @@ Rory holds the copyright and takes no outside contributions;
   routing, the index with its subscriptions and log, the drive layer
   (section 5), and `ConsolePane`, the input-plus-transcript widget a
   command line, a REPL, or a chat is built on.
+- `c:\CalmcomputersCentral\repos\lscs\Embeddings` - the shell's sentence embeddings:
+  `OnnxEmbeddingService`, Core's `IEmbeddingService` over ONNX Runtime
+  and Microsoft.ML.Tokenizers. Carried by the executable like Home and
+  Settings, never by a program, so the runtime and its native library
+  load once for the process and no package carries them; programs reach
+  it through `Shell.Embeddings`. `Catalogue.cs` pins each model to a
+  Hugging Face commit with its files' sizes and SHA-256s: a model is
+  fetched on first use into the profile's `models\` folder, streamed to
+  a `.part`, checked, then renamed into place, and checked again before
+  each load. bge-small is the default; the global choice is the
+  "Embedding model" line on the Settings screen (the `embeddings`
+  document). `Tests/EmbeddingServiceTests.cs` measures each model's
+  baseline against this machine's copy and returns at once without one.
 - `c:\CalmcomputersCentral\repos\lscs\Files` - the filesystem UI above the shell: `DirectoryPane`,
   the file dialogs, Open With, the clipboard, shell interop, and the
   filesystem search provider. A library, not a program.
@@ -170,8 +183,9 @@ one of them. A new program needs no registration beyond its line in
   no reason not to run it. `SRUI_RECORD=1 dotnet test` re-records
   every scenario file a run touches (see section 6).
 - `dotnet publish Lightspeed` - self-contained, ReadyToRun, win-x64,
-  never trimmed, single-file: the output is `Lightspeed.exe` and
-  SRUI's four native DLLs, nothing else. Needs no arguments; see the
+  never trimmed, single-file: the output is `Lightspeed.exe`, SRUI's
+  four native DLLs, and ONNX Runtime's two (`onnxruntime.dll`, 17 MB,
+  and its providers stub), nothing else. Needs no arguments; see the
   comment in `Lightspeed/Lightspeed.csproj` for why each property is
   set. It then
   publishes every `ProgramProject` listed there, each of which packs
@@ -930,6 +944,8 @@ one of these paths):
 - `cache\drives\` - the remote-drive cache (5.4). Safe to delete.
 - `rclone\` - the binary, its encrypted config, and the config's
   password (5.7).
+- `models\` - embedding models, a folder each, fetched on first use.
+  Safe to delete.
 - `logs\` - `index.log` and `crash.txt`.
 
 One place to back up, to copy to the other machine, or to look in.

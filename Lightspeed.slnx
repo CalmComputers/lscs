@@ -4,6 +4,7 @@
   <Project Path="Terminal/Lightspeed.Terminal.csproj" />
   <Project Path="Core/Lightspeed.Core.csproj" />
   <Project Path="Editor/Lightspeed.Editor.csproj" />
+  <Project Path="Embeddings/Lightspeed.Embeddings.csproj" />
   <Project Path="Explorer/Lightspeed.Explorer.csproj" />
   <Project Path="Files/Lightspeed.Files.csproj" />
   <Project Path="Home/Lightspeed.Home.csproj" />

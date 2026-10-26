@@ -26,7 +26,7 @@ internal static class SettingsDialog
         {
             (null, defaultName is null ? "The default model" : $"The default model, {defaultName}"),
         };
-        choices.AddRange(embeddings.Models.Select(m => ((string?)m.Id, m.Name)));
+        choices.AddRange(embeddings.Models.Select(m => ((string?)m.Id, m.Name + Standing(embeddings, m.Id))));
         var model = new ListBox(dialog, "Model", choices.Select(c => c.Label).ToList());
         model.SelectedIndex = Math.Max(0, choices.FindIndex(c => c.Id == settings.Model));
 
@@ -62,4 +62,15 @@ internal static class SettingsDialog
         cap.Focus();
         dialog.AnnounceOpened();
     }
+
+    /// <summary>A model's state when it is not simply there: the words
+    /// after its name.</summary>
+    private static string Standing(IEmbeddingService embeddings, string model) => embeddings.State(model) switch
+    {
+        EmbeddingState.Downloading => ", downloading",
+        EmbeddingState.Loading => ", loading",
+        EmbeddingState.Missing => ", not downloaded yet",
+        EmbeddingState.Failed => $", {embeddings.Problem(model)}",
+        _ => "",
+    };
 }

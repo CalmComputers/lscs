@@ -55,7 +55,7 @@ public sealed class SettingsProgramTests : IDisposable
         ui.Input(InputKind.SpeakFocus);
         // Settings' own declarations lead; the folder count renders in
         // the line.
-        ui.Expect("list Indexed folders: 0 1 of 17 no filter");
+        ui.Expect("list Indexed folders: 0 1 of 18 no filter");
     }
 
     [Fact]
@@ -96,7 +96,7 @@ public sealed class SettingsProgramTests : IDisposable
     {
         using var ui = Open();
         ui.Press("down");
-        ui.Expect("Buffer size 2 of 17");
+        ui.Expect("Buffer size 2 of 18");
     }
 
     /// <summary>The editor labels its sizes in milliseconds at the live
@@ -123,7 +123,7 @@ public sealed class SettingsProgramTests : IDisposable
     /// switches whose "widget" happens to contain g, e, t.</summary>
     [Theory]
     [InlineData("gp", 10)]
-    [InlineData("get", 14)]
+    [InlineData("get", 15)]
     public void TheLineTheQueryStartsComesFirst(string query, int matches)
     {
         using var ui = Open();
@@ -164,7 +164,7 @@ public sealed class SettingsProgramTests : IDisposable
         using var ui = Open();
         ui.Type("echo");
         ui.Input(InputKind.SpeakFocus);
-        ui.Expect("list Typing echo 1 of 5 filter echo");
+        ui.Expect("list Typing echo 1 of 6 filter echo");
         Assert.True(ui.Press("enter"));
         ui.Expect("list Characters and words");
 
@@ -222,6 +222,7 @@ public sealed class SettingsProgramTests : IDisposable
         ui.Press("down"); // API key
         ui.Press("down"); // Server
         ui.Press("down"); // Install programs from
+        ui.Press("down"); // Embedding model
         ui.Press("down"); // Programs
         ui.Press("down"); // Trusted keys
         ui.Press("down"); // Get programs
@@ -282,7 +283,7 @@ public sealed class SettingsProgramTests : IDisposable
 
         // Search reaches the keyword, not just the name.
         ui.Type("theme");
-        ui.Expect("Dark mode: off 1 of 10");
+        ui.Expect("Dark mode: off 1 of 11");
 
         // The flip is heard as the line it changed - the live getter
         // re-renders it under the cursor.
@@ -291,7 +292,7 @@ public sealed class SettingsProgramTests : IDisposable
         ui.Expect("Dark mode: on");
 
         ui.Input(InputKind.SpeakFocus);
-        ui.Expect("list Dark mode: on 1 of 10 filter theme");
+        ui.Expect("list Dark mode: on 1 of 11 filter theme");
     }
 
     /// <summary>A program reloads while the user is on one of its
@@ -304,7 +305,7 @@ public sealed class SettingsProgramTests : IDisposable
         var declaring = Declaring(old);
         using var ui = Open(declaring);
         ui.Type("theme");
-        ui.Expect("Dark mode: off 1 of 10");
+        ui.Expect("Dark mode: off 1 of 11");
 
         var fresh = new FakeState();
         var at = ui.Shell.Definitions.ToList().IndexOf(declaring);
