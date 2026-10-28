@@ -6,8 +6,7 @@ namespace Lightspeed.Organizer;
 /// How an item is read: its content concepts, then its date, time, and
 /// priority, tersely - "something, tomorrow 5 pm medium". A date is
 /// read in the parser's own words with the parser's own meanings, so
-/// what is heard can be typed back and means the same (the knowledge
-/// base's projects/organizer.md, section 3.1).
+/// what is heard can be typed back and means the same (docs/organizer.md, section 3.1).
 /// </summary>
 public static class Reading
 {

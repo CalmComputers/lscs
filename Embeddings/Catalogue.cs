@@ -26,8 +26,8 @@ public sealed record ModelSource(EmbeddingModel Model, Pooling Pooling, ModelFil
 /// The models on offer, the default first. Both are int8 exports of
 /// the original weights (Xenova's on Hugging Face), a quarter the size
 /// of the full-precision ones for no difference a ranking notices, and
-/// they share BERT's uncased vocabulary. bge-small is the default (the
-/// knowledge base's projects/organizer.md, decision 27): on benchmarks
+/// they share BERT's uncased vocabulary. bge-small is the default (docs/organizer.md,
+/// decision 27): on benchmarks
 /// about ten points better than MiniLM at retrieval and about three at
 /// sentence similarity, for twice the inference, still a few
 /// milliseconds for a short text.

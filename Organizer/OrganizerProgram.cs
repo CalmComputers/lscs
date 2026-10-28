@@ -10,8 +10,7 @@ using Srui;
 namespace Lightspeed.Organizer;
 
 /// <summary>Organizer - notes and tasks, ranked by what the user is
-/// thinking about. The design is the knowledge base's
-/// projects/organizer.md.</summary>
+/// thinking about. The design is docs/organizer.md.</summary>
 public sealed class OrganizerEntry : IProgramEntry
 {
     /// <inheritdoc/>

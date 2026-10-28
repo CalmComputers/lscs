@@ -54,7 +54,7 @@ public sealed class Meta
 /// "every other friday", "remind me 10 minutes before", "high
 /// priority", forgiving of spelling. A concept becomes metadata only
 /// when the grammar consumes every token in it; otherwise it is
-/// content and is embedded (the knowledge base's projects/organizer.md,
+/// content and is embedded (docs/organizer.md,
 /// section 6). Parsing is a pure function of the text and the moment
 /// it is read at.
 /// </summary>

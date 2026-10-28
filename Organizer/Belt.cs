@@ -22,8 +22,7 @@ public sealed partial class ItemRow : Element
 
 /// <summary>
 /// The sort list: a conveyor belt of items, ranked by the concepts the
-/// user is thinking about, typed straight into it (the knowledge base's
-/// projects/organizer.md, section 3.2).
+/// user is thinking about, typed straight into it (docs/organizer.md, section 3.2).
 ///
 /// - Typing adds to the concept being typed, ranks with every committed
 ///   concept plus this one, and puts the cursor on the top item. The top

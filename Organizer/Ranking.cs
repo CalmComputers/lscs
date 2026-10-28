@@ -6,8 +6,7 @@ namespace Lightspeed.Organizer;
 public sealed record QueryConcept(string Text, float Weight, sbyte[]? Vector = null, float Scale = 0);
 
 /// <summary>What the sort list asks: content concepts to rank by, and
-/// the metadata concepts that filter (the knowledge base's
-/// projects/organizer.md, section 4.5).</summary>
+/// the metadata concepts that filter (docs/organizer.md, section 4.5).</summary>
 public sealed record Query(IReadOnlyList<QueryConcept> Content, IReadOnlyList<Meta> Filters)
 {
     public static readonly Query Empty = new([], []);

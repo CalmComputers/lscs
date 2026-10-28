@@ -5,7 +5,7 @@ namespace Lightspeed.Tests;
 
 /// <summary>
 /// The ranker against a reference written straight from its formulas
-/// (the knowledge base's projects/organizer.md, section 4, and the
+/// (docs/organizer.md, section 4, and the
 /// ranker's own summary): every item scored, dense ranks over all of
 /// them, fused, sorted whole. The ranker keeps scores, follows the
 /// store's changes rather than starting again, ranks only touched items,

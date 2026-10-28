@@ -124,10 +124,9 @@ Rory holds the copyright and takes no outside contributions;
   sequences, with bounded families of its own (`PatternLibrary`)
   that go down and repeat, under a largest number; `Court` is the
   rally and works out what is in play from it, keeping only the
-  forgotten set. The design is section 15 of the notes below.
+  forgotten set.
   The three sounds are synthesized placeholders written by
-  `sounds\make-sounds.py`. The design notes are in the knowledge
-  base, `projects\puzzle-set.md`.
+  `sounds\make-sounds.py`.
 - `c:\CalmcomputersCentral\repos\lscs\Organizer` - notes and tasks ranked by what the
   user is thinking about. A system is one SQLite file (`Store.cs`),
   held in SQLite's exclusive locking mode while open so a second
@@ -143,8 +142,8 @@ Rory holds the copyright and takes no outside contributions;
   spelling tolerance in `Spelling.cs`; what an item reads back
   (`Reading.cs`) parses to what it is. Embeddings come from the
   shell's `IEmbeddingService` (`Core/Embeddings.cs`, `Shell.Embeddings`;
-  `FakeEmbeddings` in tests). The design and its reasons are the
-  knowledge base's `projects\organizer.md`.
+  `FakeEmbeddings` in tests). The design and its reasons are
+  `docs\organizer.md`.
 - `c:\CalmcomputersCentral\repos\lscs\Settings` - indexed folders, the indexing log, audio.
 - `c:\CalmcomputersCentral\repos\lscs\Testing` - the test harness as a library, on SRUI's
   `Srui.Testing`: `ShellTestUi` (a `TestHost` over a headless shell),

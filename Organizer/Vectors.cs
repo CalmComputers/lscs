@@ -16,8 +16,7 @@ namespace Lightspeed.Organizer;
 ///     cos(a, b) ~ scale_a * scale_b * sum of qa_i * qb_i
 ///
 /// with the sum an integer dot product. A quarter of the memory of
-/// floats, and the ranking order barely moves (the knowledge base's
-/// projects/organizer.md, section 5).
+/// floats, and the ranking order barely moves (docs/organizer.md, section 5).
 /// </summary>
 public static class Vectors
 {

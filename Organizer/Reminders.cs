@@ -4,8 +4,7 @@ namespace Lightspeed.Organizer;
 
 /// <summary>
 /// Reminders: when they fall due, and firing them from the program's
-/// tick, so they are heard with no Organizer open (the knowledge base's
-/// projects/organizer.md, section 7.1).
+/// tick, so they are heard with no Organizer open (docs/organizer.md, section 7.1).
 ///
 /// The tick cannot afford to open every system, so the program's
 /// settings document keeps each system's next reminder

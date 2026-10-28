@@ -27,7 +27,7 @@ public sealed class ItemConcept
 }
 
 /// <summary>An item: content concepts, metadata, notes, files. Notes
-/// are never embedded (the knowledge base's projects/organizer.md,
+/// are never embedded (docs/organizer.md,
 /// decision 17).</summary>
 public sealed class Item
 {

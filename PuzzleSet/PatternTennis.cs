@@ -233,8 +233,7 @@ internal sealed record ShotResult(
     bool Predicted, int Broken, int InPlay, int Cost, IReadOnlyList<string> Events, bool Void);
 
 /// <summary>
-/// The rally and the universe it implies (the knowledge base,
-/// projects\puzzle-set.md, section 15.2). The court holds the last
+/// The rally and the universe it implies. The court holds the last
 /// <see cref="Width"/> places played; a pattern is in play when it is
 /// not forgotten, it lines up with the court somewhere along its
 /// sequence with at most one disagreement (a strike; none while the

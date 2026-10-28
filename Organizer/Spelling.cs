@@ -8,8 +8,7 @@ namespace Lightspeed.Organizer;
 /// and "priorety"; a phonetic key catches the spellings of someone
 /// writing by ear, "chewsday" and "thirsday". The parser accepts a
 /// correction only when the whole concept then parses, so a correction
-/// cannot turn an ordinary phrase into a date (the knowledge base's
-/// projects/organizer.md, section 6.3).
+/// cannot turn an ordinary phrase into a date (docs/organizer.md, section 6.3).
 /// </summary>
 internal sealed class Spelling
 {

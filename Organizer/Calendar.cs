@@ -27,8 +27,7 @@ public enum Frequency
 /// counts from - "every other friday" means the fridays an even number
 /// of weeks from the first - and what a monthly or yearly rule takes
 /// its day from. Dates are wall dates: a recurring time stays at the
-/// same clock time across a change of clocks (the knowledge base's
-/// projects/organizer.md, section 7).
+/// same clock time across a change of clocks (docs/organizer.md, section 7).
 /// </summary>
 public sealed record Recurrence(Frequency Frequency, int Interval = 1)
 {
