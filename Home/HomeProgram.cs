@@ -239,6 +239,17 @@ public static partial class HomeProgram
         RefreshTasks();
         context.Hosted.Activated += RefreshTasks;
 
+        var notifications = new NotificationsList(app, shell.Notifications, shell.Bindings);
+        notifications.AddShortcut(KeyCombo.WithAlt(Key.Char('n')));
+        notifications.Activated += () =>
+        {
+            if (notifications.SelectedItem is { } item)
+                shell.Notifications.Open(item.Posted);
+            notifications.Refresh();
+        };
+        context.Hosted.Activated += notifications.Refresh;
+        AddNotificationCommands(context, notifications);
+
         // The pulse: drain index announcements, keep the task list
         // current, and while a search is streaming, feed arrived
         // batches to the hub.
@@ -250,9 +261,74 @@ public static partial class HomeProgram
                     app.Announce(message);
             RefreshTasks();
             RefreshPrograms();
+            notifications.Refresh();
             if (hub.Searching)
                 hub.PollAndRefresh();
         };
+    }
+
+    /// <summary>The commands that reach the notifications from anywhere:
+    /// to the list, snoozing the newest without going there, and do
+    /// not disturb. The list's own - dismiss, snooze, clear - are the
+    /// list's (<see cref="NotificationsList"/>).</summary>
+    private static void AddNotificationCommands(ProgramContext context, NotificationsList list)
+    {
+        var shell = context.Shell;
+        var center = shell.Notifications;
+        const string category = "Notifications";
+        // The first notification under the cursor, or opened when the
+        // user chose that on the Settings screen. A task switch through
+        // the shell, so the window comes forward from outside it.
+        context.AppCommands.Add(new Command
+        {
+            Name = "Notifications",
+            Category = category,
+            Description = "Go to the notifications, or open the first",
+            Scope = CommandScope.Global,
+            SystemBinding = KeyCombo.WinAlt(Key.Char('n')),
+            Execute = () =>
+            {
+                list.Refresh();
+                if (center.Settings.QuickOpens && list.Items.Count > 0)
+                {
+                    center.Open(list.Items[0].Posted);
+                    list.Refresh();
+                    return;
+                }
+                list.SelectedIndex = 0;
+                shell.Activate(context.Hosted, SwitchAnnouncement.FocusOnly);
+                list.Focus();
+            },
+        });
+        context.AppCommands.Add(new Command
+        {
+            Name = "Snooze the newest notification",
+            Category = category,
+            Description = "Snooze the notification that came in last",
+            Scope = CommandScope.Global,
+            Execute = () =>
+            {
+                if (center.Newest is not { } newest)
+                {
+                    shell.Announce("No notifications");
+                    return;
+                }
+                center.Snooze(newest);
+                shell.Announce($"Snoozed {newest.Title}");
+            },
+        });
+        context.AppCommands.Add(new Command
+        {
+            Name = "Do not disturb",
+            Category = category,
+            Description = "Let notifications arrive without a sound or a word, or tell them again",
+            Scope = CommandScope.Global,
+            Execute = () =>
+            {
+                center.DoNotDisturb = !center.DoNotDisturb;
+                shell.Announce(center.DoNotDisturb ? "Do not disturb on" : "Do not disturb off");
+            },
+        });
     }
 
     /// <summary>Run the result's action; true when it did something,
@@ -304,6 +380,133 @@ public static partial class HomeProgram
         public string Value => Definition.Tagline is { } tagline
             ? $"{Definition.Name} ({tagline})"
             : Definition.Name;
+    }
+
+    /// <summary>The notifications: urgent first, then high, then low,
+    /// newest first within each. Enter opens one, Delete dismisses it,
+    /// Ctrl+S snoozes it, and Shift+Delete clears them all. Typing finds
+    /// one by its program's name.
+    ///
+    /// A line says when its notification is about relative to now -
+    /// "2 minutes ago" - so the lines are worked out afresh as the
+    /// cursor arrives on them and as it moves, not as the clock does:
+    /// a line read live would change under a still cursor, and be
+    /// said, every minute.</summary>
+    internal sealed class NotificationsList : ListBox<NotificationItem>, ICommandOwner
+    {
+        private readonly NotificationCenter _center;
+        private long _seen = -1;
+
+        public CommandSet Commands { get; }
+
+        public NotificationsList(IWidgetContainer parent, NotificationCenter center, CommandBindings bindings)
+            : base(parent, "Notifications", Array.Empty<NotificationItem>(), activateItems: true)
+        {
+            _center = center;
+            Commands = new CommandSet(bindings, "Notifications");
+            Commands.Add(new Command
+            {
+                Name = "Dismiss notification",
+                Category = "Notifications",
+                Binding = KeyCombo.Plain(Key.Delete),
+                Execute = () => Act(_center.Dismiss),
+            });
+            Commands.Add(new Command
+            {
+                Name = "Snooze notification",
+                Category = "Notifications",
+                Binding = KeyCombo.WithCtrl(Key.Char('s')),
+                Execute = () => Act(posted =>
+                {
+                    _center.Snooze(posted);
+                    Announce($"Snoozed for {Minutes(_center.Settings.SnoozeMinutes)}");
+                }),
+            });
+            Commands.Add(new Command
+            {
+                Name = "Clear all notifications",
+                Category = "Notifications",
+                Binding = KeyCombo.WithShift(Key.Delete),
+                Execute = () =>
+                {
+                    if (Items.Count == 0)
+                    {
+                        Announce("No notifications");
+                        return;
+                    }
+                    _center.Clear();
+                    Announce("Cleared");
+                    Refresh();
+                },
+            });
+        }
+
+        private static string Minutes(int minutes) => minutes == 1 ? "1 minute" : $"{minutes} minutes";
+
+        /// <summary>Run a command on the selected notification, then let
+        /// the cursor land on the one that takes its place.</summary>
+        private void Act(Action<PostedNotification> action)
+        {
+            if (SelectedItem is not { } item)
+            {
+                Announce("No notifications");
+                return;
+            }
+            action(item.Posted);
+            Refresh();
+        }
+
+        /// <summary>Follow the center: the same item for a notification
+        /// still there, so the cursor stays on it, and its line worked
+        /// out again in case the program updated it.</summary>
+        public void Refresh()
+        {
+            if (_seen == _center.Version)
+                return;
+            _seen = _center.Version;
+            var kept = Items.ToDictionary(item => item.Posted, ReferenceEqualityComparer.Instance);
+            Items = _center.Visible
+                .Select(posted => kept.TryGetValue(posted, out var item) ? item : new NotificationItem(posted))
+                .ToList();
+            RefreshLines();
+        }
+
+        private void RefreshLines()
+        {
+            foreach (var item in Items)
+                item.Value = _center.Line(item.Posted);
+        }
+
+        protected override void OnFocusGained()
+        {
+            Refresh();
+            RefreshLines();
+            base.OnFocusGained();
+        }
+
+        protected override bool OnInput(in InputEvent input)
+        {
+            if (Commands.TryHandle(input))
+                return true;
+            if (input.Kind is InputKind.MoveUp or InputKind.MoveDown or InputKind.MoveLeft
+                or InputKind.MoveRight or InputKind.MoveToDocStart or InputKind.MoveToDocEnd
+                or InputKind.MoveToLineStart or InputKind.MoveToLineEnd or InputKind.TypeChar
+                or InputKind.SpeakFocus)
+                RefreshLines();
+            return base.OnInput(input);
+        }
+
+        public override bool ReservesKey(KeyCombo combo) =>
+            Commands.Reserves(combo) || base.ReservesKey(combo);
+    }
+
+    internal sealed partial class NotificationItem : Element
+    {
+        public PostedNotification Posted { get; }
+
+        public NotificationItem(PostedNotification posted) => Posted = posted;
+
+        [Field] public partial string? Value { get; set; }
     }
 
     private sealed partial class TaskItem : Element

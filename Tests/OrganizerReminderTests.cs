@@ -6,9 +6,10 @@ using Xunit;
 namespace Lightspeed.Tests;
 
 /// <summary>Reminders fire from the program's tick, from an open
-/// Organizer or from a system nobody has open, and late ones are said
-/// as missed. The clock starts at Wednesday 28 October 2026, 10 am,
-/// and the test moves it.</summary>
+/// Organizer or from a system nobody has open, as notifications whose
+/// time is their item's, so a late one says how long ago that was.
+/// The clock - the Organizer's and the shell's - starts at Wednesday
+/// 28 October 2026, 10 am, and the test moves it.</summary>
 public sealed class OrganizerReminderTests : IDisposable
 {
     private readonly IndexSandbox _sandbox = new();
@@ -16,8 +17,12 @@ public sealed class OrganizerReminderTests : IDisposable
 
     public void Dispose() => _sandbox.Dispose();
 
-    private ShellTestUi Ui() =>
-        new(OrganizerProgram.Create(_sandbox.Index, () => _now), TestPrograms.Program("Other"));
+    private ShellTestUi Ui()
+    {
+        var ui = new ShellTestUi(OrganizerProgram.Create(_sandbox.Index, () => _now), TestPrograms.Program("Other"));
+        ui.Shell.Clock = () => _now;
+        return ui;
+    }
 
     private static void Add(ShellTestUi ui, string line)
     {
@@ -43,9 +48,10 @@ public sealed class OrganizerReminderTests : IDisposable
         At(ui, 13, 49);
         ui.ExpectNoSpeech();
         At(ui, 13, 50);
-        ui.Expect("Reminder, physics lecture, today 2 pm");
+        ui.Expect("Organizer, in 10 minutes, physics lecture, today 2 pm");
         At(ui, 13, 55);
         ui.ExpectNoSpeech();
+        Assert.Single(ui.Shell.Notifications.Visible);
     }
 
     [Fact]
@@ -58,7 +64,7 @@ public sealed class OrganizerReminderTests : IDisposable
         ui.Spawn("Other");
         ui.Drain();
         At(ui, 15, 0);
-        ui.Expect("Missed reminder, physics lecture, today 2 pm");
+        ui.Expect("Organizer, 2 pm, physics lecture, today 2 pm");
         At(ui, 16, 0);
         ui.ExpectNoSpeech();
     }
@@ -82,11 +88,76 @@ public sealed class OrganizerReminderTests : IDisposable
         // Tomorrow's, since today's 9 am has passed.
         _now = new DateTime(2026, 10, 29, 8, 55, 0);
         ui.Tick();
-        ui.Expect("Reminder, standup, every weekday 9 am");
+        ui.Expect("Organizer, in 5 minutes, standup, every weekday 9 am");
         ui.Press("ctrl+d");
         ui.Drain();
         _now = new DateTime(2026, 10, 30, 8, 55, 0);
         ui.Tick();
-        ui.Expect("Reminder, standup, every weekday 9 am");
+        ui.Expect("Organizer, in 5 minutes, standup, every weekday 9 am");
+    }
+
+    [Fact]
+    public void EditingTheItemUpdatesItsReminderQuietly()
+    {
+        using var ui = Ui();
+        ui.Spawn(OrganizerProgram.ProgramName);
+        Add(ui, "physics lecture, today 2 pm, remind me 10 minutes before");
+        At(ui, 13, 50);
+        ui.Press("enter");
+        ui.Press("tab");
+        ui.Press("tab");
+        ui.Press("tab");
+        ui.Press("end");
+        ui.Expect("high");
+        ui.Press("escape");
+        ui.Expect("Items list physics lecture, today 2 pm high 1 of 1 with help");
+        Assert.Equal("today 2 pm high", Assert.Single(ui.Shell.Notifications.Visible).Text);
+    }
+
+    [Fact]
+    public void DeletingTheItemTakesItsReminderAway()
+    {
+        using var ui = Ui();
+        ui.Spawn(OrganizerProgram.ProgramName);
+        Add(ui, "physics lecture, today 2 pm, remind me 10 minutes before");
+        At(ui, 13, 50);
+        ui.Press("delete");
+        ui.Press("enter");
+        Assert.Empty(ui.Shell.Notifications.Visible);
+    }
+
+    /// <summary>Opened from the list, the reminder goes to the Organizer
+    /// holding its system, which comes forward on the item.</summary>
+    [Fact]
+    public void OpeningTheReminderOpensItsItem()
+    {
+        using var ui = Ui();
+        ui.Spawn(OrganizerProgram.ProgramName);
+        Add(ui, "physics lecture, today 2 pm, remind me 10 minutes before");
+        ui.Spawn("Other");
+        At(ui, 13, 50);
+        ui.Drain();
+        Assert.True(ui.Shell.Notifications.Open(Assert.Single(ui.Shell.Notifications.Visible)));
+        ui.Expect("edit physics lecture");
+        Assert.Equal(OrganizerProgram.ProgramName, ui.Shell.DefinitionOf(ui.Shell.Active!)!.Name);
+        Assert.Empty(ui.Shell.Notifications.Visible);
+        Assert.Equal(2, ui.Host.Apps.Count);
+    }
+
+    /// <summary>With no Organizer open, opening the reminder starts one
+    /// on the reminder's system, on the item.</summary>
+    [Fact]
+    public void OpeningTheReminderWithNoOrganizerOpenStartsOne()
+    {
+        using var ui = Ui();
+        var organizer = ui.Spawn(OrganizerProgram.ProgramName)!;
+        Add(ui, "physics lecture, today 2 pm, remind me 10 minutes before");
+        organizer.Close();
+        ui.Spawn("Other");
+        At(ui, 13, 50);
+        ui.Drain();
+        Assert.True(ui.Shell.Notifications.Open(Assert.Single(ui.Shell.Notifications.Visible)));
+        ui.Expect("edit physics lecture");
+        Assert.Equal(OrganizerProgram.ProgramName, ui.Shell.DefinitionOf(ui.Shell.Active!)!.Name);
     }
 }

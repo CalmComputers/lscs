@@ -5,6 +5,12 @@ namespace Lightspeed.Organizer;
 /// <summary>
 /// Reminders: when they fall due, and firing them from the program's
 /// tick, so they are heard with no Organizer open (docs/organizer.md, section 7.1).
+/// A reminder is a notification (Core/Notifications.cs): the item is its
+/// title, the item's date and time its text, and its time the item's,
+/// so the shell says how far off that is whenever it is read. Its id
+/// names the item and its system, and is kept in step with the item:
+/// an edit updates it, and an item completed, deleted, or left without
+/// a date takes it away.
 ///
 /// The tick cannot afford to open every system, so the program's
 /// settings document keeps each system's next reminder
@@ -12,16 +18,13 @@ namespace Lightspeed.Organizer;
 /// system is written. The tick reads only that, and opens a system only
 /// when something in it is due: through the instance that has it open,
 /// or briefly itself. A system another process holds is left to that
-/// process. A reminder that fell due while Lightspeed was closed is said
-/// at the next start, as missed.
+/// process. A reminder that fell due while Lightspeed was closed is sent
+/// at the next start, and its time says how long ago its item was.
 /// </summary>
 internal sealed class Reminders
 {
     /// <summary>How often the tick looks, in wall-clock time.</summary>
     private static readonly TimeSpan Every = TimeSpan.FromSeconds(10);
-
-    /// <summary>A reminder this late when it fires was missed.</summary>
-    private static readonly TimeSpan Late = TimeSpan.FromMinutes(2);
 
     private readonly Func<DateTime> _clock;
     private readonly IReadOnlyDictionary<string, OrganizerProgram.Instance> _open;
@@ -50,6 +53,14 @@ internal sealed class Reminders
         foreach (var reminder in item.Schedule.Reminders)
             yield return ToLocal(reminder.FiresAt(date, item.Schedule.Time), item.TimeZone);
     }
+
+    /// <summary>When the item's current occurrence is, in this
+    /// machine's time - an all-day item's at the start of its day -
+    /// or null for an item with no date.</summary>
+    public static DateTime? EventTime(Item item) =>
+        item.Schedule.Date is { } date
+            ? ToLocal(date.ToDateTime(item.Schedule.Time ?? TimeOnly.MinValue), item.TimeZone)
+            : null;
 
     private static DateTime ToLocal(DateTime wall, string zone)
     {
@@ -87,22 +98,70 @@ internal sealed class Reminders
     }
 
     /// <summary>Fire what is due in a store at <paramref name="now"/>:
-    /// the lines to speak, each item written with its reminders marked.</summary>
-    public static List<string> Fire(SystemStore store, DateTime now)
+    /// the notifications to send, each item written with its reminders
+    /// marked.</summary>
+    public static List<Notification> Fire(SystemStore store, DateTime now)
     {
-        var said = new List<string>();
+        var due = new List<Notification>();
         foreach (var item in store.Items.ToList())
         {
             var since = Since(item);
-            var due = FireTimes(item).Where(t => t > since && t <= now).ToList();
-            if (due.Count == 0)
+            if (!FireTimes(item).Any(t => t > since && t <= now))
                 continue;
-            var line = Reading.Line(item.ContentTexts, item.Schedule, item.Priority, now);
-            said.Add(now - due.Max() > Late ? $"Missed reminder, {line}" : $"Reminder, {line}");
             item.RemindedThrough = now;
             store.Update(item);
+            if (Notification(item, store.Path, now) is { } notification)
+                due.Add(notification);
         }
-        return said;
+        return due;
+    }
+
+    // ── Notifications ──
+
+    /// <summary>The reminder for an item, or null for one with no date
+    /// left to remind of.</summary>
+    public static Notification? Notification(Item item, string system, DateTime now)
+    {
+        if (EventTime(item) is not { } time || item.Archived is not null)
+            return null;
+        return new Notification
+        {
+            Id = Id(item, system),
+            Title = string.Join(", ", item.ContentTexts),
+            Text = Reading.Metadata(item.Schedule, item.Priority, now),
+            Time = time,
+            DateOnly = item.Schedule.Time is null,
+            Argument = Id(item, system),
+        };
+    }
+
+    /// <summary>"42 C:\...\work.organizer": the item, then its system.</summary>
+    private static string Id(Item item, string system) => $"{item.Id} {system}";
+
+    /// <summary>The item and system a reminder's id or argument names.</summary>
+    public static (long Item, string System)? Parse(string? id)
+    {
+        if (id is null || id.IndexOf(' ') is var space && space < 0)
+            return null;
+        return long.TryParse(id.AsSpan(0, space), out var item) ? (item, id[(space + 1)..]) : null;
+    }
+
+    /// <summary>Keep a system's reminders in the shell's list in step
+    /// with its items: run after every write.</summary>
+    public static void Sync(Shell shell, SystemStore store, DateTime now)
+    {
+        var center = shell.Notifications;
+        foreach (var id in center.IdsOf(OrganizerProgram.ProgramName))
+        {
+            if (Parse(id) is not var (itemId, system)
+                || !string.Equals(system, store.Path, StringComparison.OrdinalIgnoreCase))
+                continue;
+            var item = store.Items.FirstOrDefault(i => i.Id == itemId);
+            if (item is not null && Notification(item, store.Path, now) is { } updated)
+                center.Update(OrganizerProgram.ProgramName, updated);
+            else
+                center.Remove(OrganizerProgram.ProgramName, id);
+        }
     }
 
     // ── The tick ──
@@ -120,8 +179,8 @@ internal sealed class Reminders
                 continue;
             if (_open.TryGetValue(path, out var instance))
             {
-                foreach (var line in instance.FireReminders(now))
-                    shell.Announce(line);
+                foreach (var notification in instance.FireReminders(now))
+                    shell.Notifications.Send(OrganizerProgram.ProgramName, notification);
                 continue;
             }
             if (!File.Exists(path))
@@ -132,8 +191,8 @@ internal sealed class Reminders
             try
             {
                 using var store = SystemStore.Open(path);
-                foreach (var line in Fire(store, now))
-                    shell.Announce(line);
+                foreach (var notification in Fire(store, now))
+                    shell.Notifications.Send(OrganizerProgram.ProgramName, notification);
                 Record(index, store);
             }
             catch (SystemStoreException)

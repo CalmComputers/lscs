@@ -15,6 +15,12 @@
   </ItemGroup>
 
   <ItemGroup>
+    <!-- The notification sounds (Core/Notifications.cs), written out
+         to the profile on first use. -->
+    <EmbeddedResource Include="Sounds\*.ogg" LogicalName="Lightspeed.Core.Sounds.%(Filename)%(Extension)" />
+  </ItemGroup>
+
+  <ItemGroup>
     <InternalsVisibleTo Include="Lightspeed.Tests" />
   </ItemGroup>
 

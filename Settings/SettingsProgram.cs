@@ -463,6 +463,9 @@ public static partial class SettingsProgram
                         items.Add(new ScreenItem(
                             descriptor, () => Push(app, dialogs, descriptor)));
             items.Add(new ScreenItem(
+                "Notifications", "What each program may tell you, with what sound, and how often.",
+                () => NotificationsPage.Push(app, shell)));
+            items.Add(new ScreenItem(
                 "Programs", "What is installed, and what did not load.",
                 () => PushPrograms(app, programs)));
             items.Add(new ScreenItem(

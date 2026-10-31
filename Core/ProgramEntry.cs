@@ -103,8 +103,10 @@ public sealed class ProgramAssemblyAttribute : Attribute
     /// <c>DriveEntry</c> carries <c>Created</c> and <c>IndexHit</c>
     /// carries <c>Created</c> and <c>Id</c>, so their constructors took
     /// parameters, and <c>FileEntry</c>'s takes the id; a drive built
-    /// against the four-argument <c>DriveEntry</c> fails to load.</summary>
-    public const int CurrentContractVersion = 11;
+    /// against the four-argument <c>DriveEntry</c> fails to load.
+    /// 12: SRUI's <c>TabControl</c> is a <c>ListBox&lt;Tab&gt;</c>, its
+    /// <c>ActiveTab</c> a <c>Tab</c> and <c>Tabs</c> a list of them.</summary>
+    public const int CurrentContractVersion = 12;
 
     public ProgramAssemblyAttribute(Type entry) => Entry = entry;
 

@@ -68,6 +68,8 @@ Rory holds the copyright and takes no outside contributions;
   and sit above every match; frecency lifts a thing under any query
   that finds it. A program nobody starts sits under any file in use;
   one started daily reaches a just-opened file's bonus.
+  Home also holds the notifications list (section 7), last in its
+  tab order, on Alt+N.
 - `c:\CalmcomputersCentral\repos\lscs\Explorer` - the file browser. A thin wrapper over
   `DirectoryPane`.
 - `c:\CalmcomputersCentral\repos\lscs\Editor` - the text editor.
@@ -144,7 +146,8 @@ Rory holds the copyright and takes no outside contributions;
   shell's `IEmbeddingService` (`Core/Embeddings.cs`, `Shell.Embeddings`;
   `FakeEmbeddings` in tests). The design and its reasons are
   `docs\organizer.md`.
-- `c:\CalmcomputersCentral\repos\lscs\Settings` - indexed folders, the indexing log, audio.
+- `c:\CalmcomputersCentral\repos\lscs\Settings` - indexed folders, the indexing log, audio,
+  and the Notifications page (section 7).
 - `c:\CalmcomputersCentral\repos\lscs\Testing` - the test harness as a library, on SRUI's
   `Srui.Testing`: `ShellTestUi` (a `TestHost` over a headless shell),
   the fakes (`FakeDrive` among them), `TestPrograms`, `IndexSandbox`, the ephemeral signing
@@ -1538,3 +1541,99 @@ fake drive.
   loader will never need reflection-based serialization either.
 - `docs/fixlist.md` is a working document. Items are deleted when fixed
   - the commit message is the record.
+
+# 7. Notifications
+
+What a program sends to tell the user: `Core/Notifications.cs`, one
+`NotificationCenter` per shell (`Shell.Notifications`), the list on
+Home, and the Notifications page in Settings. The Organizer's
+reminders were the first sender.
+
+## 7.1 Sending
+
+A `Notification` is plain data - an id of the program's own, a title,
+a text, a time, whether only its date matters, and an argument - so it
+crosses into the shell and back out to a later generation of the
+program (4.7). `ProgramContext.Notify` sends under the instance's
+program; a program's tick, with no instance, calls
+`Shell.Notifications.Send` with the program's name. Sending under an
+id already in the list replaces it and is told as new. `Update`
+changes one in place without telling it again, keeping its time when
+the update gives none; `Remove` takes it away; both are nothing when
+the id is not there, which is what lets a program keep its
+notifications in step with its own data without asking first
+(`IdsOf` lists what it has in the list). A program declares
+`Capability.SendsNotifications` so the Settings page offers its
+choices before it has sent anything.
+
+The time is what the notification is about, not when it was sent -
+null means sent now - and how far off it is, is worked out each time
+the line is read (`NotificationCenter.When`), so it is never stale: a
+reminder sent a quarter of an hour ahead reads "in 15 minutes", and
+later "20 minutes ago". "now" within a minute either way; minutes
+within the hour, counted whole ones gone by or still to come; the
+clock time today; the day then the time otherwise (yesterday,
+tomorrow, the weekday within six days, else "oct 12", with the year
+when it is not this one); the day alone for a date-only one. The line
+is the program, the time, the title, then the text: "Organizer, in 10
+minutes, physics lecture, today 2 pm".
+
+## 7.2 Telling
+
+Each program has a level, chosen on the Settings page, and keyed by
+program name in the shell's `notifications` document like everything
+else that persists a program's identity today. Off drops what it sends
+and leaves what it sent before out of the list. Low tells once, when
+it arrives. High tells again two minutes later if it is still there.
+Urgent tells every five seconds until it is opened, dismissed, or
+snoozed, the repeats as the program, the time, and the title alone.
+Telling is the program's sound at its volume, on the shell's
+"Notifications" bus, then the line through `Shell.Announce`; it never
+interrupts, because screen readers mostly ignore the flag. Do not
+disturb lists without telling, and the repeats it swallows are not
+made up when it ends. The sounds are the shell's set, six oggs in
+`Core/Sounds` built into Core and written out to
+`data\notifications\sounds\` on first use, since the engine plays
+files; a program cannot bring its own yet.
+
+The list is the shell's `notification-list` document, so an urgent
+notification not yet opened is still urgent at the next start. The
+center's tick is the shell's per-iteration one: snoozes that ran out
+come back as if just arrived, and due repeats are told. It holds data
+only, nothing of a program's but strings, so it pins no assembly.
+
+## 7.3 The list and opening
+
+Home's list (`HomeProgram.NotificationsList`) is urgent first, then
+high, then low, newest first within each, snoozed ones left out. Its
+lines are worked out afresh as the cursor arrives and moves, not as
+the clock does, since a line read live would change under a still
+cursor and be said every minute. Enter opens, Delete dismisses,
+Ctrl+S snoozes for the page's snooze length, Shift+Delete clears
+them all, and typing finds one by its program's name. Home's global
+commands: Notifications (Win+Alt+N system-wide) goes to the list with
+the first under the cursor, or opens the first when the page's
+"Quick notifications opens the first notification" is on; Snooze the
+newest notification and Do not disturb ship unbound.
+
+Opening dismisses it and hands it back (`Shell.OpenNotification`):
+the running instance whose `ProgramContext.NotificationClaim` takes it,
+asked most recently active first, is brought forward, and shows the
+thing; else a single-instance program's running one is; else a new
+instance is made with it as `ProgramContext.Notification`. The user
+picked it from a line that named the program, so the switch reads the
+focus alone. A notification whose program is not registered says so
+and stays.
+
+## 7.4 The Settings page
+
+`Settings/NotificationsPage.cs`: the general options (quick
+notifications opens, do not disturb, the snooze length), then a tab
+control with a tab per program that sends notifications, its panel
+holding the level, the sound, and the volume. Choosing a sound or a
+volume plays it from the file and at the volume an alert would, on
+one channel for the page, so holding an arrow on the volume restarts
+the preview rather than piling copies up. `Tests/NotificationTests.cs`
+covers the times, the levels, the ids, the list, opening, the quick
+commands, and the page; `Tests/OrganizerReminderTests.cs` the
+reminders.

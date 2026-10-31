@@ -59,7 +59,12 @@ public static class OrganizerProgram
             Name = ProgramName,
             Tagline = "notes and tasks",
             SettingsKey = OrganizerProgram.SettingsKey,
-            Capabilities = [new Capability.OpensFiles("organizer"), new Capability.Ticks(reminders.Tick)],
+            Capabilities =
+            [
+                new Capability.OpensFiles("organizer"),
+                new Capability.Ticks(reminders.Tick),
+                new Capability.SendsNotifications(),
+            ],
             Build = context => _ = new Instance(context, index, now, open),
         };
     }
@@ -98,7 +103,8 @@ public static class OrganizerProgram
             _settings = context.Settings(OrganizerJsonContext.Default.OrganizerSettings);
             _dialogs = new FileDialogs(App, index, _shell.Bindings);
 
-            _session = Open(StartingPath(context.Argument), out var problem);
+            var reminded = Organizer.Reminders.Parse(context.Notification?.Argument);
+            _session = Open(StartingPath(reminded?.System ?? context.Argument), out var problem);
             _belt = new Belt(App, _session, Row) { KeyHelp = Help };
             _add = new AddBox(App, "Add");
 
@@ -115,12 +121,15 @@ public static class OrganizerProgram
 
             AddCommands();
             context.OpenClaim = Claim;
+            context.NotificationClaim = ClaimReminder;
             context.Hosted.Closed += () => Close(_session);
             App.StartTicker(250).Tick += () => _session.Pump();
             UpdateName();
             _belt.Focus();
             if (problem is not null)
                 App.ShowMessage(problem);
+            else if (reminded is { } opened)
+                ShowItem(opened.Item);
         }
 
         private SruiApp App => _context.App;
@@ -185,7 +194,11 @@ public static class OrganizerProgram
             }
             _open[store.Path] = this;
             _settings.LastSystem = store.Path;
-            store.Changed += () => Organizer.Reminders.Record(_settings.Reminders, store);
+            store.Changed += () =>
+            {
+                Organizer.Reminders.Record(_settings.Reminders, store);
+                Organizer.Reminders.Sync(_shell, store, _clock());
+            };
             Organizer.Reminders.Record(_settings.Reminders, store);
             return new Session(store, _shell.Embeddings, _clock);
         }
@@ -253,10 +266,33 @@ public static class OrganizerProgram
             return true;
         }
 
+        /// <summary>A reminder opened from the notifications, for an
+        /// item in the system this instance holds: show the item. The
+        /// shell brings the instance forward.</summary>
+        private bool ClaimReminder(Notification notification)
+        {
+            if (Organizer.Reminders.Parse(notification.Argument) is not var (item, system)
+                || !string.Equals(Path.GetFullPath(system), _session.Store.Path, StringComparison.OrdinalIgnoreCase))
+                return false;
+            ShowItem(item);
+            return true;
+        }
+
+        /// <summary>Open an item by its id, or say it is gone.</summary>
+        private void ShowItem(long id)
+        {
+            if (_session.Store.Items.FirstOrDefault(i => i.Id == id) is not { } item)
+            {
+                App.Announce("That item is gone");
+                return;
+            }
+            ItemDialog.Push(App, _shell, _session, item, _dialogs, () => _belt.Refresh(keepCursor: true));
+        }
+
         /// <summary>Fire this instance's due reminders, for the
         /// program's tick: its system is held here, so the tick cannot
         /// open it itself.</summary>
-        public List<string> FireReminders(DateTime now) => Organizer.Reminders.Fire(_session.Store, now);
+        public List<Notification> FireReminders(DateTime now) => Organizer.Reminders.Fire(_session.Store, now);
 
         private void UpdateName() => _context.Hosted.Name = $"{_session.Name}, {ProgramName}";
 

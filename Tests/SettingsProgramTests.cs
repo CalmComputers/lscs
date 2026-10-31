@@ -55,7 +55,7 @@ public sealed class SettingsProgramTests : IDisposable
         ui.Input(InputKind.SpeakFocus);
         // Settings' own declarations lead; the folder count renders in
         // the line.
-        ui.Expect("list Indexed folders: 0 1 of 18 no filter");
+        ui.Expect("list Indexed folders: 0 1 of 19 no filter");
     }
 
     [Fact]
@@ -96,7 +96,7 @@ public sealed class SettingsProgramTests : IDisposable
     {
         using var ui = Open();
         ui.Press("down");
-        ui.Expect("Buffer size 2 of 18");
+        ui.Expect("Buffer size 2 of 19");
     }
 
     /// <summary>The editor labels its sizes in milliseconds at the live
@@ -123,7 +123,7 @@ public sealed class SettingsProgramTests : IDisposable
     /// switches whose "widget" happens to contain g, e, t.</summary>
     [Theory]
     [InlineData("gp", 10)]
-    [InlineData("get", 15)]
+    [InlineData("get", 16)]
     public void TheLineTheQueryStartsComesFirst(string query, int matches)
     {
         using var ui = Open();
@@ -164,7 +164,7 @@ public sealed class SettingsProgramTests : IDisposable
         using var ui = Open();
         ui.Type("echo");
         ui.Input(InputKind.SpeakFocus);
-        ui.Expect("list Typing echo 1 of 6 filter echo");
+        ui.Expect("list Typing echo 1 of 7 filter echo");
         Assert.True(ui.Press("enter"));
         ui.Expect("list Characters and words");
 
@@ -223,6 +223,7 @@ public sealed class SettingsProgramTests : IDisposable
         ui.Press("down"); // Server
         ui.Press("down"); // Install programs from
         ui.Press("down"); // Embedding model
+        ui.Press("down"); // Notifications
         ui.Press("down"); // Programs
         ui.Press("down"); // Trusted keys
         ui.Press("down"); // Get programs

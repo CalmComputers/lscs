@@ -59,6 +59,14 @@ public sealed class Shell
 
     public RecencyService Recency { get; }
     public LearnedChoices Learned { get; }
+
+    /// <summary>What programs send to tell the user, Home's list
+    /// (Core/Notifications.cs).</summary>
+    public NotificationCenter Notifications { get; }
+
+    /// <summary>The wall clock the shell's own timekeeping reads - the
+    /// notifications' "2 minutes ago" and their repeats. Tests fix it.</summary>
+    public Func<DateTime> Clock { get; set; } = () => DateTime.Now;
     public FileRouter Router { get; }
     public IFileOpener Opener { get; }
 
@@ -174,6 +182,7 @@ public sealed class Shell
     {
         "recency", "learned", "routing", "bindings", AudioSettings.Key, SpeechSettings.Key,
         ServerSettings.Key, "index", DriveSettings.Key, TrustApprovals.Key, EmbeddingSettings.Key,
+        NotificationSettings.Key, NotificationList.Key,
     };
 
     /// <summary>The shared speech reader's verbosity switches, applied
@@ -224,6 +233,7 @@ public sealed class Shell
             settings.Get("learned", LearnedJsonContext.Default.LearnedSettings));
         Router = new FileRouter(_definitions);
         Router.LoadSettings(settings.Get("routing", RoutingJsonContext.Default.RoutingSettings));
+        Notifications = new NotificationCenter(this);
         Host.UnhandledInput = HandleHostInput;
         Host.AltTap = OpenPalette;
         Host.QuitRequested = OnQuitRequested;
@@ -434,6 +444,7 @@ public sealed class Shell
         }
         SyncHotkeys();
         PollTickets();
+        Notifications.Tick();
         DrainAnnouncements();
     }
 
@@ -680,7 +691,14 @@ public sealed class Shell
     public HostedApp? Spawn(
         string name,
         string? argument = null,
-        SwitchAnnouncement announcement = SwitchAnnouncement.NameAndFocus)
+        SwitchAnnouncement announcement = SwitchAnnouncement.NameAndFocus) =>
+        Spawn(name, argument, announcement, notification: null);
+
+    private HostedApp? Spawn(
+        string name,
+        string? argument,
+        SwitchAnnouncement announcement,
+        Notification? notification)
     {
         var definition = Definitions.FirstOrDefault(d =>
             string.Equals(d.Name, name, StringComparison.Ordinal))
@@ -720,6 +738,7 @@ public sealed class Shell
             Definition = definition,
             Hosted = hosted,
             Argument = argument,
+            Notification = notification,
             AppCommands = appCommands,
         };
         _instances[hosted] = new Instance(definition, appCommands, context);
@@ -784,6 +803,37 @@ public sealed class Shell
         }
         DrainAnnouncements();
         return hosted;
+    }
+
+    /// <summary>Hand an opened notification back to its program: the
+    /// running instance that takes it through its
+    /// <see cref="ProgramContext.NotificationClaim"/>, asked most
+    /// recently active first, comes forward; else a single-instance
+    /// program's running one does; else a new instance is made with it.
+    /// The user picked it from a list that said the program's name, so
+    /// the switch reads the focus alone. False when a new instance
+    /// failed to start, which is announced.</summary>
+    public bool OpenNotification(ProgramDefinition definition, Notification notification)
+    {
+        foreach (var hosted in _recentApps.ToList())
+        {
+            if (hosted.IsClosed
+                || !_instances.TryGetValue(hosted, out var instance)
+                || !ReferenceEquals(instance.Definition, definition)
+                || instance.Context.NotificationClaim is not { } claim)
+                continue;
+            if (claim(notification))
+            {
+                Activate(hosted, SwitchAnnouncement.FocusOnly);
+                return true;
+            }
+        }
+        if (definition.SingleInstance && InstancesOf(definition.Name).FirstOrDefault() is { } running)
+        {
+            Activate(running, SwitchAnnouncement.FocusOnly);
+            return true;
+        }
+        return Spawn(definition.Name, null, SwitchAnnouncement.FocusOnly, notification) is not null;
     }
 
     /// <summary>The running instance of the named program that takes

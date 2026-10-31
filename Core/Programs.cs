@@ -119,6 +119,14 @@ public abstract record Capability
     /// the call itself must be cheap. A tick that throws is announced
     /// and never called again for this program.</summary>
     public sealed record Ticks(Action<Shell> Tick) : Capability;
+
+    /// <summary>I send notifications (<see cref="ProgramContext.Notify"/>,
+    /// <see cref="Shell.Notifications"/>), so the Settings screen's
+    /// Notifications page offers my level, sound, and volume before
+    /// I have sent anything. Opening one of mine comes back to me
+    /// through <see cref="ProgramContext.NotificationClaim"/> or as
+    /// <see cref="ProgramContext.Notification"/> on a new instance.</summary>
+    public sealed record SendsNotifications : Capability;
 }
 
 /// <summary>
@@ -218,6 +226,12 @@ public sealed class ProgramContext
     /// format and parse their own.</summary>
     public string? Argument { get; init; }
 
+    /// <summary>The notification the user opened, when that is what
+    /// made this instance - no running instance took it through its
+    /// <see cref="NotificationClaim"/>. The instance takes the user to
+    /// what it is about.</summary>
+    public Notification? Notification { get; init; }
+
     /// <summary>The program's settings document, under its declared
     /// <see cref="ProgramDefinition.SettingsKey"/>. Loaded on first
     /// ask, shared across instances. Mutate it freely - the shell
@@ -284,6 +298,23 @@ public sealed class ProgramContext
     /// Spawns without an argument never ask: launching a program by
     /// name means a new instance.</summary>
     public Func<string, bool>? OpenClaim { get; set; }
+
+    /// <summary>Consulted when the user opens one of the program's
+    /// notifications while this instance runs. Return true to take it -
+    /// the instance holds what it is about - and the shell brings the
+    /// instance forward; the instance then shows the thing, and need
+    /// not activate itself. Return false to decline. Running instances
+    /// are asked most recently active first; when none takes it, a new
+    /// instance is made with it as <see cref="Notification"/>, or a
+    /// single-instance program's running one is brought forward.</summary>
+    public Func<Notification, bool>? NotificationClaim { get; set; }
+
+    /// <summary>Send a notification under this program's name (<see
+    /// cref="NotificationCenter.Send"/>). The program's tick, which has
+    /// no instance, sends through <see cref="Shell.Notifications"/>
+    /// under the program's name instead.</summary>
+    public void Notify(Notification notification) =>
+        Shell.Notifications.Send(Definition.Name, notification);
 
     /// <summary>Called each time the instance becomes the active task,
     /// its first time included, after the arrival is queued and before
