@@ -141,21 +141,39 @@ public sealed record Recurrence(Frequency Frequency, int Interval = 1)
 }
 
 /// <summary>A reminder: some time before the item's time
-/// (<see cref="Before"/>, zero for "at the time"), or at a clock time
+/// (<see cref="Before"/>, zero for "at the time"), at a clock time
 /// (<see cref="At"/>) on the item's date or on a date of its own
-/// (<see cref="On"/>).</summary>
-public sealed record Reminder(TimeSpan? Before = null, TimeOnly? At = null, DateOnly? On = null)
+/// (<see cref="On"/>), or some time after the item fell overdue
+/// (<see cref="After"/>, zero for the moment it does). Any of them may
+/// repeat (<see cref="Every"/>) until the item is done or moved;
+/// "overdue every day" is the one the grammar makes.</summary>
+public sealed record Reminder(TimeSpan? Before = null, TimeOnly? At = null, DateOnly? On = null,
+    TimeSpan? After = null, TimeSpan? Every = null)
 {
     /// <summary>When an all-day item's reminders count from.</summary>
     public static readonly TimeOnly AllDayBase = new(9, 0);
 
-    /// <summary>When the reminder fires for an occurrence on
+    /// <summary>Whether it counts from the item falling overdue rather
+    /// than from the item's time.</summary>
+    [JsonIgnore]
+    public bool Overdue => After is not null;
+
+    /// <summary>Whether it needs the item's own date and time to
+    /// count from: everything but a clock time on a date of its own.</summary>
+    [JsonIgnore]
+    public bool Relative => At is null || On is null;
+
+    /// <summary>When the reminder first fires for an occurrence on
     /// <paramref name="date"/> at <paramref name="time"/> (null for
-    /// all day).</summary>
+    /// all day), in the item's wall time. An all-day item falls
+    /// overdue when its day is over, so its overdue reminders count
+    /// from the next morning.</summary>
     public DateTime FiresAt(DateOnly date, TimeOnly? time)
     {
         if (At is { } at)
             return (On ?? date).ToDateTime(at);
+        if (After is { } after)
+            return (time is { } t ? date.ToDateTime(t) : date.AddDays(1).ToDateTime(AllDayBase)) + after;
         return date.ToDateTime(time ?? AllDayBase) - (Before ?? TimeSpan.Zero);
     }
 }
@@ -178,6 +196,11 @@ public sealed record Schedule
 
     [JsonIgnore]
     public bool AllDay => Date is not null && Time is null;
+
+    /// <summary>Whether its moment has gone by: a timed item once its
+    /// time has, an all-day item once its day is over.</summary>
+    public bool IsOverdue(DateTime now) =>
+        Date is { } date && (Time is { } time ? date.ToDateTime(time) < now : date < DateOnly.FromDateTime(now));
 
     /// <summary>When the item is due, for ordering: its time, or the
     /// end of the day for an all-day item, which sorts after the

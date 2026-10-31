@@ -1,3 +1,4 @@
+using System.Text.RegularExpressions;
 using Lightspeed.Core;
 using Lightspeed.Settings;
 using Lightspeed.Testing;
@@ -36,6 +37,16 @@ public sealed class SettingsProgramTests : IDisposable
             Directory.Delete(_settingsDir, recursive: true);
     }
 
+    /// <summary>Expect one line, its position checked but not how many
+    /// lines the list has: "Dark mode: off 1 of N". The list grows with
+    /// every setting any program declares, which is not these tests'
+    /// business.</summary>
+    private static void ExpectLine(ShellTestUi ui, string expected)
+    {
+        var heard = ui.Spoken().Select(u => Regex.Replace(u, @"(\d+) of \d+", "$1 of N")).ToList();
+        Assert.Equal([expected], heard);
+    }
+
     private ShellTestUi Open(params ProgramDefinition[] others) => Open(null, others);
 
     private ShellTestUi Open(ProgramReport? programs, params ProgramDefinition[] others)
@@ -55,7 +66,7 @@ public sealed class SettingsProgramTests : IDisposable
         ui.Input(InputKind.SpeakFocus);
         // Settings' own declarations lead; the folder count renders in
         // the line.
-        ui.Expect("list Indexed folders: 0 1 of 19 no filter");
+        ExpectLine(ui, "list Indexed folders: 0 1 of N no filter");
     }
 
     [Fact]
@@ -96,7 +107,7 @@ public sealed class SettingsProgramTests : IDisposable
     {
         using var ui = Open();
         ui.Press("down");
-        ui.Expect("Buffer size 2 of 19");
+        ExpectLine(ui, "Buffer size 2 of N");
     }
 
     /// <summary>The editor labels its sizes in milliseconds at the live
@@ -122,14 +133,14 @@ public sealed class SettingsProgramTests : IDisposable
     /// query is its initials or its first word - not the three speech
     /// switches whose "widget" happens to contain g, e, t.</summary>
     [Theory]
-    [InlineData("gp", 10)]
-    [InlineData("get", 16)]
-    public void TheLineTheQueryStartsComesFirst(string query, int matches)
+    [InlineData("gp")]
+    [InlineData("get")]
+    public void TheLineTheQueryStartsComesFirst(string query)
     {
         using var ui = Open();
         ui.Type(query);
         ui.Input(InputKind.SpeakFocus);
-        ui.Expect($"list Get programs 1 of {matches} filter {query}");
+        ExpectLine(ui, $"list Get programs 1 of N filter {query}");
     }
 
     /// <summary>The speech switches are the shell's: flipping one
@@ -164,7 +175,7 @@ public sealed class SettingsProgramTests : IDisposable
         using var ui = Open();
         ui.Type("echo");
         ui.Input(InputKind.SpeakFocus);
-        ui.Expect("list Typing echo 1 of 7 filter echo");
+        ExpectLine(ui, "list Typing echo 1 of N filter echo");
         Assert.True(ui.Press("enter"));
         ui.Expect("list Characters and words");
 
@@ -211,24 +222,7 @@ public sealed class SettingsProgramTests : IDisposable
         _log.Append("older entry about indexing");
         _log.Append("newer entry about a refusal");
         using var ui = Open();
-        ui.Press("down"); // Buffer size
-        ui.Press("down"); // Announce widget type
-        ui.Press("down"); // Announce widget shortcut
-        ui.Press("down"); // Announce other widget information
-        ui.Press("down"); // Typing echo
-        ui.Press("down"); // Returning from dialogs
-        ui.Press("down"); // Announce where opened files go
-        ui.Press("down"); // Drive cache size
-        ui.Press("down"); // API key
-        ui.Press("down"); // Server
-        ui.Press("down"); // Install programs from
-        ui.Press("down"); // Embedding model
-        ui.Press("down"); // Notifications
-        ui.Press("down"); // Programs
-        ui.Press("down"); // Trusted keys
-        ui.Press("down"); // Get programs
-        ui.Press("down"); // Install a program
-        ui.Press("down"); // Indexing log
+        ui.Type("indexing log");
         Assert.True(ui.Press("enter"));
 
         // Newest first: the focused line is the refusal. The line
@@ -284,7 +278,7 @@ public sealed class SettingsProgramTests : IDisposable
 
         // Search reaches the keyword, not just the name.
         ui.Type("theme");
-        ui.Expect("Dark mode: off 1 of 11");
+        ExpectLine(ui, "Dark mode: off 1 of N");
 
         // The flip is heard as the line it changed - the live getter
         // re-renders it under the cursor.
@@ -293,7 +287,7 @@ public sealed class SettingsProgramTests : IDisposable
         ui.Expect("Dark mode: on");
 
         ui.Input(InputKind.SpeakFocus);
-        ui.Expect("list Dark mode: on 1 of 11 filter theme");
+        ExpectLine(ui, "list Dark mode: on 1 of N filter theme");
     }
 
     /// <summary>A program reloads while the user is on one of its
@@ -306,7 +300,7 @@ public sealed class SettingsProgramTests : IDisposable
         var declaring = Declaring(old);
         using var ui = Open(declaring);
         ui.Type("theme");
-        ui.Expect("Dark mode: off 1 of 11");
+        ExpectLine(ui, "Dark mode: off 1 of N");
 
         var fresh = new FakeState();
         var at = ui.Shell.Definitions.ToList().IndexOf(declaring);

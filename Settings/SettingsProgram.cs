@@ -81,6 +81,9 @@ public static partial class SettingsProgram
                     TypingEchoChoice(shell),
                     RestoreChoice(shell),
                     SentToSwitch(shell),
+                    QuickNotificationsSwitch(shell),
+                    DoNotDisturbSwitch(shell),
+                    SnoozeLength(shell),
                     DriveCache(shell),
                     ApiKey(shell),
                     Server(shell),
@@ -236,6 +239,51 @@ public static partial class SettingsProgram
     /// <summary>Whether the shell says where an opened file went when
     /// a running program took it. Its own keywords, not the speech
     /// switches': it is a shell announcement, not verbosity.</summary>
+    /// <summary>The notifications' general options (the repository
+    /// CLAUDE.md, section 7.4); each program's own are on the
+    /// Notifications page.</summary>
+    private static SettingDescriptor QuickNotificationsSwitch(Shell shell) =>
+        new SettingDescriptor.Toggle(
+            "Quick notifications opens the first notification",
+            "The Notifications command opens the newest notification at once, rather than going to the list.",
+            Get: () => shell.Notifications.Settings.QuickOpens,
+            Set: on =>
+            {
+                shell.Notifications.Settings.QuickOpens = on;
+                return null;
+            })
+        {
+            Keywords = new[] { "notifications", "win alt n" },
+        };
+
+    private static SettingDescriptor DoNotDisturbSwitch(Shell shell) =>
+        new SettingDescriptor.Toggle(
+            "Do not disturb",
+            "Notifications still arrive in the list, without a sound or being read.",
+            Get: () => shell.Notifications.DoNotDisturb,
+            Set: on =>
+            {
+                shell.Notifications.DoNotDisturb = on;
+                return null;
+            })
+        {
+            Keywords = new[] { "notifications", "quiet", "silent" },
+        };
+
+    private static SettingDescriptor SnoozeLength(Shell shell) =>
+        new SettingDescriptor.WholeNumber(
+            "Snooze length", "Minutes a snoozed notification stays away.",
+            Min: 1, Max: 240,
+            Get: () => shell.Notifications.Settings.SnoozeMinutes,
+            Set: minutes =>
+            {
+                shell.Notifications.Settings.SnoozeMinutes = minutes;
+                return null;
+            })
+        {
+            Keywords = new[] { "notifications", "snooze" },
+        };
+
     private static SettingDescriptor SentToSwitch(Shell shell) =>
         new SettingDescriptor.Toggle(
             "Announce where opened files go",

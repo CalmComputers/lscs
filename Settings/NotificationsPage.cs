@@ -4,9 +4,10 @@ using Srui;
 namespace Lightspeed.Settings;
 
 /// <summary>
-/// The Notifications page: the general options, then a tab for every
-/// program that sends notifications, holding its level, its sound, and
-/// its volume. A new sound or volume is played as it is chosen, from
+/// The Notifications page: a tab for every program that sends
+/// notifications, holding its level, its sound, and its volume. The
+/// general options (quick notifications, do not disturb, the snooze
+/// length) are declared settings of their own. A new sound or volume is played as it is chosen, from
 /// the same file at the same volume an alert plays, so what is heard
 /// here is what a notification will sound like. One preview plays at a
 /// time: holding an arrow on the volume restarts it rather than piling
@@ -19,18 +20,7 @@ internal static class NotificationsPage
     public static void Push(SruiApp app, Shell shell)
     {
         var center = shell.Notifications;
-        var settings = center.Settings;
         var dialog = app.OpenDialog();
-
-        var quick = new CheckBox(dialog, "Quick notifications opens the first notification")
-        {
-            Checked = settings.QuickOpens,
-        };
-        quick.Changed += () => settings.QuickOpens = quick.Checked;
-        var quiet = new CheckBox(dialog, "Do not disturb") { Checked = settings.DoNotDisturb };
-        quiet.Changed += () => center.DoNotDisturb = quiet.Checked;
-        var snooze = new Slider(dialog, "Snooze for", settings.SnoozeMinutes, 1, 240, unit: " minutes");
-        snooze.Changed += () => settings.SnoozeMinutes = (int)snooze.Number;
 
         IAudioChannel? channel = null;
         void Preview(string program)
@@ -58,7 +48,7 @@ internal static class NotificationsPage
             if (definition.Capabilities.OfType<Capability.SendsNotifications>().Any())
                 AddProgram(programs.AddTab(definition.Name).Panel!, center, definition.Name, Preview);
 
-        quick.Focus();
+        programs.Focus();
         dialog.AnnounceOpened();
     }
 

@@ -80,6 +80,64 @@ public sealed class OrganizerReminderTests : IDisposable
     }
 
     [Fact]
+    public void AnOverdueReminderRepeatsUntilTheItemIsDone()
+    {
+        using var ui = Ui();
+        ui.Spawn(OrganizerProgram.ProgramName);
+        Add(ui, "physics essay, today 2 pm, overdue 2 hours every hour");
+        At(ui, 15, 59);
+        ui.ExpectNoSpeech();
+        At(ui, 16, 0);
+        ui.Expect("Organizer, 2 pm, physics essay");
+        At(ui, 16, 30);
+        ui.ExpectNoSpeech();
+        At(ui, 17, 0);
+        ui.Expect("Organizer, 2 pm, physics essay");
+        ui.Press("ctrl+d");
+        ui.Drain();
+        At(ui, 18, 0);
+        ui.ExpectNoSpeech();
+    }
+
+    [Fact]
+    public void AnAllDayItemFallsOverdueTheNextMorning()
+    {
+        using var ui = Ui();
+        ui.Spawn(OrganizerProgram.ProgramName);
+        Add(ui, "milk, today, overdue every day");
+        _now = new DateTime(2026, 10, 29, 8, 59, 0);
+        ui.Tick();
+        ui.ExpectNoSpeech();
+        _now = new DateTime(2026, 10, 29, 9, 0, 0);
+        ui.Tick();
+        ui.Expect("Organizer, yesterday, milk", "Organizer, now, 1 item overdue, milk");
+        _now = new DateTime(2026, 10, 30, 9, 0, 0);
+        ui.Tick();
+        ui.Expect("Organizer, wednesday, milk", "Organizer, now, 1 item overdue, milk");
+    }
+
+    [Fact]
+    public void TheDailySummarySaysWhatIsDueAndSkipsAnEmptyDay()
+    {
+        using var ui = Ui();
+        ui.Spawn(OrganizerProgram.ProgramName);
+        Add(ui, "standup, tomorrow 11 am");
+        Add(ui, "dentist, tomorrow 3 pm");
+        Add(ui, "report, today 5 pm");
+        _now = new DateTime(2026, 10, 29, 9, 0, 0);
+        ui.Tick();
+        ui.Expect("Organizer, now, 2 items today and 1 overdue, report; standup; dentist");
+        _now = new DateTime(2026, 10, 29, 12, 0, 0);
+        ui.Press("ctrl+d");
+        ui.Press("ctrl+d");
+        ui.Press("ctrl+d");
+        ui.Drain();
+        _now = new DateTime(2026, 10, 30, 9, 0, 0);
+        ui.Tick();
+        ui.ExpectNoSpeech();
+    }
+
+    [Fact]
     public void ACompletedRecurringItemRemindsForItsNextOccurrence()
     {
         using var ui = Ui();

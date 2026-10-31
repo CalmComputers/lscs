@@ -119,7 +119,7 @@ public sealed class OrganizerScaleTests(ITestOutputHelper output)
         session.Pump();
         Say($"Every tick after it: {clock.Elapsed.TotalMilliseconds:0.00} ms");
         clock.Restart();
-        _ = Organizer.Reminders.Next(store.Items);
+        _ = Organizer.Reminders.Next(store);
         Say($"Next reminder over the whole system (after every change): {clock.Elapsed.TotalMilliseconds:0.0} ms");
 
         var milk = new BeltConcept("milk", false, 0, null);

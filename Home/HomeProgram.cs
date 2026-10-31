@@ -320,13 +320,13 @@ public static partial class HomeProgram
         context.AppCommands.Add(new Command
         {
             Name = "Do not disturb",
-            Label = () => center.DoNotDisturb ? "Turn off do not disturb" : "Turn on do not disturb",
+            Label = () => center.DoNotDisturb ? "Do not disturb on" : "Do not disturb off",
             Category = category,
             Scope = CommandScope.Global,
             Execute = () =>
             {
                 center.DoNotDisturb = !center.DoNotDisturb;
-                shell.Announce(center.DoNotDisturb ? "Do not disturb on" : "Do not disturb off");
+                shell.Announce(center.DoNotDisturb ? "On" : "Off");
             },
         });
     }

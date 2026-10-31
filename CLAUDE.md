@@ -1613,12 +1613,13 @@ cursor and be said every minute. Enter opens, Delete dismisses,
 Ctrl+S snoozes for the page's snooze length, Shift+Delete clears
 them all, and typing finds one by its program's name. Home's global
 commands: Notifications (Win+Alt+N system-wide) goes to the list with
-the first under the cursor, or opens the first when the page's
-"Quick notifications opens the first notification" is on; Snooze the
-newest notification and Do not disturb ship unbound, the latter
-listed in the palette as what it will do, "Turn on do not disturb" or
-"Turn off do not disturb" (`Command.Label`, read each time the palette
-lists it; the command's `Name` stays what its bindings key on).
+the first under the cursor, or opens the first when the setting "Quick
+notifications opens the first notification" is on; Snooze the newest
+notification and Do not disturb ship unbound, the latter listed in the
+palette as its state, "Do not disturb on" or "Do not disturb off"
+(`Command.Label`, read each time the palette lists it; the command's
+`Name` stays what its bindings key on), and running it says only "On"
+or "Off".
 
 Opening dismisses it and hands it back (`Shell.OpenNotification`):
 the running instance whose `ProgramContext.NotificationClaim` takes it,
@@ -1631,10 +1632,11 @@ and stays.
 
 ## 7.4 The Settings page
 
-`Settings/NotificationsPage.cs`: the general options (quick
-notifications opens, do not disturb, the snooze length), then a tab
-control with a tab per program that sends notifications, its panel
-holding the level, the sound, and the volume. Choosing a sound or a
+The general options - quick notifications opens, do not disturb, the
+snooze length - are declared settings (4.4) in `SettingsProgram`.
+`Settings/NotificationsPage.cs` is a tab control with a tab per
+program that sends notifications, its panel holding the level, the
+sound, and the volume. Choosing a sound or a
 volume plays it from the file and at the volume an alert would, on
 one channel for the page, so holding an arrow on the volume restarts
 the preview rather than piling copies up. `Tests/NotificationTests.cs`

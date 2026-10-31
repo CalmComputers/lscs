@@ -97,7 +97,7 @@ public sealed class OrganizerProgramTests : IDisposable
         Start(ui);
         Add(ui, "undated thing", "later thing, nov 20", "today thing, today 3 pm", "late thing, yesterday");
         ui.Input(InputKind.SpeakFocus);
-        ui.Expect("Items list late thing, yesterday 1 of 4 with help");
+        ui.Expect("Items list late thing, yesterday, overdue 1 of 4 with help");
         ui.Press("down");
         ui.Expect("today thing, today 3 pm 2 of 4");
         ui.Press("down");
@@ -346,6 +346,63 @@ public sealed class OrganizerProgramTests : IDisposable
         ui.Expect("calculator");
         ui.Press("tab");
         ui.Expect("When edit friday 2 pm, for 90 minutes");
+    }
+
+    [Fact]
+    public void AReminderWithNothingToCountFromIsRefusedAndTheLineKept()
+    {
+        using var ui = Ui();
+        Start(ui);
+        ui.Press("tab");
+        ui.Type("call mum, remind me 10 minutes before");
+        ui.Press("enter");
+        ui.Expect("A reminder needs a date or time");
+        ui.Type(", tomorrow 5 pm");
+        ui.Press("enter");
+        ui.Expect("Added, tomorrow 5 pm, reminder 10 minutes before");
+    }
+
+    [Fact]
+    public void RescheduleOpensTheItemOnItsWhenWithTheDateSelected()
+    {
+        using var ui = Ui();
+        Start(ui);
+        Add(ui, "physics lecture, tomorrow 2 pm, remind me 10 minutes before");
+        ui.Press("ctrl+r");
+        ui.Drain();
+        ui.Type("friday 3 pm");
+        ui.Press("enter");
+        ui.Expect("Items list physics lecture, friday 3 pm 1 of 1 with help");
+        ui.Press("enter");
+        ui.Press("tab");
+        ui.Press("tab");
+        ui.Expect("When edit friday 3 pm, remind me 10 minutes before");
+    }
+
+    [Fact]
+    public void TheSystemsDefaultRemindersJoinAnItemsOwn()
+    {
+        using var ui = Ui();
+        Start(ui);
+        ui.Press("ctrl+,");
+        ui.Press("tab");
+        ui.Press("tab");
+        ui.Press("tab");
+        ui.Type("30 minutes before");
+        ui.Press("tab");
+        ui.Type("every day");
+        ui.Press("enter");
+        ui.Drain();
+        ui.Press("tab");
+        ui.Type("physics lecture, tomorrow 2 pm");
+        ui.Press("enter");
+        ui.Expect("Added, tomorrow 2 pm, reminder 30 minutes before, overdue every day");
+        ui.Type("milk, friday, overdue 2 hours");
+        ui.Press("enter");
+        ui.Expect("Added, friday, overdue 2 hours");
+        ui.Type("notes");
+        ui.Press("enter");
+        ui.Expect("Added");
     }
 
     [Fact]

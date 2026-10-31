@@ -76,7 +76,7 @@ public static class OrganizerProgram
             Concepts fade with time. Backspace on an empty concept deletes the last one; Ctrl+Backspace clears them all.
             A double quote starts and ends raw text, where a comma is part of the concept and dates are not read.
             Words like tomorrow, friday, overdue, high priority, or archived filter instead of ranking.
-            Enter opens an item. Ctrl+D completes it, or restores it in the archive. Delete deletes it.
+            Enter opens an item. Ctrl+R reschedules it. Ctrl+D completes it, or restores it in the archive. Delete deletes it.
             Ctrl+V attaches the files copied in Explorer to the item. Ctrl+A switches between the archive and active items.
             Tab reaches the Add box: type an item, with commas between its concepts, then Enter.
             Ctrl+N makes a new system, Ctrl+O opens one, Ctrl+S saves this one under a name, Ctrl+Comma is its settings.
@@ -104,7 +104,8 @@ public static class OrganizerProgram
             _dialogs = new FileDialogs(App, index, _shell.Bindings);
 
             var reminded = Organizer.Reminders.Parse(context.Notification?.Argument);
-            _session = Open(StartingPath(reminded?.System ?? context.Argument), out var problem);
+            var summarized = Briefing.Parse(context.Notification?.Argument);
+            _session = Open(StartingPath(reminded?.System ?? summarized ?? context.Argument), out var problem);
             _belt = new Belt(App, _session, Row) { KeyHelp = Help };
             _add = new AddBox(App, "Add");
 
@@ -114,6 +115,8 @@ public static class OrganizerProgram
             _add.Submitted += line =>
             {
                 var added = _session.Add(line);
+                if (added.Keep)
+                    _add.Restore(line);
                 _add.Say(added.Speech);
                 if (added.Item is not null)
                     _belt.Refresh();
@@ -137,6 +140,8 @@ public static class OrganizerProgram
         private string Systems => Path.Combine(_context.DataDirectory, "systems");
 
         public HostedApp Hosted => _context.Hosted;
+
+        public SystemStore Store => _session.Store;
 
         // ── Systems ──
 
@@ -199,6 +204,8 @@ public static class OrganizerProgram
                 Organizer.Reminders.Record(_settings.Reminders, store);
                 Organizer.Reminders.Sync(_shell, store, _clock());
             };
+            if (store.Settings.Summary)
+                Briefing.Start(store, _clock());
             Organizer.Reminders.Record(_settings.Reminders, store);
             return new Session(store, _shell.Embeddings, _clock);
         }
@@ -267,10 +274,19 @@ public static class OrganizerProgram
         }
 
         /// <summary>A reminder opened from the notifications, for an
-        /// item in the system this instance holds: show the item. The
-        /// shell brings the instance forward.</summary>
+        /// item in the system this instance holds: show the item; or the
+        /// daily summary, for this system: show its agenda. The shell
+        /// brings the instance forward.</summary>
         private bool ClaimReminder(Notification notification)
         {
+            if (Briefing.Parse(notification.Argument) is { } summarized)
+            {
+                if (!string.Equals(Path.GetFullPath(summarized), _session.Store.Path, StringComparison.OrdinalIgnoreCase))
+                    return false;
+                _belt.Use(_session);
+                _belt.Focus();
+                return true;
+            }
             if (Organizer.Reminders.Parse(notification.Argument) is not var (item, system)
                 || !string.Equals(Path.GetFullPath(system), _session.Store.Path, StringComparison.OrdinalIgnoreCase))
                 return false;
@@ -378,7 +394,18 @@ public static class OrganizerProgram
                 }));
             Add("Save system as", KeyCombo.WithCtrl(Key.Char('s')), SaveAs);
             Add("System settings", KeyCombo.WithCtrl(Key.Char(',')), () =>
-                SettingsDialog.Push(App, _shell.Embeddings, _session, () => _belt.Refresh(keepCursor: true)));
+                SettingsDialog.Push(App, _shell.Embeddings, _session, () =>
+                {
+                    // The summary's time is in the index the tick reads.
+                    Organizer.Reminders.Record(_settings.Reminders, _session.Store);
+                    _belt.Refresh(keepCursor: true);
+                }));
+            Add("Reschedule item", KeyCombo.WithCtrl(Key.Char('r')), () =>
+            {
+                if (_belt.SelectedItem is { } item)
+                    ItemDialog.Push(App, _shell, _session, item, _dialogs, () => _belt.Refresh(keepCursor: true),
+                        reschedule: true);
+            });
             Add("Complete item", KeyCombo.WithCtrl(Key.Char('d')), CompleteItem);
             Add("Switch between the archive and active items", KeyCombo.WithCtrl(Key.Char('a')), () =>
             {

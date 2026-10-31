@@ -19,6 +19,15 @@ public sealed class AddBox : EditBox
     /// <summary>A line was entered. Raised after dispatch settles.</summary>
     public event Action<string>? Submitted;
 
+    /// <summary>Put a refused line back, the cursor at its end, to be
+    /// finished: what is said is why it was refused, not the line.</summary>
+    public void Restore(string line)
+    {
+        Text = line;
+        CursorPosition = line.Length;
+        Suppress(Fields.Value);
+    }
+
     /// <summary>Speak from the box: the add's confirmation.</summary>
     public void Say(string text) => Announce(text);
 

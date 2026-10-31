@@ -53,7 +53,6 @@ public sealed class OrganizerParserTests
     [InlineData("sigh")]
     [InlineData("man")]
     [InlineData("weak")]
-    [InlineData("overdue")]
     [InlineData("buy milk")]
     public void ContentIsNotMetadata(string concept) => Assert.Null(Add(concept));
 
@@ -209,6 +208,60 @@ public sealed class OrganizerParserTests
         Assert.Equal([new Reminder(At: new TimeOnly(9, 0), On: D(10, 29))], Add("remind me tomorrow at 9")!.Reminders);
         Assert.Equal([new Reminder(Before: TimeSpan.Zero)], Add("remind me")!.Reminders);
         Assert.Equal([new Reminder(At: new TimeOnly(10, 30), On: Today)], Add("remind me in 30 minutes")!.Reminders);
+    }
+
+    [Fact]
+    public void OverdueReminders()
+    {
+        Assert.Equal([new Reminder(After: TimeSpan.Zero)], Add("overdue")!.Reminders);
+        Assert.Equal([new Reminder(After: TimeSpan.FromHours(2))], Add("overdue 2 hours")!.Reminders);
+        Assert.Equal([new Reminder(After: TimeSpan.FromHours(2))], Add("overdue by 2 hours")!.Reminders);
+        Assert.Equal([new Reminder(After: TimeSpan.FromHours(2))], Add("remind me 2 hours after")!.Reminders);
+        Assert.Equal([new Reminder(After: TimeSpan.Zero, Every: TimeSpan.FromDays(1))], Add("overdue every day")!.Reminders);
+        Assert.Equal([new Reminder(After: TimeSpan.Zero, Every: TimeSpan.FromDays(1))], Add("overdue daily")!.Reminders);
+        Assert.Equal([new Reminder(After: TimeSpan.FromHours(1), Every: TimeSpan.FromHours(2))],
+            Add("overdue an hour every 2 hours")!.Reminders);
+        // In the sort list it is still the filter.
+        Assert.Empty(Query("overdue")!.Reminders);
+    }
+
+    [Fact]
+    public void RemindersBeforeAndAfterTogether()
+    {
+        var schedule = Schedule("tomorrow 2 pm", "remind me 10 minutes before", "overdue every day");
+        Assert.Equal(
+            [new Reminder(Before: TimeSpan.FromMinutes(10)), new Reminder(After: TimeSpan.Zero, Every: TimeSpan.FromDays(1))],
+            schedule.Reminders);
+    }
+
+    [Theory]
+    [InlineData("2 hours", 10, 28, 12, 0)]
+    [InlineData("10 minutes", 10, 28, 10, 10)]
+    [InlineData("an hour", 10, 28, 11, 0)]
+    public void AnAmountAloneIsFromNow(string concept, int month, int day, int hour, int minute)
+    {
+        var meta = Add(concept)!;
+        Assert.Equal(D(month, day), meta.Date);
+        Assert.Equal(new TimeOnly(hour, minute), meta.Time);
+        Assert.Equal(D(10, 31), Add("3 days")!.Date);
+        Assert.Equal(TimeSpan.FromHours(2), Add("for 2 hours")!.Duration);
+    }
+
+    [Fact]
+    public void AReminderAtItsOwnMomentGivesTheItemItsWhen()
+    {
+        var soon = Schedule("remind me in 10 minutes");
+        Assert.Equal(Today, soon.Date);
+        Assert.Equal(new TimeOnly(10, 10), soon.Time);
+        Assert.Equal([new Reminder(Before: TimeSpan.Zero)], soon.Reminders);
+
+        var tomorrow = Schedule("remind me tomorrow at 9");
+        Assert.Equal(D(10, 29), tomorrow.Date);
+        Assert.Equal(new TimeOnly(9, 0), tomorrow.Time);
+
+        // One that counts from the item's time leaves it undated, for
+        // the Add box to refuse.
+        Assert.Null(Schedule("remind me 10 minutes before").Date);
     }
 
     [Fact]

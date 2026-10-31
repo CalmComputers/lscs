@@ -72,19 +72,31 @@ public sealed class Session : IDisposable
         ? name
         : System.IO.Path.GetFileNameWithoutExtension(Store.Path);
 
-    public string Line(Item item) => Reading.Line(item.ContentTexts, item.Schedule, item.Priority, Now);
+    public string Line(Item item)
+    {
+        var now = Now;
+        return Reading.Line(item.ContentTexts, item.Schedule, item.Priority, now,
+            overdue: item.Archived is null && item.Schedule.IsOverdue(now));
+    }
 
     // ── Adding ──
 
-    /// <summary>What a line typed into the Add box came to.</summary>
-    public readonly record struct Added(Item? Item, string Speech);
+    /// <summary>What a line typed into the Add box came to; with
+    /// <paramref name="Keep"/>, the line was refused and goes back in
+    /// the box to be finished.</summary>
+    public readonly record struct Added(Item? Item, string Speech, bool Keep = false);
+
+    /// <summary>Said when a reminder has nothing to count from.</summary>
+    public const string NeedsWhen = "A reminder needs a date or time";
 
     /// <summary>
     /// Add an item from a typed line: its concepts split at commas,
     /// each either metadata (parsed) or content (embedded). The speech
     /// confirms what was understood - "Added, tomorrow 2 pm, high
     /// priority" - which is how a misparse is caught at once. A line
-    /// with no content adds nothing.
+    /// with no content adds nothing, and one whose reminder has no date
+    /// or time to count from is refused. The system's default
+    /// reminders join any the line did not give.
     /// </summary>
     public Added Add(string line)
     {
@@ -101,10 +113,13 @@ public sealed class Session : IDisposable
         if (content.Count == 0)
             return new Added(null, metas.Count == 0 ? "Nothing to add" : "Nothing to add, only a date or priority");
 
+        var schedule = Parser.Schedule(metas, now);
+        if (!Reachable(schedule))
+            return new Added(null, NeedsWhen, Keep: true);
         var item = new Item
         {
             Concepts = content.Select(text => new ItemConcept { Text = text }).ToList(),
-            Schedule = Parser.Schedule(metas, now),
+            Schedule = WithDefaults(schedule, Schedule.None),
             Priority = metas.LastOrDefault(m => m.Priority is not null)?.Priority ?? Priority.None,
             Created = now,
             Touched = now,
@@ -121,6 +136,7 @@ public sealed class Session : IDisposable
     public void Edit(Item item, IReadOnlyList<string> content, Schedule schedule, Priority priority)
     {
         var now = Now;
+        schedule = WithDefaults(schedule, item.Schedule);
         var old = new Dictionary<string, ItemConcept>(StringComparer.Ordinal);
         foreach (var concept in item.Concepts)
             old.TryAdd(concept.Text, concept);
@@ -134,6 +150,32 @@ public sealed class Session : IDisposable
         item.Priority = priority;
         item.Touched = now;
         Store.Update(item);
+    }
+
+    /// <summary>Whether every reminder has something to count from: a
+    /// relative one ("remind me", "10 minutes before", "overdue") needs
+    /// the item to have a date.</summary>
+    private static bool Reachable(Schedule schedule) =>
+        schedule.Date is not null || !schedule.Reminders.Any(r => r.Relative);
+
+    /// <summary>
+    /// The system's default reminders, added to a schedule that has
+    /// none of their kind: the reminder before, when the item gains a
+    /// time it did not have in <paramref name="was"/>; the overdue one,
+    /// when it gains a date. So a default the user took off an item is
+    /// not put back by the next edit.
+    /// </summary>
+    public Schedule WithDefaults(Schedule schedule, Schedule was)
+    {
+        var settings = Store.Settings;
+        var reminders = schedule.Reminders.ToList();
+        if (settings.DefaultReminder is { } before && schedule.Time is not null && was.Time is null
+            && !reminders.Any(r => !r.Overdue))
+            reminders.Insert(0, before);
+        if (settings.DefaultOverdue is { } after && schedule.Date is not null && was.Date is null
+            && !reminders.Any(r => r.Overdue))
+            reminders.Add(after);
+        return reminders.Count == schedule.Reminders.Count ? schedule : schedule with { Reminders = reminders };
     }
 
     /// <summary>
@@ -150,17 +192,37 @@ public sealed class Session : IDisposable
         if (schedule.Duration is { } duration)
             parts.Add("for " + Span(duration));
         foreach (var reminder in schedule.Reminders)
-        {
-            if (reminder.At is { } at)
-                parts.Add(reminder.On is { } on
-                    ? $"remind me {Reading.Date(on, Today)} at {Reading.Time(at)}"
-                    : $"remind me at {Reading.Time(at)}");
-            else if (reminder.Before is { } before && before > TimeSpan.Zero)
-                parts.Add($"remind me {Span(before)} before");
-            else
-                parts.Add("remind me");
-        }
+            parts.Add(ReminderWords(reminder));
         return string.Join(", ", parts);
+    }
+
+    /// <summary>A reminder in the When box's words, which parse back to
+    /// it: "remind me 5 minutes before", "overdue 2 hours every day".</summary>
+    public string ReminderWords(Reminder reminder)
+    {
+        if (reminder.At is { } at)
+            return reminder.On is { } on
+                ? $"remind me {Reading.Date(on, Today)} at {Reading.Time(at)}"
+                : $"remind me at {Reading.Time(at)}";
+        if (reminder.After is { } after)
+            return Overdue(after, reminder.Every);
+        return reminder.Before is { } before && before > TimeSpan.Zero
+            ? $"remind me {Span(before)} before"
+            : "remind me";
+    }
+
+    /// <summary>"overdue", "overdue 2 hours", "overdue every day".</summary>
+    private static string Overdue(TimeSpan after, TimeSpan? every)
+    {
+        var words = after > TimeSpan.Zero ? $"overdue {Span(after)}" : "overdue";
+        return every is { } step ? $"{words} {Every(step)}" : words;
+    }
+
+    /// <summary>"every day", "every 2 hours".</summary>
+    public static string Every(TimeSpan step)
+    {
+        var span = Span(step);
+        return span.StartsWith("1 ", StringComparison.Ordinal) ? "every " + span[2..] : "every " + span;
     }
 
     /// <summary>The When box's text as a schedule, or what in it is not
@@ -174,7 +236,8 @@ public sealed class Session : IDisposable
                 return (null, $"{concept.Text} is not a date, a time, or a reminder");
             metas.Add(meta);
         }
-        return (Parser.Schedule(metas, Now), null);
+        var schedule = Parser.Schedule(metas, Now);
+        return Reachable(schedule) ? (schedule, null) : (null, NeedsWhen);
     }
 
     /// <summary>"Added, tomorrow 2 pm, for 2 hours, reminder 10 minutes
@@ -201,6 +264,8 @@ public sealed class Session : IDisposable
             return reminder.On is { } on
                 ? $"reminder {Reading.Date(on, Today)} {Reading.Time(at)}"
                 : $"reminder at {Reading.Time(at)}";
+        if (reminder.After is { } after)
+            return Overdue(after, reminder.Every);
         return reminder.Before is { } before && before > TimeSpan.Zero
             ? $"reminder {Span(before)} before"
             : "reminder at the time";

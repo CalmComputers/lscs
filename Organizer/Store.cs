@@ -58,13 +58,32 @@ public sealed class Item
 
 /// <summary>A system's own settings, kept inside its file so they
 /// travel with it: how many items the list shows at most, how fast a
-/// concept fades, and which model it embeds with (null for the global
-/// default).</summary>
+/// concept fades, which model it embeds with (null for the global
+/// default), the reminders a new item gets when it says none, and the
+/// daily summary.</summary>
 public sealed class SystemSettings
 {
     public int MaxResults { get; set; } = 200;
     public double HalfLifeSeconds { get; set; } = 180;
     public string? Model { get; set; }
+
+    /// <summary>The reminder an item gets when it gains a time and has
+    /// no reminder before it of its own: "30 minutes before". Null for
+    /// none.</summary>
+    public Reminder? DefaultReminder { get; set; }
+
+    /// <summary>The reminder an item gets when it gains a date and has
+    /// no overdue reminder of its own: "overdue every day". Null for
+    /// none.</summary>
+    public Reminder? DefaultOverdue { get; set; }
+
+    /// <summary>Whether the daily summary is sent, and when.</summary>
+    public bool Summary { get; set; } = true;
+
+    public TimeOnly SummaryTime { get; set; } = new(9, 0);
+
+    /// <summary>The moment up to which summaries count as sent.</summary>
+    public DateTime? SummarizedThrough { get; set; }
 
     /// <summary>The name a system shows when the user never gave it
     /// one: the time it was made, "Oct 26 09:11".</summary>

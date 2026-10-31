@@ -123,7 +123,8 @@ public static class Parser
         "today", "tomorrow", "yesterday", "tonight", "this", "next", "week", "weekend", "weekends",
         "weekday", "weekdays", "every", "other", "daily", "weekly", "fortnightly", "monthly", "yearly",
         "annually", "until", "till", "til", "times", "for", "in", "at", "on", "the", "of", "by", "due",
-        "from", "starting", "and", "remind", "reminder", "me", "before", "a", "an", "half", "am", "pm",
+        "from", "starting", "and", "remind", "reminder", "me", "before", "after", "early", "hourly", "a", "an",
+        "half", "am", "pm",
         "all", "allday", "priority", "pri", "overdue", "archived", "archive", "done", "completed",
         "o'clock", "oclock", "p1", "p2", "p3",
     ];
@@ -241,7 +242,10 @@ public static class Parser
     /// time with no date is today if still ahead, else tomorrow; a
     /// recurrence with no date starts at its first occurrence from
     /// today, and one with a date at its first occurrence from that
-    /// date; a span ("next week") gives its first day not yet past.
+    /// date; a span ("next week") gives its first day not yet past; a
+    /// reminder at a moment of its own gives that moment. Reminders
+    /// that count from the item's time are kept even when nothing
+    /// gives it one: the caller refuses those (<see cref="Session.Add"/>).
     /// </summary>
     public static Schedule Schedule(IEnumerable<Meta> metas, DateTime now)
     {
@@ -297,10 +301,18 @@ public static class Parser
         }
         else if (date is null && time is { } t)
             date = t > TimeOnly.FromDateTime(now) ? today : today.AddDays(1);
-        else if (date is null && reminders.Any(r => r.At is not null && r.On is null))
+        else if (date is null && reminders.FirstOrDefault(r => r.At is not null) is { At: { } at } own)
         {
-            var at = reminders.First(r => r.At is not null).At!.Value;
-            date = at > TimeOnly.FromDateTime(now) ? today : today.AddDays(1);
+            // A reminder at a moment of its own, on an item with no
+            // when, is the item's when: "remind me in 10 minutes" is due
+            // in 10 minutes and reminded then. An all-day item takes
+            // only the day.
+            date = own.On ?? (at > TimeOnly.FromDateTime(now) ? today : today.AddDays(1));
+            if (!allDay)
+            {
+                time = at;
+                reminders[reminders.IndexOf(own)] = new Reminder(Before: TimeSpan.Zero);
+            }
         }
 
         if (date is null)
@@ -431,14 +443,30 @@ public static class Parser
 
         private bool Remind() => Try(() =>
         {
+            // "overdue", "overdue 2 hours", "overdue every day", "overdue
+            // by an hour every 2 hours": from when the item falls
+            // overdue. In a query "overdue" is the filter instead.
+            if (_mode == ParseMode.Add && Accept("overdue"))
+            {
+                Accept("by");
+                var after = Amount(out var late) ? late : TimeSpan.Zero;
+                Meta.Reminders.Add(new Reminder(After: after, Every: Repeat(out var step) ? step : null));
+                return true;
+            }
             if (!(Accept("remind") || Accept("reminder")))
                 return false;
             Accept("me");
-            // "remind me 10 minutes before"
+            // "remind me 10 minutes before", "remind me 2 hours after"
             var at = _p;
             if (Amount(out var span) && (Accept("before") || Accept("early")))
             {
                 Meta.Reminders.Add(new Reminder(Before: span));
+                return true;
+            }
+            _p = at;
+            if (Amount(out span) && Accept("after"))
+            {
+                Meta.Reminders.Add(new Reminder(After: span, Every: Repeat(out var step) ? step : null));
                 return true;
             }
             _p = at;
@@ -471,6 +499,48 @@ public static class Parser
             Meta.Reminders.Add(new Reminder(Before: TimeSpan.Zero));
             return true;
         });
+
+        /// <summary>How often a reminder repeats: "every day", "every 2
+        /// hours", "every other day", "daily", "hourly".</summary>
+        private bool Repeat(out TimeSpan span)
+        {
+            span = default;
+            var at = _p;
+            if (Accept("daily"))
+            {
+                span = TimeSpan.FromDays(1);
+                return true;
+            }
+            if (Accept("hourly"))
+            {
+                span = TimeSpan.FromHours(1);
+                return true;
+            }
+            if (!Accept("every"))
+                return false;
+            var n = 1;
+            if (Accept("other"))
+                n = 2;
+            else if (Peek() is { Number: { } k } && !Peek()!.Value.Ordinal && k > 0)
+            {
+                n = k;
+                _p++;
+            }
+            if (Peek() is not { } t || !t.IsWord || !Units.TryGetValue(t.Word, out var unit) || unit > Unit.Week)
+            {
+                _p = at;
+                return false;
+            }
+            _p++;
+            span = unit switch
+            {
+                Unit.Minute => TimeSpan.FromMinutes(n),
+                Unit.Hour => TimeSpan.FromHours(n),
+                Unit.Day => TimeSpan.FromDays(n),
+                _ => TimeSpan.FromDays(7 * n),
+            };
+            return true;
+        }
 
         private bool Every() => Try(() =>
         {
@@ -722,6 +792,10 @@ public static class Parser
                     return false;
                 return true;
             }
+            // "2 hours", "3 days": an amount alone is from now, as if
+            // "in" were said.
+            if (Try(InAmount))
+                return true;
             if (Try(SpanWord))
                 return true;
             if (!DateValue(out var date, out var defaultTime))

@@ -63,15 +63,19 @@ public sealed class FileList : ListBox<FileRow>
 /// box's words and parsed the same way), its priority, and its files.
 /// The user opened it on purpose, so there is no title and the first box
 /// has no label of its own (the repository CLAUDE.md, section 6).
-/// Escape closes it and keeps what was changed; a When that does not
-/// parse, or an item left with no text, is refused and the dialog stays.
+/// Escape, or Enter outside the notes and the files, closes it and
+/// keeps what was changed; a When that does not parse, or an item left
+/// with no text, is refused and the dialog stays. Opened to reschedule
+/// (Ctrl+R), it starts in the When box with its date and time
+/// selected, so typing "friday 3 pm" and Enter moves the item and
+/// keeps its duration and reminders.
 /// </summary>
 internal static class ItemDialog
 {
     private static readonly string[] Priorities = ["none", "low", "medium", "high"];
 
     public static void Push(SruiApp app, Shell shell, Session session, Item item, FileDialogs files,
-        Action changed)
+        Action changed, bool reschedule = false)
     {
         var dialog = app.OpenDialog();
         // Opened to be read as often as edited: the cursor at the end,
@@ -115,6 +119,7 @@ internal static class ItemDialog
         }
 
         close.Activated += Save;
+        app.SetPrimary(close);
         app.SetCancel(close);
 
         void Attach(IEnumerable<string> paths)
@@ -164,7 +169,15 @@ internal static class ItemDialog
                 Attach([picked]);
         });
 
-        line.Focus();
+        if (reschedule)
+        {
+            when.Focus();
+            // The When box leads with the date, time, and recurrence.
+            var date = Reading.Metadata(item.Schedule, Priority.None, session.Now).Length;
+            when.Selection = (0, date > 0 ? date : when.Length);
+        }
+        else
+            line.Focus();
         dialog.AnnounceOpened();
     }
 

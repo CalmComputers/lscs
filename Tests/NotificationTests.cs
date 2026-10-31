@@ -396,21 +396,23 @@ public sealed class NotificationTests
     }
 
     [Fact]
-    public void ThePaletteSaysWhichWayDoNotDisturbGoes()
+    public void ThePaletteSaysWhetherDoNotDisturbIsOn()
     {
         using var ui = Ui();
         ui.Spawn("Home");
         ui.Press("ctrl+shift+p");
         ui.Type("do not disturb");
         ui.Input(InputKind.SpeakFocus);
-        ui.Expect("All list Turn on do not disturb 1 of 1 filter do not disturb alt a");
+        ui.Expect("All list Do not disturb off 1 of 1 filter do not disturb alt a");
         ui.Press("enter");
+        // Then the focus the palette hands back.
+        Assert.Equal("On", ui.Spoken()[0]);
         Assert.True(Center(ui).DoNotDisturb);
 
         ui.Press("ctrl+shift+p");
         ui.Type("do not disturb");
         ui.Input(InputKind.SpeakFocus);
-        ui.Expect("All list Turn off do not disturb 1 of 1 filter do not disturb alt a");
+        ui.Expect("All list Do not disturb on 1 of 1 filter do not disturb alt a");
     }
 
     // ── Settings ──
@@ -430,10 +432,6 @@ public sealed class NotificationTests
         ui.Spawn("Settings");
         ui.Type("notif");
         ui.Press("enter");
-        ui.Expect("Quick notifications opens the first notification check box not checked");
-        ui.Press("tab");
-        ui.Press("tab");
-        ui.Press("tab");
         ui.Expect("Programs tab control Chat");
         ui.Press("tab");
         ui.Expect("Level list Low priority");

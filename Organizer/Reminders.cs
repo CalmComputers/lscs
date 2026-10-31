@@ -44,15 +44,33 @@ internal sealed class Reminders
     /// already past then is not fired late.</summary>
     private static DateTime Since(Item item) => item.RemindedThrough ?? item.Created;
 
-    /// <summary>When an item's reminders fire for its current
-    /// occurrence, in this machine's time. Wall times are the item's own
-    /// zone's.</summary>
-    public static IEnumerable<DateTime> FireTimes(Item item)
+    /// <summary>When an item's next reminder fires after
+    /// <paramref name="since"/> for its current occurrence, in this
+    /// machine's time, or null for none. Wall times are the item's own
+    /// zone's; a repeating reminder steps in wall time, so "overdue
+    /// every day" stays at its clock time across a change of clocks.</summary>
+    public static DateTime? NextFire(Item item, DateTime since)
     {
         if (item.Archived is not null || item.Schedule.Date is not { } date)
-            yield break;
+            return null;
+        DateTime? next = null;
         foreach (var reminder in item.Schedule.Reminders)
-            yield return ToLocal(reminder.FiresAt(date, item.Schedule.Time), item.TimeZone);
+        {
+            var wall = reminder.FiresAt(date, item.Schedule.Time);
+            var time = ToLocal(wall, item.TimeZone);
+            if (time <= since && reminder.Every is { } every && every > TimeSpan.Zero)
+            {
+                // Straight to the first repeat after since, then on
+                // past any the zone conversion left behind.
+                var steps = (long)((since - time) / every) + 1;
+                time = ToLocal(wall + steps * every, item.TimeZone);
+                while (time <= since)
+                    time = ToLocal(wall + ++steps * every, item.TimeZone);
+            }
+            if (time > since && (next is null || time < next))
+                next = time;
+        }
+        return next;
     }
 
     /// <summary>When the item's current occurrence is, in this
@@ -81,39 +99,40 @@ internal sealed class Reminders
     }
 
     /// <summary>The earliest reminder in a system still to fire, which
-    /// may already be past (one missed while closed); null for none.</summary>
-    public static DateTime? Next(IEnumerable<Item> items)
+    /// may already be past (one missed while closed), with its daily
+    /// summary; null for none.</summary>
+    public static DateTime? Next(SystemStore store)
     {
-        DateTime? next = null;
-        foreach (var item in items)
+        var next = Briefing.Next(store);
+        foreach (var item in store.Items)
         {
             // Most items have no reminders; this runs after every change.
             if (item.Schedule.Reminders.Count == 0)
                 continue;
-            var since = Since(item);
-            foreach (var time in FireTimes(item))
-                if (time > since && (next is null || time < next))
-                    next = time;
+            if (NextFire(item, Since(item)) is { } time && (next is null || time < next))
+                next = time;
         }
         return next;
     }
 
     /// <summary>Fire what is due in a store at <paramref name="now"/>:
     /// the notifications to send, each item written with its reminders
-    /// marked.</summary>
+    /// marked, and the daily summary when its time has come. A
+    /// repeating reminder missed several times is sent once.</summary>
     public static List<Notification> Fire(SystemStore store, DateTime now)
     {
         var due = new List<Notification>();
         foreach (var item in store.Items.ToList())
         {
-            var since = Since(item);
-            if (!FireTimes(item).Any(t => t > since && t <= now))
+            if (item.Schedule.Reminders.Count == 0 || NextFire(item, Since(item)) is not { } time || time > now)
                 continue;
             item.RemindedThrough = now;
             store.Update(item);
             if (Notification(item, store.Path, now) is { } notification)
                 due.Add(notification);
         }
+        if (Briefing.Fire(store, now) is { } briefing)
+            due.Add(briefing);
         return due;
     }
 
@@ -139,7 +158,8 @@ internal sealed class Reminders
     /// <summary>"42 C:\...\work.organizer": the item, then its system.</summary>
     private static string Id(Item item, string system) => $"{item.Id} {system}";
 
-    /// <summary>The item and system a reminder's id or argument names.</summary>
+    /// <summary>The item and system a reminder's id or argument names;
+    /// null for anything else, a daily summary's included.</summary>
     public static (long Item, string System)? Parse(string? id)
     {
         if (id is null || id.IndexOf(' ') is var space && space < 0)
@@ -182,6 +202,9 @@ internal sealed class Reminders
             {
                 foreach (var notification in instance.FireReminders(now))
                     shell.Notifications.Send(OrganizerProgram.ProgramName, notification);
+                // A summary writes no item, so nothing else moves the
+                // index on.
+                Record(index, instance.Store);
                 continue;
             }
             if (!File.Exists(path))
@@ -206,7 +229,7 @@ internal sealed class Reminders
     /// <summary>Write a system's next reminder into the index.</summary>
     public static void Record(Dictionary<string, DateTime> index, SystemStore store)
     {
-        if (Next(store.Items) is { } next)
+        if (Next(store) is { } next)
             index[store.Path] = next;
         else
             index.Remove(store.Path);

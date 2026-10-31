@@ -204,9 +204,10 @@ The tuning set is a test table of real misspellings, collected over time, each w
 - **Times:** "2 pm", "14:00", noon, midnight, morning, afternoon, evening, tonight; "all day".
 - **Recurrence:** "every" and a weekday, day, week, month, or year; "every other week"; "every 3 days"; "weekdays"; "until december"; "for 5 times".
 - **Durations:** "for 2 hours", "for 30 minutes".
-- **Reminders:** "remind me 10 minutes before", "remind me at 9".
+- **Reminders:** "remind me 10 minutes before", "remind me at 9"; after the item falls overdue, "overdue", "overdue 2 hours", "remind me 2 hours after", "overdue every day" (section 7.1). Any number, before and after together.
 - **Priority:** low, medium, and high: "high priority", "high", "p1"; "medium priority", "p2"; "low priority", "p3"; "urgent" as high.
 - **Filters, in a query only:** overdue, "this week", "next week", archived.
+- **An amount alone** is from now: "2 hours" is "in 2 hours", "3 days" is "in 3 days"; "for 2 hours" stays a duration.
 
 ## 7. The calendar model
 
@@ -222,6 +223,16 @@ The tuning set is a test table of real misspellings, collected over time, each w
 Reminders fire from a program-level tick (`Capability.Ticks`, lscs CLAUDE.md, section 4.7), as the shell's notifications (lscs CLAUDE.md, section 7). A tick runs whether or not an organizer instance is open, but cannot afford to open every system each time. So the program's settings document keeps a small index of each system's next reminder, updated whenever a system writes. The tick reads only that index. A reminder that fell due while Lightspeed was closed is sent at the next start.
 
 A reminder's title is the item's content, its text the item's recurrence and priority (`Reading.Extras`), and its time the item's own, so the shell says how far off the item is whenever it is read, which is all of the date and time it needs: "Organizer, in 10 minutes, physics lecture", "Organizer, in 5 minutes, standup, every weekday", and a missed one "Organizer, 2 pm, physics lecture". An all-day item's is date-only. Its id, which is also the argument handed back on opening, is the item's id and its system's path. After every write to an open system the reminders in the list are kept in step (`Reminders.Sync`): an edit updates its reminder without telling it again, and an item completed, deleted, or left without a date takes its reminder away. Opening one goes to the instance holding its system (`NotificationClaim`), or starts one on that system, and opens the item's view.
+
+### 7.2 Overdue reminders, defaults, and the daily summary
+
+An overdue reminder counts from when the item falls overdue: a timed item at its time (its start, even with a duration), an all-day item at 9 am the next day, the base its other reminders use. "overdue every day" repeats until the item is completed or moved, stepping in wall time; repeats missed while Lightspeed was closed are sent once. On a recurring item it counts from the current occurrence, so "every monday, overdue every day" nags Tuesday to Sunday and starts again from the next Monday once done.
+
+A reminder must have something to count from. One at a moment of its own on an item with no when ("remind me in 10 minutes", "remind me tomorrow at 9") gives the item that moment, with a reminder at the time. One that counts from the item's time ("remind me", "10 minutes before", "overdue 2 hours") on an undated item is refused, in the Add box with the line kept to be finished, and in the When box: "A reminder needs a date or time".
+
+A system may set a default reminder ("30 minutes before") and a default overdue reminder ("every day"), in its settings dialog. The first joins an item when it gains a time and has no reminder before it of its own; the second when it gains a date and has no overdue reminder of its own. Only on gaining: a default taken off an item is not put back by the next edit.
+
+The daily summary, at 9 am unless the system says another time or none, is a notification of what is due today and overdue: "3 items today and 1 overdue", its text the items, overdue first, separated by semicolons. A day with nothing sends nothing. One missed while closed is sent at the next start, unless that start is before the day's own summary time. Opening it shows the system's agenda. It rides the reminders' index (section 7.1): a system's next moment is the earlier of its next reminder and its next summary.
 
 ## 8. Testing
 
@@ -245,3 +256,5 @@ Built: the parser, systems, the sort list, the Add box, the item view, the syste
 12. **Reminders for an all-day item count from 9 am.** A reminder already past when its item is added or rescheduled is not fired.
 13. **The item view is four parts:** the item's text (comma-separated concepts, never parsed), its notes, a When box in the Add box's words (date, time, recurrence, duration, reminders), parsed back on close and refused if any of it is not one of those, and a Priority list. Switching systems says nothing of its own.
 14. **The scan is a few milliseconds; the work around it was not.** Measured 26 October 2026 at 100,000 items (180,000 concepts) on the workstation: a keystroke took 156 ms, 343 with two concepts committed, while the dot products themselves were the predicted few milliseconds. Allocation and pointer-chasing in the letter scoring, a full sort of every candidate, and rescoring committed concepts on every keystroke were the rest. Now about 7 ms, bge's 1.5 ms of inference included; 3 ms at 10,000 items, 16 at 300,000. Re-ranking after a change (Ctrl+D, an add) is about 1.5 ms. Results are unchanged, place for place, held to a reference implementation by `OrganizerRankerTests`. How: each concept's scores are kept while it is committed, so a keystroke scores only the concept being typed; items no concept touches share the bottom rank in both rankings and fall to the agenda, so only touched items are ranked and only the shown few sorted; the scan reads concepts and vectors laid end to end, on every core; and the store keeps a short log of changes that the ranker follows rather than starting again. At 100,000 the scan reads about 65 MB a keystroke and is bounded by memory bandwidth, so the next factor needs fewer bytes, which means approximating (see section 4.1 on when an index earns its place). `OrganizerScaleTests` is the benchmark: `ORGANIZER_BENCH` set to a size, run in Release.
+15. **Overdue in the line.** An overdue item's line ends "overdue" ("physics, yesterday, overdue"): by its time for a timed item, by its day for an all-day one. The "overdue" filter still goes by day, since the ranker's candidates are cached by day.
+16. **Rescheduling** is Ctrl+R: the item view, on the When box with its date, time, and recurrence selected, so typing "friday 3 pm" and Enter moves the item and keeps its duration and reminders. Enter outside the notes and the files closes the item view, as Escape does.

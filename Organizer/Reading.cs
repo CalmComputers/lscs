@@ -17,11 +17,15 @@ public static class Reading
         ["january", "february", "march", "april", "may", "june", "july", "august", "september",
          "october", "november", "december"];
 
-    /// <summary>The item's line.</summary>
-    public static string Line(IEnumerable<string> content, Schedule schedule, Priority priority, DateTime now)
+    /// <summary>The item's line; an overdue item's ends "overdue", since
+    /// "yesterday" alone does not say it is still to do.</summary>
+    public static string Line(IEnumerable<string> content, Schedule schedule, Priority priority, DateTime now,
+        bool overdue = false)
     {
         var text = string.Join(", ", content);
         var meta = Metadata(schedule, priority, now);
+        if (overdue)
+            meta = meta.Length == 0 ? "overdue" : $"{meta}, overdue";
         if (meta.Length == 0)
             return text;
         return text.Length == 0 ? meta : $"{text}, {meta}";
