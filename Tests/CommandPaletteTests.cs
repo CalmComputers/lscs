@@ -105,6 +105,63 @@ public sealed class CommandPaletteTests
         ui.Expect("Things list one");
     }
 
+    [Theory]
+    [InlineData("applications")]
+    [InlineData("shift+f10")]
+    public void TheContextMenuKeysOpenThePalette(string key)
+    {
+        var (definition, _) = TestProgram();
+        using var ui = new ShellTestUi(definition);
+        ui.Spawn("Prog");
+
+        Assert.True(ui.Press(key));
+        ui.Expect("All list Do Thing, control d, does the thing 1 of 2 no filter alt a");
+    }
+
+    [Fact]
+    public void CommandsAboutWhereTheUserIsComeFirstAndHaveTheirOwnList()
+    {
+        var here = true;
+        var definition = new ProgramDefinition
+        {
+            Name = "Prog",
+            Build = context =>
+            {
+                _ = new ListBox(context.App, "Things", new[] { "one" });
+                context.AppCommands.Add(new Command
+                {
+                    Name = "Alpha", Category = "Edit", Execute = () => { },
+                });
+                context.AppCommands.Add(new Command
+                {
+                    Name = "Edit Table", Category = "Edit", Execute = () => { }, Here = () => here,
+                });
+            },
+        };
+        using var ui = new ShellTestUi(definition);
+        ui.Spawn("Prog");
+
+        ui.Press("applications");
+        ui.Expect("All list Edit Table 1 of 2 no filter alt a");
+        ui.Press("tab");
+        ui.Expect("Here list Edit Table 1 of 1 no filter alt h");
+        // A typed filter ranks it with the rest.
+        ui.Press("alt+a");
+        ui.Spoken();
+        ui.Type("alp");
+        Assert.Contains(ui.Spoken(), line => line.Contains("Alpha"));
+        ui.Press("escape");
+        ui.Press("escape");
+        ui.Spoken();
+
+        // Elsewhere, the palette is as it always was.
+        here = false;
+        ui.Press("ctrl+shift+p");
+        ui.Expect("All list Alpha 1 of 2 no filter alt a");
+        ui.Press("tab");
+        ui.Expect("Edit list Alpha 1 of 2 no filter alt e");
+    }
+
     [Fact]
     public void CategoriesGetTheirOwnListsAfterAllCommands()
     {

@@ -149,8 +149,19 @@ public sealed class Shell
     private HostedApp? _spawning;
 
     /// <summary>Opens the command palette. Null disables the combo;
-    /// a clean Alt tap opens it too.</summary>
+    /// a clean Alt tap, the Applications key, and Shift+F10 open it
+    /// too (<see cref="ContextCombos"/>).</summary>
     public KeyCombo? PaletteCombo { get; set; } = KeyCombo.CtrlShift(Key.Char('p'));
+
+    /// <summary>The Windows context-menu keys, the Applications key and
+    /// its twin Shift+F10, which open the palette: weighted by where
+    /// the user is (<see cref="Command.Here"/>), it is the context
+    /// menu.</summary>
+    public static readonly IReadOnlyList<KeyCombo> ContextCombos =
+        [KeyCombo.Plain(Key.Applications), KeyCombo.WithShift(Key.F(10))];
+
+    private bool OpensPalette(KeyCombo combo) =>
+        combo == PaletteCombo || ContextCombos.Contains(combo);
 
     private sealed record Instance(
         ProgramDefinition Definition, CommandSet AppCommands, ProgramContext Context);
@@ -533,7 +544,7 @@ public sealed class Shell
     {
         if (app.ReservedReasonFor(combo) is { } reason)
             return reason;
-        if (combo == PaletteCombo)
+        if (OpensPalette(combo))
             return "reserved for the command palette";
         if (combo == CloseAppCombo)
             return "reserved for closing the app";
@@ -567,7 +578,8 @@ public sealed class Shell
         foreach (var (set, _) in _goHere.Values)
             if (set.TryHandle(input))
                 return true;
-        if (PaletteCombo is { } palette && input.Is(palette))
+        if ((PaletteCombo is { } palette && input.Is(palette))
+            || ContextCombos.Any(combo => input.Is(combo)))
         {
             OpenPalette();
             return true;
@@ -601,7 +613,7 @@ public sealed class Shell
     /// every key (a console) asks this to leave the shell's keys alone.</summary>
     public bool HostClaims(KeyCombo combo)
     {
-        if (combo == PaletteCombo || combo == CloseAppCombo || combo == HomeCombo)
+        if (OpensPalette(combo) || combo == CloseAppCombo || combo == HomeCombo)
             return true;
         if (Active is { } current && AppCommandsOf(current) is { } commands && commands.Reserves(combo))
             return true;

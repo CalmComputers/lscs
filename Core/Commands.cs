@@ -98,6 +98,17 @@ public sealed class Command
 
     public bool IsEnabled => Enabled?.Invoke() ?? true;
 
+    /// <summary>Whether the command is about where the user is right
+    /// now - the wavetable editor's command while the cursor is on a
+    /// wavetable - asked each time the palette opens. The palette lists
+    /// such commands first, in a list of their own ("Here") and at the
+    /// top of All while nothing is typed; a typed filter ranks them as
+    /// it ranks everything. However the palette was opened, it is the
+    /// same palette. Null is never.</summary>
+    public Func<bool>? Here { get; init; }
+
+    public bool IsHere => Here?.Invoke() ?? false;
+
     /// <summary>Identity within the set that owns this command; set
     /// when the command is added.</summary>
     public CommandIdentity Identity { get; internal set; }

@@ -13,8 +13,11 @@ namespace Lightspeed.Core;
 /// category order, and every list carries a dialog-mnemonic Alt+letter
 /// jump (first free letter of its name). Lines read "name,
 /// unavailable, bindings, from app, description" - identity first,
-/// prose last, so a listening user can tune out early. Opens on a
-/// clean Alt tap or the shell's palette combo.
+/// prose last, so a listening user can tune out early. Commands about
+/// where the user is (<see cref="Command.Here"/>) come first in All,
+/// and have a list of their own, "Here", after it. Opens on a clean
+/// Alt tap, the shell's palette combo, the Applications key, or
+/// Shift+F10, the same palette each way.
 /// </summary>
 public static partial class CommandPalette
 {
@@ -149,8 +152,17 @@ public static partial class CommandPalette
         void RequestBind(CommandItem item) =>
             PushBindDialog(shell, app, item, items);
 
+        // What is about where the user is goes first: at the top of All,
+        // where the unfiltered list starts (a typed filter ranks it with
+        // the rest), and in a list of its own.
+        var here = items.Where(item => item.Command.IsHere).ToList();
+        if (here.Count > 0)
+            items = here.Concat(items.Where(item => !here.Contains(item))).ToList();
+
         var taken = new HashSet<char>();
         AddList(dialog, "All", items, Activate, RequestBind, taken);
+        if (here.Count > 0)
+            AddList(dialog, "Here", here, Activate, RequestBind, taken);
         foreach (var category in CategoriesOf(items))
             AddList(dialog, category,
                 items.Where(item => item.Command.Category == category).ToList(),
@@ -243,9 +255,12 @@ public static partial class CommandPalette
             shell.Bindings.SetOverride(
                 identity, command.Bindings.Append(captured).ToList(),
                 system ? command.SystemBindings.Append(captured).ToList() : command.SystemBindings);
-            Finish(system
+            var bound = system
                 ? $"Bound {command.Name} to {captured.DisplayName()} system-wide"
-                : $"Bound {command.Name} to {captured.DisplayName()}");
+                : $"Bound {command.Name} to {captured.DisplayName()}";
+            // A combo shared with widget shortcuts binds, with the
+            // caution said: the binding is where the user will hear it.
+            Finish(captured.CautionReason is { } caution ? $"{bound}; {caution}" : bound);
         }
 
         field.Changed += () =>

@@ -143,6 +143,38 @@ public sealed class BindDialogTests
     }
 
     [Fact]
+    public void AltLetterBindsWithItsCautionSaid()
+    {
+        var (definition, counters) = Program();
+        using var ui = new ShellTestUi(definition);
+        ui.Spawn("Prog");
+
+        OpenBind(ui);
+        ui.Press("alt+e");
+        ui.Expect("Bound Do Thing to alt e; where a widget has alt plus this letter as its shortcut, that comes first",
+            "All list Do Thing, control d, alt e 1 of 2 no filter alt a");
+        ui.Press("escape");
+
+        // Outside the palette, where no widget claims the letter, it fires.
+        Assert.True(ui.Press("alt+e"));
+        Assert.Equal(1, counters.Thing);
+    }
+
+    [Fact]
+    public void TheContextMenuKeysAreThePalettes()
+    {
+        var (definition, _) = Program();
+        using var ui = new ShellTestUi(definition);
+        ui.Spawn("Prog");
+
+        OpenBind(ui);
+        ui.Press("applications");
+        ui.Expect("applications is reserved for the command palette", "blank");
+        ui.Press("shift+f10");
+        ui.Expect("shift f10 is reserved for the command palette", "blank");
+    }
+
+    [Fact]
     public void SameAppConflictsMoveTheComboAfterConfirmation()
     {
         var (definition, counters) = Program();
