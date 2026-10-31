@@ -1575,8 +1575,9 @@ within the hour, counted whole ones gone by or still to come; the
 clock time today; the day then the time otherwise (yesterday,
 tomorrow, the weekday within six days, else "oct 12", with the year
 when it is not this one); the day alone for a date-only one. The line
-is the program, the time, the title, then the text: "Organizer, in 10
-minutes, physics lecture, today 2 pm".
+is the program, the time, the title, then the text: "Chat, 2 minutes
+ago, Sam, lunch?". The time is the whole of the when: a sender's text
+does not repeat it, as the Organizer's reminders do not.
 
 ## 7.2 Telling
 

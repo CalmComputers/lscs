@@ -48,7 +48,7 @@ public sealed class OrganizerReminderTests : IDisposable
         At(ui, 13, 49);
         ui.ExpectNoSpeech();
         At(ui, 13, 50);
-        ui.Expect("Organizer, in 10 minutes, physics lecture, today 2 pm");
+        ui.Expect("Organizer, in 10 minutes, physics lecture");
         At(ui, 13, 55);
         ui.ExpectNoSpeech();
         Assert.Single(ui.Shell.Notifications.Visible);
@@ -64,7 +64,7 @@ public sealed class OrganizerReminderTests : IDisposable
         ui.Spawn("Other");
         ui.Drain();
         At(ui, 15, 0);
-        ui.Expect("Organizer, 2 pm, physics lecture, today 2 pm");
+        ui.Expect("Organizer, 2 pm, physics lecture");
         At(ui, 16, 0);
         ui.ExpectNoSpeech();
     }
@@ -88,12 +88,12 @@ public sealed class OrganizerReminderTests : IDisposable
         // Tomorrow's, since today's 9 am has passed.
         _now = new DateTime(2026, 10, 29, 8, 55, 0);
         ui.Tick();
-        ui.Expect("Organizer, in 5 minutes, standup, every weekday 9 am");
+        ui.Expect("Organizer, in 5 minutes, standup, every weekday");
         ui.Press("ctrl+d");
         ui.Drain();
         _now = new DateTime(2026, 10, 30, 8, 55, 0);
         ui.Tick();
-        ui.Expect("Organizer, in 5 minutes, standup, every weekday 9 am");
+        ui.Expect("Organizer, in 5 minutes, standup, every weekday");
     }
 
     [Fact]
@@ -111,7 +111,7 @@ public sealed class OrganizerReminderTests : IDisposable
         ui.Expect("high");
         ui.Press("escape");
         ui.Expect("Items list physics lecture, today 2 pm high 1 of 1 with help");
-        Assert.Equal("today 2 pm high", Assert.Single(ui.Shell.Notifications.Visible).Text);
+        Assert.Equal("high", Assert.Single(ui.Shell.Notifications.Visible).Text);
     }
 
     [Fact]

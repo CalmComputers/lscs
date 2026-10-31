@@ -59,6 +59,26 @@ public static class Reading
         return string.Join(' ', parts);
     }
 
+    /// <summary>The words beyond the date and time - recurrence and
+    /// priority, "every weekday high" - for a reminder, whose time the
+    /// shell says itself; empty for none.</summary>
+    public static string Extras(Schedule schedule, Priority priority, DateTime now)
+    {
+        var today = DateOnly.FromDateTime(now);
+        var parts = new List<string>();
+        if (schedule.Recurrence is { } rule)
+        {
+            parts.Add(Rule(rule));
+            if (rule.Until is { } until)
+                parts.Add("until " + Until(until, today));
+            if (rule.Count is { } count)
+                parts.Add(count == 1 ? "1 time" : $"{count} times");
+        }
+        if (priority != Organizer.Priority.None)
+            parts.Add(Priority(priority));
+        return string.Join(' ', parts);
+    }
+
     public static string Priority(Priority priority) => priority switch
     {
         Organizer.Priority.High => "high",

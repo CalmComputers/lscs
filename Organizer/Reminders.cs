@@ -6,8 +6,9 @@ namespace Lightspeed.Organizer;
 /// Reminders: when they fall due, and firing them from the program's
 /// tick, so they are heard with no Organizer open (docs/organizer.md, section 7.1).
 /// A reminder is a notification (Core/Notifications.cs): the item is its
-/// title, the item's date and time its text, and its time the item's,
-/// so the shell says how far off that is whenever it is read. Its id
+/// title, its recurrence and priority its text, and its time the item's,
+/// so the shell says how far off that is whenever it is read - which is
+/// all of the date and time a reminder needs. Its id
 /// names the item and its system, and is kept in step with the item:
 /// an edit updates it, and an item completed, deleted, or left without
 /// a date takes it away.
@@ -128,7 +129,7 @@ internal sealed class Reminders
         {
             Id = Id(item, system),
             Title = string.Join(", ", item.ContentTexts),
-            Text = Reading.Metadata(item.Schedule, item.Priority, now),
+            Text = Reading.Extras(item.Schedule, item.Priority, now),
             Time = time,
             DateOnly = item.Schedule.Time is null,
             Argument = Id(item, system),
