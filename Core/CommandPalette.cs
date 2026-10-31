@@ -46,7 +46,7 @@ public static partial class CommandPalette
         {
             get
             {
-                var parts = new List<string> { Command.Name };
+                var parts = new List<string> { Command.DisplayName };
                 if (!Command.IsEnabled)
                     parts.Add("unavailable");
                 parts.AddRange(Command.Bindings.Select(Describe));

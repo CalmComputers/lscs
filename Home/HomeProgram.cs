@@ -320,8 +320,8 @@ public static partial class HomeProgram
         context.AppCommands.Add(new Command
         {
             Name = "Do not disturb",
+            Label = () => center.DoNotDisturb ? "Turn off do not disturb" : "Turn on do not disturb",
             Category = category,
-            Description = "Let notifications arrive without a sound or a word, or tell them again",
             Scope = CommandScope.Global,
             Execute = () =>
             {

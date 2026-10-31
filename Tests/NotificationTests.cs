@@ -395,6 +395,24 @@ public sealed class NotificationTests
         Assert.Equal("Sam", Assert.Single(Center(ui).Visible).Title);
     }
 
+    [Fact]
+    public void ThePaletteSaysWhichWayDoNotDisturbGoes()
+    {
+        using var ui = Ui();
+        ui.Spawn("Home");
+        ui.Press("ctrl+shift+p");
+        ui.Type("do not disturb");
+        ui.Input(InputKind.SpeakFocus);
+        ui.Expect("All list Turn on do not disturb 1 of 1 filter do not disturb alt a");
+        ui.Press("enter");
+        Assert.True(Center(ui).DoNotDisturb);
+
+        ui.Press("ctrl+shift+p");
+        ui.Type("do not disturb");
+        ui.Input(InputKind.SpeakFocus);
+        ui.Expect("All list Turn off do not disturb 1 of 1 filter do not disturb alt a");
+    }
+
     // ── Settings ──
 
     private static ProgramDefinition SettingsDefinition(string folder)

@@ -34,6 +34,15 @@ public sealed class Command
 {
     public required string Name { get; init; }
 
+    /// <summary>What the palette says for the command, asked each time
+    /// it is listed - a toggle saying what it will do ("Turn on do not
+    /// disturb"). Null says <see cref="Name"/>, which stays the identity
+    /// bindings key on whatever this says.</summary>
+    public Func<string>? Label { get; init; }
+
+    /// <summary>The palette's words for the command.</summary>
+    public string DisplayName => Label?.Invoke() ?? Name;
+
     /// <summary>The palette section this command files under.</summary>
     public required string Category { get; init; }
 

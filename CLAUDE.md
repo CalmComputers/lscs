@@ -1615,7 +1615,10 @@ them all, and typing finds one by its program's name. Home's global
 commands: Notifications (Win+Alt+N system-wide) goes to the list with
 the first under the cursor, or opens the first when the page's
 "Quick notifications opens the first notification" is on; Snooze the
-newest notification and Do not disturb ship unbound.
+newest notification and Do not disturb ship unbound, the latter
+listed in the palette as what it will do, "Turn on do not disturb" or
+"Turn off do not disturb" (`Command.Label`, read each time the palette
+lists it; the command's `Name` stays what its bindings key on).
 
 Opening dismisses it and hands it back (`Shell.OpenNotification`):
 the running instance whose `ProgramContext.NotificationClaim` takes it,
