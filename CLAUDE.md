@@ -133,7 +133,10 @@ Rory holds the copyright and takes no outside contributions;
   on in a pattern in play, when another pattern has it too) leaves the
   ball loose: what has the newest number joins, narrowed to what
   agrees with the most numbers before it, and a loose ball's shot is
-  free. Forgetting lasts the rally by default, and the forgotten
+  free. A jump must be followed: the next shot carries on something
+  that has it, not what it left, which the follow forgets; the
+  computer jumps off a lone holder too (Steady to the easiest jump to
+  follow, Mean to the hardest). Forgetting lasts the rally by default, and the forgotten
   patterns are a list after the box. `PatternTennisTuningTests` plays
   the real library and prints how crowded play is and how often
   rallies change hands.

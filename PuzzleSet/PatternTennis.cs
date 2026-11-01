@@ -235,7 +235,7 @@ internal enum ForgetMode
 /// however many others it breaks, because in a thick universe every
 /// shot breaks most of what is in play.</summary>
 internal sealed record ShotResult(
-    bool Predicted, int Broken, int InPlay, int Cost, IReadOnlyList<string> Events, bool Void);
+    bool Predicted, int Broken, int InPlay, int Cost, IReadOnlyList<string> Events, bool Void, bool Jump = false);
 
 /// <summary>
 /// The rally and the universe it implies. The court holds the last
@@ -250,7 +250,11 @@ internal sealed record ShotResult(
 /// never get in past the one holding it. A newest number nothing in
 /// play explains - a swerve, a jump - lets in, besides, every pattern
 /// that has it with a number after (<see cref="Live.Joined"/>): the
-/// ball is loose, and the next shot says which of them takes it.
+/// ball is loose, and the next shot says which of them takes it. After
+/// a jump the next shot must be one of theirs: what it jumped from is
+/// out of play, and nothing swerves or jumps again, so a jump is a
+/// commitment to a new pattern rather than a free way past a hard
+/// number. What a jump left is forgotten by the shot that follows it.
 /// Which patterns are in play is never stored, only worked out: the
 /// forgotten set is the one piece of state about them. A pattern that
 /// was in play and would have two strikes is forgotten.
@@ -299,6 +303,9 @@ internal sealed class Court
     private readonly List<int?> _numbers = new();
     private readonly List<int> _ages = new();
     private readonly Dictionary<Pattern, int> _forgotten = new();
+    // What the newest number jumped from, while the next shot must
+    // follow it.
+    private HashSet<Pattern>? _jumpedFrom;
 
     public Court(IReadOnlyList<Pattern> library, ForgetMode forgetting)
     {
@@ -313,6 +320,10 @@ internal sealed class Court
     public IReadOnlyList<int?> Numbers => _numbers;
 
     public bool IsTeetering(int index) => _ages[index] > 0;
+
+    /// <summary>The newest number was a jump, and the next shot must
+    /// follow it.</summary>
+    public bool MustFollow => _jumpedFrom is not null;
 
     public int ForgottenCount => _forgotten.Count;
 
@@ -338,6 +349,7 @@ internal sealed class Court
     /// <summary>Start a rally on these numbers, all standing.</summary>
     public void Serve(IEnumerable<int> numbers)
     {
+        _jumpedFrom = null;
         _numbers.Clear();
         _ages.Clear();
         foreach (var number in numbers)
@@ -478,15 +490,24 @@ internal sealed class Court
     /// <summary>Every pattern in play against the court as it stands:
     /// those that fit, in library order, then those an unexplained
     /// newest number let in.</summary>
-    public List<Live> InPlay() => InPlay(_numbers);
+    public List<Live> InPlay() => InPlay(_numbers, _jumpedFrom);
 
-    private List<Live> InPlay(IReadOnlyList<int?> court)
+    /// <summary>The same against any court. With
+    /// <paramref name="jumpedFrom"/>, the newest number is a jump: what
+    /// it jumped from is out, and so is anything that does not have the
+    /// jump where it was played.</summary>
+    private List<Live> InPlay(IReadOnlyList<int?> court, HashSet<Pattern>? jumpedFrom = null)
     {
         var live = new List<Live>();
         var fitted = new HashSet<Pattern>();
+        var newest = court.Count - 1;
+        int? latest = newest < 0 ? null : court[newest];
         foreach (var pattern in _library)
         {
             if (_forgotten.ContainsKey(pattern) || Fit(pattern, court) is not { } fit)
+                continue;
+            if (jumpedFrom is not null
+                && (jumpedFrom.Contains(pattern) || latest is not { } jump || !fit.Explains(newest, jump, court.Count)))
                 continue;
             live.Add(fit);
             fitted.Add(pattern);
@@ -495,14 +516,13 @@ internal sealed class Court
         // what has it and a number after - those that also agree with
         // the most numbers before it, so the shot after a pivot narrows
         // to what it began.
-        var newest = court.Count - 1;
-        if (newest < 0 || court[newest] is not { } number
-            || live.Any(l => l.Explains(newest, number, court.Count)))
+        if (latest is not { } number || live.Any(l => l.Explains(newest, number, court.Count)))
             return live;
         var joined = new List<(Live Live, int Run)>();
         foreach (var pattern in _library)
         {
-            if (_forgotten.ContainsKey(pattern) || fitted.Contains(pattern))
+            if (_forgotten.ContainsKey(pattern) || fitted.Contains(pattern)
+                || jumpedFrom?.Contains(pattern) == true)
                 continue;
             var (run, span, offsets) = (0, 0, new List<int>());
             foreach (var place in pattern.PlacesOf(number))
@@ -575,6 +595,12 @@ internal sealed class Court
     public ShotResult Play(int number)
     {
         var events = new List<string>();
+        var jumpFrom = JumpSources(number, InPlay());
+        // What the last shot jumped from, as it stood before the jump
+        // put it out of play: following the jump forgets it.
+        var left = _jumpedFrom is { } followed
+            ? InPlay(_numbers).Where(live => followed.Contains(live.Pattern)).ToList()
+            : new List<Live>();
         var before = InPlay();
         var places = _numbers.Count;
         var predicted = before.Count(live => live.Next(places).Contains(number));
@@ -610,8 +636,10 @@ internal sealed class Court
             _ages.RemoveAt(0);
         }
         Shots++;
-        Forget(before.Where(live => !live.Joined && live.Standing - live.Strikes >= Established).ToList(), events);
+        Forget(before.Concat(left)
+            .Where(live => !live.Joined && live.Standing - live.Strikes >= Established).ToList(), events);
         Bring(events);
+        _jumpedFrom = jumpFrom;
 
         // Teetering: a number nothing in play agrees with ages; one
         // something agrees with again is rescued. Past its time it is
@@ -640,7 +668,8 @@ internal sealed class Court
         if (blipped.Count > 0)
             events.Add($"{Join(blipped.Select(n => n.ToString()))} blipped out.");
         return new ShotResult(
-            predicted > 0, basis.Count - basisPredicted, basis.Count, cost, events, InPlay().Count == 0);
+            predicted > 0, basis.Count - basisPredicted, basis.Count, cost, events, InPlay().Count == 0,
+            jumpFrom is not null);
     }
 
     /// <summary>Hyperstition: what was in play, established, and now
@@ -673,7 +702,7 @@ internal sealed class Court
     public SortedDictionary<int, Pattern> Swerves()
     {
         var swerves = new SortedDictionary<int, Pattern>();
-        if (_numbers.Count == 0 || _numbers[^1] is not { } last)
+        if (MustFollow || _numbers.Count == 0 || _numbers[^1] is not { } last)
             return swerves;
         foreach (var pattern in _library)
         {
@@ -689,21 +718,44 @@ internal sealed class Court
     /// <summary>Whether a number is a jump: nothing in play has it
     /// next, a pattern in play on its own fit has it further on, and
     /// some other pattern not forgotten has it with a number after, so
-    /// that the shot after can start something new.</summary>
-    public bool IsJump(int number)
+    /// that the shot after can start something new. Never while a jump
+    /// is still to be followed.</summary>
+    public bool IsJump(int number) => JumpSources(number, InPlay()) is not null;
+
+    /// <summary>What a jump to this number would jump from, or null
+    /// when it is not one.</summary>
+    internal HashSet<Pattern>? JumpSources(int number, List<Live> inPlay)
     {
         var places = _numbers.Count;
-        var inPlay = InPlay();
-        if (inPlay.Any(live => live.Next(places).Contains(number)))
-            return false;
+        if (MustFollow || inPlay.Any(live => live.Next(places).Contains(number)))
+            return null;
         var from = inPlay
             .Where(live => !live.Joined && live.Offsets.Any(o =>
                 live.Pattern.PlacesOf(number).Any(place => place > o + places)))
             .Select(live => live.Pattern)
             .ToHashSet();
-        return from.Count > 0 && _library.Any(pattern =>
+        var lands = from.Count > 0 && _library.Any(pattern =>
             !_forgotten.ContainsKey(pattern) && !from.Contains(pattern)
             && pattern.PlacesOf(number).Any(place => place + 1 < pattern.Terms.Length));
+        return lands ? from : null;
+    }
+
+    /// <summary>The jumps from the court as it stands, each with how
+    /// many different numbers would follow it: the computer's measure
+    /// of how hard a jump is to answer. Only a number of a pattern in
+    /// play can be one, so only those are tried.</summary>
+    public SortedDictionary<int, int> Jumps()
+    {
+        var jumps = new SortedDictionary<int, int>();
+        var inPlay = InPlay();
+        foreach (var number in inPlay.Where(live => !live.Joined).SelectMany(live => live.Pattern.Terms).Distinct())
+        {
+            if (jumps.ContainsKey(number) || JumpSources(number, inPlay) is not { } from)
+                continue;
+            var court = _numbers.Append(number).TakeLast(Width).ToList();
+            jumps[number] = InPlay(court, from).SelectMany(live => live.Next(court.Count)).Distinct().Count();
+        }
+        return jumps;
     }
 
     /// <summary>Forgotten for a while: back after <see cref="Return"/>
@@ -750,8 +802,9 @@ public sealed class PatternTennis : Puzzle
 
     /// <summary>2: established patterns, swerves, and a court of 8.
     /// 3: patterns come in on the end of the court, jumps, and
-    /// forgetting for the rally.</summary>
-    public override int Version => 3;
+    /// forgetting for the rally. 4: a jump must be followed, and the
+    /// computer jumps.</summary>
+    public override int Version => 4;
 
     public override string Instructions =>
         "Four numbers of a pattern are served, then you and the computer take turns adding the next. "
@@ -762,7 +815,9 @@ public sealed class PatternTennis : Puzzle
         + "of those cost a life too. A number nothing in play has coming, but that some pattern has "
         + "right after the last number, is a swerve: it is in, at a cost. So is a jump, a number further "
         + "on in a pattern in play, when some other pattern has it too. After either, anything that "
-        + "follows it in a pattern is in, and that is how a rally changes patterns. A pattern also "
+        + "follows it in a pattern is in, and that is how a rally changes patterns. A jump must be "
+        + "followed: the next shot has to carry on a pattern that has the jump, not the one it left, "
+        + "or it is out, and the computer jumps too. A pattern also "
         + "comes into play when the last three numbers fit it. Forgotten patterns are listed after "
         + "the box. Enter on an empty line reads the rally.";
 
@@ -850,6 +905,9 @@ public sealed class PatternTennis : Puzzle
     /// hold the rally before Tricky or Mean swerves.</summary>
     internal const int LoneTurns = 3;
 
+    /// <summary>The same for Steady, which is in less of a hurry.</summary>
+    internal const int SteadyLoneTurns = 5;
+
     internal Court CourtForTests => _court;
 
     public override IReadOnlyList<string> Start(Streams streams)
@@ -906,7 +964,8 @@ public sealed class PatternTennis : Puzzle
         get
         {
             var inPlay = _court.InPlay().Count;
-            return $"{Rally}. {_lives} {(_lives == 1 ? "life" : "lives")}, {inPlay} {(inPlay == 1 ? "pattern" : "patterns")} in play.";
+            return $"{Rally}. {_lives} {(_lives == 1 ? "life" : "lives")}, {inPlay} {(inPlay == 1 ? "pattern" : "patterns")} in play."
+                + (_court.MustFollow ? " Follow the jump." : "");
         }
     }
 
@@ -923,6 +982,7 @@ public sealed class PatternTennis : Puzzle
         // The answer, should this be out, worked out before the shot
         // changes what is in play.
         var expected = Expected();
+        var following = _court.MustFollow;
         var jump = _court.IsJump(number);
         var swerve = !jump && _court.Swerves().ContainsKey(number);
         var shot = _court.Play(number);
@@ -948,7 +1008,8 @@ public sealed class PatternTennis : Puzzle
         }
         if (!shot.Predicted)
         {
-            lines.Add(expected is { } e ? $"Out. {e.Number} was next: {e.Name}." : "Out.");
+            var why = following ? "Out: that does not follow the jump." : "Out.";
+            lines.Add(expected is { } e ? $"{why} {e.Number} was next: {e.Name}." : why);
             lines.AddRange(shot.Events);
             return LoseLife(lines);
         }
@@ -1015,25 +1076,28 @@ public sealed class PatternTennis : Puzzle
     /// fewest patterns in play have next, striking the rest. Mean plays
     /// what leaves the most different numbers possible after it. None
     /// of them plays into nothing: a shot that would leave nothing in
-    /// play is passed over while another is there.</summary>
+    /// play is passed over while another is there.
+    ///
+    /// When one pattern has held the rally alone for a while, each
+    /// jumps: Steady after <see cref="SteadyLoneTurns"/> of its turns,
+    /// to the jump with the most ways to follow it; Tricky after
+    /// <see cref="LoneTurns"/>, to any; Mean after as many, to the one
+    /// with the fewest. With no jump there, Tricky and Mean swerve
+    /// instead, and Steady carries on.</summary>
     private void Reply(List<string> lines)
     {
         var inPlay = _court.InPlay();
         var predictions = _court.Predictions(inPlay);
         if (predictions.Count == 0)
             return;
-        // One pattern holding the rally: Tricky and Mean change hands
-        // after a few turns of it, with a swerve of their own.
+        // One pattern holding the rally: the computer changes hands
+        // after a few turns of it.
         _lone = inPlay.Count == 1 ? _lone + 1 : 0;
-        if (_lone >= LoneTurns && Computer.Value is "tricky" or "mean")
+        if (_lone >= (Computer.Value == "steady" ? SteadyLoneTurns : LoneTurns) && Pivot(predictions) is { } pivot)
         {
-            var swerves = _court.Swerves().Keys.Where(n => !predictions.ContainsKey(n)).ToList();
-            if (swerves.Count > 0)
-            {
-                _lone = 0;
-                Shoot(swerves[_computer.Next(swerves.Count)], lines);
-                return;
-            }
+            _lone = 0;
+            Shoot(pivot, lines);
+            return;
         }
         var candidates = predictions.Keys.Where(n => _court.AmbiguityAfter(n) > 0).ToList();
         if (candidates.Count == 0)
@@ -1067,10 +1131,30 @@ public sealed class PatternTennis : Puzzle
         Shoot(chosen, lines);
     }
 
+    private int? Pivot(SortedDictionary<int, List<Court.Live>> predictions)
+    {
+        var jumps = _court.Jumps();
+        if (jumps.Count > 0)
+        {
+            var pick = Computer.Value switch
+            {
+                "steady" => jumps.Where(j => j.Value == jumps.Values.Max()),
+                "mean" => jumps.Where(j => j.Value == jumps.Values.Min()),
+                _ => jumps,
+            };
+            var tied = pick.Select(j => j.Key).ToList();
+            return tied[_computer.Next(tied.Count)];
+        }
+        if (Computer.Value == "steady")
+            return null;
+        var swerves = _court.Swerves().Keys.Where(n => !predictions.ContainsKey(n)).ToList();
+        return swerves.Count > 0 ? swerves[_computer.Next(swerves.Count)] : null;
+    }
+
     private void Shoot(int number, List<string> lines)
     {
         var shot = _court.Play(number);
-        lines.Add($"{number}.");
+        lines.Add(shot.Jump ? $"Jump: {number}." : $"{number}.");
         lines.AddRange(shot.Events);
         if (shot.Void)
             FromTheVoid(lines);

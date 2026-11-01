@@ -153,7 +153,7 @@ public sealed class PatternTennisTests : IDisposable
     }
 
     [Fact]
-    public void AJumpLetsInWhatHasItAndTheShotAfterNarrowsToWhatItBegan()
+    public void AJumpLetsInWhatHasItAndMustBeFollowed()
     {
         var tens = P("tens", Enumerable.Range(1, 40).Select(n => 10 * n));
         var court = Court(Counting, Evens, tens);
@@ -164,14 +164,24 @@ public sealed class PatternTennisTests : IDisposable
         Assert.False(court.IsJump(7));
         Assert.False(court.IsJump(41));
 
-        Assert.False(court.Play(20).Predicted);
+        var jump = court.Play(20);
+        Assert.False(jump.Predicted);
+        Assert.True(jump.Jump);
+        // What it jumped from is out of play, and nothing swerves or
+        // jumps again until it is followed.
+        Assert.True(court.MustFollow);
         var loose = court.InPlay();
-        Assert.Equal(new[] { Counting, Evens, tens }, loose.Select(l => l.Pattern));
-        Assert.Equal(new[] { false, true, true }, loose.Select(l => l.Joined));
-        Assert.Equal(new[] { 8, 22, 30 }, court.Predictions(loose).Keys);
+        Assert.Equal(new[] { Evens, tens }, loose.Select(l => l.Pattern));
+        Assert.All(loose, l => Assert.True(l.Joined));
+        Assert.Equal(new[] { 22, 30 }, court.Predictions(loose).Keys);
+        Assert.Empty(court.Swerves());
+        Assert.False(court.IsJump(30));
+        Assert.Empty(court.Jumps());
 
-        // A loose ball's shot is free, and the old holder breaks twice.
+        // A loose ball's shot is free, and following forgets what the
+        // jump left.
         var shot = court.Play(22);
+        Assert.False(court.MustFollow);
         Assert.Equal(0, shot.Cost);
         Assert.Equal(new[] { "Forgotten: counting." }, shot.Events);
         // Only evens has 20 then 22.
@@ -181,6 +191,54 @@ public sealed class PatternTennisTests : IDisposable
         court.Play(24);
         var evens = court.InPlay().Single();
         Assert.Equal((Evens, false, 3, 0), (evens.Pattern, evens.Joined, evens.Span, evens.Strikes));
+    }
+
+    [Fact]
+    public void TheComputerChoosesAJumpByHowManyWaysThereAreToFollowIt()
+    {
+        var tens = P("tens", Enumerable.Range(1, 40).Select(n => 10 * n));
+        var court = Court(Counting, Evens, tens);
+        court.Play(5);
+        court.Play(6);
+        // 10, 20, 30, 40: evens and tens follow each; past 40 only evens.
+        var jumps = court.Jumps();
+        Assert.Equal(new[] { 8, 10, 12 }, jumps.Keys.Take(3));
+        Assert.Equal(1, jumps[8]);
+        Assert.Equal(2, jumps[10]);
+    }
+
+    [Fact]
+    public void NotFollowingAJumpIsOut()
+    {
+        var game = new PatternTennis();
+        game.Computer.Text = "off";
+        game.Start(new Streams("banana"));
+        Assert.Equal("Jump.", game.Apply("343").Lines[0]);
+        Assert.EndsWith("in play. Follow the jump.", game.Status);
+        // Cubes would have 125 next; they are what the jump left.
+        var result = game.Apply("125");
+        Assert.StartsWith("Out: that does not follow the jump.", result.Lines[0]);
+        Assert.Contains(result.Lines, l => l.StartsWith("2 lives left. New rally", StringComparison.Ordinal));
+    }
+
+    [Fact]
+    public void TheComputerJumpsOffALoneHolder()
+    {
+        var game = new PatternTennis();
+        game.Computer.Text = "tricky";
+        game.Start(new Streams("banana"));
+        var heard = new List<string>();
+        // The player plays what the simplest pattern has next, so one
+        // pattern holds the rally for the computer to jump off.
+        for (var turn = 0; turn < 40 && !heard.Any(l => l.StartsWith("Jump: ", StringComparison.Ordinal)); turn++)
+        {
+            var court = game.CourtForTests;
+            var next = court.Predictions(court.InPlay()).MinBy(n => n.Value.Min(l => l.Pattern.Cost)).Key;
+            heard.AddRange(game.Apply(next.ToString()).Lines);
+        }
+        Assert.True(heard.Any(l => l.StartsWith("Jump: ", StringComparison.Ordinal)), string.Join(" / ", heard));
+        Assert.True(game.CourtForTests.MustFollow);
+        Assert.EndsWith("Follow the jump.", game.Status);
     }
 
     [Fact]
