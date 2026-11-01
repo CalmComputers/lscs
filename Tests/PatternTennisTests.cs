@@ -126,6 +126,102 @@ public sealed class PatternTennisTests : IDisposable
         Assert.False(court.IsForgotten(SkippingSeven));
     }
 
+    /// <summary>5, 6 and 7, then odd numbers: agrees with counting on
+    /// three numbers only.</summary>
+    private static readonly Pattern ThenOdds = P("then odds", new[] { 5, 6 }.Concat(Enumerable.Range(3, 20).Select(n => 2 * n + 1)));
+
+    [Fact]
+    public void APatternComesInOnTheLastThreeNumbersAndCanTakeTheRally()
+    {
+        var court = Court(Counting, ThenOdds);
+        court.Play(5);
+        court.Play(6);
+        court.Play(7);
+        var odds = court.InPlay().Single(l => l.Pattern == ThenOdds);
+        Assert.Equal((3, 0), (odds.Span, odds.Strikes));
+        Assert.Equal(new[] { 8, 9 }, court.Predictions(court.InPlay()).Keys);
+
+        // Taking the fork off a lone holder costs nothing.
+        var nine = court.Play(9);
+        Assert.True(nine.Predicted);
+        Assert.Equal(0, nine.Cost);
+        Assert.Equal(1, court.InPlay().Single(l => l.Pattern == Counting).Strikes);
+
+        // Counting's second strike: it had agreed with seven numbers.
+        Assert.Equal(new[] { "Forgotten: counting." }, court.Play(11).Events);
+        Assert.Equal(new[] { ThenOdds }, court.InPlay().Select(l => l.Pattern));
+    }
+
+    [Fact]
+    public void AJumpLetsInWhatHasItAndTheShotAfterNarrowsToWhatItBegan()
+    {
+        var tens = P("tens", Enumerable.Range(1, 40).Select(n => 10 * n));
+        var court = Court(Counting, Evens, tens);
+        court.Play(5);
+        court.Play(6);
+        // Counting has 20 further on, and evens and tens have it too.
+        Assert.True(court.IsJump(20));
+        Assert.False(court.IsJump(7));
+        Assert.False(court.IsJump(41));
+
+        Assert.False(court.Play(20).Predicted);
+        var loose = court.InPlay();
+        Assert.Equal(new[] { Counting, Evens, tens }, loose.Select(l => l.Pattern));
+        Assert.Equal(new[] { false, true, true }, loose.Select(l => l.Joined));
+        Assert.Equal(new[] { 8, 22, 30 }, court.Predictions(loose).Keys);
+
+        // A loose ball's shot is free, and the old holder breaks twice.
+        var shot = court.Play(22);
+        Assert.Equal(0, shot.Cost);
+        Assert.Equal(new[] { "Forgotten: counting." }, shot.Events);
+        // Only evens has 20 then 22.
+        var joined = court.InPlay().Single();
+        Assert.Equal((Evens, true, 2), (joined.Pattern, joined.Joined, joined.Standing));
+
+        court.Play(24);
+        var evens = court.InPlay().Single();
+        Assert.Equal((Evens, false, 3, 0), (evens.Pattern, evens.Joined, evens.Span, evens.Strikes));
+    }
+
+    [Fact]
+    public void AnUnexplainedNumberWithNothingToJoinStillTeeters()
+    {
+        var court = Court(Counting);
+        court.Play(9);
+        Assert.Equal(new[] { Counting }, court.InPlay().Select(l => l.Pattern));
+        Assert.True(court.IsTeetering(4));
+    }
+
+    [Fact]
+    public void ByDefaultWhatARallyForgotIsBackAtTheNext()
+    {
+        static Court Forgetting(ForgetMode mode)
+        {
+            var court = Court(mode, Counting, SkippingSeven);
+            for (var n = 5; n <= 8; n++)
+                court.Play(n);
+            Assert.True(court.IsForgotten(SkippingSeven));
+            Assert.Equal(new[] { SkippingSeven }, court.Forgotten);
+            court.NewRally();
+            return court;
+        }
+        Assert.False(Forgetting(ForgetMode.ForTheRally).IsForgotten(SkippingSeven));
+        Assert.True(Forgetting(ForgetMode.Forever).IsForgotten(SkippingSeven));
+        Assert.Equal("rally", new PatternTennis().Forgetting.Value);
+    }
+
+    [Fact]
+    public void AJumpIsInAtLessThanASwerve()
+    {
+        var game = new PatternTennis();
+        game.Start(new Streams("banana"));
+        // Cubes have 343 further on, and other patterns have it too.
+        Assert.True(game.CourtForTests.IsJump(343));
+        var result = game.Apply("343");
+        Assert.Equal("Jump.", result.Lines[0]);
+        Assert.True(result.Accepted);
+    }
+
     [Fact]
     public void TheLibraryStaysUnderItsLargestAndHasPatternsThatGoDown()
     {
@@ -210,5 +306,9 @@ public sealed class PatternTennisTests : IDisposable
         ui.Expect("216.");
         ui.Press("enter");
         ui.Expect("1, 8, 27, 64, 125, 216. 3 lives, 1 pattern in play.");
+
+        // The forgotten patterns are listed after the box.
+        ui.Press("tab");
+        ui.Expect("Forgotten list empty");
     }
 }

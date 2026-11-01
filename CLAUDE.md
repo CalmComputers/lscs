@@ -126,7 +126,17 @@ Rory holds the copyright and takes no outside contributions;
   sequences, with bounded families of its own (`PatternLibrary`)
   that go down and repeat, under a largest number; `Court` is the
   rally and works out what is in play from it, keeping only the
-  forgotten set.
+  forgotten set. A pattern is in play on a stretch at the end of the
+  court - the whole of it, or its last three numbers or more - which
+  is how a rally changes hands: one that had to fit the whole court
+  could never get past the holder. A swerve or a jump (a number further
+  on in a pattern in play, when another pattern has it too) leaves the
+  ball loose: what has the newest number joins, narrowed to what
+  agrees with the most numbers before it, and a loose ball's shot is
+  free. Forgetting lasts the rally by default, and the forgotten
+  patterns are a list after the box. `PatternTennisTuningTests` plays
+  the real library and prints how crowded play is and how often
+  rallies change hands.
   The three sounds are synthesized placeholders written by
   `sounds\make-sounds.py`.
 - `c:\CalmcomputersCentral\repos\lscs\Organizer` - notes and tasks ranked by what the

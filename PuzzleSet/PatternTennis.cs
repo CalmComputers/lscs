@@ -1,3 +1,5 @@
+using Srui;
+
 namespace Lightspeed.PuzzleSet;
 
 /// <summary>
@@ -215,8 +217,11 @@ internal static class PatternLibrary
 /// <summary>How forgotten patterns behave.</summary>
 internal enum ForgetMode
 {
-    Forever,
+    /// <summary>Back at the next rally: the court never holds what an
+    /// earlier rally forgot.</summary>
+    ForTheRally,
     ForAWhile,
+    Forever,
 }
 
 /// <summary>What one shot did: whether anything in play had it coming;
@@ -235,11 +240,18 @@ internal sealed record ShotResult(
 /// <summary>
 /// The rally and the universe it implies. The court holds the last
 /// <see cref="Width"/> places played; a pattern is in play when it is
-/// not forgotten, it lines up with the court somewhere along its
-/// sequence with at most one disagreement (a strike; none while the
-/// court holds fewer than four numbers, when one strike would let
-/// almost anything in), and it has a number to come next. Which
-/// patterns are in play is never stored, only worked out: the
+/// not forgotten, it has a number to come next, and it lines up with a
+/// stretch at the end of the court somewhere along its sequence with
+/// at most one disagreement (a strike; none while the stretch holds
+/// fewer than four numbers, when one strike would let almost anything
+/// in). The stretch is the whole court, or at least
+/// <see cref="Stretch"/> numbers of it: that is how a rally changes
+/// hands, since a pattern that had to agree with the whole court could
+/// never get in past the one holding it. A newest number nothing in
+/// play explains - a swerve, a jump - lets in, besides, every pattern
+/// that has it with a number after (<see cref="Live.Joined"/>): the
+/// ball is loose, and the next shot says which of them takes it.
+/// Which patterns are in play is never stored, only worked out: the
 /// forgotten set is the one piece of state about them. A pattern that
 /// was in play and would have two strikes is forgotten.
 ///
@@ -275,6 +287,12 @@ internal sealed class Court
     /// they come back at all.</summary>
     internal const int Return = 30;
 
+    /// <summary>How many numbers at the end of the court a pattern must
+    /// agree with to come into play on them alone. Two would let in
+    /// whatever shares a step with the rally, which is most of the
+    /// library at small numbers.</summary>
+    internal const int Stretch = 3;
+
     private readonly IReadOnlyList<Pattern> _library;
     private readonly ForgetMode _forgetting;
     // A gap is null.
@@ -298,9 +316,24 @@ internal sealed class Court
 
     public int ForgottenCount => _forgotten.Count;
 
+    /// <summary>Every forgetting this game, counting a pattern again
+    /// each time it comes back and is forgotten.</summary>
+    public int ForgottenTotal { get; private set; }
+
+    /// <summary>What is forgotten, the latest first.</summary>
+    public IEnumerable<Pattern> Forgotten =>
+        _forgotten.OrderByDescending(f => f.Value).Select(f => f.Key);
+
     public IReadOnlyList<Pattern> Library => _library;
 
     public bool IsForgotten(Pattern pattern) => _forgotten.ContainsKey(pattern);
+
+    /// <summary>A new rally: what was forgotten for the rally is back.</summary>
+    public void NewRally()
+    {
+        if (_forgetting == ForgetMode.ForTheRally)
+            _forgotten.Clear();
+    }
 
     /// <summary>Start a rally on these numbers, all standing.</summary>
     public void Serve(IEnumerable<int> numbers)
@@ -316,85 +349,194 @@ internal sealed class Court
 
     // -- Fitting --
 
-    /// <summary>A pattern in play: how many strikes it has against the
-    /// court, and the places along its sequence where the court lines
-    /// up with that many.</summary>
-    internal sealed record Live(Pattern Pattern, int Strikes, IReadOnlyList<int> Offsets)
+    /// <summary>A pattern in play: how many strikes it has on its
+    /// stretch; how many places the stretch is, counted back from the
+    /// newest (the whole court, or its end), and how many numbers stand
+    /// in it; and the places along its sequence where the court's first
+    /// place would be - before the sequence starts, for a stretch short
+    /// of the court - with the stretch lined up that well. A joined
+    /// pattern is one let in by an unexplained newest number alone.</summary>
+    internal sealed record Live(
+        Pattern Pattern, int Strikes, int Span, int Standing, IReadOnlyList<int> Offsets, bool Joined = false)
     {
         /// <summary>What it has coming after a court of
         /// <paramref name="places"/> places, one per place it lines up.</summary>
         public IEnumerable<int> Next(int places) => Offsets.Select(o => Pattern.Terms[o + places]).Distinct();
+
+        /// <summary>Whether it has this number at this place of a court
+        /// of <paramref name="places"/> places, inside its stretch.</summary>
+        public bool Explains(int index, int number, int places) =>
+            index >= places - Span
+            && Offsets.Any(o => o + index >= 0 && Pattern.Terms[o + index] == number);
     }
 
-    private static int Allowed(int numbers) => numbers >= 4 ? 1 : 0;
+    private static int Allowed(int standing) => standing >= 4 ? 1 : 0;
 
-    /// <summary>Line a pattern up with a court. A place with at most
-    /// one disagreement agrees with the first number or the second, so
-    /// those are the only places tried; gaps agree with anything.
-    /// Returns the fewest disagreements anywhere (2 standing for two
-    /// or more), and the places with the fewest that the pattern goes
-    /// on past, with that number. A court of gaps alone lines up with
-    /// nothing.</summary>
-    internal static (int Any, int Live, List<int> Offsets) Align(Pattern pattern, IReadOnlyList<int?> court)
+    /// <summary>The last standing place of a court and the one before
+    /// it, -1 where there is none. A stretch with at most one
+    /// disagreement agrees with one of the two, so lining up starts
+    /// from their places along a sequence.</summary>
+    private static (int Last, int Before) Anchors(IReadOnlyList<int?> court, int from = 0)
     {
-        var count = court.Count;
-        var (any, live) = (2, 2);
-        var offsets = new List<int>();
-        var (first, second) = (-1, -1);
-        for (var i = 0; i < count && second < 0; i++)
+        var (last, before) = (-1, -1);
+        for (var i = court.Count - 1; i >= from && before < 0; i--)
             if (court[i] is not null)
             {
-                if (first < 0)
-                    first = i;
+                if (last < 0)
+                    last = i;
                 else
-                    second = i;
+                    before = i;
             }
-        if (first < 0)
-            return (any, live, offsets);
+        return (last, before);
+    }
+
+    /// <summary>Line a pattern up with the end of a court: the longest
+    /// stretch it agrees with, then the fewest strikes on it, and every
+    /// place along the sequence that does that well. A stretch is the
+    /// whole court, or at least <see cref="Stretch"/> standing numbers;
+    /// gaps agree with anything. Null when nothing fits, or nothing
+    /// that fits has a number after it.</summary>
+    internal static Live? Fit(Pattern pattern, IReadOnlyList<int?> court)
+    {
+        var count = court.Count;
+        var (last, before) = Anchors(court);
+        if (last < 0)
+            return null;
+        var (span, strikes, standingAt) = (0, 2, 0);
+        var offsets = new List<int>();
         var tried = new HashSet<int>();
         void Try(int offset)
         {
-            if (offset < 0 || offset + count > pattern.Terms.Length || !tried.Add(offset))
+            if (offset + count >= pattern.Terms.Length || !tried.Add(offset))
                 return;
-            var misses = 0;
-            for (var i = 0; i < count && misses < 2; i++)
-                if (court[i] is { } number && pattern.Terms[offset + i] != number)
-                    misses++;
-            any = Math.Min(any, misses);
-            if (offset + count >= pattern.Terms.Length || misses >= 2)
-                return;
-            if (misses < live)
+            var (misses, standing) = (0, 0);
+            var (length, struck, stood) = (0, 0, 0);
+            for (var i = count - 1; i >= 0 && offset + i >= 0; i--)
             {
-                live = misses;
+                var agrees = true;
+                if (court[i] is { } number)
+                {
+                    standing++;
+                    agrees = pattern.Terms[offset + i] == number;
+                    if (!agrees && ++misses >= 2)
+                        break;
+                }
+                // A stretch short of the court never starts on a
+                // disagreement: that number is the last pattern's, and
+                // reaching back to it would only spend a strike.
+                if (misses <= Allowed(standing) && (i == 0 || (agrees && standing >= Stretch)))
+                    (length, struck, stood) = (count - i, misses, standing);
+            }
+            if (length == 0 || length < span || (length == span && struck > strikes))
+                return;
+            if (length > span || struck < strikes)
+            {
+                (span, strikes, standingAt) = (length, struck, stood);
                 offsets.Clear();
             }
-            if (misses == live)
-                offsets.Add(offset);
+            offsets.Add(offset);
         }
-        foreach (var place in pattern.PlacesOf(court[first]!.Value))
-            Try(place - first);
-        if (second >= 0)
-            foreach (var place in pattern.PlacesOf(court[second]!.Value))
-                Try(place - second);
+        foreach (var place in pattern.PlacesOf(court[last]!.Value))
+            Try(place - last);
+        if (before >= 0)
+            foreach (var place in pattern.PlacesOf(court[before]!.Value))
+                Try(place - before);
+        if (span == 0)
+            return null;
         offsets.Sort();
-        return (any, live, offsets);
+        return new Live(pattern, strikes, span, standingAt, offsets);
     }
 
-    /// <summary>Every pattern in play against the court as it stands,
-    /// in library order.</summary>
+    /// <summary>The fewest disagreements a pattern has anywhere along
+    /// its sequence with the last <paramref name="span"/> places of a
+    /// court, 2 standing for two or more, whether or not it goes on
+    /// past them: what decides that a pattern in play has broken
+    /// twice.</summary>
+    internal static int Misses(Pattern pattern, IReadOnlyList<int?> court, int span)
+    {
+        var count = court.Count;
+        var from = count - span;
+        var (last, before) = Anchors(court, from);
+        if (before < 0)
+            return 0;
+        var fewest = 2;
+        foreach (var anchor in new[] { last, before })
+            foreach (var place in pattern.PlacesOf(court[anchor]!.Value))
+            {
+                var offset = place - anchor;
+                if (offset + from < 0 || offset + count > pattern.Terms.Length)
+                    continue;
+                var misses = 0;
+                for (var i = from; i < count && misses < 2; i++)
+                    if (court[i] is { } number && pattern.Terms[offset + i] != number)
+                        misses++;
+                fewest = Math.Min(fewest, misses);
+            }
+        return fewest;
+    }
+
+    /// <summary>Every pattern in play against the court as it stands:
+    /// those that fit, in library order, then those an unexplained
+    /// newest number let in.</summary>
     public List<Live> InPlay() => InPlay(_numbers);
 
     private List<Live> InPlay(IReadOnlyList<int?> court)
     {
-        var allowed = Allowed(court.Count(n => n is not null));
         var live = new List<Live>();
+        var fitted = new HashSet<Pattern>();
         foreach (var pattern in _library)
         {
-            if (_forgotten.ContainsKey(pattern))
+            if (_forgotten.ContainsKey(pattern) || Fit(pattern, court) is not { } fit)
                 continue;
-            var (_, strikes, offsets) = Align(pattern, court);
-            if (offsets.Count > 0 && strikes <= allowed)
-                live.Add(new Live(pattern, strikes, offsets));
+            live.Add(fit);
+            fitted.Add(pattern);
+        }
+        // The ball is loose: a newest number nothing explains lets in
+        // what has it and a number after - those that also agree with
+        // the most numbers before it, so the shot after a pivot narrows
+        // to what it began.
+        var newest = court.Count - 1;
+        if (newest < 0 || court[newest] is not { } number
+            || live.Any(l => l.Explains(newest, number, court.Count)))
+            return live;
+        var joined = new List<(Live Live, int Run)>();
+        foreach (var pattern in _library)
+        {
+            if (_forgotten.ContainsKey(pattern) || fitted.Contains(pattern))
+                continue;
+            var (run, span, offsets) = (0, 0, new List<int>());
+            foreach (var place in pattern.PlacesOf(number))
+            {
+                if (place + 1 >= pattern.Terms.Length)
+                    continue;
+                var offset = place - newest;
+                var (agreed, reach) = (0, 0);
+                for (var i = newest; i >= 0 && offset + i >= 0; i--)
+                {
+                    if (court[i] is { } here)
+                    {
+                        if (pattern.Terms[offset + i] != here)
+                            break;
+                        agreed++;
+                    }
+                    reach = court.Count - i;
+                }
+                if (agreed < run)
+                    continue;
+                if (agreed > run)
+                {
+                    (run, span) = (agreed, reach);
+                    offsets.Clear();
+                }
+                offsets.Add(offset);
+            }
+            if (offsets.Count > 0)
+                joined.Add((new Live(pattern, 0, span, run, offsets, Joined: true), run));
+        }
+        if (joined.Count > 0)
+        {
+            var longest = joined.Max(j => j.Run);
+            live.AddRange(joined.Where(j => j.Run == longest).Select(j => j.Live));
         }
         return live;
     }
@@ -435,18 +577,30 @@ internal sealed class Court
         var events = new List<string>();
         var before = InPlay();
         var places = _numbers.Count;
-        var standingBefore = _numbers.Count(n => n is not null);
         var predicted = before.Count(live => live.Next(places).Contains(number));
-        var clean = before.Where(live => live.Strikes == 0).ToList();
-        if (clean.Count == 0)
-            clean = before;
+        // What the cost is measured against: the patterns on the whole
+        // court with nothing against them, else those on the whole
+        // court, else everything. One on a shorter stretch backs a shot
+        // but sets no standard, so taking a fork off a lone holder is
+        // free and staying with it against two newcomers is too.
+        var whole = before.Where(live => live.Span == places && !live.Joined).ToList();
+        var basis = whole.Where(live => live.Strikes == 0).ToList();
+        if (basis.Count == 0)
+            basis = whole;
+        if (basis.Count == 0)
+            basis = before;
         var support = new Dictionary<int, int>();
-        foreach (var live in clean)
+        foreach (var live in basis)
             foreach (var next in live.Next(places))
                 support[next] = support.GetValueOrDefault(next) + 1;
-        var cleanPredicted = support.GetValueOrDefault(number);
+        var basisPredicted = support.GetValueOrDefault(number);
+        var backing = basisPredicted + before.Except(basis).Count(live => live.Next(places).Contains(number));
         var best = support.Count == 0 ? 0 : support.Values.Max();
-        var cost = best == 0 ? 0 : 100 * (best - cleanPredicted) / best;
+        // A loose ball sets no standard: what joined is a guess at what
+        // the pivot began, and the pivot was paid for.
+        var cost = best == 0 || basis.All(live => live.Joined)
+            ? 0
+            : 100 * Math.Max(0, best - backing) / best;
 
         _numbers.Add(number);
         _ages.Add(0);
@@ -456,7 +610,7 @@ internal sealed class Court
             _ages.RemoveAt(0);
         }
         Shots++;
-        Forget(before.Where(live => standingBefore - live.Strikes >= Established).ToList(), events);
+        Forget(before.Where(live => !live.Joined && live.Standing - live.Strikes >= Established).ToList(), events);
         Bring(events);
 
         // Teetering: a number nothing in play agrees with ages; one
@@ -468,7 +622,7 @@ internal sealed class Court
         {
             if (_numbers[i] is not { } here)
                 continue;
-            _ages[i] = Supported(i, standing) ? 0 : _ages[i] + 1;
+            _ages[i] = standing.Any(live => live.Explains(i, here, _numbers.Count)) ? 0 : _ages[i] + 1;
             if (_ages[i] > Teeter)
             {
                 blipped.Add(here);
@@ -486,20 +640,11 @@ internal sealed class Court
         if (blipped.Count > 0)
             events.Add($"{Join(blipped.Select(n => n.ToString()))} blipped out.");
         return new ShotResult(
-            predicted > 0, clean.Count - cleanPredicted, clean.Count, cost, events, InPlay().Count == 0);
-    }
-
-    private bool Supported(int index, List<Live> inPlay)
-    {
-        foreach (var live in inPlay)
-            foreach (var offset in live.Offsets)
-                if (live.Pattern.Terms[offset + index] == _numbers[index])
-                    return true;
-        return false;
+            predicted > 0, basis.Count - basisPredicted, basis.Count, cost, events, InPlay().Count == 0);
     }
 
     /// <summary>Hyperstition: what was in play, established, and now
-    /// has two strikes is forgotten. A sentence each, since the names
+    /// has two strikes on its stretch and the new place is forgotten. A sentence each, since the names
     /// have commas and "and"s of their own; past two, the rest are
     /// counted.</summary>
     private void Forget(List<Live> wereInPlay, List<string> events)
@@ -507,9 +652,11 @@ internal sealed class Court
         var gone = new List<string>();
         foreach (var live in wereInPlay)
         {
-            if (_forgotten.ContainsKey(live.Pattern) || Align(live.Pattern, _numbers).Any < 2)
+            var span = Math.Min(live.Span + 1, _numbers.Count);
+            if (_forgotten.ContainsKey(live.Pattern) || Misses(live.Pattern, _numbers, span) < 2)
                 continue;
             _forgotten[live.Pattern] = Shots;
+            ForgottenTotal++;
             gone.Add(live.Pattern.Name);
         }
         foreach (var name in gone.Take(gone.Count > 3 ? 2 : 3))
@@ -537,6 +684,26 @@ internal sealed class Court
                     swerves.TryAdd(pattern.Terms[place + 1], pattern);
         }
         return swerves;
+    }
+
+    /// <summary>Whether a number is a jump: nothing in play has it
+    /// next, a pattern in play on its own fit has it further on, and
+    /// some other pattern not forgotten has it with a number after, so
+    /// that the shot after can start something new.</summary>
+    public bool IsJump(int number)
+    {
+        var places = _numbers.Count;
+        var inPlay = InPlay();
+        if (inPlay.Any(live => live.Next(places).Contains(number)))
+            return false;
+        var from = inPlay
+            .Where(live => !live.Joined && live.Offsets.Any(o =>
+                live.Pattern.PlacesOf(number).Any(place => place > o + places)))
+            .Select(live => live.Pattern)
+            .ToHashSet();
+        return from.Count > 0 && _library.Any(pattern =>
+            !_forgotten.ContainsKey(pattern) && !from.Contains(pattern)
+            && pattern.PlacesOf(number).Any(place => place + 1 < pattern.Terms.Length));
     }
 
     /// <summary>Forgotten for a while: back after <see cref="Return"/>
@@ -581,8 +748,10 @@ public sealed class PatternTennis : Puzzle
 
     public override string Name => "Pattern Tennis";
 
-    /// <summary>2: established patterns, swerves, and a court of 8.</summary>
-    public override int Version => 2;
+    /// <summary>2: established patterns, swerves, and a court of 8.
+    /// 3: patterns come in on the end of the court, jumps, and
+    /// forgetting for the rally.</summary>
+    public override int Version => 3;
 
     public override string Instructions =>
         "Four numbers of a pattern are served, then you and the computer take turns adding the next. "
@@ -591,8 +760,11 @@ public sealed class PatternTennis : Puzzle
         + "pattern explains teeter for a few shots, then blip out, which can bring others down. Break "
         + "every pattern in play and you lose a life; break some and it is a glancing miss, and enough "
         + "of those cost a life too. A number nothing in play has coming, but that some pattern has "
-        + "right after the last number, is a swerve: it is in, at a cost, and it is how you change "
-        + "patterns. Enter on an empty line reads the rally.";
+        + "right after the last number, is a swerve: it is in, at a cost. So is a jump, a number further "
+        + "on in a pattern in play, when some other pattern has it too. After either, anything that "
+        + "follows it in a pattern is in, and that is how a rally changes patterns. A pattern also "
+        + "comes into play when the last three numbers fit it. Forgotten patterns are listed after "
+        + "the box. Enter on an empty line reads the rally.";
 
     public ChoiceSetting Computer { get; } = Choice("computer", "Computer", "steady",
         ("off", "You alone"), ("steady", "Steady"), ("tricky", "Tricky"), ("mean", "Mean"));
@@ -609,8 +781,11 @@ public sealed class PatternTennis : Puzzle
         Description = "How much glancing costs a life, in percent of a whole miss.",
     };
 
-    public ChoiceSetting Forgetting { get; } = Choice("forgetting", "Forgotten patterns", "forever",
-        ("forever", "Stay forgotten"), ("while", "Come back after a while"));
+    /// <summary>Keyed afresh in version 3, so a remembered "stay
+    /// forgotten" from before, then the default, gives way to the new
+    /// one.</summary>
+    public ChoiceSetting Forgetting { get; } = Choice("forgotten", "Forgotten patterns", "rally",
+        ("rally", "Come back at the next rally"), ("while", "Come back after a while"), ("forever", "Stay forgotten"));
 
     public WholeNumberSetting Largest { get; } = new("largest", "Largest number", 1000, 100, 10000, 100, 1000)
     {
@@ -629,6 +804,29 @@ public sealed class PatternTennis : Puzzle
 
     protected override string InputName => "Number";
 
+    private readonly Dictionary<Pattern, ListItem> _forgottenItems = new();
+
+    /// <summary>The box, then the forgotten patterns, the latest first,
+    /// so what the rally can no longer be is read rather than
+    /// remembered. Bound to the court, so it holds nothing a replay
+    /// would not rebuild; an item per pattern, kept, so the cursor stays
+    /// on its pattern as others are forgotten.</summary>
+    public override IReadOnlyList<Widget> BuildInput(
+        IWidgetContainer parent, Action<string> submit, Action<PuzzleSound, double> play)
+    {
+        var widgets = base.BuildInput(parent, submit, play);
+        var list = new ListBox(parent, "Forgotten", Array.Empty<string>());
+        list.BindItems(() => _court.Forgotten.Select(ItemFor).ToList());
+        return widgets.Append(list).ToList();
+    }
+
+    private ListItem ItemFor(Pattern pattern)
+    {
+        if (!_forgottenItems.TryGetValue(pattern, out var item))
+            _forgottenItems[pattern] = item = new ListItem(pattern.Name);
+        return item;
+    }
+
     private Court _court = null!;
     private Streams _streams = null!;
     private Rng _computer = null!;
@@ -644,6 +842,10 @@ public sealed class PatternTennis : Puzzle
     /// <summary>What a swerve costs, in percent of a whole miss.</summary>
     internal const int SwerveCost = 30;
 
+    /// <summary>What a jump costs: less than a swerve, since it stays
+    /// inside a pattern in play.</summary>
+    internal const int JumpCost = 20;
+
     /// <summary>How many of its turns the computer lets one pattern
     /// hold the rally before Tricky or Mean swerves.</summary>
     internal const int LoneTurns = 3;
@@ -656,7 +858,12 @@ public sealed class PatternTennis : Puzzle
         _computer = streams.Get("computer");
         _void = streams.Get("void");
         _court = new Court(PatternLibrary.For(Largest.Value),
-            Forgetting.Value == "while" ? ForgetMode.ForAWhile : ForgetMode.Forever);
+            Forgetting.Value switch
+            {
+                "while" => ForgetMode.ForAWhile,
+                "forever" => ForgetMode.Forever,
+                _ => ForgetMode.ForTheRally,
+            });
         _lives = Lives.Value;
         _rallies = 0;
         _shots = 0;
@@ -672,6 +879,7 @@ public sealed class PatternTennis : Puzzle
     private bool Serve()
     {
         var rng = _streams.Get("serve", _rallies);
+        _court.NewRally();
         var open = _court.Library
             .Where(p => p.Cost <= Difficulty.Value && !_court.IsForgotten(p) && p.Terms.Length >= 10)
             .ToList();
@@ -715,17 +923,18 @@ public sealed class PatternTennis : Puzzle
         // The answer, should this be out, worked out before the shot
         // changes what is in play.
         var expected = Expected();
-        var swerve = _court.Swerves().ContainsKey(number);
+        var jump = _court.IsJump(number);
+        var swerve = !jump && _court.Swerves().ContainsKey(number);
         var shot = _court.Play(number);
         _lastPlayed = number;
 
-        if (!shot.Predicted && swerve)
+        if (!shot.Predicted && (jump || swerve))
         {
             _shots++;
             _streak = 0;
-            lines.Add("Swerve.");
+            lines.Add(jump ? "Jump." : "Swerve.");
             lines.AddRange(shot.Events);
-            _glanced += SwerveCost;
+            _glanced += jump ? JumpCost : SwerveCost;
             if (_glanced >= Tolerance.Value)
             {
                 lines.Add("That costs a life.");
@@ -799,7 +1008,7 @@ public sealed class PatternTennis : Puzzle
 
     private string GameOver() =>
         $"Game over: {_shots} {(_shots == 1 ? "shot" : "shots")} in {_rallies} {(_rallies == 1 ? "rally" : "rallies")}, "
-        + $"{_court.ForgottenCount} {(_court.ForgottenCount == 1 ? "pattern" : "patterns")} forgotten.";
+        + $"{_court.ForgottenTotal} {(_court.ForgottenTotal == 1 ? "pattern" : "patterns")} forgotten.";
 
     /// <summary>The computer's shot, by its strength. Steady plays what
     /// the simplest pattern in play has next. Tricky plays what the
