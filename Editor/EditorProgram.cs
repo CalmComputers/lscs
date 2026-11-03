@@ -78,6 +78,7 @@ public static class EditorProgram
             {
                 Remote = RemoteFiles.Bytes,
             },
+            new Capability.OpensAnyFile { Remote = RemoteFiles.Bytes },
         },
         Build = context => new EditorInstance(context, index),
     };

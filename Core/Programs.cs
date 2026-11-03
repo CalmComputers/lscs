@@ -71,6 +71,19 @@ public abstract record Capability
         }
     }
 
+    /// <summary>I can open any file at all, as a fallback - a text
+    /// editor reads whatever bytes it is given. Never routed: Enter on
+    /// a file goes by <see cref="OpensFiles"/> claims alone. Open With
+    /// offers me for every file, below every program that claims its
+    /// type, internal or external, so I am first only for a type
+    /// nothing else opens. A program claiming the extension as well
+    /// is listed as a claimant, not here. <see cref="Remote"/> is as
+    /// on <see cref="OpensFiles"/>.</summary>
+    public sealed record OpensAnyFile : Capability
+    {
+        public RemoteFiles Remote { get; init; } = RemoteFiles.Refused;
+    }
+
     /// <summary>I can open folders. Activated directories go to the
     /// claimant with the highest <paramref name="Priority"/>;
     /// registration order breaks ties. <see cref="Remote"/> says I
@@ -188,8 +201,13 @@ public sealed class ProgramDefinition
     public RemoteFiles RemoteFiles => Capabilities
         .OfType<Capability.OpensFiles>()
         .Select(c => c.Remote)
+        .Concat(Capabilities.OfType<Capability.OpensAnyFile>().Select(c => c.Remote))
         .DefaultIfEmpty(RemoteFiles.Refused)
         .Max();
+
+    /// <summary>Whether Open With offers the program for any file, as
+    /// a fallback below the extension's claimants.</summary>
+    public bool OpensAnyFile => Capabilities.OfType<Capability.OpensAnyFile>().Any();
 
     /// <summary>The strongest folder claim, or null without one.</summary>
     public int? FolderPriority => Capabilities

@@ -6,7 +6,8 @@ namespace Lightspeed.Files;
 /// <summary>
 /// The Open With chooser. For a file: run-it first when the path is
 /// itself executable, then internal programs claiming the extension,
-/// then the shell's recommended handlers, then the system dialog as
+/// then the shell's recommended handlers, then internal programs that
+/// open any file (the editor), then the system dialog as
 /// the catch-all - with two "always use" checkboxes, for this file
 /// and for its extension, that write the router overrides. For a
 /// folder: the folder-opening programs that can open it, and one
@@ -90,18 +91,11 @@ public static partial class OpenWithDialog
                 Route = new OpenRoute.RunExecutable(),
                 Remember = new SavedOpener { Kind = OpenerKind.Executable },
             });
-        foreach (var program in shell.Definitions)
-            if (extension.Length > 0 && program.CanOpen(extension))
-                items.Add(new OpenerItem
-                {
-                    Label = $"{program.Name}, internal",
-                    Route = new OpenRoute.Internal(program.Name),
-                    Remember = new SavedOpener
-                    {
-                        Kind = OpenerKind.Internal,
-                        Program = program.Name,
-                    },
-                });
+        var claimants = shell.Definitions
+            .Where(program => extension.Length > 0 && program.CanOpen(extension))
+            .ToList();
+        foreach (var program in claimants)
+            items.Add(Internal(program));
         if (extension.Length > 0)
             foreach (var handler in shell.Opener.EnumerateHandlers(extension))
                 items.Add(new OpenerItem
@@ -118,6 +112,11 @@ public static partial class OpenWithDialog
                         Exe = handler.Exe,
                     },
                 });
+        // Programs that open anything come under every program that
+        // claims the type, so they lead only where nothing else does.
+        foreach (var program in shell.Definitions)
+            if (program.OpensAnyFile && !claimants.Contains(program))
+                items.Add(Internal(program));
         items.Add(new OpenerItem
         {
             Label = "Choose another app",
@@ -126,6 +125,13 @@ public static partial class OpenWithDialog
         });
         return items;
     }
+
+    private static OpenerItem Internal(ProgramDefinition program) => new()
+    {
+        Label = $"{program.Name}, internal",
+        Route = new OpenRoute.Internal(program.Name),
+        Remember = new SavedOpener { Kind = OpenerKind.Internal, Program = program.Name },
+    };
 
     private static List<OpenerItem> FolderItems(Shell shell, string path) => shell.Definitions
         .Where(program => program.CanOpenFolder(path))

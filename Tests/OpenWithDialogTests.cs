@@ -235,6 +235,64 @@ public sealed class OpenWithDialogTests
             ui.Shell.Router.Resolve(@"C:\other.txt", isDirectory: false));
     }
 
+    private static readonly ProgramDefinition AnyFileEditor = new()
+    {
+        Name = "Editor",
+        Capabilities = new Capability[]
+        {
+            new Capability.OpensFiles("txt"),
+            new Capability.OpensAnyFile(),
+        },
+        Build = context => _ = new ListBox(context.App, "Editor list", Array.Empty<string>()),
+    };
+
+    private static readonly ProgramDefinition Player = new()
+    {
+        Name = "Media Player",
+        Capabilities = new Capability[] { new Capability.OpensFiles("mp3") },
+        Build = context => _ = new ListBox(context.App, "Playlist", Array.Empty<string>()),
+    };
+
+    [Fact]
+    public void AProgramThatOpensAnythingComesBelowEveryClaimant()
+    {
+        using var ui = new ShellTestUi(new HandlerOpener(), AnyFileEditor, Player);
+        var hosted = ui.Spawn("Editor")!;
+        ui.Drain();
+
+        OpenWithDialog.Push(hosted.App, ui.Shell, @"C:\song.mp3", isDirectory: false);
+        ui.Expect("list Media Player, internal 1 of 5");
+        ui.Press("down");
+        ui.Press("down");
+        ui.Press("down");
+        ui.Expect("Editor, internal 4 of 5");
+    }
+
+    [Fact]
+    public void AProgramThatOpensAnythingIsListedOnceForItsOwnTypes()
+    {
+        using var ui = new ShellTestUi(new HandlerOpener(), AnyFileEditor, Player);
+        var hosted = ui.Spawn("Editor")!;
+        ui.Drain();
+
+        OpenWithDialog.Push(hosted.App, ui.Shell, @"C:\notes.txt", isDirectory: false);
+        ui.Expect("list Editor, internal 1 of 4");
+    }
+
+    [Fact]
+    public void AFileWithNoExtensionOffersWhatOpensAnything()
+    {
+        var opener = new HandlerOpener();
+        using var ui = new ShellTestUi(opener, AnyFileEditor, Player);
+        var hosted = ui.Spawn("Editor")!;
+        ui.Drain();
+
+        OpenWithDialog.Push(hosted.App, ui.Shell, @"C:\src\Makefile", isDirectory: false);
+        ui.Expect("list Editor, internal 1 of 2");
+        // Enter alone still finds nobody: the fallback is never routed.
+        Assert.Null(ui.Shell.Router.Resolve(@"C:\src\Makefile", isDirectory: false));
+    }
+
     [Fact]
     public void FoldersListOnlyFolderOpeners()
     {
