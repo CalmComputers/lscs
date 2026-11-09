@@ -202,6 +202,39 @@ public sealed class ProgramPackageTests : IDisposable
             Directory.GetDirectories(Path.Combine(_root, "wikipedia")).Select(Path.GetFileName).Order());
     }
 
+    /// <summary>A program may carry a plugin that a DAW loads from its
+    /// install and holds. Windows deletes a folder file by file, so a
+    /// plain delete would take the manifest and leave the held file - a
+    /// damaged install for every later scan. The sweep moves the
+    /// version out of the layout whole, and finishes deleting it once
+    /// nothing holds it.</summary>
+    [Fact]
+    public void ASweptVersionWithAHeldFileLeavesTheLayoutWholeAndGoesWhenReleased()
+    {
+        var first = ProgramPackage.Install(Pack("wick"), _root, TestSigning.Trust);
+        var second = ProgramPackage.Install(Pack("wick-2", "2.0.0"), _root, TestSigning.Trust);
+        // A native library loaded from the stale version, as a host loads a plugin.
+        var plugin = Path.Combine(first, "plugin.dll");
+        File.Copy(Path.Combine(Environment.SystemDirectory, "version.dll"), plugin);
+        var handle = System.Runtime.InteropServices.NativeLibrary.Load(plugin);
+        var swept = Path.Combine(_root, "wikipedia", ProgramPackage.SweptDirectoryName);
+        try
+        {
+            Assert.Equal(first, Assert.Single(ProgramPackage.Sweep(_root, new[] { second })));
+            Assert.False(Directory.Exists(first));
+            Assert.True(Directory.Exists(swept));
+            var scan = ProgramPackage.Scan(_root, TestSigning.Trust);
+            Assert.Equal(second, Assert.Single(scan.Installed).Directory);
+            Assert.Empty(scan.Refused);
+        }
+        finally
+        {
+            System.Runtime.InteropServices.NativeLibrary.Free(handle);
+        }
+        Assert.Empty(ProgramPackage.Sweep(_root, new[] { second }));
+        Assert.False(Directory.Exists(swept));
+    }
+
     [Fact]
     public void AGenerationIsNeverReusedOnceItHasBeenSwept()
     {

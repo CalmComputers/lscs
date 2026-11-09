@@ -563,7 +563,13 @@ next launch finds, and it never writes into a directory that exists.
 After loading, the entry point sweeps the user's root: the loaded
 install, its rollback, and anything newer stay (a newer version that
 refused is waiting for a shell that can load it, not stale); older
-versions and older generations go.
+versions and older generations go. Another process may still hold a
+file in one - a DAW holds the plugin CalmSynth carries - and Windows
+deletes a folder file by file, so a plain delete would take the
+manifest and leave a damaged install for every later scan. A version
+is therefore moved whole into `<key>\.swept\` (allowed while a file in
+it is loaded), out of every scan, and deleted from there; what is still
+held waits there for the next sweep.
 
 Installing is the shell's own contract with the user, so a package is
 not routed to a program: `Shell.OpenPath` hands an `.lsi` activated

@@ -599,12 +599,24 @@ public static class ProgramPackage
         return manifest;
     }
 
-    /// <summary>Delete every version directory under a root except the
+    /// <summary>Where a program's swept versions wait to be deleted:
+    /// <c>&lt;key&gt;\.swept\</c>, a name no scan reads as a version.</summary>
+    public const string SweptDirectoryName = ".swept";
+
+    /// <summary>Remove every version directory under a root except the
     /// ones named (<c>ProgramLoader.DirectoriesToKeep</c> decides: the
     /// loaded install, the one below it, and anything newer) and
     /// anything that is not a version directory. Runs after loading,
-    /// so nothing it deletes is locked; a directory that refuses to go
-    /// is left for next time. Returns what it removed.</summary>
+    /// so the shell holds nothing it removes - but another process may:
+    /// a DAW holds a plugin a program carries for as long as it likes,
+    /// and Windows deletes a folder file by file, so a delete that
+    /// meets the held file has already taken the manifest. So a
+    /// version is first moved whole into the key's
+    /// <see cref="SweptDirectoryName"/> folder, which Windows allows
+    /// while a file in it is loaded, and deleted from there; what
+    /// stays held stays there, out of every scan, and is tried again
+    /// at the next sweep. A version that cannot even be moved is left
+    /// whole for next time. Returns the versions it removed.</summary>
     public static IReadOnlyList<string> Sweep(string programsRoot, IEnumerable<string> keep)
     {
         var removed = new List<string>();
@@ -612,6 +624,8 @@ public static class ProgramPackage
             return removed;
         var kept = keep.Select(Path.GetFullPath).ToHashSet(StringComparer.OrdinalIgnoreCase);
         foreach (var keyDirectory in Directory.EnumerateDirectories(programsRoot))
+        {
+            var swept = Path.Combine(keyDirectory, SweptDirectoryName);
             foreach (var versionDirectory in Directory.EnumerateDirectories(keyDirectory))
             {
                 if (kept.Contains(Path.GetFullPath(versionDirectory)))
@@ -620,13 +634,32 @@ public static class ProgramPackage
                     continue;
                 try
                 {
-                    Directory.Delete(versionDirectory, recursive: true);
+                    Directory.CreateDirectory(swept);
+                    Directory.Move(versionDirectory,
+                        Path.Combine(swept, Path.GetFileName(versionDirectory) + "-" + Guid.NewGuid().ToString("N")));
                     removed.Add(versionDirectory);
                 }
                 catch (Exception e) when (e is IOException or UnauthorizedAccessException)
                 {
                 }
             }
+            if (!Directory.Exists(swept))
+                continue;
+            foreach (var waiting in Directory.EnumerateDirectories(swept))
+                TryDelete(waiting);
+            TryDelete(swept);
+        }
         return removed;
+
+        static void TryDelete(string directory)
+        {
+            try
+            {
+                Directory.Delete(directory, recursive: true);
+            }
+            catch (Exception e) when (e is IOException or UnauthorizedAccessException)
+            {
+            }
+        }
     }
 }
