@@ -115,9 +115,19 @@ public sealed class LoadedProgram
     public ProgramPackage.Installed Installed { get; }
     public IReadOnlyList<ProgramDefinition> Definitions { get; }
 
+    /// <summary>The background pass compiling the program's methods
+    /// ahead of their first call; null for a program with no assembly
+    /// of its own to prepare.</summary>
+    internal ProgramWarmup? Warmup { get; init; }
+
     /// <summary>Request collection of the assembly. Best-effort by
-    /// nature; a leaked generation is metadata nobody notices.</summary>
-    public void Unload() => _context.Unload();
+    /// nature; a leaked generation is metadata nobody notices. The
+    /// warm-up is ended first: its thread holds the assembly.</summary>
+    public void Unload()
+    {
+        Warmup?.Stop();
+        _context.Unload();
+    }
 }
 
 /// <summary>
@@ -139,6 +149,10 @@ internal sealed class ProgramLoadContext : AssemblyLoadContext
         { "Lightspeed.Core", "Lightspeed.Files", "Srui", "Srui.Audio" };
 
     private readonly AssemblyDependencyResolver _resolver;
+
+    /// <summary>The program's own assembly, once loaded - as against
+    /// the private dependencies that load beside it.</summary>
+    public Assembly? Program { get; set; }
 
     public ProgramLoadContext(string key, string assemblyPath)
         : base(name: key, isCollectible: true)
@@ -289,7 +303,14 @@ public sealed class ProgramLoader : IProgramReloader
         try
         {
             var definitions = LoadDefinitions(context, program);
-            var result = new LoadedProgram(program, definitions, context);
+            // Only once the program has been accepted: a refusal runs
+            // nothing of the program's and leaves nothing behind.
+            var result = new LoadedProgram(program, definitions, context)
+            {
+                Warmup = context.Program is { } assembly
+                    ? ProgramWarmup.Start(assembly, program.Key)
+                    : null,
+            };
             var records = new List<ProgramRecord>();
             foreach (var definition in definitions)
             {
@@ -325,6 +346,7 @@ public sealed class ProgramLoader : IProgramReloader
         ProgramLoadContext context, ProgramPackage.Installed program)
     {
         var assembly = context.LoadFromAssemblyPath(program.AssemblyPath);
+        context.Program = assembly;
         ProgramAssemblyAttribute? attribute;
         try
         {

@@ -640,7 +640,18 @@ and are JIT-compiled: the runtime ignores ReadyToRun code in a
 collectible context (`readytoruninfo.cpp`, "Ready to Run disabled -
 collectible module"), so `PublishReadyToRun` on a program would add
 bytes to the package and change nothing. Only the shell is
-ReadyToRun. Name and settings-key collisions are
+ReadyToRun. What stands in for it is `Core/ProgramWarmup.cs`: a
+method is compiled on the thread that first calls it, which for
+anything a key reaches is the app thread every program shares, so
+the first open of a large screen stalled the whole shell. The loader
+starts a below-normal thread per accepted program, at launch and on
+a reload alike, that compiles its methods ahead of time
+(`RuntimeHelpers.PrepareMethod`) - the program's own assembly only,
+not its private dependencies; open generics wait for their first
+call; and a type with a static constructor of its own has only its
+instance methods prepared, since preparing the rest could run that
+constructor early. `LoadedProgram.Unload` ends the pass and joins
+its thread, which holds the assembly. Name and settings-key collisions are
 refusals here, built-ins first, so the `Shell` constructor's throw
 stays a backstop for programmer error.
 

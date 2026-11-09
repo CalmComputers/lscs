@@ -103,6 +103,61 @@ public sealed class ProgramLoaderTests : IDisposable
     }
 
     [Fact]
+    public void ALoadedProgramIsCompiledAheadOfItsFirstCall()
+    {
+        Place("wikipedia", "1.0.0", WikipediaAssembly);
+        var program = Assert.Single(
+            new ProgramLoader(_services).LoadAll(new[] { new ProgramRoot(_root) }));
+
+        var warmup = program.Warmup!;
+        Poll.Until(() => warmup.Done, "the warm-up to finish");
+        Assert.True(warmup.Prepared > 50 && warmup.Failed == 0,
+            $"{warmup.Prepared} prepared, {warmup.Failed} failed, in {warmup.Elapsed.TotalMilliseconds:0} ms");
+    }
+
+    [Fact]
+    public void UnloadingEndsTheWarmup()
+    {
+        Place("wikipedia", "1.0.0", WikipediaAssembly);
+        var program = Assert.Single(
+            new ProgramLoader(_services).LoadAll(new[] { new ProgramRoot(_root) }));
+
+        program.Unload();
+
+        Assert.True(program.Warmup!.Done);
+    }
+
+    private static class Witness
+    {
+        public static bool ConstructorRan;
+    }
+
+    private sealed class Precise
+    {
+        static Precise() => Witness.ConstructorRan = true;
+
+        public static void Static()
+        {
+        }
+
+        public void Instance()
+        {
+        }
+    }
+
+    [Fact]
+    public void WarmingNeverRunsAStaticConstructor()
+    {
+        var prepared = 0;
+        ProgramWarmup.Prepare(new[] { typeof(Precise) }, () => false, () => prepared++);
+
+        // The instance method alone: the static one and the
+        // constructors could each count as the type's first use.
+        Assert.Equal(1, prepared);
+        Assert.False(Witness.ConstructorRan);
+    }
+
+    [Fact]
     public void ALoadedProgramRunsUnderTheShell()
     {
         Place("wikipedia", "1.0.0", WikipediaAssembly);
