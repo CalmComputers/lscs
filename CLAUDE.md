@@ -70,6 +70,16 @@ Rory holds the copyright and takes no outside contributions;
   one started daily reaches a just-opened file's bonus.
   Home also holds the notifications list (section 7), last in its
   tab order, on Alt+N.
+  Ctrl+Tab walks the tasks in order of use (SRUI's
+  `MultiAppHost.RecentApps`), and a walk does not reorder them: a
+  task becomes the last used when it is activated on purpose (Go
+  Here, a task-list pick, a spawn) or takes any input but the
+  switching combos, so passing through one costs nothing and two
+  tasks toggle. Closing the task in front lands on the last used.
+  Home's task list has its own order, the "Task list order" setting
+  (`Home/HomeSettings.cs`, Home's `home` document): as opened by
+  default, since a list is learned by position, or last used first,
+  or by name.
 - `c:\CalmcomputersCentral\repos\lscs\Explorer` - the file browser. A thin wrapper over
   `DirectoryPane`.
 - `c:\CalmcomputersCentral\repos\lscs\Editor` - the text editor.

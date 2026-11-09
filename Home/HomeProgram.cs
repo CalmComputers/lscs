@@ -43,6 +43,11 @@ public static partial class HomeProgram
         UserVisible = false,
         Closable = false,
         SingleInstance = true,
+        SettingsKey = HomeSettings.Key,
+        Capabilities = new Capability[]
+        {
+            new Capability.DeclaresSettings(shell => new[] { HomeSettings.TaskOrderChoice(shell) }),
+        },
         Build = context => Build(context, index, streaming),
     };
 
@@ -218,22 +223,30 @@ public static partial class HomeProgram
                 shell.Activate(item.Hosted, SwitchAnnouncement.FocusOnly);
         };
 
-        // Names are read live as each item's line, so only membership
-        // changes need a refresh - read off the host's version rather
-        // than subscribed to: the host outlives every instance, and a
+        // Names are read live as each item's line, so a refresh is for
+        // membership and order - worked out from the host rather than
+        // subscribed to: the host outlives every instance, and a
         // handler left in it would keep this one alive (section 4.7).
         // Polled on the pulse below for closes that happen while Home
         // is in front, and on activation so a switch back to Home
-        // never shows a list the pulse has not caught up with yet.
-        var seenApps = -1L;
+        // never shows a list the pulse has not caught up with yet. A
+        // task keeps its item, so the cursor stays on it through a
+        // reorder; an unchanged order is not set again.
+        var taskItems = new Dictionary<HostedApp, TaskItem>(ReferenceEqualityComparer.Instance);
         void RefreshTasks()
         {
-            if (seenApps == shell.Host.AppsVersion)
+            var order = HomeSettings.From(shell.Settings).TaskOrder;
+            var wanted = HomeSettings.Ordered(shell.Host, order, context.Hosted).ToList();
+            var current = tasks.Items;
+            if (current.Count == wanted.Count
+                && current.Select(item => item.Hosted).SequenceEqual(wanted, ReferenceEqualityComparer.Instance))
                 return;
-            seenApps = shell.Host.AppsVersion;
-            tasks.Items = shell.Host.Apps
-                .Where(hosted => !ReferenceEquals(hosted, context.Hosted))
-                .Select(hosted => new TaskItem(hosted))
+            foreach (var gone in taskItems.Keys.Where(hosted => hosted.IsClosed).ToList())
+                taskItems.Remove(gone);
+            tasks.Items = wanted
+                .Select(hosted => taskItems.TryGetValue(hosted, out var item)
+                    ? item
+                    : taskItems[hosted] = new TaskItem(hosted))
                 .ToList();
         }
         RefreshTasks();

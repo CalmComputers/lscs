@@ -246,11 +246,12 @@ public sealed class ShellTests
         ui.Expect("Player", "Player list list empty");
         Assert.True(player.IsActive);
 
-        // From Home itself, the cycle leaves for the programs.
+        // From Home itself, the cycle leaves for the program last
+        // used: Player, which Go Here left.
         Assert.True(ui.Press("ctrl+shift+h"));
         Assert.True(ui.Press("ctrl+tab"));
-        ui.Expect("Editor", "Editor list list empty");
-        Assert.True(editor.IsActive);
+        ui.Expect("Player", "Player list list empty");
+        Assert.True(player.IsActive);
     }
 
     [Fact]

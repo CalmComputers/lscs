@@ -559,4 +559,40 @@ public sealed class HomeProgramTests
         Assert.True(ui.Press("tab"));
         ui.Expect("Tasks list empty alt t");
     }
+
+    /// <summary>The task list's order is the "Task list order"
+    /// setting: as opened by default, the last used first, or by name.
+    /// A change is picked up on Home's pulse, and the cursor stays on
+    /// its task through a reorder.</summary>
+    [Fact]
+    public void TasksListOrderFollowsTheSetting()
+    {
+        using var ui = HomeWith(
+            TestPrograms.Program("Mango"), TestPrograms.Program("Apple"), TestPrograms.Program("Zebra"));
+        var home = ui.Spawn("Home")!;
+        ui.Spawn("Mango");
+        ui.Spawn("Apple");
+        ui.Spawn("Zebra");
+        ui.Host.Activate(home);
+
+        Assert.True(ui.Press("alt+t"));
+        ui.Expect("Tasks list Mango alt t");
+        Assert.True(ui.Press("down"));
+        ui.Expect("Apple");
+
+        HomeSettings.From(ui.Shell.Settings).TaskOrder = TaskOrder.Recent;
+        ui.Wait(200);
+        Assert.True(ui.Press("home"));
+        ui.Expect("Zebra");
+        Assert.True(ui.Press("down"));
+        ui.Expect("Apple");
+        Assert.True(ui.Press("down"));
+        ui.Expect("Mango");
+
+        // The cursor is on Mango; by name it is second.
+        HomeSettings.From(ui.Shell.Settings).TaskOrder = TaskOrder.Alphabetical;
+        ui.Wait(200);
+        Assert.True(ui.Press("up"));
+        ui.Expect("Apple");
+    }
 }
