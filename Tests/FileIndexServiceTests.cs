@@ -573,6 +573,36 @@ public sealed class FileIndexServiceTests : IDisposable
     }
 
     [Fact]
+    public void ARecoveredRootStaysInItsParentsListing()
+    {
+        using var index = EmptyIndex();
+        var docs = Path.Combine(_root, "docs");
+        Ensure(index, docs);
+        // The parent is a crumb, listed after the root landed.
+        Assert.Contains(index.ListChildren(_root)!, e => e.Name == "docs");
+
+        index.Recover(docs);
+
+        Assert.Contains(index.ListChildren(_root)!, e => e.Name == "docs");
+        Assert.Contains(index.ListChildren(docs)!, e => e.Name == "notes.txt");
+        Assert.Single(index.Search("notes", 10, CancellationToken.None));
+    }
+
+    [Fact]
+    public void ARemovedRootStaysInItsParentsListing()
+    {
+        using var index = EmptyIndex();
+        var docs = Path.Combine(_root, "docs");
+        Ensure(index, docs);
+        Assert.Contains(index.ListChildren(_root)!, e => e.Name == "docs");
+
+        Assert.True(index.RemoveRoot(docs));
+
+        // The folder is still on the disk; only its coverage went.
+        Assert.Contains(index.ListChildren(_root)!, e => e.Name == "docs");
+    }
+
+    [Fact]
     public void TheWatcherPicksUpOutsideChanges()
     {
         var index = BuiltIndex();

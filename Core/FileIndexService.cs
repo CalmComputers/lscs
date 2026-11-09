@@ -349,7 +349,7 @@ public sealed class FileIndexService : IDisposable
                 return false;
             if (_directories.TryGetValue(key, out var index))
             {
-                RemoveSubtree(index, key);
+                RemoveRootNode(index, key);
                 Compact();
             }
         }
@@ -438,12 +438,17 @@ public sealed class FileIndexService : IDisposable
                     count++;
                     chars += node.Name.Length + 1;
                 }
+            // Grown with a quarter to spare. Sized exactly, the buffers
+            // were allocated afresh on every search that followed any
+            // growth of the index at all - 50 MB of large-object
+            // garbage a time on 800 thousand files, which only a full
+            // collection takes back; a session reached 4 GB of it.
             if (_nameChars.Length < chars)
-                _nameChars = new char[chars];
+                _nameChars = new char[chars + chars / 4];
             if (_nameStarts.Length < count + 1)
             {
-                _nameStarts = new int[count + 1];
-                _nameNodes = new int[count];
+                _nameStarts = new int[count + count / 4 + 1];
+                _nameNodes = new int[count + count / 4];
             }
             var at = 0;
             var entry = 0;
@@ -1214,7 +1219,7 @@ public sealed class FileIndexService : IDisposable
                 if (_directories.TryGetValue(NormalizeDir(root), out var oldIndex))
                 {
                     hadOld = true;
-                    RemoveSubtree(oldIndex, NormalizeDir(root));
+                    RemoveRootNode(oldIndex, NormalizeDir(root));
                     Compact();
                 }
                 if (dropped)
@@ -2308,6 +2313,24 @@ public sealed class FileIndexService : IDisposable
         foreach (var child in node.Children)
             RemoveDescendants(child, Path.Combine(path, _nodes[child].Name));
         node.Children = null;
+    }
+
+    /// <summary>Remove a full root's forest. The folder itself is
+    /// usually still on the disk - its coverage is what went, or a
+    /// rewalk is about to splice it back as a free-standing forest -
+    /// so the crumb above it, when browsing had linked the root under
+    /// one, can no longer vouch for its own listing: it is marked
+    /// unlisted, and the next listing reads the disk and links whatever
+    /// is at the root's path back in. Without this the root dropped out
+    /// of its parent's listing until a refresh. Under the write lock,
+    /// before any compaction (which keeps the node, so the mark
+    /// holds).</summary>
+    private void RemoveRootNode(int index, string key)
+    {
+        var parent = _nodes[index].Parent;
+        RemoveSubtree(index, key);
+        if (parent >= 0)
+            _nodes[parent].Enumerated = false;
     }
 
     private void RemoveDescendants(int index, string path)
