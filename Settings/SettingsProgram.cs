@@ -81,6 +81,7 @@ public static partial class SettingsProgram
                     TypingEchoChoice(shell),
                     RestoreChoice(shell),
                     SentToSwitch(shell),
+                    ProgramDescriptionsSwitch(shell),
                     QuickNotificationsSwitch(shell),
                     DoNotDisturbSwitch(shell),
                     SnoozeLength(shell),
@@ -282,6 +283,20 @@ public static partial class SettingsProgram
             })
         {
             Keywords = new[] { "notifications", "snooze" },
+        };
+
+    private static SettingDescriptor ProgramDescriptionsSwitch(Shell shell) =>
+        new SettingDescriptor.Toggle(
+            "Read program descriptions",
+            "Say what each program is after its name in Home's programs list. When off, Alt+Space in the list says it.",
+            Get: () => shell.Speech.ProgramDescriptions,
+            Set: on =>
+            {
+                shell.Speech.ProgramDescriptions = on;
+                return null;
+            })
+        {
+            Keywords = new[] { "home", "tagline", "verbose", "expert" },
         };
 
     private static SettingDescriptor SentToSwitch(Shell shell) =>

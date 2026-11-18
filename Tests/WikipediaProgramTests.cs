@@ -173,6 +173,14 @@ public sealed class WikipediaProgramTests
         ui.Press("tab");
         ui.Expect("Programs list Wick (Wikipedia and Wiktionary reader) alt p");
 
+        // Descriptions off: the name alone, Alt+Space for the rest.
+        ui.Shell.Speech.ProgramDescriptions = false;
+        ui.Press("shift+tab");
+        ui.Press("tab");
+        ui.Expect("Programs list Wick alt p");
+        Assert.True(ui.Press("alt+space"));
+        ui.Expect("Wikipedia and Wiktionary reader");
+
         // Back on the hub, the tagline matches: "wikipedia" finds Wick.
         ui.Press("shift+tab");
         ui.Type("wikipedia");

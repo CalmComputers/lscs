@@ -178,8 +178,7 @@ public static partial class HomeProgram
             }
         };
 
-        var programs = new ListBox<ProgramItem>(
-            app, "Programs", Array.Empty<ProgramItem>(), activateItems: true);
+        var programs = new ProgramsList(app, shell.Bindings);
         programs.AddShortcut(KeyCombo.WithAlt(Key.Char('p')));
         // Polled like the task list: the registry changes when a
         // program is dropped, and a list still naming it would keep
@@ -200,7 +199,7 @@ public static partial class HomeProgram
                 if (kept.TryGetValue(definition.Name, out var item))
                     item.Definition = definition;
                 else
-                    item = new ProgramItem(definition);
+                    item = new ProgramItem(definition, shell.Speech);
                 items.Add(item);
             }
             // By name, as the user reads them. The registry's own order
@@ -401,14 +400,56 @@ public static partial class HomeProgram
 
     private sealed partial class ProgramItem : Element
     {
+        private readonly SpeechSettings _speech;
+
         public ProgramDefinition Definition { get; set; }
 
-        public ProgramItem(ProgramDefinition definition) => Definition = definition;
+        public ProgramItem(ProgramDefinition definition, SpeechSettings speech)
+        {
+            Definition = definition;
+            _speech = speech;
+        }
 
+        /// <summary>The name, and what the program is after it unless
+        /// the user has turned descriptions off.</summary>
         [Field]
-        public string Value => Definition.Tagline is { } tagline
+        public string Value => _speech.ProgramDescriptions && Definition.Tagline is { } tagline
             ? $"{Definition.Name} ({tagline})"
             : Definition.Name;
+    }
+
+    /// <summary>The programs, by name. Alt+Space says what the one under
+    /// the cursor is, which is how a user who has turned descriptions
+    /// off still hears one.</summary>
+    private sealed class ProgramsList : ListBox<ProgramItem>, ICommandOwner
+    {
+        public CommandSet Commands { get; }
+
+        public ProgramsList(IWidgetContainer parent, CommandBindings bindings)
+            : base(parent, "Programs", Array.Empty<ProgramItem>(), activateItems: true)
+        {
+            Commands = new CommandSet(bindings, "Programs");
+            Commands.Add(new Command
+            {
+                Name = "Describe Program",
+                Category = "Navigation",
+                Description = "Says what the program under the cursor is",
+                Binding = KeyCombo.WithAlt(Key.Space),
+                Execute = () =>
+                {
+                    if (SelectedItem is not { } item)
+                        Announce("No program");
+                    else
+                        Announce(item.Definition.Tagline ?? "No description");
+                },
+            });
+        }
+
+        protected override bool OnInput(in InputEvent input) =>
+            Commands.TryHandle(input) || base.OnInput(input);
+
+        public override bool ReservesKey(KeyCombo combo) =>
+            Commands.Reserves(combo) || base.ReservesKey(combo);
     }
 
     /// <summary>The notifications: urgent first, then high, then low,

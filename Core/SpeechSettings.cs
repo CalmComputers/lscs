@@ -27,6 +27,13 @@ public sealed class SpeechSettings
     /// player is receiving and wants nothing said.</summary>
     public bool AnnounceSentTo { get; set; } = true;
 
+    /// <summary>Read a program's description after its name in Home's
+    /// programs list. Off for a user who knows the programs: the list
+    /// reads names alone, and Alt+Space there still says the
+    /// description of the one under the cursor. Search matches
+    /// descriptions either way.</summary>
+    public bool ProgramDescriptions { get; set; } = true;
+
     /// <summary>What typing speaks as it lands: characters, completed
     /// words, both, or nothing. Deletions always speak.</summary>
     [JsonConverter(typeof(JsonStringEnumConverter<TypingEcho>))]
