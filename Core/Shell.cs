@@ -269,6 +269,12 @@ public sealed class Shell
         Host.Activate(hosted, announcement);
     }
 
+    /// <summary>Ask for the window to come forward without going
+    /// anywhere in it: what a system-wide hotkey's command calls when
+    /// the window is all it wants. From inside the window it does
+    /// nothing, since the window is already where the user is.</summary>
+    public void ComeForward() => _switchAttempted = true;
+
     /// <summary>A system-wide hotkey fired, from wherever keyboard focus
     /// was. It is dispatched exactly as the combo would have been had
     /// the window received it - the OS consumed the keystroke, so this

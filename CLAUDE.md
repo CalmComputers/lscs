@@ -912,7 +912,11 @@ path that means "go there" - Go Here, a spawn's activation, a
 task-list pick, Quick Search - goes through `Shell.Activate`, which
 marks the attempt before any equality guard, so Quick Search from a
 browser raises the window even when Home is already the active app,
-while Play/Pause leaves the user in the program they were in.
+while Play/Pause leaves the user in the program they were in. Home's
+Bring Lightspeed Forward is the one command that asks for the window
+and no task: it calls `Shell.ComeForward`, which marks the attempt and
+switches nothing, so the user lands in the task they left. It ships
+unbound.
 `Shell.WindowRaised` counts the raises for tests; `Tests/SystemHotkeyTests.cs`
 covers the table, the dispatch, the raise, the dialog, and
 persistence.

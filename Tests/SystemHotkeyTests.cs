@@ -263,6 +263,34 @@ public sealed class SystemHotkeyTests
     }
 
     [Fact]
+    public void BringLightspeedForwardRaisesTheWindowAndLeavesTheTask()
+    {
+        using var ui = new ShellTestUi(HomeProgram.Create(), TestPrograms.Program("Editor"));
+        ui.Spawn("Home");
+        var editor = ui.Spawn("Editor")!;
+        var forward = KeyCombo.WinAlt(Key.Char('l'));
+        // Unbound until the user binds it.
+        ui.Tick();
+        Assert.False(ui.Hotkeys.Holds(forward));
+        ui.Shell.Bindings.SetOverride(
+            new CommandIdentity(CommandScope.Global, "Home", "Bring Lightspeed Forward"),
+            new[] { forward }, new[] { forward });
+        ui.Tick();
+        Assert.True(ui.Hotkeys.Holds(forward));
+
+        ui.Hotkey("win+alt+l");
+        ui.ExpectNoSpeech();
+        Assert.True(editor.IsActive);
+        Assert.Equal(1, ui.Shell.WindowRaised);
+
+        // Inside the window it is already forward.
+        Assert.True(ui.Press("win+alt+l"));
+        ui.ExpectNoSpeech();
+        Assert.True(editor.IsActive);
+        Assert.Equal(1, ui.Shell.WindowRaised);
+    }
+
+    [Fact]
     public void QuickSearchFromHomeItselfReturnsToTheHub()
     {
         using var ui = new ShellTestUi(HomeProgram.Create(), TestPrograms.Program("Editor"));

@@ -119,6 +119,17 @@ public static partial class HomeProgram
                 hub.Focus();
             },
         });
+        // The window alone: forward from another program, the user left
+        // in whatever task they were in. Bound by the user, system-wide,
+        // if they want it; pressed inside the window it does nothing.
+        context.AppCommands.Add(new Command
+        {
+            Name = "Bring Lightspeed Forward",
+            Category = "Navigation",
+            Description = "Bring the Lightspeed window to the front, where you left it",
+            Scope = CommandScope.Global,
+            Execute = shell.ComeForward,
+        });
         // Cancels any stream still out, which is what lets a worker
         // release the instance. Home does not close in practice; it
         // closes clean all the same.
