@@ -192,6 +192,11 @@ public static partial class HomeProgram
                     item = new ProgramItem(definition);
                 items.Add(item);
             }
+            // By name, as the user reads them. The registry's own order
+            // is built-ins, then installed programs by package key, which
+            // is not the name (Math's key is slate).
+            items.Sort((a, b) => string.Compare(
+                a.Definition.Name, b.Definition.Name, StringComparison.CurrentCultureIgnoreCase));
             return items;
         }
         programs.Items = ProgramItems();
