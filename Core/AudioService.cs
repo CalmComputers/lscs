@@ -73,6 +73,65 @@ public interface IAudioChannel : IDisposable
 }
 
 /// <summary>
+/// A place sound comes from, in an <see cref="IAudioScene"/>: every
+/// sound opened or fired here is heard from the source's position,
+/// against the scene's listener - through HRTF where it is available,
+/// by pan and volume where it is not - and fades to nothing at
+/// <see cref="MaxDistance"/>. One spatialization per source however
+/// many sounds it makes, so a thing that makes sound is one source,
+/// not one per sound. Disposing it stops and releases what it holds.
+/// </summary>
+public interface IAudioSource : IDisposable
+{
+    /// <summary>Where the source is, in the scene's own coordinates.
+    /// Nothing happens when it has not moved, so it may be set every
+    /// frame.</summary>
+    void SetPosition(float x, float y, float z);
+
+    /// <summary>How far away the source is still heard, in the scene's
+    /// units; 100 until set.</summary>
+    float MaxDistance { get; set; }
+
+    /// <summary>A live sound at the source - an engine's loop.</summary>
+    IAudioChannel OpenChannel();
+
+    /// <summary>Play a file once at the source and forget it, as
+    /// <see cref="IAudioService.PlayOneShot"/>.</summary>
+    void PlayOneShot(string path, float pitch = 1f, float volume = 1f);
+}
+
+/// <summary>
+/// One instance's soundscape: a listener, sources placed around it, and
+/// sounds with no place at all (music, an ambience, what the player's
+/// own hands do). The listener is the scene's own - the service places
+/// each source relative to it - so two scenes, or two instances of one
+/// program, never move each other's ears. Everything in a scene runs
+/// through one bus, so <see cref="Volume"/> turns the whole of it down
+/// at once: a game that pauses in the background sets it to 0.
+/// Disposing the scene releases everything opened through it.
+/// </summary>
+public interface IAudioScene : IDisposable
+{
+    /// <summary>0 to 1, over everything in the scene.</summary>
+    float Volume { get; set; }
+
+    /// <summary>Where the listener is and which way it faces: degrees
+    /// on the unit circle in the x-y plane, 0 facing +X and 90 facing
+    /// +Y, with +Z up. A side-view game whose plane is x-z faces the
+    /// listener at 90 and puts its sources a little way along +Y.</summary>
+    void SetListener(float x, float y, float z, float angleDegrees);
+
+    /// <summary>A new source, at the origin until placed.</summary>
+    IAudioSource OpenSource();
+
+    /// <summary>A live sound with no position, in the listener's head.</summary>
+    IAudioChannel OpenChannel();
+
+    /// <summary>Play a file once with no position and forget it.</summary>
+    void PlayOneShot(string path, float pitch = 1f, float volume = 1f);
+}
+
+/// <summary>
 /// The shell's audio: the shared device, one bus per program, and the
 /// live channels. Programs never construct anything from Srui.Audio -
 /// they ask here, and what they get back is shell-owned, which is what
@@ -120,8 +179,13 @@ public interface IAudioService
     /// <see cref="AudioException"/> when the file will not open.</summary>
     void PlayOneShot(string owner, string path, float pitch = 1f, float volume = 1f);
 
-    /// <summary>Drop everything the named program holds - its channels
-    /// and its bus. The shell calls this when a program's last instance
+    /// <summary>Open a scene on the named program's bus: positioned
+    /// sound. Programs go through
+    /// <see cref="ProgramContext.OpenAudioScene"/>.</summary>
+    IAudioScene OpenScene(string owner);
+
+    /// <summary>Drop everything the named program holds - its scenes,
+    /// its channels, and its bus. The shell calls this when a program's last instance
     /// closes, so a channel an instance forgot to dispose is still
     /// reclaimed.</summary>
     void ReleaseOwner(string owner);
@@ -143,7 +207,17 @@ public sealed class AudioService : IAudioService
     {
         public SoundGroup? Bus;
         public readonly List<SoundChannel> Channels = new();
+        public readonly List<Scene> Scenes = new();
     }
+
+    private Owner OwnerOf(string owner)
+    {
+        if (!_owners.TryGetValue(owner, out var entry))
+            _owners[owner] = entry = new Owner();
+        return entry;
+    }
+
+    private SoundGroup BusOf(Owner owner) => owner.Bus ??= _host.Audio.CreateGroup();
 
     public AudioService(MultiAppHost host, SettingsService settings)
     {
@@ -179,29 +253,34 @@ public sealed class AudioService : IAudioService
 
     public IAudioChannel OpenChannel(string owner)
     {
-        if (!_owners.TryGetValue(owner, out var entry))
-            _owners[owner] = entry = new Owner();
-        var channel = new SoundChannel(this, entry);
+        var entry = OwnerOf(owner);
+        var channel = new SoundChannel(this, () => BusOf(entry), entry.Channels);
         entry.Channels.Add(channel);
         return channel;
     }
 
     public void PlayOneShot(string owner, string path, float pitch = 1f, float volume = 1f)
     {
-        if (!_owners.TryGetValue(owner, out var entry))
-            _owners[owner] = entry = new Owner();
+        var entry = OwnerOf(owner);
         var manager = _host.Audio;
-        entry.Bus ??= manager.CreateGroup();
         // A one-shot voice: the manager disposes it when it finishes,
         // and the bus going with the owner takes any still sounding.
         // Decoded rather than streamed - the engine's decode cache
         // makes a repeat of the same file free, and a stream's first
         // read is exactly the latency a one-shot cannot afford.
-        var sound = manager.CreateSound(entry.Bus, oneshot: true);
+        var sound = manager.CreateSound(BusOf(entry), oneshot: true);
         sound.Load(path);
         sound.Pitch = pitch;
         sound.BaseVolume = volume;
         sound.Play();
+    }
+
+    public IAudioScene OpenScene(string owner)
+    {
+        var entry = OwnerOf(owner);
+        var scene = new Scene(this, entry);
+        entry.Scenes.Add(scene);
+        return scene;
     }
 
     public void ReleaseOwner(string owner)
@@ -209,10 +288,241 @@ public sealed class AudioService : IAudioService
         if (!_owners.Remove(owner, out var entry))
             return;
         // Sounds first: a bus does not dispose what is routed through
-        // it, and a live sound on a freed bus is a crash.
+        // it, and a live sound on a freed bus is a crash. Scenes before
+        // the program's bus for the same reason: theirs hang off it.
+        foreach (var scene in entry.Scenes.ToList())
+            scene.Dispose();
         foreach (var channel in entry.Channels.ToList())
             channel.Dispose();
         entry.Bus?.Dispose();
+    }
+
+    /// <summary>Where a point is for a listener kept at the origin
+    /// facing +Y, given where the point and its own listener are. The
+    /// device has one listener and every scene has its own, so the
+    /// device's never moves and each source is placed relative to its
+    /// scene's instead: the offset, turned by the difference between
+    /// the two facings. Distance is unchanged, so attenuation is too.</summary>
+    internal static (float X, float Y, float Z) ListenerRelative(
+        float x, float y, float z, float listenerX, float listenerY, float listenerZ, float listenerAngle)
+    {
+        var (dx, dy) = (x - listenerX, y - listenerY);
+        if (listenerAngle == DeviceListenerAngle)
+            return (dx, dy, z - listenerZ);
+        var turn = (DeviceListenerAngle - listenerAngle) * (MathF.PI / 180f);
+        var (sin, cos) = MathF.SinCos(turn);
+        return (dx * cos - dy * sin, dx * sin + dy * cos, z - listenerZ);
+    }
+
+    private const float DeviceListenerAngle = 90f;
+
+    /// <summary>A one-shot on a bus that can go away before the sound
+    /// has finished - a scene's, a source's - so whoever owns the bus
+    /// keeps the voices still sounding in <paramref name="live"/> and
+    /// disposes them ahead of it.</summary>
+    private void Fire(SoundGroup bus, List<Sound> live, string path, float pitch, float volume)
+    {
+        live.RemoveAll(done => done.IsDisposed);
+        var sound = _host.Audio.CreateSound(bus, oneshot: true);
+        try
+        {
+            sound.Load(path);
+        }
+        catch
+        {
+            sound.Dispose();
+            throw;
+        }
+        sound.Pitch = pitch;
+        sound.BaseVolume = volume;
+        sound.Play();
+        live.Add(sound);
+    }
+
+    private sealed class Scene : IAudioScene
+    {
+        private readonly AudioService _service;
+        private readonly Owner _owner;
+        private readonly List<Source> _sources = new();
+        private readonly List<SoundChannel> _channels = new();
+        private readonly List<Sound> _oneShots = new();
+        private SoundGroup? _bus;
+        private float _volume = 1f;
+        private bool _disposed;
+
+        public float ListenerX, ListenerY, ListenerZ;
+        public float ListenerAngle = DeviceListenerAngle;
+
+        public Scene(AudioService service, Owner owner)
+        {
+            _service = service;
+            _owner = owner;
+        }
+
+        public AudioService Service => _service;
+
+        /// <summary>The scene's bus, under the program's, made on the
+        /// first thing that makes noise.</summary>
+        public SoundGroup Bus
+        {
+            get
+            {
+                ObjectDisposedException.ThrowIf(_disposed, this);
+                if (_bus is null)
+                {
+                    _bus = _service._host.Audio.CreateGroup(_service.BusOf(_owner));
+                    _bus.Volume = _volume;
+                }
+                return _bus;
+            }
+        }
+
+        public float Volume
+        {
+            get => _volume;
+            set
+            {
+                _volume = value;
+                if (_bus is not null)
+                    _bus.Volume = value;
+            }
+        }
+
+        public void SetListener(float x, float y, float z, float angleDegrees)
+        {
+            if (ListenerX == x && ListenerY == y && ListenerZ == z && ListenerAngle == angleDegrees)
+                return;
+            (ListenerX, ListenerY, ListenerZ, ListenerAngle) = (x, y, z, angleDegrees);
+            foreach (var source in _sources)
+                source.Place();
+        }
+
+        public IAudioSource OpenSource()
+        {
+            ObjectDisposedException.ThrowIf(_disposed, this);
+            var source = new Source(this);
+            _sources.Add(source);
+            return source;
+        }
+
+        public void Closed(Source source) => _sources.Remove(source);
+
+        public IAudioChannel OpenChannel()
+        {
+            ObjectDisposedException.ThrowIf(_disposed, this);
+            var channel = new SoundChannel(_service, () => Bus, _channels);
+            _channels.Add(channel);
+            return channel;
+        }
+
+        public void PlayOneShot(string path, float pitch = 1f, float volume = 1f) =>
+            _service.Fire(Bus, _oneShots, path, pitch, volume);
+
+        public void Dispose()
+        {
+            if (_disposed)
+                return;
+            _disposed = true;
+            _owner.Scenes.Remove(this);
+            foreach (var source in _sources.ToList())
+                source.Dispose();
+            foreach (var channel in _channels.ToList())
+                channel.Dispose();
+            foreach (var sound in _oneShots)
+                sound.Dispose();
+            _oneShots.Clear();
+            _bus?.Dispose();
+            _bus = null;
+        }
+    }
+
+    private sealed class Source : IAudioSource
+    {
+        private readonly Scene _scene;
+        private readonly List<SoundChannel> _channels = new();
+        private readonly List<Sound> _oneShots = new();
+        private SoundEntity? _entity;
+        private float _x, _y, _z;
+        private float _maxDistance = 100f;
+        private bool _disposed;
+
+        public Source(Scene scene) => _scene = scene;
+
+        /// <summary>The engine's half of the source, made on the first
+        /// sound: a source that never sounds costs no convolver.</summary>
+        private SoundEntity Entity
+        {
+            get
+            {
+                ObjectDisposedException.ThrowIf(_disposed, this);
+                if (_entity is null)
+                {
+                    var manager = _scene.Service._host.Audio;
+                    // Every scene's sources are placed against this one
+                    // fixed listener (ListenerRelative).
+                    manager.SetListener(0, 0, 0, DeviceListenerAngle);
+                    _entity = manager.CreateEntity(_scene.Bus);
+                    _entity.Hrtf = manager.IsHrtfAvailable;
+                    _entity.MaxDistance = _maxDistance;
+                    Place();
+                }
+                return _entity;
+            }
+        }
+
+        public void Place()
+        {
+            if (_entity is null)
+                return;
+            var (x, y, z) = ListenerRelative(
+                _x, _y, _z, _scene.ListenerX, _scene.ListenerY, _scene.ListenerZ, _scene.ListenerAngle);
+            _entity.SetPosition(x, y, z);
+        }
+
+        public void SetPosition(float x, float y, float z)
+        {
+            if (_x == x && _y == y && _z == z)
+                return;
+            (_x, _y, _z) = (x, y, z);
+            Place();
+        }
+
+        public float MaxDistance
+        {
+            get => _maxDistance;
+            set
+            {
+                _maxDistance = value;
+                if (_entity is not null)
+                    _entity.MaxDistance = value;
+            }
+        }
+
+        public IAudioChannel OpenChannel()
+        {
+            ObjectDisposedException.ThrowIf(_disposed, this);
+            var channel = new SoundChannel(_scene.Service, () => Entity.Group, _channels);
+            _channels.Add(channel);
+            return channel;
+        }
+
+        public void PlayOneShot(string path, float pitch = 1f, float volume = 1f) =>
+            _scene.Service.Fire(Entity.Group, _oneShots, path, pitch, volume);
+
+        public void Dispose()
+        {
+            if (_disposed)
+                return;
+            _disposed = true;
+            _scene.Closed(this);
+            foreach (var channel in _channels.ToList())
+                channel.Dispose();
+            foreach (var sound in _oneShots)
+                sound.Dispose();
+            _oneShots.Clear();
+            _entity?.Dispose();
+            _entity = null;
+        }
     }
 
     /// <summary>The formats the engine decodes itself; everything else
@@ -224,7 +534,8 @@ public sealed class AudioService : IAudioService
     private sealed class SoundChannel : IAudioChannel
     {
         private readonly AudioService _service;
-        private readonly Owner _owner;
+        private readonly Func<SoundGroup> _bus;
+        private readonly List<SoundChannel> _home;
         private Sound? _sound;
 
         private float _volume = 1f;
@@ -232,10 +543,15 @@ public sealed class AudioService : IAudioService
         private bool _looping;
         private IReadOnlyList<SoundEffect> _effects = Array.Empty<SoundEffect>();
 
-        public SoundChannel(AudioService service, Owner owner)
+        /// <param name="bus">Where the sound is routed: the program's
+        /// bus, a scene's, or a source's. Asked on first use.</param>
+        /// <param name="home">The list that holds the channel for
+        /// whoever reclaims it, which it leaves when disposed.</param>
+        public SoundChannel(AudioService service, Func<SoundGroup> bus, List<SoundChannel> home)
         {
             _service = service;
-            _owner = owner;
+            _bus = bus;
+            _home = home;
         }
 
         /// <summary>The device, the bus, and the sound all come into
@@ -246,13 +562,7 @@ public sealed class AudioService : IAudioService
         {
             get
             {
-                if (_sound is null)
-                {
-                    var manager = _service._host.Audio;
-                    _owner.Bus ??= manager.CreateGroup();
-                    _sound = manager.CreateSound(_owner.Bus);
-                }
-                return _sound;
+                return _sound ??= _service._host.Audio.CreateSound(_bus());
             }
         }
 
@@ -401,7 +711,7 @@ public sealed class AudioService : IAudioService
 
         public void Dispose()
         {
-            _owner.Channels.Remove(this);
+            _home.Remove(this);
             _sound?.Dispose();
             _sound = null;
         }

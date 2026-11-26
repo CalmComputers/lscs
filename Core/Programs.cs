@@ -296,6 +296,12 @@ public sealed class ProgramContext
     public void PlayOneShot(string path, float pitch = 1f, float volume = 1f) =>
         Shell.Audio.PlayOneShot(Definition.Name, path, pitch, volume);
 
+    /// <summary>Positioned sound on this program's bus: a listener and
+    /// sources placed around it (<see cref="IAudioScene"/>), which is
+    /// a game's world. One per instance; dispose it when the instance
+    /// closes, and the shell reclaims it with the rest otherwise.</summary>
+    public IAudioScene OpenAudioScene() => Shell.Audio.OpenScene(Definition.Name);
+
     /// <summary>Consulted before the shell closes the instance. Return
     /// true to allow the close; return false after taking over - an
     /// editor with unsaved changes pushes its save/discard/cancel

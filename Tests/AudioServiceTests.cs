@@ -130,4 +130,54 @@ public sealed class AudioServiceTests : IDisposable
         Assert.Equal(new[] { "Broken" }, ui.Audio.Released);
         Assert.True(ui.Audio.Channels.Single().IsDisposed);
     }
+
+    [Fact]
+    public void ASceneAnInstanceForgotIsReclaimedWithItsSources()
+    {
+        var definition = new ProgramDefinition
+        {
+            Name = "Game",
+            Build = context =>
+            {
+                var scene = context.OpenAudioScene();
+                scene.SetListener(3, 0, 4, 90);
+                scene.OpenSource().SetPosition(5, 1.5f, 4);
+                _ = new ListBox(context.App, "Game", Array.Empty<string>());
+            },
+        };
+        using var ui = new ShellTestUi(definition);
+        var hosted = ui.Spawn("Game")!;
+
+        var scene = Assert.Single(ui.Audio.Scenes);
+        Assert.Equal("Game", scene.Owner);
+        Assert.Equal((3f, 0f, 4f, 90f), scene.Listener);
+        var source = Assert.Single(scene.Sources);
+        Assert.Equal((5f, 1.5f, 4f), source.Position);
+
+        hosted.Close();
+        Assert.True(scene.IsDisposed);
+        Assert.True(source.IsDisposed);
+    }
+
+    /// <summary>The device's one listener stays at the origin facing
+    /// +Y, and each scene's sources are placed relative to the scene's
+    /// own: the same place in the listener's terms, whichever way the
+    /// scene's listener faces.</summary>
+    [Theory]
+    // Facing +Y, as the device does: only the offset.
+    [InlineData(12f, 7f, 3f, 10f, 5f, 1f, 90f, 2f, 2f, 2f)]
+    // Facing +X: what is ahead (+X) is ahead (+Y), what was to the
+    // left (+Y) is to the left (-X).
+    [InlineData(4f, 0f, 0f, 0f, 0f, 0f, 0f, 0f, 4f, 0f)]
+    [InlineData(0f, 4f, 0f, 0f, 0f, 0f, 0f, -4f, 0f, 0f)]
+    // Facing -Y: ahead and right both turn about.
+    [InlineData(1f, -2f, 0f, 0f, 0f, 0f, 270f, -1f, 2f, 0f)]
+    public void ASourceIsPlacedRelativeToItsOwnScenesListener(
+        float x, float y, float z, float lx, float ly, float lz, float angle, float ex, float ey, float ez)
+    {
+        var (rx, ry, rz) = AudioService.ListenerRelative(x, y, z, lx, ly, lz, angle);
+        Assert.Equal(ex, rx, 4);
+        Assert.Equal(ey, ry, 4);
+        Assert.Equal(ez, rz, 4);
+    }
 }

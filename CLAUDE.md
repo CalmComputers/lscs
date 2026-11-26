@@ -775,7 +775,17 @@ as sound), which cross as an array and are copied, so they are data
 too; and the service fires
 fire-and-forget one-shots on a program's bus
 (`ProgramContext.PlayOneShot`) - a game's whole audio vocabulary, still
-as plain values. Custom effects are not a good
+as plain values. Positioned sound is a scene
+(`ProgramContext.OpenAudioScene`, `IAudioScene`), one per instance: a
+listener, sources placed around it (`IAudioSource`, one spatialization
+each however many sounds it makes, HRTF where there is any), and
+unplaced channels and one-shots, all through one bus whose `Volume`
+silences the lot - a game that stops in the background sets it to 0.
+The device has one listener and every scene its own, so the device's
+stays at the origin and the service places each source relative to
+its scene's (`AudioService.ListenerRelative`); two scenes never move
+each other's ears. Endless (`c:\CalmcomputersCentral\repos\endless`)
+is the first user. Custom effects are not a good
 idea in managed code anyway - the GC and the absence of realtime
 guarantees, not raw speed - so this is a footgun we are unlikely to hit
 by accident.

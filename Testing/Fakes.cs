@@ -96,10 +96,101 @@ public sealed class FakeAudioService : IAudioService
     public void PlayOneShot(string owner, string path, float pitch = 1f, float volume = 1f) =>
         OneShots.Add(new FakeOneShot(owner, path, pitch, volume));
 
+    /// <summary>Every scene opened, in order.</summary>
+    public List<FakeAudioScene> Scenes { get; } = new();
+
+    public IAudioScene OpenScene(string owner)
+    {
+        var scene = new FakeAudioScene(owner);
+        Scenes.Add(scene);
+        return scene;
+    }
+
     public void ReleaseOwner(string owner)
     {
         Released.Add(owner);
+        foreach (var scene in Scenes.Where(s => s.Owner == owner).ToList())
+            scene.Dispose();
         foreach (var channel in Channels.Where(c => c.Owner == owner).ToList())
+            channel.Dispose();
+    }
+}
+
+/// <summary>An <see cref="IAudioScene"/> that records: where the
+/// listener was put, the sources opened and where each is, and what
+/// was played with no position. Its channels and one-shots are its
+/// own lists, not the service's.</summary>
+public sealed class FakeAudioScene : IAudioScene
+{
+    public FakeAudioScene(string owner) => Owner = owner;
+
+    public string Owner { get; }
+    public float Volume { get; set; } = 1f;
+    public (float X, float Y, float Z, float Angle) Listener { get; private set; } = (0, 0, 0, 90);
+
+    /// <summary>Every source opened, disposed ones included.</summary>
+    public List<FakeAudioSource> Sources { get; } = new();
+    public List<FakeAudioChannel> Channels { get; } = new();
+    public List<FakeOneShot> OneShots { get; } = new();
+    public bool IsDisposed { get; private set; }
+
+    public void SetListener(float x, float y, float z, float angleDegrees) =>
+        Listener = (x, y, z, angleDegrees);
+
+    public IAudioSource OpenSource()
+    {
+        var source = new FakeAudioSource(Owner);
+        Sources.Add(source);
+        return source;
+    }
+
+    public IAudioChannel OpenChannel()
+    {
+        var channel = new FakeAudioChannel(Owner);
+        Channels.Add(channel);
+        return channel;
+    }
+
+    public void PlayOneShot(string path, float pitch = 1f, float volume = 1f) =>
+        OneShots.Add(new FakeOneShot(Owner, path, pitch, volume));
+
+    public void Dispose()
+    {
+        IsDisposed = true;
+        foreach (var source in Sources)
+            source.Dispose();
+        foreach (var channel in Channels)
+            channel.Dispose();
+    }
+}
+
+public sealed class FakeAudioSource : IAudioSource
+{
+    public FakeAudioSource(string owner) => Owner = owner;
+
+    public string Owner { get; }
+    public (float X, float Y, float Z) Position { get; private set; }
+    public float MaxDistance { get; set; } = 100f;
+    public List<FakeAudioChannel> Channels { get; } = new();
+    public List<FakeOneShot> OneShots { get; } = new();
+    public bool IsDisposed { get; private set; }
+
+    public void SetPosition(float x, float y, float z) => Position = (x, y, z);
+
+    public IAudioChannel OpenChannel()
+    {
+        var channel = new FakeAudioChannel(Owner);
+        Channels.Add(channel);
+        return channel;
+    }
+
+    public void PlayOneShot(string path, float pitch = 1f, float volume = 1f) =>
+        OneShots.Add(new FakeOneShot(Owner, path, pitch, volume));
+
+    public void Dispose()
+    {
+        IsDisposed = true;
+        foreach (var channel in Channels)
             channel.Dispose();
     }
 }
