@@ -1714,9 +1714,13 @@ bindings answer, what was playing plays. Off by default because a
 program that stays behind when it was closed is something a user
 turns on. **Hiding closes nothing**: no instance is closed and no
 close guard is asked. **Quit Lightspeed** (Home's global command,
-Alt+Shift+F4) quits either way, through the same guarded walk a
+Ctrl+Shift+Q) quits either way, through the same guarded walk a
 quitting close takes; `Shell.Quit` defers it to the end of the host
-iteration, so the command can run inside its own app's input.
+iteration, so the command can run inside its own app's input. It
+shipped on Alt+Shift+F4 for a day: on Rory's machine something
+else holds that combo as a system-wide hotkey (`RegisterHotKey`
+refuses it), so the key never reaches any window, and a default
+that may be dead on arrival is the wrong one for the way out.
 
 The icon is there while the setting is on, or the window is hidden,
 and never otherwise: a hidden window with no icon is the scummy

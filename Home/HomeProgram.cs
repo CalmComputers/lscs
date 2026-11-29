@@ -139,7 +139,7 @@ public static partial class HomeProgram
             Category = "Navigation",
             Description = "Close every program and quit, even when closing the window hides it",
             Scope = CommandScope.Global,
-            Binding = KeyCombo.AltShift(Key.F(4)),
+            Binding = KeyCombo.CtrlShift(Key.Char('q')),
             Execute = shell.Quit,
         });
         // Cancels any stream still out, which is what lets a worker

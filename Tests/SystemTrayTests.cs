@@ -159,7 +159,7 @@ public sealed class SystemTrayTests
 
         // Home's command, from another task: it is global. The quit
         // itself is the end of the iteration's, not the key's.
-        Assert.True(ui.Press("alt+shift+f4"));
+        Assert.True(ui.Press("ctrl+shift+q"));
         ui.Tick();
         Assert.True(prog.IsClosed);
         Assert.False(ui.Tray.IsWindowHidden);
