@@ -83,6 +83,7 @@ public static partial class SettingsProgram
                     SentToSwitch(shell),
                     ProgramDescriptionsSwitch(shell),
                     CloseHidesSwitch(shell),
+                    FileManagerSwitch(),
                     QuickNotificationsSwitch(shell),
                     DoNotDisturbSwitch(shell),
                     SnoozeLength(shell),
@@ -306,6 +307,49 @@ public static partial class SettingsProgram
             {
                 "tray", "notification area", "close", "quit", "exit", "background", "minimize", "window",
             },
+        };
+
+    /// <summary>Whether Windows opens folders in Lightspeed
+    /// (<see cref="WindowsRegistration.SetFileManager"/>). The
+    /// registry is the record, read each time the line is, so it says
+    /// what is true whoever changed it. A short description: the
+    /// filter matches them loosely.</summary>
+    private static SettingDescriptor FileManagerSwitch() =>
+        new SettingDescriptor.Toggle(
+            "Windows opens folders in Lightspeed",
+            "A folder opened anywhere in Windows, a path typed into Run too, comes here.",
+            Get: () =>
+            {
+                try
+                {
+                    return OperatingSystem.IsWindows()
+                        && WindowsRegistration.ForUser() is { IsFileManager: true };
+                }
+                catch (Exception e) when (e is UnauthorizedAccessException or IOException
+                    or System.Security.SecurityException)
+                {
+                    return false;
+                }
+            },
+            Set: on =>
+            {
+                if (!OperatingSystem.IsWindows())
+                    return "Only on Windows";
+                try
+                {
+                    if (WindowsRegistration.ForUser() is not { } registration)
+                        return "Not changed: this is not running as Lightspeed.exe";
+                    registration.SetFileManager(on);
+                    return null;
+                }
+                catch (Exception e) when (e is UnauthorizedAccessException or IOException
+                    or System.Security.SecurityException)
+                {
+                    return $"Not changed: {e.Message}";
+                }
+            })
+        {
+            Keywords = new[] { "file manager", "default", "replace", "file explorer", "win r" },
         };
 
     private static SettingDescriptor ProgramDescriptionsSwitch(Shell shell) =>

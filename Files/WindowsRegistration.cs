@@ -146,6 +146,91 @@ public sealed class WindowsRegistration
         return removed;
     }
 
+    // ── The file manager ──
+
+    /// <summary>The verb that makes Lightspeed what opens a folder.
+    /// Not under <see cref="Mark"/>'s prefix: the menus' removal must
+    /// leave it alone, and it theirs.</summary>
+    public const string FileManagerVerb = "CalmComputers.LightspeedFileManager";
+
+    /// <summary>Where the default that was there before is kept, on
+    /// our verb's key, to be put back.</summary>
+    private const string Previous = "Previous";
+
+    /// <summary>File system folders, and drive roots, which are a
+    /// class of their own. Not <c>Folder</c>, which is also Control
+    /// Panel, This PC and the rest of the shell's namespace: places
+    /// with no path, which Lightspeed could not show.</summary>
+    private static readonly string[] FolderClasses = { Folder, "Drive" };
+
+    /// <summary>Whether opening a folder in Windows opens it in
+    /// Lightspeed: our verb is the default one, on folders at
+    /// least.</summary>
+    public bool IsFileManager
+    {
+        get
+        {
+            using var shell = _classes.OpenSubKey($@"{Folder}\shell");
+            return string.Equals(
+                shell?.GetValue("") as string, FileManagerVerb, StringComparison.OrdinalIgnoreCase);
+        }
+    }
+
+    /// <summary>Make Lightspeed what opens a folder or a drive, or
+    /// stop. Windows runs a class's default verb when something is
+    /// opened with no verb named - Enter on a folder on the desktop, a
+    /// path typed into the Run dialog, another program asking for a
+    /// folder to be shown - and the user's classes may name which verb
+    /// that is, so this is one value and one verb per class: the way
+    /// Explorer++ does it. The folder arrives as a path on the command
+    /// line and goes to the router like any other
+    /// (<see cref="Shell.OpenFromOutside"/>). File Explorer's own Open
+    /// stays in the context menu, and Windows+E and Explorer's own
+    /// navigation never ask. A default someone else set is kept and
+    /// put back on the way out.</summary>
+    public void SetFileManager(bool on)
+    {
+        foreach (var name in FolderClasses)
+        {
+            if (on)
+            {
+                using var shell = _classes.CreateSubKey($@"{name}\shell");
+                using var verb = shell.CreateSubKey(FileManagerVerb);
+                var before = shell.GetValue("") as string;
+                if (before is { Length: > 0 }
+                    && !before.Equals(FileManagerVerb, StringComparison.OrdinalIgnoreCase))
+                    verb.SetValue(Previous, before);
+                verb.SetValue("", "Open in Lightspeed");
+                using var command = verb.CreateSubKey("command");
+                command.SetValue("", $"\"{_executable}\" \"%1\"");
+                shell.SetValue("", FileManagerVerb);
+                continue;
+            }
+            using (var shell = _classes.OpenSubKey($@"{name}\shell", writable: true))
+            {
+                if (shell is null)
+                    continue;
+                string? before;
+                using (var verb = shell.OpenSubKey(FileManagerVerb))
+                    before = verb?.GetValue(Previous) as string;
+                // Only while the default is still ours: one set since
+                // is someone else's choice.
+                if (string.Equals(
+                    shell.GetValue("") as string, FileManagerVerb, StringComparison.OrdinalIgnoreCase))
+                {
+                    if (before is { Length: > 0 })
+                        shell.SetValue("", before);
+                    else
+                        shell.DeleteValue("", throwOnMissingValue: false);
+                }
+                shell.DeleteSubKeyTree(FileManagerVerb, throwOnMissingSubKey: false);
+            }
+            Prune($@"{name}\shell");
+            Prune(name);
+        }
+        Notify();
+    }
+
     private void WriteVerb(string under, string verb, string label, string program, string target)
     {
         using var key = _classes.CreateSubKey($@"{under}\shell\{verb}");

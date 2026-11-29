@@ -1802,3 +1802,21 @@ step. The commands hold the executable's path: a shell that moves
 adds again, and a Debug shell registers the Debug executable.
 `Tests/WindowsRegistrationTests.cs` runs against a scratch key, not
 the classes Explorer reads.
+
+**The file manager.** "Windows opens folders in Lightspeed", a toggle
+on the Settings screen whose record is the registry itself
+(`WindowsRegistration.SetFileManager`, `IsFileManager`), makes
+Lightspeed what opens a folder or a drive: Enter on one on the
+desktop, a path typed into the Run dialog, another program asking for
+a folder. Windows runs a class's default verb when nothing names one,
+and the user's classes may say which that is, so it is one verb and
+one default value on `Directory` and on `Drive` - what Explorer++
+does. Not `Folder`, which is also Control Panel and This PC, places
+with no path. The folder arrives on the command line and is routed
+like any other (8.2), so it lands in whatever Lightspeed opens folders
+with. File Explorer's own Open stays in the context menu, which is the
+way back to it; Windows+E and "show in folder" from a browser never
+ask the registry and still open File Explorer. A default another file
+manager set is remembered and put back when the toggle goes off, and
+the menus' Add and Remove leave all of this alone. As with the menus,
+the command holds the executable's path.

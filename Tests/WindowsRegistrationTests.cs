@@ -185,4 +185,93 @@ public sealed class WindowsRegistrationTests : IDisposable
         Assert.Equal(new[] { path }, opened);
         Assert.Empty(ui.Opener.Calls);
     }
+
+    [Fact]
+    public void BeingTheFileManagerIsTheDefaultVerbOnFoldersAndDrives()
+    {
+        if (!OperatingSystem.IsWindows())
+            return;
+        var registration = new WindowsRegistration(_classes!, Exe, notify: false);
+        Assert.False(registration.IsFileManager);
+
+        registration.SetFileManager(true);
+        Assert.True(registration.IsFileManager);
+        foreach (var name in new[] { "Directory", "Drive" })
+        {
+            Assert.Equal(WindowsRegistration.FileManagerVerb, Value($@"{name}\shell"));
+            Assert.Equal(
+                $"\"{Exe}\" \"%1\"",
+                Value($@"{name}\shell\{WindowsRegistration.FileManagerVerb}\command"));
+        }
+
+        registration.SetFileManager(false);
+        Assert.False(registration.IsFileManager);
+        Assert.Empty(_classes!.GetSubKeyNames());
+    }
+
+    [Fact]
+    public void ADefaultSomeoneElseSetIsPutBack()
+    {
+        if (!OperatingSystem.IsWindows())
+            return;
+        using (var theirs = _classes!.CreateSubKey(@"Directory\shell"))
+        {
+            theirs.SetValue("", "openinother");
+            using var command = theirs.CreateSubKey(@"openinother\command");
+            command.SetValue("", "other.exe \"%1\"");
+        }
+        var registration = new WindowsRegistration(_classes, Exe, notify: false);
+
+        registration.SetFileManager(true);
+        // Turned on twice: what is remembered is still theirs, not ours.
+        registration.SetFileManager(true);
+        Assert.True(registration.IsFileManager);
+
+        registration.SetFileManager(false);
+        Assert.Equal("openinother", Value(@"Directory\shell"));
+        Assert.False(Exists($@"Directory\shell\{WindowsRegistration.FileManagerVerb}"));
+        Assert.False(Exists("Drive"));
+    }
+
+    [Fact]
+    public void TheMenusAndTheFileManagerLeaveEachOtherAlone()
+    {
+        if (!OperatingSystem.IsWindows())
+            return;
+        var registration = new WindowsRegistration(_classes!, Exe, notify: false);
+        registration.SetFileManager(true);
+        registration.Register(new[] { Editor, Player });
+
+        Assert.True(registration.Unregister());
+        Assert.True(registration.IsFileManager);
+        Assert.True(Exists($@"Directory\shell\{WindowsRegistration.FileManagerVerb}\command"));
+
+        registration.Register(new[] { Editor, Player });
+        registration.SetFileManager(false);
+        Assert.True(Exists($@"Directory\shell\{WindowsRegistration.Mark}.MediaPlayer"));
+        Assert.Null(Value(@"Directory\shell"));
+    }
+
+    [Fact]
+    public void AFolderWindowsHandsOverOpensInTheProgramThatOpensFolders()
+    {
+        var opened = new List<string?>();
+        var browser = new ProgramDefinition
+        {
+            Name = "Explorer",
+            Capabilities = new Capability[] { new Capability.OpensFolders() },
+            Build = context =>
+            {
+                opened.Add(context.Argument);
+                _ = new ListBox(context.App, "Explorer list", Array.Empty<string>());
+            },
+        };
+        using var ui = new ShellTestUi(TestPrograms.Program("Home"), browser);
+        ui.Spawn("Home");
+        var folder = Path.GetTempPath();
+
+        ui.Shell.OpenFromOutside(new[] { folder });
+        Assert.Equal(new[] { folder }, opened);
+        Assert.Equal(1, ui.Shell.WindowRaised);
+    }
 }
