@@ -6,8 +6,7 @@ using Xunit;
 namespace Lightspeed.Tests;
 
 /// <summary>The window in the system tray: closing it quits unless the
-/// user set it to hide, hiding closes nothing and is said once the
-/// focus has gone, the icon and the system-wide keys bring it back,
+/// user set it to hide, hiding closes nothing and says nothing, the icon and the system-wide keys bring it back,
 /// and Quit Lightspeed quits either way.</summary>
 public sealed class SystemTrayTests
 {
@@ -56,7 +55,7 @@ public sealed class SystemTrayTests
     }
 
     [Fact]
-    public void ClosingHidesWithoutClosingAnythingAndSaysWhereItWent()
+    public void ClosingHidesWithoutClosingAnythingOrSayingAnything()
     {
         using var ui = new ShellTestUi(TestPrograms.Program("Prog"));
         var prog = ui.Spawn("Prog")!;
@@ -67,12 +66,9 @@ public sealed class SystemTrayTests
         Assert.True(ui.Tray.IsWindowHidden);
         Assert.False(prog.IsClosed);
 
-        // Not at once: the screen reader is reading where the focus
-        // landed, and would cut it off.
-        ui.Wait(100);
+        // The user set closing to do this; there is nothing to tell them.
+        ui.Wait(1000);
         ui.ExpectNoSpeech();
-        ui.Wait(400);
-        ui.Expect("Lightspeed is in the system tray");
     }
 
     [Fact]
@@ -107,10 +103,6 @@ public sealed class SystemTrayTests
         Assert.False(ui.Tray.IsWindowHidden);
         Assert.True(prog.IsActive);
         Assert.Equal(1, ui.Shell.WindowRaised);
-
-        // Back before the notice was due: there is nothing to say.
-        ui.Wait(1000);
-        ui.ExpectNoSpeech();
     }
 
     [Fact]

@@ -325,13 +325,6 @@ public sealed class Shell
         new(TrayQuit, "Quit Lightspeed"),
     };
 
-    /// <summary>How long after hiding the shell says where it went.
-    /// The window going takes the focus with it, and the screen reader
-    /// reads where the focus landed; said at once, ours is cut off by
-    /// that.</summary>
-    private const ulong HiddenNoticeDelayMs = 400;
-
-    private ulong? _hiddenNoticeAt;
     private bool _quitAsked;
     private bool _quitting;
     private bool _iconRefused;
@@ -347,7 +340,6 @@ public sealed class Shell
     public void ShowWindow()
     {
         WindowRaised++;
-        _hiddenNoticeAt = null;
         if (Tray is { } tray)
             tray.ShowWindow();
         else
@@ -357,7 +349,8 @@ public sealed class Shell
     /// <summary>Hide the window in the system tray and keep running:
     /// notifications are still told, system-wide combos still answer,
     /// and whatever was playing plays on. No instance is closed and no
-    /// close guard is asked, because nothing is closing. False, with
+    /// close guard is asked, because nothing is closing. Nothing is
+    /// said: the user set closing to do this. False, with
     /// the reason spoken, when there is no tray to hide in - a hidden
     /// window with no icon is one the user cannot find.</summary>
     public bool HideToTray()
@@ -373,7 +366,6 @@ public sealed class Shell
         }
         SaveState();
         tray.HideWindow();
-        _hiddenNoticeAt = Host.Now + HiddenNoticeDelayMs;
         return true;
     }
 
@@ -394,9 +386,8 @@ public sealed class Shell
     }
 
     /// <summary>The window's share of the tick: the icon is there while
-    /// closing hides or the window is hidden, the hidden notice is said
-    /// when it is due, a quit that was asked for happens, and another
-    /// launch's command line is taken.</summary>
+    /// closing hides or the window is hidden, a quit that was asked
+    /// for happens, and another launch's command line is taken.</summary>
     private void TickWindow()
     {
         if (Tray is { } tray)
@@ -415,11 +406,6 @@ public sealed class Shell
                 _iconRefused = true;
                 Announce($"Lightspeed cannot hide: {reason}");
             }
-        }
-        if (_hiddenNoticeAt is { } at && Host.Now >= at)
-        {
-            _hiddenNoticeAt = null;
-            Announce("Lightspeed is in the system tray");
         }
         if (_quitAsked)
         {

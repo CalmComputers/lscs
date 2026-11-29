@@ -1730,10 +1730,9 @@ second launch - goes through `Shell.ShowWindow`, which shows a hidden
 window first. A quit from the menu that a close guard refuses shows
 the window too, since the guard's question needs it.
 
-Hiding says "Lightspeed is in the system tray", 400 ms after the
-window goes: the focus leaves with the window, the screen reader
-reads where it landed, and a line spoken at once would be cut off by
-that. Coming back before it is due cancels it.
+Hiding says nothing: the user turned the setting on themselves, so
+the window going is what they asked for (Rory's call, 30 November
+2026; a notice was built and taken out the same day).
 
 SRUI provides the mechanism (`ISystemTray`, `MultiAppHost.SystemTray`;
 SRUI's `docs/architecture.md`, section 10): the icon, hiding and
