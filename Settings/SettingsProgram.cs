@@ -82,6 +82,7 @@ public static partial class SettingsProgram
                     RestoreChoice(shell),
                     SentToSwitch(shell),
                     ProgramDescriptionsSwitch(shell),
+                    CloseHidesSwitch(shell),
                     QuickNotificationsSwitch(shell),
                     DoNotDisturbSwitch(shell),
                     SnoozeLength(shell),
@@ -283,6 +284,28 @@ public static partial class SettingsProgram
             })
         {
             Keywords = new[] { "notifications", "snooze" },
+        };
+
+    /// <summary>What closing the window does. Off, it quits; on, the
+    /// window hides in the system tray and Lightspeed keeps running,
+    /// which is what lets notifications and system-wide keys go on
+    /// working with no window open. The shell's tick puts the icon
+    /// there, and takes it away, as this flips.</summary>
+    private static SettingDescriptor CloseHidesSwitch(Shell shell) =>
+        new SettingDescriptor.Toggle(
+            "Alt+F4 hides Lightspeed in the system tray",
+            "Closing the window leaves Lightspeed running, with an icon in the system tray to open it again. The Quit Lightspeed command quits.",
+            Get: () => shell.Window.CloseHides,
+            Set: on =>
+            {
+                shell.Window.CloseHides = on;
+                return null;
+            })
+        {
+            Keywords = new[]
+            {
+                "tray", "notification area", "close", "quit", "exit", "background", "minimize", "window",
+            },
         };
 
     private static SettingDescriptor ProgramDescriptionsSwitch(Shell shell) =>
@@ -546,6 +569,18 @@ public static partial class SettingsProgram
                         if (path is not null)
                             ProgramInstallDialog.Push(app, path, programsRoot, trust, programs);
                     })));
+            // Short descriptions on purpose: the filter matches them
+            // loosely, and a long sentence turns up under every query.
+            // Adding again is also how a changed set of programs is
+            // brought up to date; the outcome line says what it did.
+            items.Add(new ScreenItem(
+                "Add Lightspeed to Windows menus",
+                "Put Lightspeed in Open With and the context menu.",
+                () => app.Announce(RegisterWithWindows(shell))));
+            items.Add(new ScreenItem(
+                "Remove Lightspeed from Windows menus",
+                "Take Lightspeed out of Open With and the context menu.",
+                () => app.Announce(UnregisterFromWindows())));
             items.Add(new ScreenItem(
                 "Indexing log", "What the index did and why.", () => PushLog(app, log)));
             return items;
@@ -577,6 +612,48 @@ public static partial class SettingsProgram
             list.SourceChanged();
         };
     }
+
+    /// <summary>Put Lightspeed in Windows' Open With and context menus
+    /// for what the registered programs open
+    /// (<see cref="WindowsRegistration"/>), replacing what an earlier
+    /// set of programs left there. Returns what to say.</summary>
+    private static string RegisterWithWindows(Shell shell)
+    {
+        if (!OperatingSystem.IsWindows())
+            return "Only on Windows";
+        try
+        {
+            if (WindowsRegistration.ForUser() is not { } registration)
+                return "Not registered: this is not running as Lightspeed.exe";
+            var (programs, types) = registration.Register(shell.Definitions);
+            return $"Registered {Count(programs, "program")} and {Count(types, "file type")}";
+        }
+        catch (Exception e) when (e is UnauthorizedAccessException or IOException
+            or System.Security.SecurityException)
+        {
+            return $"Not registered: {e.Message}";
+        }
+    }
+
+    private static string UnregisterFromWindows()
+    {
+        if (!OperatingSystem.IsWindows())
+            return "Only on Windows";
+        try
+        {
+            if (WindowsRegistration.ForUser() is not { } registration)
+                return "Not removed: this is not running as Lightspeed.exe";
+            return registration.Unregister() ? "Removed" : "Nothing to remove";
+        }
+        catch (Exception e) when (e is UnauthorizedAccessException or IOException
+            or System.Security.SecurityException)
+        {
+            return $"Not removed: {e.Message}";
+        }
+    }
+
+    private static string Count(int count, string noun) =>
+        count == 1 ? $"1 {noun}" : $"{count} {noun}s";
 
     /// <summary>The Programs page: every program the shell runs, with
     /// its version and where it came from, then every refusal with its

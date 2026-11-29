@@ -27,6 +27,11 @@ public class ShellTestUi : TestHost
     /// system-wide, and where a test presses one.</summary>
     public FakeSystemHotkeys Hotkeys { get; } = new();
 
+    /// <summary>The system tray, faked: whether the icon is there and
+    /// the window hidden. A test activates the icon or picks from its
+    /// menu through the host's hooks, as the pump would.</summary>
+    public FakeSystemTray Tray { get; } = new();
+
     /// <summary>The shell's embeddings, faked: hashed letters, no
     /// model.</summary>
     public FakeEmbeddings Embeddings { get; } = new();
@@ -53,6 +58,7 @@ public class ShellTestUi : TestHost
             Host, definitions,
             new SettingsService(new SettingsStore(_settingsDir)), opener ?? Opener, Audio, drives);
         Shell.Hotkeys = Hotkeys;
+        Shell.Tray = Tray;
         Shell.Embeddings = Embeddings;
     }
 

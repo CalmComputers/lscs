@@ -332,3 +332,34 @@ public sealed class FakeSystemHotkeys : ISystemHotkeys
         return null;
     }
 }
+
+/// <summary>An <see cref="ISystemTray"/> with no taskbar behind it:
+/// whether the icon is there and the window hidden, and a tray that
+/// refuses the icon when a test sets <see cref="Refuses"/>, as one
+/// with no Explorer running would.</summary>
+public sealed class FakeSystemTray : ISystemTray
+{
+    /// <summary>The reason every <see cref="ShowIcon"/> fails, or null.</summary>
+    public string? Refuses { get; set; }
+
+    public string? Tooltip { get; private set; }
+    public IReadOnlyList<TrayMenuItem> Menu { get; private set; } = Array.Empty<TrayMenuItem>();
+    public bool HasIcon { get; private set; }
+    public bool IsWindowHidden { get; private set; }
+
+    public string? ShowIcon(string tooltip, IReadOnlyList<TrayMenuItem> menu)
+    {
+        if (Refuses is { } reason)
+            return reason;
+        Tooltip = tooltip;
+        Menu = menu;
+        HasIcon = true;
+        return null;
+    }
+
+    public void RemoveIcon() => HasIcon = false;
+
+    public void HideWindow() => IsWindowHidden = true;
+
+    public void ShowWindow() => IsWindowHidden = false;
+}

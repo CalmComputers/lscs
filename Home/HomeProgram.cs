@@ -130,6 +130,18 @@ public static partial class HomeProgram
             Scope = CommandScope.Global,
             Execute = shell.ComeForward,
         });
+        // Quitting for certain, whatever closing the window is set to
+        // do: with Alt+F4 hiding in the system tray, this is the way
+        // out.
+        context.AppCommands.Add(new Command
+        {
+            Name = "Quit Lightspeed",
+            Category = "Navigation",
+            Description = "Close every program and quit, even when closing the window hides it",
+            Scope = CommandScope.Global,
+            Binding = KeyCombo.AltShift(Key.F(4)),
+            Execute = shell.Quit,
+        });
         // Cancels any stream still out, which is what lets a worker
         // release the instance. Home does not close in practice; it
         // closes clean all the same.

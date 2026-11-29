@@ -16,6 +16,19 @@ using Srui;
 // which reads as "I ran it and nothing happened".
 try
 {
+    // One Lightspeed per session: it may be hidden in the system tray,
+    // or Windows may be starting this process to open a file in the
+    // one already running. Either way that one gets the command line
+    // and comes forward, and this process is done.
+    var arguments = LaunchArguments.Absolute(args);
+    using var instance = SingleInstance.Claim(SingleInstance.DefaultName, arguments, out var busy);
+    if (instance is null)
+    {
+        if (busy is not null)
+            _ = Native.MessageBoxW(0, busy, "Lightspeed", Native.MB_ICONERROR);
+        return busy is null ? 0 : 1;
+    }
+
     // Everything Lightspeed keeps lives in one folder, .lightspeed in
     // the home directory. What the old application-data folders held
     // moves in before anything reads a setting; after the first run
@@ -132,6 +145,12 @@ try
     if (services.Programs.Refused.Count > 0)
         home.App.ShowMessage(
             "Did not load: " + string.Join(" ", services.Programs.Refused.Select(r => r + ".")));
+
+    // What this launch was asked to open, then whatever later launches
+    // hand over while this one runs.
+    if (arguments.Count > 0)
+        shell.OpenFromOutside(arguments, raise: false);
+    shell.Launches = instance.Take;
 
     host.Run();
     // The guarded quit already flushed while the apps were alive. This

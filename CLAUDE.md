@@ -1697,3 +1697,108 @@ the preview rather than piling copies up. `Tests/NotificationTests.cs`
 covers the times, the levels, the ids, the list, opening, the quick
 commands, and the page; `Tests/OrganizerReminderTests.cs` the
 reminders.
+
+# 8. The Window
+
+Built 30 November 2026: what closing the window means, one Lightspeed
+per session, and Lightspeed in Windows' own menus.
+
+## 8.1 Closing, the tray, and quitting
+
+Closing the window - Alt+F4, the close button, the taskbar - quits,
+by default. "Alt+F4 hides Lightspeed in the system tray"
+(`WindowSettings.CloseHides`, the shell's `window` document) makes it
+hide instead: the window leaves the screen and the taskbar, and
+everything else goes on - notifications are told, system-wide
+bindings answer, what was playing plays. Off by default because a
+program that stays behind when it was closed is something a user
+turns on. **Hiding closes nothing**: no instance is closed and no
+close guard is asked. **Quit Lightspeed** (Home's global command,
+Alt+Shift+F4) quits either way, through the same guarded walk a
+quitting close takes; `Shell.Quit` defers it to the end of the host
+iteration, so the command can run inside its own app's input.
+
+The icon is there while the setting is on, or the window is hidden,
+and never otherwise: a hidden window with no icon is the scummy
+version, and one the user cannot find, so a tray that refuses the
+icon keeps the window open and says why. Its name is "Lightspeed";
+Enter, Space, or a click on it (Windows+B reaches it) shows the
+window in the task the user left, and its menu is Open Lightspeed and
+Quit Lightspeed. Every path that brings the window forward -
+a hotkey whose dispatch tried to switch tasks (4.10), the icon, a
+second launch - goes through `Shell.ShowWindow`, which shows a hidden
+window first. A quit from the menu that a close guard refuses shows
+the window too, since the guard's question needs it.
+
+Hiding says "Lightspeed is in the system tray", 400 ms after the
+window goes: the focus leaves with the window, the screen reader
+reads where it landed, and a line spoken at once would be cut off by
+that. Coming back before it is due cancels it.
+
+SRUI provides the mechanism (`ISystemTray`, `MultiAppHost.SystemTray`;
+SRUI's `docs/architecture.md`, section 10): the icon, hiding and
+showing, and Alt+F4 told apart from Alt+Shift+F4. The icon is SRUI's
+own rather than SDL's tray, which ignores Enter on the icon.
+`Shell.Tray` is where the shell reaches it, and where `ShellTestUi`
+puts `FakeSystemTray`. SRUI also hears Windows ending the session,
+which SDL does not: `Shell.OnSessionEnding` closes every instance
+without asking - nothing could be answered - and flushes, where
+before a shutdown killed the process with whatever the last
+one-second flush had missed. `Tests/SystemTrayTests.cs` covers the
+policy; the native half is checked by hand.
+
+## 8.2 One instance
+
+One Lightspeed per session (`Core/SingleInstance.cs`): two would share
+a profile, and with the window able to hide, starting it again while
+it runs is the ordinary case. The first process holds a named mutex
+and listens on a pipe that admits only the user; a later one hands
+over its command line and exits, having passed on its right to take
+the foreground (`AllowSetForegroundWindow`), which Windows gives only
+to the process the user just started. A holder that does not answer
+is waited for three seconds in case it is on its way out, and after
+that is a message box. The shell pulls what arrived once per
+iteration (`Shell.Launches`) and `Shell.OpenFromOutside` brings the
+window forward and opens it.
+
+The command line (`Core/LaunchArguments.cs`) is paths, each opened as
+Enter would open it, and optionally `--with "Program Name"`, which
+opens them in that program. The second process makes local paths
+absolute before handing over, since the first does not share its
+working directory. **A path from outside never leaves by the
+router**: if routing would send it to another program or to Windows'
+default, it goes to the program of ours with the strongest claim
+instead, because Windows' default may be Lightspeed and that is a
+loop.
+
+Debug and Release shells share the profile, so they share the name:
+`dotnet run --project Lightspeed` while an installed shell runs -
+hidden in the tray included - hands over to it and exits. Quit the
+other one first. `Tests/SingleInstanceTests.cs` covers it.
+
+## 8.3 Windows menus
+
+Settings has "Add Lightspeed to Windows menus" and "Remove Lightspeed
+from Windows menus" (`Files/WindowsRegistration.cs`), which write
+under the user's `Software\Classes`: no elevation, no other account,
+and nothing is made the default for anything.
+
+**Open With lists applications by executable.** Two registrations
+that run `Lightspeed.exe` are one line there, whatever they are
+called - tried on this machine with `SHAssocEnumHandlers`. So Open
+With gets one entry, "Lightspeed", on every extension an installed
+program claims, and the file goes to the router (8.2). Per-program
+lines there would need an executable per program. The context menu
+does not merge: each program gets "Open in Lightspeed Editor" on the
+types it claims, on every file if it opens any file, and on folders
+if it opens those, each running `--with` that program. On Windows 11
+these are in the classic menu, under Show more options.
+
+Everything written carries `CalmComputers.Lightspeed` in its name,
+and removal deletes whatever carries it, then any key left empty. So
+adding again after programs were installed or removed is the update -
+the old set's entries go first - and there is no record to keep in
+step. The commands hold the executable's path: a shell that moves
+adds again, and a Debug shell registers the Debug executable.
+`Tests/WindowsRegistrationTests.cs` runs against a scratch key, not
+the classes Explorer reads.

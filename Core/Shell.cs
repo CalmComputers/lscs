@@ -131,9 +131,10 @@ public sealed class Shell
     public IReadOnlyDictionary<KeyCombo, string> RefusedHotkeys => _refusedReasons;
 
     /// <summary>Advances every time the shell brings the window
-    /// forward after a hotkey - one whose dispatch tried to switch
-    /// tasks. A headless host raises nothing, so this is what a test
-    /// reads.</summary>
+    /// forward (<see cref="ShowWindow"/>): after a hotkey whose
+    /// dispatch tried to switch tasks, from the system tray, for a
+    /// second launch. A headless host raises nothing, so this is what
+    /// a test reads.</summary>
     public long WindowRaised { get; private set; }
 
     /// <summary>Set by <see cref="Activate"/>, which every shell path
@@ -193,7 +194,7 @@ public sealed class Shell
     {
         "recency", "learned", "routing", "bindings", AudioSettings.Key, SpeechSettings.Key,
         ServerSettings.Key, "index", DriveSettings.Key, TrustApprovals.Key, EmbeddingSettings.Key,
-        NotificationSettings.Key, NotificationList.Key,
+        NotificationSettings.Key, NotificationList.Key, WindowSettings.Key,
     };
 
     /// <summary>The shared speech reader's verbosity switches, applied
@@ -245,6 +246,11 @@ public sealed class Shell
         Router = new FileRouter(_definitions);
         Router.LoadSettings(settings.Get("routing", RoutingJsonContext.Default.RoutingSettings));
         Notifications = new NotificationCenter(this);
+        Window = settings.Get(WindowSettings.Key, WindowJsonContext.Default.WindowSettings);
+        Tray = host.SystemTray;
+        Host.TrayActivated = ShowWindow;
+        Host.TrayCommand = TrayCommand;
+        Host.SessionEnding = OnSessionEnding;
         Host.UnhandledInput = HandleHostInput;
         Host.AltTap = OpenPalette;
         Host.QuitRequested = OnQuitRequested;
@@ -294,9 +300,231 @@ public sealed class Shell
         _switchAttempted = false;
         Host.HandleInput(InputEvent.RawKey(key, mods));
         if (_switchAttempted)
-        {
-            WindowRaised++;
+            ShowWindow();
+    }
+
+    // ── The window: closing, hiding in the system tray, quitting ──
+
+    /// <summary>What closing the window does (the "window" document).</summary>
+    public WindowSettings Window { get; }
+
+    /// <summary>The window's icon in the system tray and the hiding
+    /// that goes with it: the host's by default, null when headless, a
+    /// fake in tests.</summary>
+    public ISystemTray? Tray { get; set; }
+
+    /// <summary>Whether the window is hidden in the system tray.</summary>
+    public bool WindowHidden => Tray?.IsWindowHidden == true;
+
+    private const int TrayOpen = 1;
+    private const int TrayQuit = 2;
+
+    private static readonly TrayMenuItem[] TrayMenu =
+    {
+        new(TrayOpen, "Open Lightspeed"),
+        new(TrayQuit, "Quit Lightspeed"),
+    };
+
+    /// <summary>How long after hiding the shell says where it went.
+    /// The window going takes the focus with it, and the screen reader
+    /// reads where the focus landed; said at once, ours is cut off by
+    /// that.</summary>
+    private const ulong HiddenNoticeDelayMs = 400;
+
+    private ulong? _hiddenNoticeAt;
+    private bool _quitAsked;
+    private bool _quitting;
+    private bool _iconRefused;
+
+    /// <summary>Called once per host iteration for whatever another
+    /// launch of Lightspeed handed over (its command line), or null
+    /// when nothing has: the entry point wires it to the single
+    /// instance's pipe. Pulled, like everything the shell watches.</summary>
+    public Func<IReadOnlyList<string>?>? Launches { get; set; }
+
+    /// <summary>Bring the window forward, out of the system tray if it
+    /// was hidden there, in whatever task the user left.</summary>
+    public void ShowWindow()
+    {
+        WindowRaised++;
+        _hiddenNoticeAt = null;
+        if (Tray is { } tray)
+            tray.ShowWindow();
+        else
             Host.RaiseWindow();
+    }
+
+    /// <summary>Hide the window in the system tray and keep running:
+    /// notifications are still told, system-wide combos still answer,
+    /// and whatever was playing plays on. No instance is closed and no
+    /// close guard is asked, because nothing is closing. False, with
+    /// the reason spoken, when there is no tray to hide in - a hidden
+    /// window with no icon is one the user cannot find.</summary>
+    public bool HideToTray()
+    {
+        if (Tray is not { } tray)
+            return false;
+        if (tray.IsWindowHidden)
+            return true;
+        if (!tray.HasIcon && tray.ShowIcon("Lightspeed", TrayMenu) is { } reason)
+        {
+            Announce($"Lightspeed stays open: {reason}");
+            return false;
+        }
+        SaveState();
+        tray.HideWindow();
+        _hiddenNoticeAt = Host.Now + HiddenNoticeDelayMs;
+        return true;
+    }
+
+    /// <summary>Quit Lightspeed, whatever closing the window is set to
+    /// do: every close guard is asked, as for a close that quits, and
+    /// one that refuses keeps the shell running with its question in
+    /// front of the user. Takes effect at the end of the host
+    /// iteration, so a command may call it from inside its own app's
+    /// input.</summary>
+    public void Quit() => _quitAsked = true;
+
+    private void TrayCommand(int id)
+    {
+        if (id == TrayOpen)
+            ShowWindow();
+        else if (id == TrayQuit)
+            Quit();
+    }
+
+    /// <summary>The window's share of the tick: the icon is there while
+    /// closing hides or the window is hidden, the hidden notice is said
+    /// when it is due, a quit that was asked for happens, and another
+    /// launch's command line is taken.</summary>
+    private void TickWindow()
+    {
+        if (Tray is { } tray)
+        {
+            var wanted = Window.CloseHides || tray.IsWindowHidden;
+            if (!wanted)
+            {
+                _iconRefused = false;
+                if (tray.HasIcon)
+                    tray.RemoveIcon();
+            }
+            else if (!tray.HasIcon && !_iconRefused
+                && tray.ShowIcon("Lightspeed", TrayMenu) is { } reason)
+            {
+                // Said once; hiding tries again and says why itself.
+                _iconRefused = true;
+                Announce($"Lightspeed cannot hide: {reason}");
+            }
+        }
+        if (_hiddenNoticeAt is { } at && Host.Now >= at)
+        {
+            _hiddenNoticeAt = null;
+            Announce("Lightspeed is in the system tray");
+        }
+        if (_quitAsked)
+        {
+            _quitAsked = false;
+            _quitting = true;
+            bool going;
+            try
+            {
+                going = Host.RequestQuit();
+            }
+            finally
+            {
+                _quitting = false;
+            }
+            // A guard has put up what the user must settle first, and
+            // that needs the window.
+            if (!going && WindowHidden)
+                ShowWindow();
+        }
+        if (Launches?.Invoke() is { } arguments)
+            OpenFromOutside(arguments);
+    }
+
+    /// <summary>Lightspeed was started again while running - from the
+    /// Start menu, or by Windows to open a file - and that process
+    /// handed its command line over and left. The window comes
+    /// forward, and each path opens as it would have from inside:
+    /// through the router, or in the program <c>--with</c> names, which
+    /// is what the Windows registrations ask for
+    /// (<see cref="LaunchArguments"/>).</summary>
+    public void OpenFromOutside(IReadOnlyList<string> arguments, bool raise = true)
+    {
+        if (raise)
+            ShowWindow();
+        var launch = LaunchArguments.Parse(arguments);
+        if (launch.Program is { } program
+            && !Definitions.Any(d => string.Equals(d.Name, program, StringComparison.Ordinal)))
+        {
+            Announce($"{program} is not installed");
+            return;
+        }
+        foreach (var path in launch.Paths)
+        {
+            var isDirectory = IsDirectory(path);
+            if (launch.Program is { } chosen)
+            {
+                Recency.Touch(path, isDirectory);
+                OpenVia(new OpenRoute.Internal(chosen), path, isDirectory);
+            }
+            else if (LeadsBackOutside(path, isDirectory))
+                OpenInside(path, isDirectory);
+            else
+                OpenPath(path, isDirectory);
+        }
+    }
+
+    /// <summary>Whether the router would hand the path to another
+    /// program or to Windows. From inside that is the user's routing;
+    /// for a path Windows itself just handed to Lightspeed it is a
+    /// loop - Lightspeed asks Windows, Windows starts Lightspeed.</summary>
+    private bool LeadsBackOutside(string path, bool isDirectory) =>
+        !(!isDirectory && Executables.ExtensionOf(path) == ProgramPackage.Extension.TrimStart('.'))
+        && Router.Resolve(path, isDirectory) is not (null or OpenRoute.Internal);
+
+    /// <summary>Open a path in the program of ours with the strongest
+    /// claim on it, whatever the routing says - else one that opens
+    /// any file, else the Open With chooser, where going outside is
+    /// the user's own pick.</summary>
+    private void OpenInside(string path, bool isDirectory)
+    {
+        var extension = Executables.ExtensionOf(path);
+        var taker = isDirectory
+            ? Definitions.Where(d => d.CanOpenFolder(path)).MaxBy(d => d.FolderPriority)
+            : Definitions.Where(d => d.CanOpen(extension)).MaxBy(d => d.FilePriority(extension))
+                ?? Definitions.FirstOrDefault(d => d.OpensAnyFile);
+        if (taker is not null)
+        {
+            Recency.Touch(path, isDirectory);
+            OpenVia(new OpenRoute.Internal(taker.Name), path, isDirectory);
+        }
+        else if (OpenWithChooser is { } chooser)
+            chooser(path, isDirectory);
+        else
+            Announce($"No program can open {Path.GetFileName(path)}");
+    }
+
+    /// <summary>Windows is shutting down or the user is signing out,
+    /// and the process ends when this returns. No guard is asked - no
+    /// answer could be waited for - but every instance closes, so its
+    /// close-time state (playback positions, last folders) is written,
+    /// and then everything is flushed.</summary>
+    private void OnSessionEnding()
+    {
+        try
+        {
+            foreach (var hosted in _instances.Keys.ToList())
+                hosted.Close();
+        }
+        catch
+        {
+            // One program's close must not cost the others their save.
+        }
+        finally
+        {
+            SaveState();
         }
     }
 
@@ -460,6 +688,7 @@ public sealed class Shell
             }
         }
         SyncHotkeys();
+        TickWindow();
         PollTickets();
         Notifications.Tick();
         DrainAnnouncements();
@@ -508,7 +737,11 @@ public sealed class Shell
         return Spawn(name);
     }
 
-    /// <summary>The guarded quit walk: closing the window asks every
+    /// <summary>The window was asked to close, or <see cref="Quit"/>
+    /// was called. Closing hides in the system tray when the user set
+    /// it to (<see cref="WindowSettings.CloseHides"/>) and there is a
+    /// tray; a hidden window is not a quit, so the answer is no.
+    /// Otherwise the guarded quit walk: it asks every
     /// instance's close guard first. A refusal aborts the quit and
     /// activates the refusing app - its guard has put up whatever the
     /// user must resolve (an unsaved-changes dialog) - and quitting is
@@ -517,6 +750,11 @@ public sealed class Shell
     /// positions, last folders) run exactly as they do for Ctrl+W.</summary>
     private bool OnQuitRequested()
     {
+        if (!_quitting && Window.CloseHides && Tray is not null)
+        {
+            HideToTray();
+            return false;
+        }
         foreach (var (hosted, instance) in _instances.ToList())
         {
             if (hosted.IsClosed || instance.Context.CloseGuard is not { } guard)

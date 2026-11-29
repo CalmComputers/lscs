@@ -1,0 +1,62 @@
+namespace Lightspeed.Core;
+
+/// <summary>Lightspeed's command line: paths to open, and optionally
+/// the program to open them in.
+///
+///     Lightspeed.exe                          come forward
+///     Lightspeed.exe a.txt b.txt              open each as Enter would
+///     Lightspeed.exe --with "Editor" a.txt    open in that program
+///
+/// The same list whether it is this process's own or one a second
+/// launch handed over (<see cref="SingleInstance"/>). <c>--with</c>
+/// takes a program's name as Home lists it; the Windows registrations
+/// write it (Files/WindowsRegistration.cs).</summary>
+public sealed record LaunchArguments(string? Program, IReadOnlyList<string> Paths)
+{
+    public const string With = "--with";
+
+    public static LaunchArguments Parse(IReadOnlyList<string> arguments)
+    {
+        string? program = null;
+        var paths = new List<string>();
+        for (var i = 0; i < arguments.Count; i++)
+        {
+            if (arguments[i] == With && i + 1 < arguments.Count)
+                program = arguments[++i];
+            else if (arguments[i].Length > 0)
+                paths.Add(arguments[i]);
+        }
+        return new LaunchArguments(program, paths);
+    }
+
+    /// <summary>The arguments with every local path made absolute
+    /// against this process's working directory, which the process
+    /// they are handed to does not share. A remote path
+    /// (<c>nas:/music</c>) is left alone: <c>GetFullPath</c> would
+    /// resolve it as a relative one.</summary>
+    public static IReadOnlyList<string> Absolute(IReadOnlyList<string> arguments)
+    {
+        var result = new List<string>(arguments.Count);
+        for (var i = 0; i < arguments.Count; i++)
+        {
+            var argument = arguments[i];
+            if (argument == With && i + 1 < arguments.Count)
+            {
+                result.Add(argument);
+                result.Add(arguments[++i]);
+                continue;
+            }
+            try
+            {
+                result.Add(argument.Length > 0 && Drives.IsLocal(argument)
+                    ? Path.GetFullPath(argument)
+                    : argument);
+            }
+            catch (Exception e) when (e is ArgumentException or NotSupportedException or PathTooLongException)
+            {
+                result.Add(argument);
+            }
+        }
+        return result;
+    }
+}
