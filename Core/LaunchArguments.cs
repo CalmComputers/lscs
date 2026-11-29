@@ -29,6 +29,20 @@ public sealed record LaunchArguments(string? Program, IReadOnlyList<string> Path
         return new LaunchArguments(program, paths);
     }
 
+    /// <summary>Undo what a trailing backslash does to a quoted path.
+    /// Windows fills <c>"%1"</c> in as written, so a drive root - or a
+    /// folder typed with its last backslash - arrives as
+    /// <c>"C:\"</c>, and a backslash before a quote escapes the quote:
+    /// the argument is <c>C:"</c>, with anything after it on the
+    /// command line run into it. No path holds a quote, so one marks
+    /// the spot: what is before it is the path, and the backslash goes
+    /// back.</summary>
+    private static string Mended(string argument)
+    {
+        var quote = argument.IndexOf('"');
+        return quote < 0 ? argument : argument[..quote] + '\\';
+    }
+
     /// <summary>The arguments with every local path made absolute
     /// against this process's working directory, which the process
     /// they are handed to does not share. A remote path
@@ -39,7 +53,7 @@ public sealed record LaunchArguments(string? Program, IReadOnlyList<string> Path
         var result = new List<string>(arguments.Count);
         for (var i = 0; i < arguments.Count; i++)
         {
-            var argument = arguments[i];
+            var argument = Mended(arguments[i]);
             if (argument == With && i + 1 < arguments.Count)
             {
                 result.Add(argument);

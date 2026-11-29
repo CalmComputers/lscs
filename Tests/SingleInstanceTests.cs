@@ -115,6 +115,15 @@ public sealed class SingleInstanceTests
         Assert.Equal("nas:/music/a.mp3", made[3]);
     }
 
+    [Fact]
+    public void ADriveRootSurvivesItsOwnQuoting()
+    {
+        // What "C:\" and "D:\music\" become on a command line: the
+        // backslash escapes the closing quote.
+        var made = LaunchArguments.Absolute(new[] { "C:\"", "D:\\music\"" });
+        Assert.Equal(new[] { @"C:\", @"D:\music\" }, made);
+    }
+
     /// <summary>A program that records what it was opened with.</summary>
     private static ProgramDefinition Taker(string name, List<string?> opened) => new()
     {
