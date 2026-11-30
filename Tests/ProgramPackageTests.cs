@@ -55,6 +55,22 @@ public sealed class ProgramPackageTests : IDisposable
     }
 
     [Fact]
+    public void AScanForOneProgramReadsOnlyThatProgram()
+    {
+        ProgramPackage.Install(Pack("wick"), _root, TestSigning.Trust);
+        var other = ProgramPackage.Install(Pack("other", key: "other"), _root, TestSigning.Trust);
+        // Damage the other one: a scan of everything hears of it, and
+        // a scan for the first neither reads it nor reports it.
+        File.WriteAllText(Path.Combine(other, "stray.txt"), "x");
+
+        var (installed, refused) = ProgramPackage.Scan(_root, TestSigning.Trust, "WIKIPEDIA");
+        Assert.Equal("wikipedia", Assert.Single(installed).Key);
+        Assert.Empty(refused);
+        Assert.Equal("other", Assert.Single(ProgramPackage.Scan(_root, TestSigning.Trust).Refused).Key);
+        Assert.Empty(ProgramPackage.Scan(_root, TestSigning.Trust, "nothing").Installed);
+    }
+
+    [Fact]
     public void InstallExtractsIntoTheLayoutAndTheResultLoads()
     {
         var directory = ProgramPackage.Install(Pack("wick", "1.2.3"), _root, TestSigning.Trust);

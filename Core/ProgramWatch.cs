@@ -134,6 +134,11 @@ public sealed class ProgramWatch
             try
             {
                 ProgramPackage.Install(path, _programsRoot, _trust);
+                // The reload that follows verifies the install on the
+                // app thread, and the first read of files only just
+                // written is the slow one (ProgramPackage.Scan says
+                // how slow). Read them once here, where nobody waits.
+                ProgramPackage.Scan(_programsRoot, _trust, manifest.Key);
                 installed.Add(manifest);
             }
             catch (Exception e) when (e is InvalidDataException or IOException

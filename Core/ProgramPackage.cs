@@ -509,9 +509,17 @@ public static class ProgramPackage
     /// (signature, table, hashes, no strays). Directories that are
     /// not a version, or fail verification, are reported rather than
     /// skipped, so a damaged install is heard. A root that does not
-    /// exist is simply empty - the recovery position.</summary>
+    /// exist is simply empty - the recovery position.
+    ///
+    /// Verifying reads every file of every version, which is the cost
+    /// of a scan: about a second for a few hundred megabytes that
+    /// have been read before, and many times that for files only just
+    /// written, each of which a virus scanner looks through the first
+    /// time it is opened - eleven seconds for a package of three
+    /// thousand sounds. <paramref name="onlyKey"/> keeps a scan made
+    /// for one program to that program's directory.</summary>
     public static (IReadOnlyList<Installed> Installed, IReadOnlyList<ProgramRefusal> Refused)
-        Scan(string programsRoot, PackageTrust trust)
+        Scan(string programsRoot, PackageTrust trust, string? onlyKey = null)
     {
         var installed = new List<Installed>();
         var refused = new List<ProgramRefusal>();
@@ -520,6 +528,8 @@ public static class ProgramPackage
         foreach (var keyDirectory in Directory.EnumerateDirectories(programsRoot).Order())
         {
             var key = Path.GetFileName(keyDirectory);
+            if (onlyKey is not null && !string.Equals(key, onlyKey, StringComparison.OrdinalIgnoreCase))
+                continue;
             var versions = new List<Installed>();
             foreach (var versionDirectory in Directory.EnumerateDirectories(keyDirectory))
             {

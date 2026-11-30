@@ -428,7 +428,10 @@ public sealed class ProgramLoader : IProgramReloader
         if (_shell is not { } shell)
             throw new InvalidOperationException("the loader is not attached to a shell");
         var root = _services.ProgramsRoot;
-        var candidates = ProgramPackage.Scan(root, _services.Trust).Installed
+        // This runs on the app thread, so only this program's
+        // directory is read: another's sounds are not hashed to
+        // update this one.
+        var candidates = ProgramPackage.Scan(root, _services.Trust, key).Installed
             .Where(p => string.Equals(p.Key, key, StringComparison.OrdinalIgnoreCase))
             .ToList();
         if (candidates.Count == 0)
