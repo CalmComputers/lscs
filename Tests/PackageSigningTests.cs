@@ -168,7 +168,7 @@ public sealed class PackageSigningTests : IDisposable
     public void AnOversizedManifestIsRefusedBeforeItIsRead()
     {
         // Zeros compress to almost nothing: a few kilobytes in the zip
-        // that would be two megabytes in memory.
+        // that would be twice the cap in memory.
         var bloated = new byte[ProgramPackage.MaxManifestBytes * 2];
         var reason = Refusal(Tampered(Packed(), ProgramPackage.ManifestFileName, bloated));
         Assert.Equal("manifest.json is too large", reason);

@@ -482,7 +482,7 @@ every failure is a refusal that names its reason: a trusted key's
 signature over the manifest; every entry in the table (an unlisted DLL
 is what the resolver would load); every listed file present and
 matching; safe relative paths. The manifest and signature are read
-whole before the signature is checked, so each has a cap (1 MB, 4 KB)
+whole before the signature is checked, so each has a cap (8 MB, 4 KB)
 whatever the zip claims. At install, files are hashed as they
 are extracted, and stopped at the size the table signs, so a mismatch
 lands nothing and a swapped-in giant does not fill the disk first. At

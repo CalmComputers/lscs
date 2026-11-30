@@ -99,8 +99,10 @@ public static class ProgramPackage
     /// Both are read whole before the signature says whether the
     /// package is ours, so a hostile one must not get to choose how
     /// much memory that takes. A manifest of a thousand files is about
-    /// 150 KB.</summary>
-    public const int MaxManifestBytes = 1024 * 1024;
+    /// 175 KB, so this is room for some forty-five thousand: far more
+    /// than a program with a large sound library comes to, and still
+    /// nothing to hold in memory.</summary>
+    public const int MaxManifestBytes = 8 * 1024 * 1024;
 
     public const int MaxSignatureBytes = 4096;
 
