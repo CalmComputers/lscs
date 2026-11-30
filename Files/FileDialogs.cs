@@ -574,13 +574,20 @@ public sealed class FileDialogs
 
     /// <summary>A file-open dialog: a directory pane; Enter on a file
     /// delivers its path. Escape delivers null. Local drives only
-    /// unless <paramref name="allowRemote"/>: see <see cref="NewPane"/>.</summary>
+    /// unless <paramref name="allowRemote"/>: see <see cref="NewPane"/>.
+    /// <paramref name="configure"/> is handed the pane before the dialog
+    /// is announced, for a caller that follows the cursor
+    /// (<see cref="Widget.Changed"/>, <see cref="DirectoryPane.DirectoryChanged"/>)
+    /// or adds commands of its own to the pane's - a synth previewing
+    /// the preset under the cursor, with keys for how loud.</summary>
     public Dialog PushOpenFile(
-        string startDirectory, Action<string?> onResult, bool allowRemote = false)
+        string startDirectory, Action<string?> onResult, bool allowRemote = false,
+        Action<DirectoryPane>? configure = null)
     {
         var dialog = _app.OpenDialog();
         var pane = NewPane(dialog, startDirectory, allowRemote);
         pane.EnterOnFolder = FolderActivation.Descend;
+        configure?.Invoke(pane);
         var done = false;
         pane.FileActivated += path =>
         {

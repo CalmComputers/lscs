@@ -42,6 +42,32 @@ public sealed class FileDialogTests : IDisposable
         Assert.Equal(_sandbox.Path("existing.txt"), result);
     }
 
+    [Fact]
+    public void ACallerOfTheOpenDialogFollowsTheCursorAndAddsItsOwnKeys()
+    {
+        var under = new List<string?>();
+        var pressed = 0;
+        _ui.Drain();
+        _dialogs.PushOpenFile(Root, _ => { }, configure: pane =>
+        {
+            pane.Changed += () => under.Add(pane.SelectedItem?.Name);
+            pane.Commands.Add(new Command
+            {
+                Name = "Louder",
+                Category = "Preview",
+                Binding = KeyCombo.WithCtrl(Key.Up),
+                Execute = () => pressed++,
+            });
+        });
+
+        _ui.Press("down"); // sub -> existing.txt
+        Assert.Equal("existing.txt", under[^1]);
+        Assert.True(_ui.Press("ctrl+up"));
+        Assert.Equal(1, pressed);
+        // The key moved nothing.
+        Assert.Equal("existing.txt", under[^1]);
+    }
+
     private ListBox DrivePickerWithARemote(Action push)
     {
         _sandbox.Drives.LocalDrivesForTest = () => new[] { new LocalDrive("C", "Windows") };
