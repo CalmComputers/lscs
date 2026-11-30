@@ -518,8 +518,12 @@ public sealed class DirectoryPaneTests : IDisposable
         pane.SelectedIndex = 3; // zebra.txt
 
         ui.Press("f2");
-        // The old name is selected; typing replaces it.
-        ui.Type("stripes.txt");
+        // The old name is selected up to its extension; typing
+        // replaces it and the extension stays.
+        var box = Assert.IsType<EditBox>(ui.App.FocusedWidget);
+        Assert.Equal("zebra", box.SelectedText);
+        ui.Type("stripes");
+        Assert.Equal("stripes.txt", box.Text);
         ui.Press("enter"); // primary: Rename
 
         // The closing restore re-reads the pane, its line carrying the
@@ -540,7 +544,7 @@ public sealed class DirectoryPaneTests : IDisposable
         pane.SelectedIndex = 3; // zebra.txt
 
         ui.Press("f2");
-        ui.Type("apple.txt");
+        ui.Type("apple"); // the extension stays
         ui.Press("enter");
 
         ui.Expect("apple.txt already exists");

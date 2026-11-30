@@ -101,7 +101,18 @@ public sealed class FileDialogs
         // the selected name in the box is the whole prompt.
         var dialog = app.OpenDialog();
         var name = new EditBox(dialog, "") { Text = entry.Name };
-        name.SelectAll();
+        // A file's name is selected up to its extension, which stays
+        // unselected to its right, so typing replaces the name and
+        // keeps the type; a folder's name, and a file's with nothing
+        // before its last dot or no dot at all, is selected whole.
+        var stem = entry.IsDirectory ? 0 : entry.Name.LastIndexOf('.');
+        if (stem > 0)
+        {
+            name.SelectAllOnFocus = false;
+            name.Selection = (0, stem);
+        }
+        else
+            name.SelectAll();
         var ok = new Button(dialog, "Rename");
         ok.Activated += () =>
         {
