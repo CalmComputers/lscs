@@ -785,7 +785,16 @@ The device has one listener and every scene its own, so the device's
 stays at the origin and the service places each source relative to
 its scene's (`AudioService.ListenerRelative`); two scenes never move
 each other's ears. Endless (`c:\CalmcomputersCentral\repos\endless`)
-is the first user. Custom effects are not a good
+was the first user, and has since left for SRUI's own audio: a wall
+between a sound and the listener is a filter on one source's bus,
+which a scene has no way to say. It takes the host's shared
+`SoundManager` (`context.App.Audio`) and builds its own bus and
+entities on it. That is allowed, and has two rules: the device's
+listener stays at the origin facing +Y, where this service keeps it,
+and the program disposes everything it made when its instance closes,
+sounds before buses, because `ReleaseOwner` knows of none of it. It
+still hands the shell no delegate: sounds, groups and effects are
+SRUI's types, and an effect chain is data. Custom effects are not a good
 idea in managed code anyway - the GC and the absence of realtime
 guarantees, not raw speed - so this is a footgun we are unlikely to hit
 by accident.
