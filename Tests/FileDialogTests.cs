@@ -43,6 +43,37 @@ public sealed class FileDialogTests : IDisposable
     }
 
     [Fact]
+    public void ACallerOfTheOpenDialogFollowsFindsCursorAndItsKeysWorkThere()
+    {
+        var found = new List<(bool Finding, string? Path)>();
+        var pressed = 0;
+        _ui.Drain();
+        _dialogs.PushOpenFile(Root, _ => { }, configure: pane =>
+        {
+            pane.FindCursorMoved += path => found.Add((pane.Finding, path));
+            pane.FindCommands.Add(new Command
+            {
+                Name = "Louder",
+                Category = "Preview",
+                Binding = KeyCombo.WithCtrl(Key.Up),
+                Execute = () => pressed++,
+            });
+        });
+
+        _ui.Press("ctrl+f");
+        Assert.Equal((true, null), found[^1]);
+        _ui.Type("existing");
+        _ui.UntilHeard(u => u.Contains("complete"), "the find result");
+        Assert.Equal((true, _sandbox.Path("existing.txt")), found[^1]);
+        Assert.True(_ui.Press("ctrl+up"));
+        Assert.Equal(1, pressed);
+        Assert.Equal((true, _sandbox.Path("existing.txt")), found[^1]);
+        // Closed, the cursor that counts is the pane's again.
+        _ui.Press("escape");
+        Assert.Equal((false, null), found[^1]);
+    }
+
+    [Fact]
     public void ACallerOfTheOpenDialogFollowsTheCursorAndAddsItsOwnKeys()
     {
         var under = new List<string?>();

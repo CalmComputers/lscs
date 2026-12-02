@@ -118,6 +118,28 @@ public class DirectoryPane : ListBox<FileEntry>, ICommandOwner
 
     public CommandSet Commands { get; }
 
+    /// <summary>Commands the pane's Find (Ctrl+F) takes too while it is
+    /// open, beside its own keys: for a caller that follows Find's cursor
+    /// (<see cref="FindCursorMoved"/>) as it follows the pane's - a synth
+    /// previewing the preset under either, with the same keys for how
+    /// loud. In the pane's namespace, so a rebinding holds in both.</summary>
+    public CommandSet FindCommands { get; }
+
+    /// <summary>Whether the pane's Find is open.</summary>
+    public bool Finding { get; private set; }
+
+    /// <summary>The path under the cursor in the pane's Find, each time
+    /// it becomes another: null with no result under it, as when Find
+    /// opens, and once more when Find closes, <see cref="Finding"/> then
+    /// false and the cursor that counts the pane's again.</summary>
+    public event Action<string?>? FindCursorMoved;
+
+    internal void FindMoved(bool open, string? path)
+    {
+        Finding = open;
+        FindCursorMoved?.Invoke(path);
+    }
+
     public DirectoryPane(IWidgetContainer parent, FileIndexService index, string directory,
         CommandBindings? bindings = null)
         : base(parent, DisplayName(directory), Array.Empty<FileEntry>(), numbered: true)
@@ -126,6 +148,7 @@ public class DirectoryPane : ListBox<FileEntry>, ICommandOwner
         // rebound Rename follows the widget from Explorer into any
         // app's file dialogs.
         Commands = new CommandSet(bindings, "Files");
+        FindCommands = new CommandSet(bindings, "Files");
         _index = index;
         CurrentDirectory = Drives.Normalize(directory);
         BuildCommands();

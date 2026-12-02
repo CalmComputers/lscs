@@ -458,7 +458,21 @@ public sealed class FileDialogs
         session.Warning += app.Announce;
 
         var dialog = app.OpenDialog();
-        var list = new SearchList(dialog, "", session);
+        var list = new FindList(dialog, session, pane.FindCommands);
+        // The pane's owner hears what is under the cursor here, as it
+        // changes: on the move, and on the ticker for a result that
+        // lands under a cursor that did not move.
+        string? under = null;
+        pane.FindMoved(open: true, null);
+        void Follow()
+        {
+            var now = list.SelectedResult?.Action is SearchAction.OpenPath(var path) ? path : null;
+            if (now == under)
+                return;
+            under = now;
+            pane.FindMoved(open: true, now);
+        }
+        list.Changed += Follow;
 
         CancellationTokenSource? cancelIndexing = null;
         Task<IndexOutcome>? indexing = null;
@@ -492,9 +506,11 @@ public sealed class FileDialogs
             }
             if (list.Searching)
                 list.PollAndRefresh();
+            Follow();
         };
         dialog.Closed += () =>
         {
+            pane.FindMoved(open: false, null);
             cancelIndexing?.Cancel();
             cancelIndexing?.Dispose();
             ticker.Stop();
@@ -514,6 +530,18 @@ public sealed class FileDialogs
                 app.Announce($"Could not reveal {Path.GetFileName(path)}");
         };
         dialog.AnnounceOpened();
+    }
+
+    /// <summary>Find's list, which takes the pane's
+    /// <see cref="DirectoryPane.FindCommands"/> before its own keys.</summary>
+    private sealed class FindList(IWidgetContainer parent, SearchSession session, CommandSet commands)
+        : SearchList(parent, "", session)
+    {
+        protected override bool OnInput(in InputEvent input) =>
+            commands.TryHandle(input) || base.OnInput(input);
+
+        public override bool ReservesKey(KeyCombo combo) =>
+            commands.Reserves(combo) || base.ReservesKey(combo);
     }
 
     /// <summary>A folder-pick dialog: a directory pane, a button named
