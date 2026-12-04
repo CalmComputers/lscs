@@ -3,14 +3,14 @@
   <!-- Where the Lightspeed checkout is. Read live from the
        LIGHTSPEED_ROOT environment variable, so a checkout can move or
        differ between machines without touching this repository;
-       c:\CalmcomputersCentral\repos\lscs when the variable is not
+       a folder lscs beside this repository when the variable is not
        set. Both project files reach
        Core, the build targets, the packer, and the test harness
        through this. SRUI is expected beside Lightspeed, as Lightspeed
        itself expects it. -->
   <PropertyGroup>
     <LightspeedRoot Condition="'$(LIGHTSPEED_ROOT)' != ''">$(LIGHTSPEED_ROOT)</LightspeedRoot>
-    <LightspeedRoot Condition="'$(LightspeedRoot)' == ''">c:\CalmcomputersCentral\repos\lscs</LightspeedRoot>
+    <LightspeedRoot Condition="'$(LightspeedRoot)' == ''">$(MSBuildThisFileDirectory)..\lscs</LightspeedRoot>
     <LightspeedRoot>$([MSBuild]::EnsureTrailingSlash('$(LightspeedRoot)'))</LightspeedRoot>
   </PropertyGroup>
 

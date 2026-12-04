@@ -33,7 +33,7 @@
     "standalone": {
       "type": "parameter",
       "datatype": "bool",
-      "description": "Make a repository of its own - a test project, a solution, a CLAUDE.md - that finds the Lightspeed checkout through the LIGHTSPEED_ROOT environment variable (c:\\CalmcomputersCentral\\repos\\lscs when unset). Off, the program is one folder inside the Lightspeed repository.",
+      "description": "Make a repository of its own - a test project, a solution, a CLAUDE.md - that finds the Lightspeed checkout through the LIGHTSPEED_ROOT environment variable (a folder lscs beside the new repository when unset). Off, the program is one folder inside the Lightspeed repository.",
       "defaultValue": "false"
     }
   },

@@ -21,7 +21,7 @@ loads are.
 
 Lightspeed is a separate checkout, found through the `LIGHTSPEED_ROOT`
 environment variable - read live by `Directory.Build.props` on every
-build, `c:\CalmcomputersCentral\repos\lscs` when unset - and reached
+build, a folder `lscs` beside this repository when unset - and reached
 from both project files as
 `LightspeedRoot`. SRUI must sit beside it, as Lightspeed expects.
 `Lightspeed.Core` is a project reference with
@@ -53,7 +53,7 @@ Bump `Version` in `Lightspeed.MyProgram.csproj` for a release; the key
 
 # 3. Conventions
 
-- Speech follows `c:\CalmcomputersCentral\guidelines\screen-reader.md`.
+- Speech follows CalmComputers' private `guidelines\screen-reader.md`.
   Terse; never repeat what was just spoken.
 - Tests assert what a reader hears, through SRUI's harness
   (`Srui.Testing`; SRUI's `docs/architecture.md`, section 12).

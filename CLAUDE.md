@@ -5,25 +5,25 @@ hosting a set of programs - file browsing, text editing, media playback,
 reference lookup - in one window, under one focus model and one speech
 stream.
 
-It is built on SRUI (`c:\CalmcomputersCentral\repos\srui`), which provides the accessible widget
+It is built on SRUI (`..\srui`), which provides the accessible widget
 tree, focus, dialogs, shortcuts, speech, and audio. This repository is
 almost entirely product code; the platform layer lives there.
 
 Lightspeed is GPL-3.0-only (`LICENSE`), and so is every program it
 loads: a program runs in the shell's process, so the two are one work.
 Rory holds the copyright and takes no outside contributions;
-`c:\CalmComputersCentral\guidelines\licensing.md` says why.
+CalmComputers' private `guidelines\licensing.md` says why.
 
 # 1. Layout
 
-- `c:\CalmcomputersCentral\repos\lscs\Lightspeed` - the entry point. Services, the program
+- `Lightspeed` - the entry point. Services, the program
   registry, one `MultiAppHost`.
-- `c:\CalmcomputersCentral\repos\lscs\Core` - the shell and its services: the program contract,
+- `Core` - the shell and its services: the program contract,
   commands and bindings, the palette, search, settings, audio, file
   routing, the index with its subscriptions and log, the drive layer
   (section 5), and `ConsolePane`, the input-plus-transcript widget a
   command line, a REPL, or a chat is built on.
-- `c:\CalmcomputersCentral\repos\lscs\Embeddings` - the shell's sentence embeddings:
+- `Embeddings` - the shell's sentence embeddings:
   `OnnxEmbeddingService`, Core's `IEmbeddingService` over ONNX Runtime
   and Microsoft.ML.Tokenizers. Carried by the executable like Home and
   Settings, never by a program, so the runtime and its native library
@@ -36,10 +36,10 @@ Rory holds the copyright and takes no outside contributions;
   "Embedding model" line on the Settings screen (the `embeddings`
   document). `Tests/EmbeddingServiceTests.cs` measures each model's
   baseline against this machine's copy and returns at once without one.
-- `c:\CalmcomputersCentral\repos\lscs\Files` - the filesystem UI above the shell: `DirectoryPane`,
+- `Files` - the filesystem UI above the shell: `DirectoryPane`,
   the file dialogs, Open With, the clipboard, shell interop, and the
   filesystem search provider. A library, not a program.
-- `c:\CalmcomputersCentral\repos\lscs\Home` - the launcher and task switcher. The shell root.
+- `Home` - the launcher and task switcher. The shell root.
   Its search also covers the Windows Start menu, read from the
   shell's apps folder (`shell:AppsFolder`), which is the shortcut
   folders and the packaged apps as Windows itself merges them:
@@ -80,12 +80,12 @@ Rory holds the copyright and takes no outside contributions;
   (`Home/HomeSettings.cs`, Home's `home` document): as opened by
   default, since a list is learned by position, or last used first,
   or by name.
-- `c:\CalmcomputersCentral\repos\lscs\Explorer` - the file browser. A thin wrapper over
+- `Explorer` - the file browser. A thin wrapper over
   `DirectoryPane`.
-- `c:\CalmcomputersCentral\repos\lscs\Editor` - the text editor.
-- `c:\CalmcomputersCentral\repos\lscs\MediaPlayer` - audio playback, playlists, the FX rack.
-- `c:\CalmcomputersCentral\repos\lscs\Wikipedia` - the reference reader ("Wick").
-- `c:\CalmcomputersCentral\repos\lscs\Terminal` - a shell in a Windows pseudo-console (ConPTY,
+- `Editor` - the text editor.
+- `MediaPlayer` - audio playback, playlists, the FX rack.
+- `Wikipedia` - the reference reader ("Wick").
+- `Terminal` - a shell in a Windows pseudo-console (ConPTY,
   through `PseudoConsole.cs`, the kernel32 calls vendored from
   Microsoft's Pty.Net), its screen kept by an XTerm.NET buffer and read out
   as lines under a `ConsolePane`. Python, git, and ssh see a real
@@ -93,7 +93,7 @@ Rory holds the copyright and takes no outside contributions;
   console until the same combo releases; full-screen programs (vim,
   nano) lock by themselves and are read by frame diffing, with the
   screen mirrored into the output box for review while released.
-- `c:\CalmcomputersCentral\repos\lscs\PuzzleSet` - small logic games, and the low-stakes place to
+- `PuzzleSet` - small logic games, and the low-stakes place to
   get used to Lightspeed. A menu (puzzle list, instructions, the
   selected puzzle's settings in tab order with the seed last) and a
   game: what `Puzzle.BuildInput` builds - by default a `LineBox`, an
@@ -152,7 +152,7 @@ Rory holds the copyright and takes no outside contributions;
   rallies change hands.
   The three sounds are synthesized placeholders written by
   `sounds\make-sounds.py`.
-- `c:\CalmcomputersCentral\repos\lscs\Organizer` - notes and tasks ranked by what the
+- `Organizer` - notes and tasks ranked by what the
   user is thinking about. A system is one SQLite file (`Store.cs`),
   held in SQLite's exclusive locking mode while open so a second
   process is refused, and loaded whole; every change is written as it
@@ -169,32 +169,32 @@ Rory holds the copyright and takes no outside contributions;
   shell's `IEmbeddingService` (`Core/Embeddings.cs`, `Shell.Embeddings`;
   `FakeEmbeddings` in tests). The design and its reasons are
   `docs\organizer.md`.
-- `c:\CalmcomputersCentral\repos\lscs\Settings` - indexed folders, the indexing log, audio,
+- `Settings` - indexed folders, the indexing log, audio,
   and the Notifications page (section 7).
-- `c:\CalmcomputersCentral\repos\lscs\Testing` - the test harness as a library, on SRUI's
+- `Testing` - the test harness as a library, on SRUI's
   `Srui.Testing`: `ShellTestUi` (a `TestHost` over a headless shell),
   the fakes (`FakeDrive` among them), `TestPrograms`, `IndexSandbox`, the ephemeral signing
   key. `Tests` uses it, and so does a program in a repository of its
   own. See section 6.
-- `c:\CalmcomputersCentral\repos\lscs\Tests` - the whole suite, xUnit, headless.
-- `c:\CalmcomputersCentral\repos\lscs\docs` - `fixlist.md`, the working list of known defects.
-- `c:\CalmcomputersCentral\projects\lightspeed\devlogs` (in the knowledge base,
+- `Tests` - the whole suite, xUnit, headless.
+- `docs` - `fixlist.md`, the working list of known defects.
+- CalmComputers' private `projects\lightspeed\devlogs` (in the knowledge base,
   not this repository) - plaintext journal posts where plans live while
   they are still soft; `0 primer.txt` sets the conventions. Not a
   source of truth: they change freely and are never cited from docs,
   the fixlist, or code comments. Material that settles moves
   into docs or the code; a doc that needs a devlog to make sense is
   not finished.
-- `c:\CalmcomputersCentral\repos\lscs\build\Program.targets` - imported by every program that
+- `build\Program.targets` - imported by every program that
   ships as an assembly: writes its manifest, has `Tools\Pack` pack and
   sign a Debug build into
-  `c:\CalmcomputersCentral\repos\lscs\artifacts\dev\<key>-<version>.lsi` (gitignored; the Debug
+  `artifacts\dev\<key>-<version>.lsi` (gitignored; the Debug
   shell installs from it, 4.14) and a publish into
-  `c:\CalmcomputersCentral\repos\lscs\artifacts\<key>-<version>.lsi`.
-- `c:\CalmcomputersCentral\repos\lscs\Tools\Pack` - the packer and signer: `keygen` makes the
+  `artifacts\<key>-<version>.lsi`.
+- `Tools\Pack` - the packer and signer: `keygen` makes the
   signing key, `pack` hashes a publish directory into a signed manifest
   and writes the `.lsi`. See 4.6.
-- `c:\CalmcomputersCentral\repos\lscs\templates\lightspeed-program` - the `dotnet new` template
+- `templates\lightspeed-program` - the `dotnet new` template
   for a program. See section 2.
 
 Programs are found by convention, not listed: `Lightspeed.csproj` packs
@@ -243,13 +243,13 @@ one of them. A new program needs no registration beyond its line in
   repository's root. That makes `Timer\`, `Timer.Tests\`, `Timer.slnx`,
   a `Directory.Build.props`, a `CLAUDE.md`, and a `.gitignore`. The
   props file finds this checkout through the `LIGHTSPEED_ROOT`
-  environment variable, read live on every build - `c:\CalmcomputersCentral\repos\lscs` when it
+  environment variable, read live on every build - a folder `lscs` beside it when that
   is unset, a plain error naming the variable when nothing is there -
   so both project files reach Core, the build targets, the packer, and
   the test harness through `LightspeedRoot`, and `dotnet build` there still lands in this
   repository's `artifacts\dev\` and `dotnet publish` in its `artifacts\`.
-  Blindatro (`c:\CalmcomputersCentral\repos\blindatro`) and Road
-  (`c:\CalmcomputersCentral\repos\road`, here until 20 September 2026)
+  Blindatro (`..\blindatro`) and Road
+  (`..\road`, here until 20 September 2026)
   are the two so far; this suite does not compile them, so a change
   to what programs compile against is built and tested there too.
   Core stays a project reference rather than a package for the reason
@@ -272,7 +272,7 @@ to Release because it applies to build as well as publish.
 
 # 3. SRUI
 
-Consumed as a `ProjectReference` to `c:\CalmcomputersCentral\repos\srui`, not as a package, because
+Consumed as a `ProjectReference` to `..\srui`, not as a package, because
 the two are co-developed and a project reference fails the build the
 moment a change in SRUI breaks this one. `samples/HelloSrui` over there
 is the package-consumption canary; Lightspeed does not need to be a
@@ -280,7 +280,7 @@ second one. Revisit when SRUI is published to nuget.org, or never, since
 SRUI and Lightspeed are effectively coded in lockstep.
 
 `Lightspeed/Lightspeed.csproj` copies four native DLLs out of
-`c:\CalmcomputersCentral\repos\srui\native\out`. Under a package reference those copies would be
+`..\srui\native\out`. Under a package reference those copies would be
 unnecessary - the packages carry their own natives - so that item group
 deletes on the day the reference changes.
 
@@ -587,7 +587,7 @@ closed, or why it did not load. A package that fails verification
 gets no dialog; the refusal is announced with its reason.
 
 Packages also come from the server. rmichie.com (its own repository,
-`c:\CalmcomputersCentral\website`) publishes programs behind an API
+CalmComputers' private `website`) publishes programs behind an API
 keyed by the user's account (`Authorization: Bearer CCI-...`):
 `/api/v1/programs` lists every published program with its latest
 version, size, SHA-256, and download URL, and its `/download` route
@@ -786,7 +786,7 @@ silences the lot - a game that stops in the background sets it to 0.
 The device has one listener and every scene its own, so the device's
 stays at the origin and the service places each source relative to
 its scene's (`AudioService.ListenerRelative`); two scenes never move
-each other's ears. Endless (`c:\CalmcomputersCentral\repos\endless`)
+each other's ears. Endless (`..\endless`)
 was the first user, and has since left for SRUI's own audio: a wall
 between a sound and the listener is a filter on one source's bus,
 which a scene has no way to say. It takes the host's shared
@@ -1556,7 +1556,7 @@ fake drive.
 
 # 6. Conventions
 
-- Speech follows `c:\CalmcomputersCentral\guidelines\screen-reader.md`.
+- Speech follows CalmComputers' private `guidelines\screen-reader.md`.
   Terse; never repeat what was just spoken.
 - A dialog the user opened on purpose has no title, and the widget
   it opens on has no label of its own: they pressed Rename, so the box
