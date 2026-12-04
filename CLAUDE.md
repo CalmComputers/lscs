@@ -772,7 +772,9 @@ looping, a length, a playing flag, and a preload option (decoded whole
 for earcons that must start on the instant); it also loads samples a
 program made itself (`LoadSamples`, a synthesised tone, a graph played
 as sound), which cross as an array and are copied, so they are data
-too; and the service fires
+too, as is audio arriving live (`LoadFeed`: the program writes sample
+arrays into a ring the shell owns, from a thread of its own - Treblo's
+streamed generations); and the service fires
 fire-and-forget one-shots on a program's bus
 (`ProgramContext.PlayOneShot`) - a game's whole audio vocabulary, still
 as plain values. Positioned sound is a scene

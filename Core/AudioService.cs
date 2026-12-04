@@ -60,6 +60,16 @@ public interface IAudioChannel : IDisposable
     /// the caller may reuse the array.</summary>
     void LoadSamples(float[] samples, uint channels, uint sampleRate);
 
+    /// <summary>Load a live stream the program feeds as it goes - audio
+    /// arriving over the network - in place of a file. Samples written
+    /// to the returned feed play as the channel plays; a feed that
+    /// falls behind is heard as silence until more arrives, and one
+    /// that is completed plays out what it holds and ends the channel.
+    /// The feed holds <paramref name="bufferSeconds"/> of audio. A live
+    /// stream has no length and cannot be seeked. Loading anything else
+    /// into the channel, or disposing it, closes the feed.</summary>
+    IAudioFeed LoadFeed(uint channels, uint sampleRate, int bufferSeconds = 10);
+
     void Play();
     void Pause();
     void Stop();
@@ -70,6 +80,28 @@ public interface IAudioChannel : IDisposable
     /// with no delegates), which is what keeps program code off the
     /// audio thread.</summary>
     void SetEffects(IReadOnlyList<SoundEffect> effects);
+}
+
+/// <summary>
+/// The writing end of a live stream (<see cref="IAudioChannel.LoadFeed"/>).
+/// Samples cross as data into a ring the shell owns, so the program
+/// pushes at its own pace and nothing of it runs on the audio thread.
+/// One thread writes, and it need not be the app thread.
+/// </summary>
+public interface IAudioFeed
+{
+    /// <summary>Whether the channel has let the stream go - disposed, or
+    /// loaded with something else. A writer stops when it sees this.</summary>
+    bool IsClosed { get; }
+
+    /// <summary>Append interleaved samples, returning how many were
+    /// taken: short, or zero, while the buffer is full, and zero once
+    /// closed.</summary>
+    int Write(ReadOnlySpan<float> samples);
+
+    /// <summary>No more is coming: what is buffered plays out and the
+    /// channel reaches its end.</summary>
+    void Complete();
 }
 
 /// <summary>
@@ -537,6 +569,7 @@ public sealed class AudioService : IAudioService
         private readonly Func<SoundGroup> _bus;
         private readonly List<SoundChannel> _home;
         private Sound? _sound;
+        private Feed? _feed;
 
         private float _volume = 1f;
         private float _pitch = 1f;
@@ -619,6 +652,7 @@ public sealed class AudioService : IAudioService
 
         public void Load(string path, bool preload = false)
         {
+            CloseFeed();
             var extension = Executables.ExtensionOf(path);
             if (!NativeFormats.Contains(extension, StringComparer.OrdinalIgnoreCase))
                 Sound.LoadPull(MediaFoundationAudioSource.Open(path));
@@ -631,8 +665,40 @@ public sealed class AudioService : IAudioService
 
         public void LoadSamples(float[] samples, uint channels, uint sampleRate)
         {
+            CloseFeed();
             Sound.LoadPull(new SampleSource((float[])samples.Clone(), channels, sampleRate));
             Replay();
+        }
+
+        public IAudioFeed LoadFeed(uint channels, uint sampleRate, int bufferSeconds = 10)
+        {
+            ArgumentOutOfRangeException.ThrowIfNegativeOrZero(bufferSeconds);
+            CloseFeed();
+            var source = new PushAudioSource(channels, sampleRate, checked(sampleRate * (uint)bufferSeconds));
+            Sound.LoadPull(source);
+            Replay();
+            return _feed = new Feed(source);
+        }
+
+        private void CloseFeed()
+        {
+            _feed?.Close();
+            _feed = null;
+        }
+
+        /// <summary>The ring is managed memory, so a write that races the
+        /// close lands in a buffer nobody drains any more.</summary>
+        private sealed class Feed(PushAudioSource source) : IAudioFeed
+        {
+            private volatile bool _closed;
+
+            public bool IsClosed => _closed;
+
+            public int Write(ReadOnlySpan<float> samples) => _closed ? 0 : source.Write(samples);
+
+            public void Complete() => source.Complete();
+
+            public void Close() => _closed = true;
         }
 
         /// <summary>Volume, pitch, looping, and effects belong to the
@@ -711,6 +777,7 @@ public sealed class AudioService : IAudioService
 
         public void Dispose()
         {
+            CloseFeed();
             _home.Remove(this);
             _sound?.Dispose();
             _sound = null;

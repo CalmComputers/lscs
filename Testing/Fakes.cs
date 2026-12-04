@@ -199,6 +199,38 @@ public sealed record FakeOneShot(string Owner, string Path, float Pitch, float V
 
 public sealed record FakeSamples(float[] Samples, uint Channels, uint SampleRate);
 
+/// <summary>A live stream as the audio stack received it: every sample
+/// written is taken at once.</summary>
+public sealed class FakeAudioFeed(uint channels, uint sampleRate) : IAudioFeed
+{
+    private readonly List<float> _samples = new();
+
+    public uint Channels { get; } = channels;
+    public uint SampleRate { get; } = sampleRate;
+    public bool IsClosed { get; set; }
+    public bool IsCompleted { get; private set; }
+
+    public int SampleCount
+    {
+        get
+        {
+            lock (_samples)
+                return _samples.Count;
+        }
+    }
+
+    public int Write(ReadOnlySpan<float> samples)
+    {
+        if (IsClosed)
+            return 0;
+        lock (_samples)
+            _samples.AddRange(samples.ToArray());
+        return samples.Length;
+    }
+
+    public void Complete() => IsCompleted = true;
+}
+
 public sealed class FakeAudioChannel : IAudioChannel
 {
     public FakeAudioChannel(string owner) => Owner = owner;
@@ -258,6 +290,7 @@ public sealed class FakeAudioChannel : IAudioChannel
             FailNextLoad = false;
             throw new AudioException("fake load failure");
         }
+        CloseFeeds();
         Loaded.Add(path);
         _loaded = true;
         _atEnd = false;
@@ -265,8 +298,30 @@ public sealed class FakeAudioChannel : IAudioChannel
         _position = 0;
     }
 
+    /// <summary>Every live stream opened, in order.</summary>
+    public List<FakeAudioFeed> Feeds { get; } = new();
+
+    public IAudioFeed LoadFeed(uint channels, uint sampleRate, int bufferSeconds = 10)
+    {
+        CloseFeeds();
+        var feed = new FakeAudioFeed(channels, sampleRate);
+        Feeds.Add(feed);
+        _loaded = true;
+        _atEnd = false;
+        _playing = false;
+        _position = 0;
+        return feed;
+    }
+
+    private void CloseFeeds()
+    {
+        foreach (var feed in Feeds)
+            feed.IsClosed = true;
+    }
+
     public void LoadSamples(float[] samples, uint channels, uint sampleRate)
     {
+        CloseFeeds();
         LoadedSamples.Add(new FakeSamples((float[])samples.Clone(), channels, sampleRate));
         _loaded = true;
         _atEnd = false;
@@ -295,7 +350,11 @@ public sealed class FakeAudioChannel : IAudioChannel
 
     public void SetEffects(IReadOnlyList<SoundEffect> effects) => Chains.Add(effects.ToList());
 
-    public void Dispose() => IsDisposed = true;
+    public void Dispose()
+    {
+        CloseFeeds();
+        IsDisposed = true;
+    }
 }
 
 /// <summary>An <see cref="ISystemHotkeys"/> with no OS behind it:
