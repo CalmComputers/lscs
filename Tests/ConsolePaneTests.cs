@@ -301,6 +301,37 @@ public sealed class ConsolePaneTests
         Assert.Equal(2, raw.Count);
     }
 
+    [Fact]
+    public void PastingLinesEntersEachAndKeepsTheLastAsTheDraft()
+    {
+        var (ui, pane) = Open();
+        var clipboard = new MemoryClipboard();
+        ui.App.SetClipboard(clipboard);
+        var entered = new List<string>();
+        pane.Submitted += entered.Add;
+        pane.Input.Focus();
+        ui.Drain();
+        ui.Type("say ");
+        clipboard.Write("one\r\ntwo\n\nthree");
+        ui.Press("ctrl+v");
+        ui.Drain();
+        Assert.Equal(["say one", "two", ""], entered);
+        Assert.Equal("three", pane.Input.Text);
+        Assert.Equal(5, pane.Input.CursorPosition);
+
+        clipboard.Write("four\n");
+        ui.Press("ctrl+v");
+        ui.Drain();
+        Assert.Equal(["say one", "two", "", "threefour"], entered);
+        Assert.Equal("", pane.Input.Text);
+
+        clipboard.Write("plain");
+        ui.Press("ctrl+v");
+        ui.Drain();
+        Assert.Equal("plain", pane.Input.Text);
+        Assert.Equal(4, entered.Count);
+    }
+
     private sealed class MemoryClipboard : IClipboard
     {
         private string? _text;

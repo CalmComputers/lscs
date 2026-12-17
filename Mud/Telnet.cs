@@ -106,7 +106,8 @@ internal sealed class Telnet(Action<byte[]> send, Action<string> line, Action<bo
 
     internal static byte[] EncodeLine(string text)
     {
-        // A submission is one line. Paste must not inject extra commands.
+        // A submission is one line: the console enters a pasted block line
+        // by line, so a break here can only be stray, and is a space.
         var bytes = Encoding.UTF8.GetBytes(text.Replace("\r", "").Replace("\n", " ") + "\r\n");
         var escaped = new List<byte>(bytes.Length);
         foreach (var b in bytes)

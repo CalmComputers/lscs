@@ -180,6 +180,8 @@ public sealed class ConsolePane : Srui.Group
             // In ControlMode, Ctrl plus a letter in the input belongs
             // to the program; everywhere else it is the editor's own.
             // The shifted letters bring the editor's own back.
+            case InputKind.Paste when !fromOutput && !ControlMode && PasteLines():
+                return true;
             case InputKind.Copy or InputKind.Cut or InputKind.Paste
                 or InputKind.SelectAll or InputKind.Undo or InputKind.Redo:
                 if (fromOutput || !ControlMode)
@@ -197,7 +199,8 @@ public sealed class ConsolePane : Srui.Group
                         'v' => InputKind.Paste,
                         _ => InputKind.SelectAll,
                     };
-                    return ((InputBox)Input).Edit(InputEvent.Simple(own));
+                    return own == InputKind.Paste && PasteLines()
+                        || ((InputBox)Input).Edit(InputEvent.Simple(own));
                 }
                 Raise(input);
                 return true;
@@ -243,6 +246,34 @@ public sealed class ConsolePane : Srui.Group
     /// history. The receiver still owns transcript echoing.</summary>
     public void SubmitWithoutHistory() => Submit(remember: false);
 
+    /// <summary>Paste into the input as a terminal does: a clipboard
+    /// holding line breaks enters each complete line as though typed
+    /// and followed by Enter, the first joined to the draft before the
+    /// cursor, and whatever follows the last break stays as the draft,
+    /// joined to the text after the cursor. False when the clipboard
+    /// holds no line break, for the editor's own paste.</summary>
+    private bool PasteLines()
+    {
+        var clip = App.Clipboard.Read();
+        if (clip is null || clip.IndexOfAny(['\r', '\n']) < 0)
+            return false;
+        var lines = clip.ReplaceLineEndings("\n").Split('\n');
+        var text = Input.Text;
+        var (start, end) = Input.Selection is var (anchor, cursor)
+            ? (Math.Min(anchor, cursor), Math.Max(anchor, cursor))
+            : (Input.CursorPosition, Input.CursorPosition);
+        lines[0] = text[..start] + lines[0];
+        var tail = lines[^1];
+        ClearInput();
+        foreach (var line in lines[..^1])
+            Enter(line);
+        Input.Text = tail + text[end..];
+        Input.CursorPosition = tail.Length;
+        Input.Suppress(Fields.Value, Fields.SelectedText);
+        Promulgate(new AccessibilityEvent.Clipboard(Input, ClipboardOp.Paste));
+        return true;
+    }
+
     /// <summary>Discard the draft and its undo history without speech.</summary>
     public void ClearInput()
     {
@@ -255,9 +286,15 @@ public sealed class ConsolePane : Srui.Group
     private void Submit(bool remember = true)
     {
         var line = Input.Text;
+        ClearInput();
+        Enter(line, remember);
+    }
+
+    private void Enter(string line, bool remember = true)
+    {
         if (remember && RecordHistory && !string.IsNullOrWhiteSpace(line) && (_history.Count == 0 || _history[^1] != line))
             _history.Add(line);
-        ClearInput();
+        _historyCursor = _history.Count;
         Post(() => Submitted?.Invoke(line));
     }
 
