@@ -117,10 +117,11 @@ file picker with the MUD name as the suggested filename. Subsequent saves
 use the same path. Ctrl+Shift+S opens Save As. A filename without a dot gets
 the `.mud` extension.
 
-Opening a world file connects immediately. Ctrl+O opens a file in another
-Intfic instance, leaving the current world running. World files contain only
-the name, host, port, sound folder, login commands, the reconnection choice,
-and format version; they do not contain command history or transcripts.
+Opening a world file connects immediately. Ctrl+O opens a world file or a
+story in another Intfic instance, leaving the current world running. World
+files contain only the name, host, port, sound folder, login commands, the
+reconnection choice, the world's aliases and triggers, and format version;
+they do not contain command history or transcripts.
 Saving a world does not save game state.
 
 The login commands are stored as typed. A password in them is in the world
@@ -134,8 +135,8 @@ end-of-record negotiation. GA and negotiated EOR delimit prompts; a quiet
 interval also releases text without a newline. ANSI formatting and terminal
 control strings are stripped from the line transcript.
 
-Unsupported options are refused. Compression, TLS, GMCP, MXP, MSP, aliases,
-triggers, and scripting are not implemented.
+Unsupported options are refused. Compression, TLS, GMCP, MXP, MSP, and
+scripting are not implemented.
 
 ## 7. Sounds and buffers
 
@@ -163,7 +164,50 @@ newest. A buffer keeps its last 500 lines, for as long as the instance is
 open, across reconnects. A line arriving while the dialog is open joins its
 list without moving the cursor.
 
-## 8. Verification
+## 8. Aliases and triggers
+
+An alias is a command typed that sends something else; a trigger is a
+line from the world that is acted on. Aliases and Triggers, in the
+palette, list them, this world's first and then the ones for every
+world; Enter edits one, Delete removes it, Add makes one
+(`Rules.cs`).
+
+A pattern is a wildcard pattern by default: `*` is any text, the
+pattern is the whole line, and case is ignored, so `k *` matches
+"k orc". "Regular expression" reads it as a .NET regular expression
+instead, found anywhere in the line, as written. `%1` to `%9` in what a
+rule sends or shows are what the stars or the groups matched, `%0` the
+whole match, and `%%` a percent sign. A pattern that takes more than
+50 milliseconds on a line has not matched it.
+
+An alias's Sends is one command a line. What an alias or a trigger
+sends waits until the world takes a line: a MUD takes them all at
+once, a story one a turn, so a two-command alias on a story spends two
+turns. What they send is not run through the aliases again. The
+transcript keeps what was typed.
+
+A trigger says the line as it is, keeps it unspoken in the transcript,
+hides it, or says a replacement in its place; and may also file it
+under a buffer (Ctrl+B), play a sound - a file inside the world's sound
+folder, or the story's own folder, or a whole path - and send commands.
+Only the first trigger that matches a line acts on it, and the world's
+own come before the ones for every world, so where both match, the
+world's wins. Triggers see the world's own lines only, never Intfic's
+notices or the echo of a command. Triggers may send twenty commands a
+second; past that they are dropped and it is said once, which is what
+stops a trigger that sets itself off.
+
+Where they are kept: the ones for every world in Intfic's settings
+document; a MUD's in its `.mud` file, written at once when it has one
+and with the first save otherwise, as the sound folder is; a story's in
+the profile's `data\intfic\stories\`, under the story's ID
+(`StoryId.cs`). That is the IFID when the story carries one - a blorb's
+metadata, or the `UUID://...//` Inform writes into the story - and
+otherwise the release, serial number, and checksum from its header, in
+the Treaty of Babel's shape, so a `.z5` and the `.zblorb` that wraps it
+share a set. Rules cannot be reordered yet: a new one goes last.
+
+## 9. Verification
 
 `dotnet test Lightspeed.slnx` includes Intfic protocol, transcript, persistence,
 sound, buffer, background speech, login, reconnection, and loopback socket
@@ -179,3 +223,10 @@ interpreter, and the JSON splitter. One test plays the real Bocfel on a
 story, a few turns and a save: the story is not in this repository, so
 `INTFIC_STORY` names it, else `C:\admin\zcodegames\Advent.z5`, and on a
 machine with neither it returns at once.
+
+`IntficRulesTests` covers patterns and their captures, the world's
+rules before the ones for every world, an alias's commands on a MUD and
+a turn at a time on a story, each thing a trigger does, the rate that
+holds a trigger setting itself off, the dialog and where each set is
+kept, story IDs from a bare story, a blorb, and an IFID, and a world
+file with a hand-edited null.

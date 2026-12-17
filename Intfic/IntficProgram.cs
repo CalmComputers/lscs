@@ -50,6 +50,11 @@ public static class IntficProgram
     /// <summary>How many lines a buffer keeps; the oldest go first.</summary>
     internal const int BufferLines = 500;
 
+    /// <summary>How many commands triggers may send in a second; past
+    /// it they are dropped, which is what stops a trigger that sets
+    /// itself off.</summary>
+    internal const int TriggerSendsPerSecond = 20;
+
     private sealed class Instance : IWorldHost
     {
         private readonly ProgramContext _context;
@@ -75,6 +80,14 @@ public static class IntficProgram
         private readonly List<ListBox> _bufferLists = new();
         private bool _soundHint;
         private string? _saveFolder;
+        // Aliases and triggers: the story's own (a MUD's are in its
+        // file), where they are kept, and what they have queued to send.
+        private readonly RuleEngine _rules = new();
+        private RuleSet _storyRules = new();
+        private string? _storyRulesPath;
+        private readonly Queue<string> _sends = new();
+        private readonly Queue<ulong> _triggerSends = new();
+        private bool _tooFastSaid;
         private SruiApp App => _context.App;
         private MudWorld? Mud => _world as MudWorld;
         private StoryWorld? Story => _world as StoryWorld;
@@ -141,10 +154,14 @@ public static class IntficProgram
             Add("Open", Open, () => true, KeyCombo.WithCtrl(Key.Char('o')), "File");
             Add("Sound Folder", SoundFolder, () => _mudFile is not null, category: "File",
                 description: "The folder this world's sounds are played from");
-            Add("Restart Story", () => Story!.Start(), () => Story is { Running: false }, category: "World",
+            Add("Restart Story", () => { _sends.Clear(); Story!.Start(); }, () => Story is { Running: false }, category: "World",
                 description: "Starts the story again from the beginning, once it has ended");
             Add("Status Line", ReadStatus, () => true, KeyCombo.WithCtrl(Key.Char('i')), "World",
                 "Reads the story's status line: where you are, the score, the turns");
+            Add("Aliases", () => RulesDialog(triggers: false), HasWorld, category: "World",
+                description: "Commands typed that send something else");
+            Add("Triggers", () => RulesDialog(triggers: true), HasWorld, category: "World",
+                description: "Lines from the world that are hidden, kept unspoken, replaced, filed, sounded, or answered");
             Add("Buffers", BuffersDialog, () => true, KeyCombo.WithCtrl(Key.Char('b')), "World",
                 "What the world filed under each of its buffers, such as a channel");
         }
@@ -177,6 +194,7 @@ public static class IntficProgram
                 try { world.Validate(); }
                 catch (InvalidDataException e) { App.Announce(e.Message); return; }
                 _mudFile = world;
+                ApplyRules();
                 if (connect) Connect();
                 else
                 {
@@ -211,6 +229,7 @@ public static class IntficProgram
                 _world = mud = new MudWorld(this, _mudFile, _connect);
             }
             mud.File = _mudFile;
+            _sends.Clear();
             mud.Connect();
         }
 
@@ -223,9 +242,24 @@ public static class IntficProgram
                 App.Announce(Story is { } s ? s.Running ? "Not waiting for a command." : "The story has ended." : "Not connected.");
                 return;
             }
-            world.Submit(text);
+            if (_rules.Expand(text) is { } commands)
+            {
+                // An alias: what it sends waits its turn, one command a
+                // line the world takes. A story echoes each itself.
+                foreach (var command in commands) _sends.Enqueue(command);
+                Pump();
+            }
+            else world.Submit(text);
             if (!world.EchoesInput && !privately && _input == InputMode.Line && text.Length > 0)
                 _pane.Append("> " + text, speak: false);
+        }
+
+        /// <summary>Send what aliases and triggers queued, as the world
+        /// takes it: a MUD all at once, a story a command a turn.</summary>
+        private void Pump()
+        {
+            while (_sends.Count > 0 && _world is { Accepting: true } world)
+                world.Submit(_sends.Dequeue());
         }
 
         // ── IWorldHost ──
@@ -238,10 +272,54 @@ public static class IntficProgram
         {
             switch (ClientMessage.Parse(text))
             {
-                case null: _pane.Append(text); break;
+                case null: Triggered(text); break;
                 case ClientMessage.Play play: Play(play); break;
                 case ClientMessage.Buffer buffer: FileLine(buffer); break;
             }
+        }
+
+        /// <summary>A line of the world's through the first trigger it
+        /// matches, the world's own before those for every world.</summary>
+        private void Triggered(string text)
+        {
+            if (_rules.Match(text) is not var (trigger, match))
+            {
+                _pane.Append(text);
+                return;
+            }
+            var shown = trigger.Show == Showing.Replaced ? Patterns.Expand(trigger.Replacement, match) : text;
+            switch (trigger.Show)
+            {
+                case Showing.Spoken or Showing.Replaced: _pane.Append(shown); break;
+                case Showing.Silent: _pane.Append(shown, speak: false); break;
+            }
+            if (trigger.Buffer.Length > 0)
+                FileLine(new ClientMessage.Buffer(Patterns.Expand(trigger.Buffer, match), shown));
+            if (trigger.Sound.Length > 0) PlayFile(Patterns.Expand(trigger.Sound, match));
+            foreach (var command in Patterns.Commands(Patterns.Expand(trigger.Send, match)))
+            {
+                while (_triggerSends.Count > 0 && Now - _triggerSends.Peek() >= 1000) _triggerSends.Dequeue();
+                if (_triggerSends.Count >= TriggerSendsPerSecond)
+                {
+                    if (!_tooFastSaid) _pane.Append("Triggers are sending too fast. Some commands were not sent.");
+                    _tooFastSaid = true;
+                    continue;
+                }
+                if (_triggerSends.Count == 0) _tooFastSaid = false;
+                _triggerSends.Enqueue(Now);
+                _sends.Enqueue(command);
+            }
+        }
+
+        /// <summary>A trigger's sound: a file named whole, or one inside
+        /// the world's sound folder, or the story's own folder.</summary>
+        private void PlayFile(string name)
+        {
+            var folder = _mudFile?.Sounds is { Length: > 0 } sounds ? sounds : Path.GetDirectoryName(_path) ?? "";
+            var path = Path.IsPathFullyQualified(name) ? (File.Exists(name) ? name : null) : ClientMessage.Resolve(folder, name);
+            if (path is null) return;
+            try { _context.PlayOneShot(path); }
+            catch (Exception) { /* No device, or a file it will not open. */ }
         }
 
         public void Notice(string text) => _pane.Append(text);
@@ -415,6 +493,234 @@ public static class IntficProgram
             // world already running. Announcements only: the lines.
             _context.Hosted.AnnouncesInBackground = _settings.SpeakInBackground;
             _world?.Tick();
+            Pump();
+        }
+
+        // ── Aliases and triggers ──
+
+        private bool HasWorld() => _mudFile is not null || Story is not null;
+
+        /// <summary>This world's own set: a MUD's from its file, a
+        /// story's from the data folder.</summary>
+        private RuleSet WorldRules => _mudFile?.Rules ?? _storyRules;
+
+        private RuleSet Everywhere => RuleSet.Normal(_settings.Everywhere);
+
+        private void ApplyRules() => _rules.Use(WorldRules, Everywhere);
+
+        /// <summary>Keep a changed set where it lives: the settings for
+        /// every world; a MUD's file, written now when it has one and
+        /// with the first save otherwise; a story's file in the data
+        /// folder.</summary>
+        private void Store(bool everywhere, RuleSet set)
+        {
+            if (everywhere) _settings.Everywhere = set;
+            else if (_mudFile is not null)
+            {
+                _mudFile = _mudFile with { Rules = set };
+                if (Mud is { } mud) mud.File = _mudFile;
+                if (_path is not null) SaveTo(_path, announce: false);
+            }
+            else
+            {
+                _storyRules = set;
+                if (_storyRulesPath is not null)
+                {
+                    try
+                    {
+                        Directory.CreateDirectory(Path.GetDirectoryName(_storyRulesPath)!);
+                        File.WriteAllText(_storyRulesPath, JsonSerializer.Serialize(set, IntficJson.Default.RuleSet));
+                    }
+                    catch (Exception e) when (FileError(e)) { App.Announce($"Couldn't keep this story's aliases and triggers: {e.Message}"); }
+                }
+            }
+            ApplyRules();
+        }
+
+        private string Here => _mudFile is null ? "this story" : "this world";
+
+        /// <summary>The aliases or the triggers in force, this world's
+        /// first: Enter edits one, Delete removes it, Add makes one.</summary>
+        private void RulesDialog(bool triggers)
+        {
+            _dialog = true;
+            var dialog = App.OpenDialog();
+            List<(bool Everywhere, int Index)> entries = [];
+            List<string> Lines()
+            {
+                entries.Clear();
+                var lines = new List<string>();
+                foreach (var everywhere in new[] { false, true })
+                {
+                    var set = everywhere ? Everywhere : WorldRules;
+                    var count = triggers ? set.Triggers.Count : set.Aliases.Count;
+                    for (var i = 0; i < count; i++)
+                    {
+                        entries.Add((everywhere, i));
+                        var line = triggers ? Describe(set.Triggers[i]) : Describe(set.Aliases[i]);
+                        lines.Add(everywhere ? line + ", every world" : line);
+                    }
+                }
+                return lines;
+            }
+            // Nameless: the user activated "Aliases" or "Triggers" to get here.
+            var list = new ListBox(dialog, "", Lines(), activateItems: true);
+            var add = new Button(dialog, "Add");
+            var delete = new Button(dialog, "Delete");
+            delete.AddShortcut(KeyCombo.Plain(Key.Delete), ShortcutAction.Activate);
+            void Refresh(int select)
+            {
+                list.SetItems(Lines());
+                if (entries.Count == 0) { add.Focus(); return; }
+                list.SelectedIndex = Math.Clamp(select, 0, entries.Count - 1);
+                // The rule just saved is what the closing edit returns to.
+                list.Focus();
+            }
+            void Edit(int at)
+            {
+                var (everywhere, index) = at >= 0 && at < entries.Count ? entries[at] : (false, -1);
+                if (triggers) EditTrigger(everywhere, index, Refresh);
+                else EditAlias(everywhere, index, Refresh);
+            }
+            list.Activated += () => Edit(list.SelectedIndex);
+            add.Activated += () => Edit(-1);
+            delete.Activated += () =>
+            {
+                if (list.SelectedIndex is var at && (at < 0 || at >= entries.Count))
+                { App.Announce("Nothing to delete"); return; }
+                var (everywhere, index) = entries[at];
+                var set = everywhere ? Everywhere : WorldRules;
+                Store(everywhere, triggers
+                    ? set with { Triggers = [.. set.Triggers.Where((_, i) => i != index)] }
+                    : set with { Aliases = [.. set.Aliases.Where((_, i) => i != index)] });
+                Refresh(at);
+                App.Announce("Deleted");
+            };
+            dialog.Closed += () => _dialog = false;
+            if (entries.Count == 0) add.Focus(); else list.Focus();
+            dialog.AnnounceOpened();
+        }
+
+        private static string Describe(Alias alias) =>
+            $"{alias.Pattern}: {string.Join("; ", Patterns.Commands(alias.Send))}";
+
+        private static string Describe(Trigger trigger)
+        {
+            List<string> what = [];
+            switch (trigger.Show)
+            {
+                case Showing.Silent: what.Add("unspoken"); break;
+                case Showing.Hidden: what.Add("hidden"); break;
+                case Showing.Replaced: what.Add($"replaced with {trigger.Replacement}"); break;
+            }
+            if (trigger.Buffer.Length > 0) what.Add($"to buffer {trigger.Buffer}");
+            if (trigger.Sound.Length > 0) what.Add($"plays {trigger.Sound}");
+            var commands = Patterns.Commands(trigger.Send).ToList();
+            if (commands.Count > 0) what.Add($"sends {string.Join("; ", commands)}");
+            return $"{trigger.Pattern}: {(what.Count == 0 ? "said" : string.Join(", ", what))}";
+        }
+
+        /// <summary>Put an edited rule back: in place within the set it
+        /// was in, or at the end of the one it moved to.</summary>
+        private void Replace<T>(bool wasEverywhere, int index, bool everywhere, T rule,
+            Func<RuleSet, List<T>> rules, Func<RuleSet, List<T>, RuleSet> with)
+        {
+            if (index >= 0 && wasEverywhere != everywhere)
+            {
+                var old = wasEverywhere ? Everywhere : WorldRules;
+                Store(wasEverywhere, with(old, [.. rules(old).Where((_, i) => i != index)]));
+                index = -1;
+            }
+            var set = everywhere ? Everywhere : WorldRules;
+            List<T> list = [.. rules(set)];
+            if (index >= 0) list[index] = rule; else list.Add(rule);
+            Store(everywhere, with(set, list));
+        }
+
+        /// <summary>A rule's dialog: the pattern first, then its own
+        /// fields, then the scope and the buttons.</summary>
+        private (Dialog Dialog, EditBox Pattern, CheckBox Regex) RuleFields(string pattern, bool regex)
+        {
+            var dialog = App.OpenDialog();
+            var patternBox = new EditBox(dialog, "Pattern", pattern)
+            { Description = "A star is any text, and the pattern is the whole line. %1 to %9 are what the stars matched." };
+            var regexBox = new CheckBox(dialog, "Regular expression", regex)
+            { Description = "Read the pattern as a .NET regular expression, found anywhere in the line; its groups are %1 to %9." };
+            return (dialog, patternBox, regexBox);
+        }
+
+        private void RuleButtons(Dialog dialog, EditBox pattern, CheckBox regex, Action save)
+        {
+            var accept = new Button(dialog, "Save");
+            var cancel = new Button(dialog, "Cancel");
+            accept.Activated += () =>
+            {
+                if (Patterns.Compile(pattern.Text.Trim(), regex.Checked, out var error) is null)
+                { App.Announce(error!); return; }
+                save();
+                dialog.Close();
+            };
+            cancel.Activated += () => dialog.Close();
+            App.SetPrimary(accept);
+            App.SetCancel(cancel);
+            pattern.Focus();
+            dialog.AnnounceOpened();
+        }
+
+        private void EditAlias(bool wasEverywhere, int index, Action<int> refresh)
+        {
+            var alias = index >= 0 ? (wasEverywhere ? Everywhere : WorldRules).Aliases[index] : new Alias();
+            var (dialog, pattern, regex) = RuleFields(alias.Pattern, alias.Regex);
+            var send = new EditBox(dialog, "Sends", alias.Send, multiline: true)
+            { Description = "One command a line." };
+            var everywhere = new CheckBox(dialog, "Every world", wasEverywhere)
+            { Description = $"Unchecked, it is {Here}'s alone." };
+            RuleButtons(dialog, pattern, regex, () =>
+            {
+                Replace(wasEverywhere, index, everywhere.Checked,
+                    new Alias { Pattern = pattern.Text.Trim(), Regex = regex.Checked, Send = send.Text.ReplaceLineEndings("\n").Trim('\n') },
+                    set => set.Aliases, (set, list) => set with { Aliases = list });
+                refresh(Position(everywhere.Checked, index, wasEverywhere, triggers: false));
+            });
+        }
+
+        private void EditTrigger(bool wasEverywhere, int index, Action<int> refresh)
+        {
+            var trigger = index >= 0 ? (wasEverywhere ? Everywhere : WorldRules).Triggers[index] : new Trigger();
+            var (dialog, pattern, regex) = RuleFields(trigger.Pattern, trigger.Regex);
+            var show = new ListBox(dialog, "The line", ["said", "kept unspoken", "hidden", "replaced"]);
+            show.SelectedIndex = (int)trigger.Show;
+            var replacement = new EditBox(dialog, "Replacement", trigger.Replacement)
+            { Description = "What is said in its place, when the line is replaced." };
+            var send = new EditBox(dialog, "Sends", trigger.Send, multiline: true)
+            { Description = "One command a line, sent when the world takes one." };
+            var sound = new EditBox(dialog, "Sound", trigger.Sound)
+            { Description = "A file inside the world's sound folder, or a whole path." };
+            var buffer = new EditBox(dialog, "Buffer", trigger.Buffer)
+            { Description = "The buffer the line is filed under, read with Ctrl+B." };
+            var everywhere = new CheckBox(dialog, "Every world", wasEverywhere)
+            { Description = $"Unchecked, it is {Here}'s alone." };
+            RuleButtons(dialog, pattern, regex, () =>
+            {
+                Replace(wasEverywhere, index, everywhere.Checked,
+                    new Trigger
+                    {
+                        Pattern = pattern.Text.Trim(), Regex = regex.Checked,
+                        Show = (Showing)Math.Clamp(show.SelectedIndex, 0, 3), Replacement = replacement.Text,
+                        Send = send.Text.ReplaceLineEndings("\n").Trim('\n'), Sound = sound.Text.Trim(), Buffer = buffer.Text.Trim(),
+                    },
+                    set => set.Triggers, (set, list) => set with { Triggers = list });
+                refresh(Position(everywhere.Checked, index, wasEverywhere, triggers: true));
+            });
+        }
+
+        /// <summary>Where a saved rule is in the dialog's list, this
+        /// world's first: in place, or last in the set it moved to.</summary>
+        private int Position(bool everywhere, int index, bool wasEverywhere, bool triggers)
+        {
+            int Count(RuleSet set) => triggers ? set.Triggers.Count : set.Aliases.Count;
+            var at = index >= 0 && everywhere == wasEverywhere ? index : Count(everywhere ? Everywhere : WorldRules) - 1;
+            return everywhere ? Count(WorldRules) + at : at;
         }
 
         // ── Files ──
@@ -444,6 +750,7 @@ public static class IntficProgram
                 _path = Path.GetFullPath(path);
                 Remember(_path);
                 NameTask();
+                ApplyRules();
                 return null;
             }
             catch (Exception e) when (FileError(e)) { return $"Couldn't open world: {e.Message}"; }
@@ -459,6 +766,17 @@ public static class IntficProgram
             if (Interpreters.For(_path) is null) return "Couldn't open story: it is in no format Intfic plays.";
             Remember(_path);
             _world = new StoryWorld(this, _path, _launch);
+            if (StoryId.Of(_path) is { } id)
+            {
+                _storyRulesPath = Path.Combine(_context.DataDirectory, "stories", id + ".json");
+                try
+                {
+                    if (File.Exists(_storyRulesPath))
+                        _storyRules = RuleSet.Normal(JsonSerializer.Deserialize(File.ReadAllText(_storyRulesPath), IntficJson.Default.RuleSet));
+                }
+                catch (Exception e) when (FileError(e)) { _pane.Append($"Couldn't read this story's aliases and triggers: {e.Message}"); }
+            }
+            ApplyRules();
             return null;
         }
 
@@ -487,7 +805,7 @@ public static class IntficProgram
             });
         }
 
-        private void SaveTo(string path)
+        private void SaveTo(string path, bool announce = true)
         {
             try
             {
@@ -495,7 +813,7 @@ public static class IntficProgram
                 _path = Path.GetFullPath(path);
                 Remember(_path);
                 _index.ApplyCreate(_path, isDirectory: false);
-                App.Announce("Saved.");
+                if (announce) App.Announce("Saved.");
             }
             catch (Exception e) when (FileError(e)) { App.Announce($"Couldn't save world: {e.Message}"); }
         }

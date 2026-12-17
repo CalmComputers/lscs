@@ -134,51 +134,55 @@ internal sealed class StoryProcess : IStoryProcess
         catch (Exception e) when (e is IOException or ObjectDisposedException or InvalidOperationException) { }
     }
 
+    /// <summary>The reader thread: the output cut into objects until
+    /// the process ends, then how it ended. It owns the process's
+    /// disposal, since it is the last to touch it, and it must never
+    /// throw: an exception on this thread would end the shell.</summary>
     private void Read()
     {
-        var splitter = new JsonSplitter();
-        var stream = _process.StandardOutput.BaseStream;
-        var buffer = new byte[16384];
         try
         {
-            int count;
-            while ((count = stream.Read(buffer)) > 0)
-                foreach (var json in splitter.Feed(buffer.AsSpan(0, count)))
-                    _incoming.Writer.TryWrite(new StoryEvent.Output(json));
-        }
-        catch (Exception e) when (e is IOException or ObjectDisposedException) { }
-        string? error = null;
-        try
-        {
-            _process.WaitForExit(2000);
-            if (_process.HasExited && _process.ExitCode != 0)
+            var splitter = new JsonSplitter();
+            var stream = _process.StandardOutput.BaseStream;
+            var buffer = new byte[16384];
+            try
+            {
+                int count;
+                while ((count = stream.Read(buffer)) > 0)
+                    foreach (var json in splitter.Feed(buffer.AsSpan(0, count)))
+                        _incoming.Writer.TryWrite(new StoryEvent.Output(json));
+            }
+            catch (Exception e) when (e is IOException or ObjectDisposedException) { }
+            string? error = null;
+            if (_process.WaitForExit(2000) && _process.ExitCode != 0)
             {
                 lock (_errors)
                     error = _errors.Length > 0 ? _errors.ToString().Trim() : $"exit code {_process.ExitCode}";
             }
+            if (Volatile.Read(ref _disposed) == 0)
+                _incoming.Writer.TryWrite(new StoryEvent.Exited(error));
         }
-        catch (InvalidOperationException) { }
-        if (Volatile.Read(ref _disposed) == 0)
-            _incoming.Writer.TryWrite(new StoryEvent.Exited(error));
-        _incoming.Writer.TryComplete();
+        catch (Exception) { /* Whatever it was, the story has ended. */ }
+        finally
+        {
+            _incoming.Writer.TryComplete();
+            _process.Dispose();
+        }
     }
 
+    /// <summary>End the interpreter, and wait briefly for it to go:
+    /// until it has, it holds the story file open, and the reader may
+    /// be closing the story to move it. The reader thread disposes the
+    /// process once its output has closed.</summary>
     public void Dispose()
     {
         if (Interlocked.Exchange(ref _disposed, 1) != 0) return;
         try
         {
-            // Waited for, briefly: until it has gone it holds the story
-            // file open, and the reader may be closing the story to
-            // move it.
-            if (!_process.HasExited)
-            {
-                _process.Kill();
-                _process.WaitForExit(1000);
-            }
+            _process.Kill();
+            _process.WaitForExit(1000);
         }
-        catch (Exception e) when (e is InvalidOperationException or System.ComponentModel.Win32Exception) { }
-        _process.Dispose();
+        catch (Exception e) when (e is InvalidOperationException or System.ComponentModel.Win32Exception or NotSupportedException) { }
     }
 }
 

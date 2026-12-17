@@ -22,6 +22,9 @@ internal sealed record WorldFile
     /// <summary>Whether a connection that drops is made again.</summary>
     public bool Reconnect { get; init; }
 
+    /// <summary>The world's own aliases and triggers.</summary>
+    public RuleSet Rules { get; init; } = new();
+
     public void Validate()
     {
         if (Version != 1) throw new InvalidDataException("Unsupported world file version.");
@@ -33,11 +36,12 @@ internal sealed record WorldFile
 
     public static WorldFile Open(string path)
     {
-        if (new FileInfo(path).Length > 65536) throw new InvalidDataException("World file is too large.");
+        // Room for a world's triggers, and still not a file to read whole by mistake.
+        if (new FileInfo(path).Length > 1 << 20) throw new InvalidDataException("World file is too large.");
         var world = JsonSerializer.Deserialize(File.ReadAllText(path), IntficJson.Default.WorldFile)
             ?? throw new InvalidDataException("Empty world file.");
         world.Validate();
-        return world;
+        return world with { Rules = RuleSet.Normal(world.Rules) };
     }
 
     public void Save(string path)
@@ -60,9 +64,14 @@ internal sealed class IntficSettings
     /// <summary>Whether a world's lines are spoken while another task
     /// is in front.</summary>
     public bool SpeakInBackground { get; set; } = true;
+
+    /// <summary>The aliases and triggers for every world, under each
+    /// world's own.</summary>
+    public RuleSet Everywhere { get; set; } = new();
 }
 
-[JsonSourceGenerationOptions(WriteIndented = true)]
+[JsonSourceGenerationOptions(WriteIndented = true, UseStringEnumConverter = true)]
 [JsonSerializable(typeof(WorldFile))]
 [JsonSerializable(typeof(IntficSettings))]
+[JsonSerializable(typeof(RuleSet))]
 internal partial class IntficJson : JsonSerializerContext;
