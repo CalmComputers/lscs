@@ -177,6 +177,17 @@ CalmComputers' private `guidelines\licensing.md` says why.
   shell's `IEmbeddingService` (`Core/Embeddings.cs`, `Shell.Embeddings`;
   `FakeEmbeddings` in tests). The design and its reasons are
   `docs\organizer.md`.
+- `Intfic` - interactive fiction and MUDs, a world per instance on a
+  `ConsolePane`. A world (`World.cs`) is a story file played by an
+  interpreter in a child process (`StoryWorld`), or a MUD over Telnet
+  (`MudWorld`); the instance keeps the console, buffers, sounds, and
+  aliases and triggers. The interpreters - Bocfel for Z-code, Glulxe
+  for Glulx, both on RemGlk, which speaks JSON over stdin and stdout -
+  are vendored and patched in `Intfic\native`, built by its
+  `build-native.ps1` with MSYS2's clang64, and committed in
+  `native\out`, so only a change to them needs a C compiler; they ship
+  beside the assembly in `interpreters\`. It was MUD until 18 December
+  2026. `docs\intfic.md` is the whole of it.
 - `Settings` - indexed folders, the indexing log, audio,
   and the Notifications page (section 7).
 - `Testing` - the test harness as a library, on SRUI's
