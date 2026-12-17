@@ -150,6 +150,14 @@ CalmComputers' private `guidelines\licensing.md` says why.
   patterns are a list after the box. `PatternTennisTuningTests` plays
   the real library and prints how crowded play is and how often
   rallies change hands.
+  Card Chances (`CardChances.cs`) is probability practice and the one
+  puzzle with no end: so many good cards in a deck, a hand drawn, and
+  either a chance to give in percent or how many good cards the hand
+  will hold, plus or minus what - the mean and the standard deviation,
+  two numbers with a space between, which is the convention for any
+  answer of several parts. The answer is told and the next question
+  follows; question i has a stream of its own, and a chance outside 1
+  to 99 in 100 is drawn again.
   The three sounds are synthesized placeholders written by
   `sounds\make-sounds.py`.
 - `Organizer` - notes and tasks ranked by what the

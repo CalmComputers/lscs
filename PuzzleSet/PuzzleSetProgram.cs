@@ -39,6 +39,7 @@ public static class PuzzleSetProgram
         () => new SlidingPuzzle(),
         () => new TwentyFortyEight(),
         () => new PatternTennis(),
+        () => new CardChances(),
     };
 
     public static ProgramDefinition Create(FileIndexService index) => new()
