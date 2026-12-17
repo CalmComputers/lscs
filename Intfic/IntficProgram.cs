@@ -43,7 +43,7 @@ public static class IntficProgram
     /// <summary>How many lines a buffer keeps; the oldest go first.</summary>
     internal const int BufferLines = 500;
 
-    private sealed class Instance
+    private sealed class Instance : IWorldHost
     {
         private readonly ProgramContext _context;
         private readonly FileIndexService _index;
@@ -51,12 +51,14 @@ public static class IntficProgram
         private readonly ConsolePane _pane;
         private readonly FileDialogs _files;
         private readonly IntficSettings _settings;
-        private WorldFile? _world;
+        // The MUD's details, from its file or the connect dialog, and
+        // the file they were read from or saved to.
+        private WorldFile? _mudFile;
         private string? _path;
-        private IMudSession? _session;
-        private Telnet? _telnet;
-        private bool _connected, _dialog, _privateSubmission;
-        private ulong _lastData;
+        private IWorld? _world;
+        private bool _dialog, _privateSubmission;
+        private InputMode _input = InputMode.Line;
+        private IReadOnlyList<string> _status = [];
         // The server's named buffers (ClientMessage.Buffer), in the
         // order each was first written, kept across reconnects.
         private readonly List<(string Name, List<string> Lines)> _buffers = new();
@@ -64,14 +66,8 @@ public static class IntficProgram
         private TabControl? _bufferTabs;
         private readonly List<ListBox> _bufferLists = new();
         private bool _soundHint;
-        // Automatic reconnection: when the next attempt is due, how
-        // long the wait before it was, and whether the session in
-        // hand is such an attempt, which says nothing until it lands.
-        private ulong? _retryAt;
-        private ulong _retryDelay;
-        private bool _retrying;
-        internal const ulong FirstRetryMs = 3000, LongestRetryMs = 60000;
         private SruiApp App => _context.App;
+        private MudWorld? Mud => _world as MudWorld;
 
         public Instance(ProgramContext context, FileIndexService index, Func<string, int, IMudSession> connect)
         {
@@ -82,7 +78,7 @@ public static class IntficProgram
             _files = new FileDialogs(App, index, context.Shell.Bindings);
             _settings = context.Settings(IntficJson.Default.IntficSettings);
             _pane.Submitted += Submit;
-            context.Hosted.Closed += () => _session?.Dispose();
+            context.Hosted.Closed += () => _world?.Dispose();
             Commands();
             App.StartTicker(10).Tick += Tick;
             if (context.Argument is not { Length: > 0 } path)
@@ -115,26 +111,26 @@ public static class IntficProgram
             void Add(string name, Action execute, Func<bool> enabled, KeyCombo? binding = null, string category = "Connection", string? description = null) =>
                 _context.AppCommands.Add(new Command { Name = name, Category = category, Execute = execute,
                     Enabled = () => !_dialog && enabled(), Binding = binding, Description = description });
-            Add("Connect", () => WorldDialog(connect: true), () => _session is null);
-            Add("Disconnect", () => Disconnect(true), () => _session is not null || _retryAt is not null);
-            Add("Reconnect", () => Connect(), () => _world is not null);
-            Add("Edit World", () => WorldDialog(connect: false), () => _world is not null,
+            Add("Connect", () => WorldDialog(connect: true), () => _world is null);
+            Add("Disconnect", () => Mud!.Disconnect(true), () => Mud is { Active: true });
+            Add("Reconnect", () => Connect(), () => _mudFile is not null);
+            Add("Edit World", () => WorldDialog(connect: false), () => _mudFile is not null,
                 description: "The address, name, login commands, and automatic reconnection");
             Add("Send Privately", () =>
             {
                 _privateSubmission = true;
                 _pane.SubmitWithoutHistory();
-            }, () => _connected, KeyCombo.CtrlShift(Key.Enter), description: "Omits the submission from command history and the transcript");
-            Add("Save", () => Save(false), () => _world is not null, KeyCombo.WithCtrl(Key.Char('s')), "File");
-            Add("Save As", () => Save(true), () => _world is not null, KeyCombo.CtrlShift(Key.Char('s')), "File");
+            }, () => _world is { Accepting: true }, KeyCombo.CtrlShift(Key.Enter), description: "Omits the submission from command history and the transcript");
+            Add("Save", () => Save(false), () => _mudFile is not null, KeyCombo.WithCtrl(Key.Char('s')), "File");
+            Add("Save As", () => Save(true), () => _mudFile is not null, KeyCombo.CtrlShift(Key.Char('s')), "File");
             Add("Open", Open, () => true, KeyCombo.WithCtrl(Key.Char('o')), "File");
-            Add("Sound Folder", SoundFolder, () => _world is not null, category: "File",
+            Add("Sound Folder", SoundFolder, () => _mudFile is not null, category: "File",
                 description: "The folder this world's sounds are played from");
             Add("Buffers", BuffersDialog, () => true, KeyCombo.WithCtrl(Key.Char('b')), "World",
                 "What the world filed under each of its buffers, such as a channel");
         }
 
-        /// <summary>The world's details, for connecting to it or for
+        /// <summary>The MUD's details, for connecting to it or for
         /// changing them under a connection that stays as it is: an
         /// edit applies from the next connect, and is written at once
         /// when the world has a file.</summary>
@@ -142,32 +138,35 @@ public static class IntficProgram
         {
             _dialog = true;
             var dialog = App.OpenDialog();
-            var host = new EditBox(dialog, "Host", _world?.Host ?? "");
-            var port = new EditBox(dialog, "Port", (_world?.Port ?? 4000).ToString());
-            var name = new EditBox(dialog, "MUD name", _world?.Name ?? "");
-            var login = new EditBox(dialog, "Login commands", _world?.Login ?? "", multiline: true)
+            var host = new EditBox(dialog, "Host", _mudFile?.Host ?? "");
+            var port = new EditBox(dialog, "Port", (_mudFile?.Port ?? 4000).ToString());
+            var name = new EditBox(dialog, "MUD name", _mudFile?.Name ?? "");
+            var login = new EditBox(dialog, "Login commands", _mudFile?.Login ?? "", multiline: true)
             { Description = "Sent when the world connects, one command a line. Saved in the world file as typed." };
-            var reconnect = new CheckBox(dialog, "Reconnect automatically", _world?.Reconnect ?? false);
+            var reconnect = new CheckBox(dialog, "Reconnect automatically", _mudFile?.Reconnect ?? false);
             var accept = new Button(dialog, connect ? "Connect" : "Save");
             var cancel = new Button(dialog, "Cancel");
             accept.Activated += () =>
             {
                 if (!int.TryParse(port.Text, out var number))
                 { App.Announce("Port must be between 1 and 65535."); return; }
-                var world = (_world ?? new WorldFile()) with
+                var world = (_mudFile ?? new WorldFile()) with
                 {
                     Host = host.Text.Trim(), Port = number, Name = name.Text.Trim(),
                     Login = login.Text.ReplaceLineEndings("\n").Trim('\n'), Reconnect = reconnect.Checked,
                 };
                 try { world.Validate(); }
                 catch (InvalidDataException e) { App.Announce(e.Message); return; }
-                _world = world;
+                _mudFile = world;
                 if (connect) Connect();
                 else
                 {
                     NameTask();
-                    // Turning reconnection off calls off one that is waiting.
-                    if (!world.Reconnect) { _retryAt = null; _retrying = false; }
+                    if (Mud is { } mud)
+                    {
+                        mud.File = world;
+                        if (!world.Reconnect) mud.CancelRetry();
+                    }
                     if (_path is not null) SaveTo(_path);
                 }
                 _dialog = false;
@@ -179,68 +178,40 @@ public static class IntficProgram
             dialog.AnnounceOpened();
         }
 
-        private void NameTask() => _context.Hosted.Name = $"{_world!.Name}, Intfic";
+        private void NameTask() => _context.Hosted.Name = $"{_mudFile!.Name}, Intfic";
 
-        /// <summary>Connect to the world, dropping any connection in
-        /// hand. A retry is an automatic reconnection's attempt: it
-        /// keeps the wait it has reached and is not announced.</summary>
-        private void Connect(bool retry = false)
+        /// <summary>Connect to the MUD, as a new world: the one in hand
+        /// is dropped.</summary>
+        private void Connect()
         {
-            if (_world is null) return;
-            Disconnect(false);
-            _retrying = retry;
-            if (!retry) _retryDelay = 0;
+            if (_mudFile is null) return;
             NameTask();
-            _telnet = new Telnet(Send, Line, remoteEcho =>
+            if (Mud is not { } mud)
             {
-                // The server taking echo means a password prompt: the
-                // input becomes a password field for the duration, and
-                // nothing typed under it is kept.
-                if (!remoteEcho && !_pane.RecordHistory) _pane.ClearInput();
-                _pane.RecordHistory = !remoteEcho;
-                _pane.Input.Password = remoteEcho;
-            });
-            _session = _connect(_world.Host, _world.Port);
-            if (!retry) _pane.Append("Connecting...");
-        }
-
-        private void Disconnect(bool announce)
-        {
-            _session?.Dispose();
-            _session = null;
-            _telnet?.Finish();
-            _telnet = null;
-            _connected = false;
-            _retryAt = null;
-            _retrying = false;
-            if (!_pane.RecordHistory) _pane.ClearInput();
-            _pane.RecordHistory = true;
-            _pane.Input.Password = false;
-            if (announce) _pane.Append("Disconnected.");
-        }
-
-        private void Send(byte[] bytes)
-        {
-            if (_session is null || !_session.Send(bytes))
-                throw new IOException("Couldn't send: connection closed or send queue full.");
+                _world?.Dispose();
+                _world = mud = new MudWorld(this, _mudFile, _connect);
+            }
+            mud.File = _mudFile;
+            mud.Connect();
         }
 
         private void Submit(string text)
         {
             var privately = _privateSubmission;
             _privateSubmission = false;
-            if (!_connected) { App.Announce("Not connected."); return; }
-            try
-            {
-                Send(Telnet.EncodeLine(text));
-                if (!privately && _pane.RecordHistory && text.Length > 0) _pane.Append("> " + text, speak: false);
-            }
-            catch (IOException e) { Disconnect(false); _pane.Append(e.Message); }
+            if (_world is not { Accepting: true } world) { App.Announce("Not connected."); return; }
+            world.Submit(text);
+            if (!world.EchoesInput && !privately && _input == InputMode.Line && text.Length > 0)
+                _pane.Append("> " + text, speak: false);
         }
+
+        // ── IWorldHost ──
+
+        public ulong Now => App.Now;
 
         /// <summary>A line from the world: one of its messages to the
         /// client, acted on and not shown, or a line of the transcript.</summary>
-        private void Line(string text)
+        public void Line(string text)
         {
             switch (ClientMessage.Parse(text))
             {
@@ -250,9 +221,29 @@ public static class IntficProgram
             }
         }
 
+        public void Notice(string text) => _pane.Append(text);
+
+        public void Echo(string text) => _pane.Append(text, speak: false);
+
+        public void Status(IReadOnlyList<string> lines) => _status = lines;
+
+        public void Input(InputMode mode)
+        {
+            // Nothing typed under a password prompt is kept: leaving
+            // one discards a draft that was never sent.
+            if (_input == InputMode.Password && mode != InputMode.Password) _pane.ClearInput();
+            _input = mode;
+            _pane.RecordHistory = mode != InputMode.Password;
+            _pane.Input.Password = mode == InputMode.Password;
+        }
+
+        public void AskForFile(FileAsk ask, Action<string?> answer) => answer(null);
+
+        // ── Sounds and buffers ──
+
         private void Play(ClientMessage.Play play)
         {
-            if (_world?.Sounds is not { Length: > 0 } folder)
+            if (_mudFile?.Sounds is not { Length: > 0 } folder)
             {
                 // Once: the world is asking for sounds and has nowhere
                 // to play them from, which silence would not explain.
@@ -315,11 +306,12 @@ public static class IntficProgram
         private void SoundFolder()
         {
             _dialog = true;
-            _files.PushPickFolder(FileDialogs.StartFolder(_world!.Sounds, Folder()), path =>
+            _files.PushPickFolder(FileDialogs.StartFolder(_mudFile!.Sounds, Folder()), path =>
             {
                 _dialog = false;
                 if (path is null) return;
-                _world = _world! with { Sounds = path };
+                _mudFile = _mudFile! with { Sounds = path };
+                if (Mud is { } mud) mud.File = _mudFile;
                 // Part of the world file: written now when there is
                 // one, and with the first save otherwise.
                 if (_path is not null) SaveTo(_path);
@@ -331,50 +323,10 @@ public static class IntficProgram
             // Read live, so the Settings screen's toggle applies to a
             // world already running. Announcements only: the lines.
             _context.Hosted.AnnouncesInBackground = _settings.SpeakInBackground;
-            try
-            {
-                // A busy world must still yield to input and the other apps.
-                for (var n = 0; n < 32 && _session is not null && _session.TryRead(out var item); n++)
-                {
-                    switch (item)
-                    {
-                        case SessionEvent.Connected:
-                            _connected = true;
-                            _retrying = false;
-                            _retryDelay = 0;
-                            _pane.Append("Connected.");
-                            // Never echoed or kept: a login line holds a password.
-                            foreach (var command in (_world!.Login ?? "").Split('\n', StringSplitOptions.TrimEntries | StringSplitOptions.RemoveEmptyEntries))
-                                Send(Telnet.EncodeLine(command));
-                            break;
-                        case SessionEvent.Data data:
-                            _lastData = App.Now;
-                            _telnet!.Feed(data.Bytes);
-                            break;
-                        case SessionEvent.Ended end:
-                            // A connection that was up, or an attempt to get it
-                            // back, is tried again. A first connect that fails
-                            // is not: a wrong address would be retried for ever.
-                            var (lost, retrying) = (_connected, _retrying);
-                            Disconnect(false);
-                            if (_world!.Reconnect && (lost || retrying))
-                            {
-                                // Said once, when it drops; the attempts are
-                                // silent until one lands with "Connected."
-                                if (lost) _pane.Append(end.Error is null ? "Disconnected. Reconnecting." : $"Connection lost: {end.Error}. Reconnecting.");
-                                _retryDelay = _retryDelay == 0 ? FirstRetryMs : Math.Min(_retryDelay * 2, LongestRetryMs);
-                                _retryAt = App.Now + _retryDelay;
-                                _retrying = true;
-                            }
-                            else _pane.Append(end.Error is null ? "Disconnected." : $"Connection failed: {end.Error}");
-                            break;
-                    }
-                }
-                if (App.Now - _lastData >= 60) _telnet?.Flush();
-                if (_retryAt is { } due && App.Now >= due) Connect(retry: true);
-            }
-            catch (IOException e) { Disconnect(false); _pane.Append(e.Message); }
+            _world?.Tick();
         }
+
+        // ── Files ──
 
         private string Folder() => FileDialogs.StartFolder(
             Path.GetDirectoryName(_path), _settings.LastFolder, FileDialogs.Documents);
@@ -397,7 +349,7 @@ public static class IntficProgram
         {
             try
             {
-                _world = WorldFile.Open(path);
+                _mudFile = WorldFile.Open(path);
                 _path = Path.GetFullPath(path);
                 Remember(_path);
                 NameTask();
@@ -410,10 +362,10 @@ public static class IntficProgram
 
         private void Save(bool saveAs)
         {
-            if (_world is null) return;
+            if (_mudFile is null) return;
             if (!saveAs && _path is not null) { SaveTo(_path); return; }
             _dialog = true;
-            var suggested = string.Concat(_world.Name.Select(c => Path.GetInvalidFileNameChars().Contains(c) ? '_' : c)) + ".mud";
+            var suggested = string.Concat(_mudFile.Name.Select(c => Path.GetInvalidFileNameChars().Contains(c) ? '_' : c)) + ".mud";
             _files.PushSaveFile(Folder(), _path is null ? suggested : Path.GetFileName(_path), path =>
             {
                 _dialog = false;
@@ -435,7 +387,7 @@ public static class IntficProgram
         {
             try
             {
-                _world!.Save(path);
+                _mudFile!.Save(path);
                 _path = Path.GetFullPath(path);
                 Remember(_path);
                 _index.ApplyCreate(_path, isDirectory: false);
