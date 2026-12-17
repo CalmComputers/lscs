@@ -1,4 +1,4 @@
-namespace Lightspeed.Mud;
+namespace Lightspeed.Intfic;
 
 /// <summary>WolfMOO2's messages to a client with a soundpack: a line
 /// the client acts on and does not show. <c>&lt;&lt;play&lt;&lt;name&lt;&lt;pan&lt;&lt;volume</c>

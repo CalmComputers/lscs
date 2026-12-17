@@ -1246,7 +1246,7 @@ shot, cleared by a `Write`, so the program's own read completes inline
 and the file comes down once, never touching the disk. `CachedFile`
 (Media Player) is materialized, and the program's own `Materialize`
 finds it in the cache. `Refused`, the default, is a program on
-`System.IO`: the shell says "Mud cannot open files on a remote drive"
+`System.IO`: the shell says "Intfic cannot open files on a remote drive"
 and fetches nothing, for the reason the dialogs default to local
 (5.2). A folder is the same on a smaller scale:
 `Capability.OpensFolders.Remote`, false by default, says the program

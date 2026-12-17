@@ -1,7 +1,7 @@
 using System.Text.Json;
 using System.Text.Json.Serialization;
 
-namespace Lightspeed.Mud;
+namespace Lightspeed.Intfic;
 
 internal sealed record WorldFile
 {
@@ -34,7 +34,7 @@ internal sealed record WorldFile
     public static WorldFile Open(string path)
     {
         if (new FileInfo(path).Length > 65536) throw new InvalidDataException("World file is too large.");
-        var world = JsonSerializer.Deserialize(File.ReadAllText(path), MudJson.Default.WorldFile)
+        var world = JsonSerializer.Deserialize(File.ReadAllText(path), IntficJson.Default.WorldFile)
             ?? throw new InvalidDataException("Empty world file.");
         world.Validate();
         return world;
@@ -46,14 +46,14 @@ internal sealed record WorldFile
         var temp = path + "." + Guid.NewGuid().ToString("N") + ".tmp";
         try
         {
-            File.WriteAllText(temp, JsonSerializer.Serialize(this, MudJson.Default.WorldFile));
+            File.WriteAllText(temp, JsonSerializer.Serialize(this, IntficJson.Default.WorldFile));
             File.Move(temp, path, overwrite: true);
         }
         finally { if (File.Exists(temp)) File.Delete(temp); }
     }
 }
 
-internal sealed class MudSettings
+internal sealed class IntficSettings
 {
     public string LastFolder { get; set; } = "";
 
@@ -64,5 +64,5 @@ internal sealed class MudSettings
 
 [JsonSourceGenerationOptions(WriteIndented = true)]
 [JsonSerializable(typeof(WorldFile))]
-[JsonSerializable(typeof(MudSettings))]
-internal partial class MudJson : JsonSerializerContext;
+[JsonSerializable(typeof(IntficSettings))]
+internal partial class IntficJson : JsonSerializerContext;

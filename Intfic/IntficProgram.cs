@@ -3,40 +3,40 @@ using Lightspeed.Core;
 using Lightspeed.Files;
 using Srui;
 
-[assembly: ProgramAssembly(typeof(Lightspeed.Mud.MudEntry))]
+[assembly: ProgramAssembly(typeof(Lightspeed.Intfic.IntficEntry))]
 
-namespace Lightspeed.Mud;
+namespace Lightspeed.Intfic;
 
-public sealed class MudEntry : IProgramEntry
+public sealed class IntficEntry : IProgramEntry
 {
-    public IEnumerable<ProgramDefinition> Programs(ProgramServices services) => [MudProgram.Create(services.Index)];
+    public IEnumerable<ProgramDefinition> Programs(ProgramServices services) => [IntficProgram.Create(services.Index)];
 }
 
-public static class MudProgram
+public static class IntficProgram
 {
-    public const string ProgramName = "MUD";
+    public const string ProgramName = "Intfic";
     public static ProgramDefinition Create(FileIndexService index) => Create(index, (h, p) => new MudSession(h, p));
 
     internal static ProgramDefinition Create(FileIndexService index, Func<string, int, IMudSession> connect) => new()
     {
         Name = ProgramName,
-        Tagline = "Telnet client for text games",
-        SettingsKey = "mud",
+        Tagline = "Interactive fiction and MUDs",
+        SettingsKey = "intfic",
         Capabilities = [new Capability.OpensFiles("mud"), new Capability.DeclaresSettings(DeclareSettings)],
         Build = context => _ = new Instance(context, index, connect),
     };
 
     private static IReadOnlyList<SettingDescriptor> DeclareSettings(Shell shell)
     {
-        var s = shell.Settings.Get("mud", MudJson.Default.MudSettings);
+        var s = shell.Settings.Get("intfic", IntficJson.Default.IntficSettings);
         return
         [
             new SettingDescriptor.Toggle(
-                "MUD speaks in the background",
+                "Intfic speaks in the background",
                 "Say a world's lines while another task is in front.",
                 Get: () => s.SpeakInBackground,
                 Set: on => { s.SpeakInBackground = on; return null; })
-            { Keywords = ["mud", "telnet", "background", "speech"] },
+            { Keywords = ["intfic", "mud", "telnet", "background", "speech"] },
         ];
     }
 
@@ -50,7 +50,7 @@ public static class MudProgram
         private readonly Func<string, int, IMudSession> _connect;
         private readonly ConsolePane _pane;
         private readonly FileDialogs _files;
-        private readonly MudSettings _settings;
+        private readonly IntficSettings _settings;
         private WorldFile? _world;
         private string? _path;
         private IMudSession? _session;
@@ -80,7 +80,7 @@ public static class MudProgram
             _connect = connect;
             _pane = new ConsolePane(App) { HostClaims = context.Shell.HostClaims, StripAnsi = false };
             _files = new FileDialogs(App, index, context.Shell.Bindings);
-            _settings = context.Settings(MudJson.Default.MudSettings);
+            _settings = context.Settings(IntficJson.Default.IntficSettings);
             _pane.Submitted += Submit;
             context.Hosted.Closed += () => _session?.Dispose();
             Commands();
@@ -88,7 +88,7 @@ public static class MudProgram
             if (context.Argument is not { Length: > 0 } path)
             {
                 // Opened in Build, so the dialog's focus is the settled
-                // one when the spawn's batch drains: "MUD, Host edit
+                // one when the spawn's batch drains: "Intfic, Host edit
                 // blank", never the console underneath first. The
                 // console is focused first so the dialog has a ground
                 // to return to: the spawn's own EnsureFocus comes after
@@ -179,7 +179,7 @@ public static class MudProgram
             dialog.AnnounceOpened();
         }
 
-        private void NameTask() => _context.Hosted.Name = $"{_world!.Name}, MUD";
+        private void NameTask() => _context.Hosted.Name = $"{_world!.Name}, Intfic";
 
         /// <summary>Connect to the world, dropping any connection in
         /// hand. A retry is an automatic reconnection's attempt: it

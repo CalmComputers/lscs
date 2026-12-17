@@ -3,13 +3,13 @@ using System.Net;
 using System.Net.Sockets;
 using System.Text;
 using Lightspeed.Core;
-using Lightspeed.Mud;
+using Lightspeed.Intfic;
 using Srui;
 using Xunit;
 
 namespace Lightspeed.Tests;
 
-public sealed class MudTests
+public sealed class IntficTests
 {
     [Fact]
     public void EveryPacketSplitPreservesTextNegotiationAndPrompts()
@@ -102,9 +102,9 @@ public sealed class MudTests
     public void ConnectDialogWalkAndValidation()
     {
         using var sandbox = new IndexSandbox();
-        using var ui = new ShellTestUi(MudProgram.Create(sandbox.Index, (_, _) => new FakeSession()));
-        ui.Spawn("MUD");
-        ui.Expect("MUD", "Host edit blank");
+        using var ui = new ShellTestUi(IntficProgram.Create(sandbox.Index, (_, _) => new FakeSession()));
+        ui.Spawn("Intfic");
+        ui.Expect("Intfic", "Host edit blank");
         ui.Press("tab"); ui.Expect("Port edit selected 4000");
         ui.Press("tab"); ui.Expect("MUD name edit blank");
         ui.Press("tab"); ui.Expect("Login commands edit multi line blank Sent when the world connects, one command a line. Saved in the world file as typed.");
@@ -123,10 +123,10 @@ public sealed class MudTests
         var path = sandbox.Path("utopia.mud");
         new WorldFile { Host = "localhost", Name = "Utopia" }.Save(path);
         var session = new FakeSession();
-        using var ui = new ShellTestUi(MudProgram.Create(sandbox.Index, (host, port) =>
+        using var ui = new ShellTestUi(IntficProgram.Create(sandbox.Index, (host, port) =>
         { Assert.Equal("localhost", host); Assert.Equal(4000, port); return session; }));
-        var app = ui.Spawn("MUD", path)!;
-        ui.Expect("Utopia, MUD", "console input blank");
+        var app = ui.Spawn("Intfic", path)!;
+        ui.Expect("Utopia, Intfic", "console input blank");
         ui.Wait(1); ui.Expect("Connecting...");
         session.Events.Enqueue(new SessionEvent.Connected());
         session.Events.Enqueue(new SessionEvent.Data(Encoding.UTF8.GetBytes("Welcome\r\nName: ")));
@@ -153,8 +153,8 @@ public sealed class MudTests
     {
         using var sandbox = new IndexSandbox();
         var session = new FakeSession();
-        using var ui = new ShellTestUi(MudProgram.Create(sandbox.Index, (_, _) => session));
-        ui.Spawn("MUD"); ui.Wait(1);
+        using var ui = new ShellTestUi(IntficProgram.Create(sandbox.Index, (_, _) => session));
+        ui.Spawn("Intfic"); ui.Wait(1);
         ui.Type("localhost"); ui.Press("tab"); ui.Press("tab"); ui.Type("Utopia");
         ui.Press("enter"); ui.Expect("Connecting...", "input blank");
         ui.Press("ctrl+s"); ui.Press("tab");
@@ -178,9 +178,9 @@ public sealed class MudTests
         var path = sandbox.Path("world.mud");
         new WorldFile { Host = "localhost", Name = "Utopia" }.Save(path);
         var sessions = new List<FakeSession>();
-        using var ui = new ShellTestUi(MudProgram.Create(sandbox.Index, (_, _) =>
+        using var ui = new ShellTestUi(IntficProgram.Create(sandbox.Index, (_, _) =>
         { var session = new FakeSession(); sessions.Add(session); return session; }));
-        var app = ui.Spawn("MUD", path)!;
+        var app = ui.Spawn("Intfic", path)!;
         ui.Wait(1); ui.Expect("Connecting...");
         var commands = ui.Shell.AppCommandsOf(app)!.Commands;
         commands.Single(c => c.Name == "Reconnect").Execute();
@@ -203,8 +203,8 @@ public sealed class MudTests
         var path = sandbox.Path("world.mud");
         new WorldFile { Host = "localhost", Name = "Wolf", Login = "connect rory secret\n\n  sounds on  " }.Save(path);
         var session = new FakeSession();
-        using var ui = new ShellTestUi(MudProgram.Create(sandbox.Index, (_, _) => session));
-        ui.Spawn("MUD", path); ui.Wait(1);
+        using var ui = new ShellTestUi(IntficProgram.Create(sandbox.Index, (_, _) => session));
+        ui.Spawn("Intfic", path); ui.Wait(1);
         Assert.Empty(session.Writes);
         session.Events.Enqueue(new SessionEvent.Connected());
         ui.Wait(10); ui.Expect("Connected.");
@@ -220,8 +220,8 @@ public sealed class MudTests
         var path = sandbox.Path("world.mud");
         new WorldFile { Host = "localhost", Name = "Wolf", Sounds = "kept" }.Save(path);
         var session = new FakeSession();
-        using var ui = new ShellTestUi(MudProgram.Create(sandbox.Index, (_, _) => session));
-        var app = ui.Spawn("MUD", path)!; ui.Wait(1);
+        using var ui = new ShellTestUi(IntficProgram.Create(sandbox.Index, (_, _) => session));
+        var app = ui.Spawn("Intfic", path)!; ui.Wait(1);
         session.Events.Enqueue(new SessionEvent.Connected());
         ui.Wait(10);
         ui.Shell.AppCommandsOf(app)!.Commands.Single(c => c.Name == "Edit World").Execute();
@@ -241,9 +241,9 @@ public sealed class MudTests
         var path = sandbox.Path("world.mud");
         new WorldFile { Host = "localhost", Name = "Wolf", Login = "connect rory secret", Reconnect = true }.Save(path);
         var sessions = new List<FakeSession>();
-        using var ui = new ShellTestUi(MudProgram.Create(sandbox.Index, (_, _) =>
+        using var ui = new ShellTestUi(IntficProgram.Create(sandbox.Index, (_, _) =>
         { var session = new FakeSession(); sessions.Add(session); return session; }));
-        var app = ui.Spawn("MUD", path)!; ui.Wait(1);
+        var app = ui.Spawn("Intfic", path)!; ui.Wait(1);
         // A first connect that fails is not retried.
         sessions[0].Events.Enqueue(new SessionEvent.Ended("refused"));
         ui.Wait(10); ui.Expect("Connection failed: refused");
@@ -284,8 +284,8 @@ public sealed class MudTests
         using var sandbox = new IndexSandbox();
         var path = sandbox.Path("future.mud");
         File.WriteAllText(path, "{\"Version\":999}");
-        using var ui = new ShellTestUi(MudProgram.Create(sandbox.Index, (_, _) => throw new Exception("Must not connect")));
-        ui.Spawn("MUD", path); ui.Wait(1);
+        using var ui = new ShellTestUi(IntficProgram.Create(sandbox.Index, (_, _) => throw new Exception("Must not connect")));
+        ui.Spawn("Intfic", path); ui.Wait(1);
         ui.Expect("Couldn't open world: Unsupported world file version.");
         ui.Press("ctrl+s");
         Assert.Equal("{\"Version\":999}", File.ReadAllText(path));
@@ -298,8 +298,8 @@ public sealed class MudTests
         var path = sandbox.Path("world.mud");
         new WorldFile { Host = "localhost", Name = "Utopia" }.Save(path);
         var session = new FakeSession();
-        using var ui = new ShellTestUi(MudProgram.Create(sandbox.Index, (_, _) => session));
-        ui.Spawn("MUD", path); ui.Wait(1);
+        using var ui = new ShellTestUi(IntficProgram.Create(sandbox.Index, (_, _) => session));
+        ui.Spawn("Intfic", path); ui.Wait(1);
         session.Events.Enqueue(new SessionEvent.Connected());
         session.Events.Enqueue(new SessionEvent.Data([255, 251, 1]));
         ui.Wait(10); ui.Expect("Connected.");
@@ -352,8 +352,8 @@ public sealed class MudTests
         new WorldFile { Host = "localhost", Name = "Wolf", Sounds = pack }.Save(path);
         Assert.Equal(pack, WorldFile.Open(path).Sounds);
         var session = new FakeSession();
-        using var ui = new ShellTestUi(MudProgram.Create(sandbox.Index, (_, _) => session));
-        ui.Spawn("MUD", path); ui.Wait(1);
+        using var ui = new ShellTestUi(IntficProgram.Create(sandbox.Index, (_, _) => session));
+        ui.Spawn("Intfic", path); ui.Wait(1);
         ui.Press("ctrl+b"); ui.Expect("No buffers.");
         session.Events.Enqueue(new SessionEvent.Connected());
         session.Events.Enqueue(new SessionEvent.Data(Encoding.UTF8.GetBytes(
@@ -361,7 +361,7 @@ public sealed class MudTests
             + "<<buffer<<chat<<Sam: hello\r\n<<buffer<<news<<Rain\r\n<<buffer<<chat<<Sam: bye\r\n")));
         // Neither kind of message is shown or spoken.
         ui.Wait(10); ui.Expect("Connected.", "[chat] Sam: hello");
-        Assert.Equal(new FakeOneShot("MUD", Path.Combine(pack, "ding.ogg"), 1f, 0.8f, -0.2f), Assert.Single(ui.Audio.OneShots));
+        Assert.Equal(new FakeOneShot("Intfic", Path.Combine(pack, "ding.ogg"), 1f, 0.8f, -0.2f), Assert.Single(ui.Audio.OneShots));
         // The dialog opens on the buffer written last, its newest line under the cursor.
         ui.Press("ctrl+b"); ui.Expect("Buffers tab control chat");
         ui.Press("tab"); ui.Expect("Messages list Sam: bye");
@@ -380,8 +380,8 @@ public sealed class MudTests
         var path = sandbox.Path("world.mud");
         new WorldFile { Host = "localhost", Name = "Wolf" }.Save(path);
         var session = new FakeSession();
-        using var ui = new ShellTestUi(MudProgram.Create(sandbox.Index, (_, _) => session));
-        ui.Spawn("MUD", path); ui.Wait(1);
+        using var ui = new ShellTestUi(IntficProgram.Create(sandbox.Index, (_, _) => session));
+        ui.Spawn("Intfic", path); ui.Wait(1);
         session.Events.Enqueue(new SessionEvent.Data(Encoding.UTF8.GetBytes("<<play<<a.ogg<<0<<50\r\n<<play<<b.ogg<<0<<50\r\n")));
         ui.Wait(10); ui.Expect("No sound folder is set. Sound Folder in the palette chooses one.");
         Assert.Empty(ui.Audio.OneShots);
@@ -394,12 +394,12 @@ public sealed class MudTests
         var path = sandbox.Path("world.mud");
         new WorldFile { Host = "localhost", Name = "Wolf" }.Save(path);
         var session = new FakeSession();
-        using var ui = new ShellTestUi(MudProgram.Create(sandbox.Index, (_, _) => session), TestPrograms.Program("Other"));
-        ui.Spawn("MUD", path); ui.Wait(1);
+        using var ui = new ShellTestUi(IntficProgram.Create(sandbox.Index, (_, _) => session), TestPrograms.Program("Other"));
+        ui.Spawn("Intfic", path); ui.Wait(1);
         ui.Spawn("Other");
         session.Events.Enqueue(new SessionEvent.Data(Encoding.UTF8.GetBytes("Sam arrives.\r\n")));
         ui.Wait(10); ui.Expect("Sam arrives.");
-        ui.Shell.Settings.Get("mud", MudJson.Default.MudSettings).SpeakInBackground = false;
+        ui.Shell.Settings.Get("intfic", IntficJson.Default.IntficSettings).SpeakInBackground = false;
         session.Events.Enqueue(new SessionEvent.Data(Encoding.UTF8.GetBytes("Sam leaves.\r\n")));
         ui.Wait(10); ui.ExpectNoSpeech();
     }

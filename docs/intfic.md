@@ -1,8 +1,8 @@
-# MUD
+# Intfic
 
 ## 1. Connecting
 
-MUD connects to text worlds over Telnet. Launch it and enter the host,
+Intfic connects to MUDs over Telnet. Launch it and enter the host,
 port, and MUD name, then activate Connect. A host with several addresses
 is tried on each of them, a quarter of a second apart, and the first to
 answer is kept. Each instance has its own connection and transcript. We
@@ -36,7 +36,7 @@ Enter sends the input, including an empty line. Up and Down recall previous
 commands. Tab moves between input and output. While reviewing output,
 typing, Backspace, and Enter operate the input without moving focus.
 Incoming lines are spoken through Lightspeed's ordinary speech handling,
-and are still spoken while another task is in front. "MUD speaks in the
+and are still spoken while another task is in front. "Intfic speaks in the
 background" on the Settings screen turns that off; it applies at once to
 worlds already running. Only a world's lines come through, never its focus
 or typing echo.
@@ -62,7 +62,7 @@ use the same path. Ctrl+Shift+S opens Save As. A filename without a dot gets
 the `.mud` extension.
 
 Opening a world file connects immediately. Ctrl+O opens a file in another
-MUD instance, leaving the current world running. World files contain only
+Intfic instance, leaving the current world running. World files contain only
 the name, host, port, sound folder, login commands, the reconnection choice,
 and format version; they do not contain command history or transcripts.
 Saving a world does not save game state.
@@ -109,7 +109,7 @@ list without moving the cursor.
 
 ## 6. Verification
 
-`dotnet test Lightspeed.slnx` includes MUD protocol, transcript, persistence,
+`dotnet test Lightspeed.slnx` includes Intfic protocol, transcript, persistence,
 sound, buffer, background speech, login, reconnection, and loopback socket
 tests. The network tests use a temporary local listener
 and do not depend on public servers. The parser tests split Telnet commands,

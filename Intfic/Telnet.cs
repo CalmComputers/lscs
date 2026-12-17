@@ -1,6 +1,6 @@
 using System.Text;
 
-namespace Lightspeed.Mud;
+namespace Lightspeed.Intfic;
 
 /// <summary>A passive Telnet client: options start disabled and we only
 /// answer requests. No outstanding requests means no crossed negotiations.

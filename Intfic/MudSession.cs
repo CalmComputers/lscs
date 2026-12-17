@@ -2,7 +2,7 @@ using System.Net;
 using System.Net.Sockets;
 using System.Threading.Channels;
 
-namespace Lightspeed.Mud;
+namespace Lightspeed.Intfic;
 
 internal abstract record SessionEvent
 {

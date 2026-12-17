@@ -4,10 +4,10 @@
     <ImplicitUsings>enable</ImplicitUsings>
     <Nullable>enable</Nullable>
     <LightspeedRoot Condition="'$(LightspeedRoot)' == ''">..\</LightspeedRoot>
-    <ProgramKey>mud</ProgramKey>
-    <ProgramDisplayName>MUD</ProgramDisplayName>
+    <ProgramKey>intfic</ProgramKey>
+    <ProgramDisplayName>Intfic</ProgramDisplayName>
     <Version>1.0.0</Version>
-    <Description>Telnet client for text games</Description>
+    <Description>Interactive fiction and MUDs: story files played by an interpreter, and worlds over Telnet</Description>
     <ProgramPublisher>CalmComputers</ProgramPublisher>
   </PropertyGroup>
   <ItemGroup>
