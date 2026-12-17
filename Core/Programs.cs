@@ -296,6 +296,11 @@ public sealed class ProgramContext
     public void PlayOneShot(string path, float pitch = 1f, float volume = 1f) =>
         Shell.Audio.PlayOneShot(Definition.Name, path, pitch, volume);
 
+    /// <summary>A one-shot placed between the speakers: -1 is hard
+    /// left, 1 hard right.</summary>
+    public void PlayOneShot(string path, float pitch, float volume, float pan) =>
+        Shell.Audio.PlayOneShot(Definition.Name, path, pitch, volume, pan);
+
     /// <summary>Positioned sound on this program's bus: a listener and
     /// sources placed around it (<see cref="IAudioScene"/>), which is
     /// a game's world. One per instance; dispose it when the instance

@@ -96,6 +96,9 @@ public sealed class FakeAudioService : IAudioService
     public void PlayOneShot(string owner, string path, float pitch = 1f, float volume = 1f) =>
         OneShots.Add(new FakeOneShot(owner, path, pitch, volume));
 
+    public void PlayOneShot(string owner, string path, float pitch, float volume, float pan) =>
+        OneShots.Add(new FakeOneShot(owner, path, pitch, volume, pan));
+
     /// <summary>Every scene opened, in order.</summary>
     public List<FakeAudioScene> Scenes { get; } = new();
 
@@ -195,7 +198,7 @@ public sealed class FakeAudioSource : IAudioSource
     }
 }
 
-public sealed record FakeOneShot(string Owner, string Path, float Pitch, float Volume);
+public sealed record FakeOneShot(string Owner, string Path, float Pitch, float Volume, float Pan = 0f);
 
 public sealed record FakeSamples(float[] Samples, uint Channels, uint SampleRate);
 

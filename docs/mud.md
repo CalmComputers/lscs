@@ -8,17 +8,38 @@ is tried on each of them, a quarter of a second apart, and the first to
 answer is kept. Each instance has its own connection and transcript. We
 switch between worlds through Lightspeed's task switcher.
 
-Connect, Disconnect, and Reconnect are available in the command palette.
-Connect opens the connection fields when disconnected. Reconnect uses the
-current world's details. Disconnect leaves the transcript available for
+Connect, Disconnect, Reconnect, and Edit World are available in the command
+palette. Connect opens the world's fields when disconnected. Reconnect uses
+the current world's details. Disconnect leaves the transcript available for
 review. Closing an instance closes its connection.
+
+Edit World opens the same fields under a connection that stays as it is. Its
+changes apply from the next connect, and are written at once when the world
+has a file.
+
+Login commands are sent as soon as the world connects, one command a line,
+blank lines skipped. They are never echoed into the transcript or kept in
+command history.
+
+Reconnect automatically makes a dropped connection again. The drop is said
+once, "Disconnected. Reconnecting.", and the attempts are silent until one
+lands with "Connected." and the login commands are sent again. The first
+attempt is three seconds after the drop and each wait is twice the last, up
+to a minute. A first connect that fails is not retried, since a wrong address
+would be retried for ever. The Disconnect command calls a waiting reconnection
+off. A world that closes the connection because we asked it to, by `@quit`,
+cannot be told from a drop: disconnect from our side instead.
 
 ## 2. Playing
 
 Enter sends the input, including an empty line. Up and Down recall previous
 commands. Tab moves between input and output. While reviewing output,
 typing, Backspace, and Enter operate the input without moving focus.
-Incoming lines are spoken through Lightspeed's ordinary speech handling.
+Incoming lines are spoken through Lightspeed's ordinary speech handling,
+and are still spoken while another task is in front. "MUD speaks in the
+background" on the Settings screen turns that off; it applies at once to
+worlds already running. Only a world's lines come through, never its focus
+or typing echo.
 
 Ctrl+Shift+Enter, Send Privately, sends the current input without keeping
 it in command history or echoing it into the transcript. This is useful
@@ -42,8 +63,12 @@ the `.mud` extension.
 
 Opening a world file connects immediately. Ctrl+O opens a file in another
 MUD instance, leaving the current world running. World files contain only
-the name, host, port, and format version; they do not contain credentials,
-command history, or transcripts. Saving a world does not save game state.
+the name, host, port, sound folder, login commands, the reconnection choice,
+and format version; they do not contain command history or transcripts.
+Saving a world does not save game state.
+
+The login commands are stored as typed. A password in them is in the world
+file as plain text, readable by anyone the file is given to.
 
 ## 4. Protocol
 
@@ -53,13 +78,40 @@ end-of-record negotiation. GA and negotiated EOR delimit prompts; a quiet
 interval also releases text without a newline. ANSI formatting and terminal
 control strings are stripped from the line transcript.
 
-Unsupported options are refused. Compression, TLS, GMCP, MXP, sound
-protocols, aliases, triggers, and scripting are not implemented.
+Unsupported options are refused. Compression, TLS, GMCP, MXP, MSP, aliases,
+triggers, and scripting are not implemented.
 
-## 5. Verification
+## 5. Sounds and buffers
+
+WolfMOO2 sends a client two kinds of line that are acted on and never shown
+or spoken (`ClientMessage.cs`). They are recognised on every world, by how
+the line opens.
+
+`<<play<<name<<pan<<volume` plays a file from the world's sound folder. Pan
+is -100 for hard left to 100 for hard right. Volume is 0 to 100 and is the
+share of full volume, so the server's default of 50 is half. The name is a
+path inside the folder with either slash; one that leaves the folder is
+ignored, and so is a sound the folder lacks, since packs are often partial.
+Sounds play whether or not the world is the task in front.
+
+Sound Folder, in the palette, chooses the folder. It is part of the world
+file: written at once when the world has a file, and with the first save
+otherwise. A world that asks for a sound with no folder set says so once.
+On WolfMOO2, `sounds on` starts the messages.
+
+`<<buffer<<name<<text` files a line under a named buffer: a channel files
+what is said on it under its own name. Ctrl+B, Buffers, opens them as tabs,
+one per buffer in the order each was first written, on the buffer written
+last. Tab reaches that buffer's lines, oldest first with the cursor on the
+newest. A buffer keeps its last 500 lines, for as long as the instance is
+open, across reconnects. A line arriving while the dialog is open joins its
+list without moving the cursor.
+
+## 6. Verification
 
 `dotnet test Lightspeed.slnx` includes MUD protocol, transcript, persistence,
-and loopback socket tests. The network tests use a temporary local listener
+sound, buffer, background speech, login, reconnection, and loopback socket
+tests. The network tests use a temporary local listener
 and do not depend on public servers. The parser tests split Telnet commands,
 UTF-8 characters, and ANSI sequences across reads; the socket tests check
 ordered writes, Nagle, remote closure, and cancellation.

@@ -10,6 +10,18 @@ internal sealed record WorldFile
     public int Port { get; init; } = 4000;
     public string Name { get; init; } = "";
 
+    /// <summary>The folder the world's sounds are played from, blank
+    /// for none. Absent from a file saved before there was one.</summary>
+    public string Sounds { get; init; } = "";
+
+    /// <summary>Lines sent as soon as the world connects, one command
+    /// a line, blank for none. Kept as typed, so a password in them is
+    /// in the file as plain text.</summary>
+    public string Login { get; init; } = "";
+
+    /// <summary>Whether a connection that drops is made again.</summary>
+    public bool Reconnect { get; init; }
+
     public void Validate()
     {
         if (Version != 1) throw new InvalidDataException("Unsupported world file version.");
@@ -41,7 +53,14 @@ internal sealed record WorldFile
     }
 }
 
-internal sealed class MudSettings { public string LastFolder { get; set; } = ""; }
+internal sealed class MudSettings
+{
+    public string LastFolder { get; set; } = "";
+
+    /// <summary>Whether a world's lines are spoken while another task
+    /// is in front.</summary>
+    public bool SpeakInBackground { get; set; } = true;
+}
 
 [JsonSourceGenerationOptions(WriteIndented = true)]
 [JsonSerializable(typeof(WorldFile))]

@@ -107,6 +107,8 @@ public sealed class MudTests
         ui.Expect("MUD", "Host edit blank");
         ui.Press("tab"); ui.Expect("Port edit selected 4000");
         ui.Press("tab"); ui.Expect("MUD name edit blank");
+        ui.Press("tab"); ui.Expect("Login commands edit multi line blank Sent when the world connects, one command a line. Saved in the world file as typed.");
+        ui.Press("tab"); ui.Expect("Reconnect automatically check box not checked");
         ui.Press("tab"); ui.Expect("Connect button");
         ui.Press("tab"); ui.Expect("Cancel button");
         ui.Press("shift+tab");
@@ -195,6 +197,88 @@ public sealed class MudTests
     }
 
     [Fact]
+    public void LoginCommandsAreSentOnConnectAndNeverShown()
+    {
+        using var sandbox = new IndexSandbox();
+        var path = sandbox.Path("world.mud");
+        new WorldFile { Host = "localhost", Name = "Wolf", Login = "connect rory secret\n\n  sounds on  " }.Save(path);
+        var session = new FakeSession();
+        using var ui = new ShellTestUi(MudProgram.Create(sandbox.Index, (_, _) => session));
+        ui.Spawn("MUD", path); ui.Wait(1);
+        Assert.Empty(session.Writes);
+        session.Events.Enqueue(new SessionEvent.Connected());
+        ui.Wait(10); ui.Expect("Connected.");
+        Assert.Equal(new[] { "connect rory secret\r\n", "sounds on\r\n" }, session.Writes.Select(Encoding.UTF8.GetString));
+        ui.Press("up"); ui.Expect("Top, blank");
+        ui.Press("tab"); ui.Expect("output Connected.");
+    }
+
+    [Fact]
+    public void EditWorldSavesTheFileAndLeavesTheConnectionAlone()
+    {
+        using var sandbox = new IndexSandbox();
+        var path = sandbox.Path("world.mud");
+        new WorldFile { Host = "localhost", Name = "Wolf", Sounds = "kept" }.Save(path);
+        var session = new FakeSession();
+        using var ui = new ShellTestUi(MudProgram.Create(sandbox.Index, (_, _) => session));
+        var app = ui.Spawn("MUD", path)!; ui.Wait(1);
+        session.Events.Enqueue(new SessionEvent.Connected());
+        ui.Wait(10);
+        ui.Shell.AppCommandsOf(app)!.Commands.Single(c => c.Name == "Edit World").Execute();
+        ui.Press("tab"); ui.Press("tab"); ui.Press("tab");
+        ui.Type("connect rory secret"); ui.Press("enter"); ui.Type("sounds on");
+        ui.Press("tab"); ui.Press("space"); ui.Expect("checked");
+        ui.Press("enter"); ui.Expect("Saved.", "input blank");
+        Assert.False(session.Disposed);
+        Assert.Equal(new WorldFile { Host = "localhost", Name = "Wolf", Sounds = "kept", Login = "connect rory secret\nsounds on", Reconnect = true },
+            WorldFile.Open(path));
+    }
+
+    [Fact]
+    public void ADroppedConnectionIsRemadeQuietlyAndLogsInAgain()
+    {
+        using var sandbox = new IndexSandbox();
+        var path = sandbox.Path("world.mud");
+        new WorldFile { Host = "localhost", Name = "Wolf", Login = "connect rory secret", Reconnect = true }.Save(path);
+        var sessions = new List<FakeSession>();
+        using var ui = new ShellTestUi(MudProgram.Create(sandbox.Index, (_, _) =>
+        { var session = new FakeSession(); sessions.Add(session); return session; }));
+        var app = ui.Spawn("MUD", path)!; ui.Wait(1);
+        // A first connect that fails is not retried.
+        sessions[0].Events.Enqueue(new SessionEvent.Ended("refused"));
+        ui.Wait(10); ui.Expect("Connection failed: refused");
+        ui.Wait(120000); ui.ExpectNoSpeech();
+        Assert.Single(sessions);
+        var commands = ui.Shell.AppCommandsOf(app)!.Commands;
+        commands.Single(c => c.Name == "Reconnect").Execute();
+        ui.Expect("Connecting...");
+        sessions[1].Events.Enqueue(new SessionEvent.Connected());
+        ui.Wait(10); ui.Expect("Connected.");
+        // It drops: said once, then the attempts are silent, each wait twice the last.
+        sessions[1].Events.Enqueue(new SessionEvent.Ended("reset"));
+        ui.Wait(10); ui.Expect("Connection lost: reset. Reconnecting.");
+        Assert.Equal(2, sessions.Count);
+        ui.Wait(3000); ui.ExpectNoSpeech();
+        Assert.Equal(3, sessions.Count);
+        sessions[2].Events.Enqueue(new SessionEvent.Ended("refused"));
+        ui.Wait(10); ui.ExpectNoSpeech();
+        ui.Wait(5000); ui.ExpectNoSpeech();
+        Assert.Equal(3, sessions.Count);
+        ui.Wait(1000); ui.ExpectNoSpeech();
+        Assert.Equal(4, sessions.Count);
+        sessions[3].Events.Enqueue(new SessionEvent.Connected());
+        ui.Wait(10); ui.Expect("Connected.");
+        Assert.Equal("connect rory secret\r\n", Encoding.UTF8.GetString(Assert.Single(sessions[3].Writes)));
+        // Disconnect calls off a reconnection that is waiting.
+        sessions[3].Events.Enqueue(new SessionEvent.Ended(null));
+        ui.Wait(10); ui.Expect("Disconnected. Reconnecting.");
+        commands.Single(c => c.Name == "Disconnect").Execute();
+        ui.Expect("Disconnected.");
+        ui.Wait(120000); ui.ExpectNoSpeech();
+        Assert.Equal(4, sessions.Count);
+    }
+
+    [Fact]
     public void InvalidWorldDoesNotConnectOrOverwriteItsFile()
     {
         using var sandbox = new IndexSandbox();
@@ -232,6 +316,92 @@ public sealed class MudTests
         ui.Press("tab"); ui.Expect("output Disconnected.");
         // The field is plain again once the connection is gone.
         ui.Press("shift+tab"); ui.Type("p"); ui.Expect("p");
+    }
+
+    [Fact]
+    public void ClientMessagesParseAndSoundNamesStayInsideTheFolder()
+    {
+        Assert.Null(ClientMessage.Parse("You say, \"<<play<<\""));
+        Assert.Equal(new ClientMessage.Play("welcome.wav", 0, 50), ClientMessage.Parse("<<play<<welcome.wav<<0<<50"));
+        Assert.Equal(new ClientMessage.Play("a<<b.ogg", -100, 100), ClientMessage.Parse("<<play<<a<<b.ogg<<-180<<400"));
+        Assert.IsType<ClientMessage.Malformed>(ClientMessage.Parse("<<play<<ding.ogg<<loud"));
+        Assert.Equal(new ClientMessage.Buffer("chat", "Sam: a << b"), ClientMessage.Parse("<<buffer<<chat<<Sam: a << b"));
+        Assert.IsType<ClientMessage.Malformed>(ClientMessage.Parse("<<buffer<<chat"));
+
+        using var sandbox = new IndexSandbox();
+        var pack = sandbox.Path("pack");
+        Directory.CreateDirectory(Path.Combine(pack, "channels"));
+        File.WriteAllText(Path.Combine(pack, "channels", "chat.ogg"), "");
+        File.WriteAllText(sandbox.Path("outside.ogg"), "");
+        Assert.Equal(Path.Combine(pack, "channels", "chat.ogg"), ClientMessage.Resolve(pack, "channels\\chat.ogg"));
+        Assert.Equal(Path.Combine(pack, "channels", "chat.ogg"), ClientMessage.Resolve(pack, "channels/chat.ogg"));
+        Assert.Null(ClientMessage.Resolve(pack, "missing.ogg"));
+        Assert.Null(ClientMessage.Resolve(pack, "..\\outside.ogg"));
+        Assert.Null(ClientMessage.Resolve(pack, sandbox.Path("outside.ogg")));
+        Assert.Null(ClientMessage.Resolve(pack, "\\outside.ogg"));
+    }
+
+    [Fact]
+    public void SoundsPlayFromTheWorldsFolderAndBuffersAreKeptForReview()
+    {
+        using var sandbox = new IndexSandbox();
+        var pack = sandbox.Path("pack");
+        Directory.CreateDirectory(pack);
+        File.WriteAllText(Path.Combine(pack, "ding.ogg"), "");
+        var path = sandbox.Path("world.mud");
+        new WorldFile { Host = "localhost", Name = "Wolf", Sounds = pack }.Save(path);
+        Assert.Equal(pack, WorldFile.Open(path).Sounds);
+        var session = new FakeSession();
+        using var ui = new ShellTestUi(MudProgram.Create(sandbox.Index, (_, _) => session));
+        ui.Spawn("MUD", path); ui.Wait(1);
+        ui.Press("ctrl+b"); ui.Expect("No buffers.");
+        session.Events.Enqueue(new SessionEvent.Connected());
+        session.Events.Enqueue(new SessionEvent.Data(Encoding.UTF8.GetBytes(
+            "<<play<<ding.ogg<<-20<<80\r\n<<play<<missing.ogg<<0<<50\r\n[chat] Sam: hello\r\n"
+            + "<<buffer<<chat<<Sam: hello\r\n<<buffer<<news<<Rain\r\n<<buffer<<chat<<Sam: bye\r\n")));
+        // Neither kind of message is shown or spoken.
+        ui.Wait(10); ui.Expect("Connected.", "[chat] Sam: hello");
+        Assert.Equal(new FakeOneShot("MUD", Path.Combine(pack, "ding.ogg"), 1f, 0.8f, -0.2f), Assert.Single(ui.Audio.OneShots));
+        // The dialog opens on the buffer written last, its newest line under the cursor.
+        ui.Press("ctrl+b"); ui.Expect("Buffers tab control chat");
+        ui.Press("tab"); ui.Expect("Messages list Sam: bye");
+        ui.Press("up"); ui.Expect("Sam: hello");
+        // A line arriving while the dialog is open joins its list.
+        session.Events.Enqueue(new SessionEvent.Data(Encoding.UTF8.GetBytes("<<buffer<<chat<<Sam: back\r\n")));
+        ui.Wait(10); ui.ExpectNoSpeech();
+        ui.Press("end"); ui.Expect("Sam: back");
+        ui.Press("escape"); ui.Expect("input blank");
+    }
+
+    [Fact]
+    public void AWorldWithNoSoundFolderSaysSoOnce()
+    {
+        using var sandbox = new IndexSandbox();
+        var path = sandbox.Path("world.mud");
+        new WorldFile { Host = "localhost", Name = "Wolf" }.Save(path);
+        var session = new FakeSession();
+        using var ui = new ShellTestUi(MudProgram.Create(sandbox.Index, (_, _) => session));
+        ui.Spawn("MUD", path); ui.Wait(1);
+        session.Events.Enqueue(new SessionEvent.Data(Encoding.UTF8.GetBytes("<<play<<a.ogg<<0<<50\r\n<<play<<b.ogg<<0<<50\r\n")));
+        ui.Wait(10); ui.Expect("No sound folder is set. Sound Folder in the palette chooses one.");
+        Assert.Empty(ui.Audio.OneShots);
+    }
+
+    [Fact]
+    public void LinesAreSpokenFromTheBackgroundUnlessTheSettingIsOff()
+    {
+        using var sandbox = new IndexSandbox();
+        var path = sandbox.Path("world.mud");
+        new WorldFile { Host = "localhost", Name = "Wolf" }.Save(path);
+        var session = new FakeSession();
+        using var ui = new ShellTestUi(MudProgram.Create(sandbox.Index, (_, _) => session), TestPrograms.Program("Other"));
+        ui.Spawn("MUD", path); ui.Wait(1);
+        ui.Spawn("Other");
+        session.Events.Enqueue(new SessionEvent.Data(Encoding.UTF8.GetBytes("Sam arrives.\r\n")));
+        ui.Wait(10); ui.Expect("Sam arrives.");
+        ui.Shell.Settings.Get("mud", MudJson.Default.MudSettings).SpeakInBackground = false;
+        session.Events.Enqueue(new SessionEvent.Data(Encoding.UTF8.GetBytes("Sam leaves.\r\n")));
+        ui.Wait(10); ui.ExpectNoSpeech();
     }
 
     [Fact]

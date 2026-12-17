@@ -211,6 +211,12 @@ public interface IAudioService
     /// <see cref="AudioException"/> when the file will not open.</summary>
     void PlayOneShot(string owner, string path, float pitch = 1f, float volume = 1f);
 
+    /// <summary>A one-shot placed between the speakers:
+    /// <paramref name="pan"/> is -1 for hard left to 1 for hard right.
+    /// For a sound with a side and no place - a MUD's soundpack - where
+    /// a scene would be a listener and a source for one number.</summary>
+    void PlayOneShot(string owner, string path, float pitch, float volume, float pan);
+
     /// <summary>Open a scene on the named program's bus: positioned
     /// sound. Programs go through
     /// <see cref="ProgramContext.OpenAudioScene"/>.</summary>
@@ -291,7 +297,10 @@ public sealed class AudioService : IAudioService
         return channel;
     }
 
-    public void PlayOneShot(string owner, string path, float pitch = 1f, float volume = 1f)
+    public void PlayOneShot(string owner, string path, float pitch = 1f, float volume = 1f) =>
+        PlayOneShot(owner, path, pitch, volume, 0f);
+
+    public void PlayOneShot(string owner, string path, float pitch, float volume, float pan)
     {
         var entry = OwnerOf(owner);
         var manager = _host.Audio;
@@ -304,6 +313,8 @@ public sealed class AudioService : IAudioService
         sound.Load(path);
         sound.Pitch = pitch;
         sound.BaseVolume = volume;
+        if (pan != 0f)
+            sound.Pan = Math.Clamp(pan, -1f, 1f);
         sound.Play();
     }
 
