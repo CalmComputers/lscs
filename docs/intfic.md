@@ -1,6 +1,62 @@
 # Intfic
 
-## 1. Connecting
+Intfic plays text worlds of two kinds: a story file, played by an
+interpreter on this machine, and a MUD, reached over Telnet. Each
+instance is one world with its own transcript and input, and we switch
+between worlds through Lightspeed's task switcher. Opening a story file
+(`.z1` to `.z8`, `.zblorb`, `.zlb`, `.ulx`, `.gblorb`, `.glb`,
+`.blorb`, `.blb`) plays it; opening a `.mud` world file connects to it;
+launching Intfic by name opens a MUD's connection fields.
+
+## 1. Worlds
+
+What is running is an `IWorld` (`World.cs`): `StoryWorld` or
+`MudWorld`. It reports to its instance through `IWorldHost` - the
+world's own lines, which triggers see; the client's notices
+("Connecting...", "The story has ended."), which they do not; an echo of
+the reader's command, written into the transcript and not spoken; the
+status line; what the input is for (a line, a password, one key, or
+nothing); and a file to be named. The instance owns the console, the
+dialogs, sounds, and buffers, and nothing of the world's transport.
+
+## 2. Stories
+
+A story is played by an interpreter in a process of its own, linked
+against RemGlk, which reports the story's windows as JSON on its output
+and reads input as JSON (`StoryProcess.cs`, `StoryWorld.cs`; the
+protocol is `Intfic\native\remglk\docs.html`). Bocfel plays Z-code and
+Glulxe plays Glulx; a `.blorb` is played by whichever its executable
+chunk names. They are built from source in `Intfic\native` and ship
+beside the assembly in `interpreters\`; `native\PATCHES.md` says what
+was changed and why.
+
+The story's text is read as lines into the transcript and spoken. The
+last line of each turn is said too, unless it is a bare `>`: a prompt
+that asks something ("What is your name?") is heard, the bare one is
+not. The command entered is echoed into the transcript as `> look`,
+unspoken, as the reader typed it.
+
+Ctrl+I, Status Line, reads the status line: where we are, the score,
+the turns, with the runs of spaces that lay it out on screen read as
+pauses. It is not spoken as it changes, since it changes every turn.
+
+When the story wants one key rather than a command - "press any key",
+a menu - every key goes to it as it is pressed, and Enter, the arrows,
+Escape, Backspace, and the function keys go by name. Tab still moves to
+the transcript, and Intfic's own commands keep their keys. While a key
+is wanted, the lines of the story's upper window that change are said,
+which is how a menu's cursor is heard to move.
+
+Saving, restoring, and a transcript are the story's own commands; the
+file is named in Lightspeed's file dialogs, in the story's folder until
+a save has been made somewhere else. A story with a timer gets its
+ticks.
+
+When the story ends, or its interpreter stops, it is said; Restart
+Story, in the palette, starts it again from the beginning. Closing the
+instance ends the interpreter.
+
+## 3. Connecting to a MUD
 
 Intfic connects to MUDs over Telnet. Launch it and enter the host,
 port, and MUD name, then activate Connect. A host with several addresses
@@ -30,9 +86,9 @@ would be retried for ever. The Disconnect command calls a waiting reconnection
 off. A world that closes the connection because we asked it to, by `@quit`,
 cannot be told from a drop: disconnect from our side instead.
 
-## 2. Playing
+## 4. Playing
 
-Enter sends the input, including an empty line. Up and Down recall previous
+Enter sends the input, including an empty line to a MUD. Up and Down recall previous
 commands. Tab moves between input and output. While reviewing output,
 typing, Backspace, and Enter operate the input without moving focus.
 Incoming lines are spoken through Lightspeed's ordinary speech handling,
@@ -54,7 +110,7 @@ and we omit local transcript echo and command history. Submitted input
 cannot be recovered through Undo. A draft entered under remote echo is
 discarded when that mode ends or the connection closes.
 
-## 3. World files
+## 5. World files
 
 Ctrl+S saves connection details to a `.mud` file. The first save opens the
 file picker with the MUD name as the suggested filename. Subsequent saves
@@ -70,7 +126,7 @@ Saving a world does not save game state.
 The login commands are stored as typed. A password in them is in the world
 file as plain text, readable by anyone the file is given to.
 
-## 4. Protocol
+## 6. Protocol
 
 We use UTF-8 over TCP with Nagle disabled. The streaming Telnet parser
 supports remote echo, suppress-go-ahead, terminal type, window size, and
@@ -81,7 +137,7 @@ control strings are stripped from the line transcript.
 Unsupported options are refused. Compression, TLS, GMCP, MXP, MSP, aliases,
 triggers, and scripting are not implemented.
 
-## 5. Sounds and buffers
+## 7. Sounds and buffers
 
 WolfMOO2 sends a client two kinds of line that are acted on and never shown
 or spoken (`ClientMessage.cs`). They are recognised on every world, by how
@@ -107,7 +163,7 @@ newest. A buffer keeps its last 500 lines, for as long as the instance is
 open, across reconnects. A line arriving while the dialog is open joins its
 list without moving the cursor.
 
-## 6. Verification
+## 8. Verification
 
 `dotnet test Lightspeed.slnx` includes Intfic protocol, transcript, persistence,
 sound, buffer, background speech, login, reconnection, and loopback socket
@@ -115,3 +171,11 @@ tests. The network tests use a temporary local listener
 and do not depend on public servers. The parser tests split Telnet commands,
 UTF-8 characters, and ANSI sequences across reads; the socket tests check
 ordered writes, Nagle, remote closure, and cancellation.
+
+`IntficStoryTests` drives `StoryWorld` with a fake interpreter: the
+lines, the prompt, the echo, the status line, one key and a menu, a save
+and a cancelled restore, a timer, the end and a restart, the choice of
+interpreter, and the JSON splitter. One test plays the real Bocfel on a
+story, a few turns and a save: the story is not in this repository, so
+`INTFIC_STORY` names it, else `C:\admin\zcodegames\Advent.z5`, and on a
+machine with neither it returns at once.

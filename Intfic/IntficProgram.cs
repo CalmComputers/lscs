@@ -15,15 +15,22 @@ public sealed class IntficEntry : IProgramEntry
 public static class IntficProgram
 {
     public const string ProgramName = "Intfic";
-    public static ProgramDefinition Create(FileIndexService index) => Create(index, (h, p) => new MudSession(h, p));
+    public static ProgramDefinition Create(FileIndexService index) =>
+        Create(index, (h, p) => new MudSession(h, p), Launch);
 
-    internal static ProgramDefinition Create(FileIndexService index, Func<string, int, IMudSession> connect) => new()
+    /// <summary>The story's interpreter, from the folder beside the
+    /// assembly.</summary>
+    private static IStoryProcess Launch(string story) =>
+        new StoryProcess(Path.Combine(Interpreters.Folder, Interpreters.For(story)!), story);
+
+    internal static ProgramDefinition Create(FileIndexService index, Func<string, int, IMudSession> connect,
+        Func<string, IStoryProcess>? launch = null) => new()
     {
         Name = ProgramName,
         Tagline = "Interactive fiction and MUDs",
         SettingsKey = "intfic",
-        Capabilities = [new Capability.OpensFiles("mud"), new Capability.DeclaresSettings(DeclareSettings)],
-        Build = context => _ = new Instance(context, index, connect),
+        Capabilities = [new Capability.OpensFiles(["mud", .. Interpreters.StoryExtensions]), new Capability.DeclaresSettings(DeclareSettings)],
+        Build = context => _ = new Instance(context, index, connect, launch ?? Launch),
     };
 
     private static IReadOnlyList<SettingDescriptor> DeclareSettings(Shell shell)
@@ -48,6 +55,7 @@ public static class IntficProgram
         private readonly ProgramContext _context;
         private readonly FileIndexService _index;
         private readonly Func<string, int, IMudSession> _connect;
+        private readonly Func<string, IStoryProcess> _launch;
         private readonly ConsolePane _pane;
         private readonly FileDialogs _files;
         private readonly IntficSettings _settings;
@@ -66,18 +74,23 @@ public static class IntficProgram
         private TabControl? _bufferTabs;
         private readonly List<ListBox> _bufferLists = new();
         private bool _soundHint;
+        private string? _saveFolder;
         private SruiApp App => _context.App;
         private MudWorld? Mud => _world as MudWorld;
+        private StoryWorld? Story => _world as StoryWorld;
 
-        public Instance(ProgramContext context, FileIndexService index, Func<string, int, IMudSession> connect)
+        public Instance(ProgramContext context, FileIndexService index, Func<string, int, IMudSession> connect,
+            Func<string, IStoryProcess> launch)
         {
             _context = context;
             _index = index;
             _connect = connect;
+            _launch = launch;
             _pane = new ConsolePane(App) { HostClaims = context.Shell.HostClaims, StripAnsi = false };
             _files = new FileDialogs(App, index, context.Shell.Bindings);
             _settings = context.Settings(IntficJson.Default.IntficSettings);
             _pane.Submitted += Submit;
+            _pane.RawInput += RawKey;
             context.Hosted.Closed += () => _world?.Dispose();
             Commands();
             App.StartTicker(10).Tick += Tick;
@@ -93,15 +106,17 @@ public static class IntficProgram
                 WorldDialog(connect: true);
                 return;
             }
-            // A world file names the task now, so the spawn announces
-            // it; the connect itself waits one tick so its transcript
-            // lines follow the name and focus rather than precede them.
-            var failure = Load(path);
+            // A file names the task now, so the spawn announces it; the
+            // world itself starts one tick later so its transcript lines
+            // follow the name and focus rather than precede them.
+            var story = Interpreters.IsStory(path);
+            var failure = story ? LoadStory(path) : Load(path);
             var start = App.StartTicker(1);
             start.Tick += () =>
             {
                 start.Stop();
                 if (failure is not null) _pane.Append(failure);
+                else if (story) Story!.Start();
                 else Connect();
             };
         }
@@ -120,12 +135,16 @@ public static class IntficProgram
             {
                 _privateSubmission = true;
                 _pane.SubmitWithoutHistory();
-            }, () => _world is { Accepting: true }, KeyCombo.CtrlShift(Key.Enter), description: "Omits the submission from command history and the transcript");
+            }, () => Mud is { Accepting: true }, KeyCombo.CtrlShift(Key.Enter), description: "Omits the submission from command history and the transcript");
             Add("Save", () => Save(false), () => _mudFile is not null, KeyCombo.WithCtrl(Key.Char('s')), "File");
             Add("Save As", () => Save(true), () => _mudFile is not null, KeyCombo.CtrlShift(Key.Char('s')), "File");
             Add("Open", Open, () => true, KeyCombo.WithCtrl(Key.Char('o')), "File");
             Add("Sound Folder", SoundFolder, () => _mudFile is not null, category: "File",
                 description: "The folder this world's sounds are played from");
+            Add("Restart Story", () => Story!.Start(), () => Story is { Running: false }, category: "World",
+                description: "Starts the story again from the beginning, once it has ended");
+            Add("Status Line", ReadStatus, () => true, KeyCombo.WithCtrl(Key.Char('i')), "World",
+                "Reads the story's status line: where you are, the score, the turns");
             Add("Buffers", BuffersDialog, () => true, KeyCombo.WithCtrl(Key.Char('b')), "World",
                 "What the world filed under each of its buffers, such as a channel");
         }
@@ -199,7 +218,11 @@ public static class IntficProgram
         {
             var privately = _privateSubmission;
             _privateSubmission = false;
-            if (_world is not { Accepting: true } world) { App.Announce("Not connected."); return; }
+            if (_world is not { Accepting: true } world)
+            {
+                App.Announce(Story is { } s ? s.Running ? "Not waiting for a command." : "The story has ended." : "Not connected.");
+                return;
+            }
             world.Submit(text);
             if (!world.EchoesInput && !privately && _input == InputMode.Line && text.Length > 0)
                 _pane.Append("> " + text, speak: false);
@@ -235,9 +258,77 @@ public static class IntficProgram
             _input = mode;
             _pane.RecordHistory = mode != InputMode.Password;
             _pane.Input.Password = mode == InputMode.Password;
+            // A key alone: every key goes to the story as it is pressed.
+            _pane.RawMode = mode == InputMode.Key;
         }
 
-        public void AskForFile(FileAsk ask, Action<string?> answer) => answer(null);
+        private void ReadStatus()
+        {
+            if (_status.Count == 0) { App.Announce("No status line."); return; }
+            foreach (var line in _status) App.Announce(line);
+        }
+
+        /// <summary>A key pressed while the story wants one, as RemGlk
+        /// names it. Tab still moves to the output, so the transcript
+        /// can be read while the story waits.</summary>
+        private void RawKey(InputEvent input)
+        {
+            if (_world is null) return;
+            if (input.Kind == InputKind.TypeChar)
+            {
+                _world.Key(char.ConvertFromUtf32((int)input.Ch));
+                return;
+            }
+            if (input.Kind == InputKind.Activate) { _world.Key("return"); return; }
+            if (input.Kind == InputKind.DeleteBackward) { _world.Key("delete"); return; }
+            if (input.Kind is InputKind.NavigateNext or InputKind.NavigatePrev) { _pane.Output.Focus(); return; }
+            if (input.Kind is InputKind.Dismiss) { _world.Key("escape"); return; }
+            var name = input.Kind switch
+            {
+                InputKind.MoveUp or InputKind.MoveLineUp => "up",
+                InputKind.MoveDown or InputKind.MoveLineDown => "down",
+                InputKind.MoveLeft => "left",
+                InputKind.MoveRight => "right",
+                InputKind.MoveToLineStart => "home",
+                InputKind.MoveToLineEnd => "end",
+                InputKind.DeleteForward => "delete",
+                _ => null,
+            };
+            if (name is null && KeyCombo.FromInput(input) is { Ctrl: false, Alt: false, Win: false } combo)
+            {
+                var key = combo.Key;
+                name = key == Key.Escape ? "escape" : key == Key.Tab ? null : key == Key.Enter ? "return"
+                    : key == Key.PageUp ? "pageup" : key == Key.PageDown ? "pagedown"
+                    : key == Key.Home ? "home" : key == Key.End ? "end"
+                    : key == Key.Up ? "up" : key == Key.Down ? "down" : key == Key.Left ? "left" : key == Key.Right ? "right"
+                    : key == Key.Backspace || key == Key.Delete ? "delete"
+                    : key == Key.Space ? " "
+                    : key.IsF(out var f) && f is >= 1 and <= 12 ? $"func{f}" : null;
+                if (key == Key.Tab) { _pane.Output.Focus(); return; }
+            }
+            if (name is not null) _world.Key(name);
+        }
+
+        /// <summary>A story's save, restore, or transcript: the file
+        /// dialogs, in the story's own folder until a save has been
+        /// made somewhere else.</summary>
+        public void AskForFile(FileAsk ask, Action<string?> answer)
+        {
+            _dialog = true;
+            var folder = FileDialogs.StartFolder(_saveFolder, Path.GetDirectoryName(_path), FileDialogs.Documents);
+            void Answer(string? path)
+            {
+                _dialog = false;
+                if (path is not null) _saveFolder = Path.GetDirectoryName(path);
+                answer(path);
+            }
+            if (ask.Write)
+            {
+                var suffix = ask.Kind switch { "save" => ".glksave", "transcript" or "command" => ".txt", _ => ".glkdata" };
+                _files.PushSaveFile(folder, Path.GetFileNameWithoutExtension(_path ?? "story") + suffix, Answer);
+            }
+            else _files.PushOpenFile(folder, Answer);
+        }
 
         // ── Sounds and buffers ──
 
@@ -356,6 +447,19 @@ public static class IntficProgram
                 return null;
             }
             catch (Exception e) when (FileError(e)) { return $"Couldn't open world: {e.Message}"; }
+        }
+
+        /// <summary>Adopt a story file: its path, its world, and the
+        /// task name. Null on success, else the line to append.</summary>
+        private string? LoadStory(string path)
+        {
+            _path = Path.GetFullPath(path);
+            _context.Hosted.Name = $"{Path.GetFileNameWithoutExtension(path)}, Intfic";
+            if (!File.Exists(_path)) return "Couldn't open story: the file is not there.";
+            if (Interpreters.For(_path) is null) return "Couldn't open story: it is in no format Intfic plays.";
+            Remember(_path);
+            _world = new StoryWorld(this, _path, _launch);
+            return null;
         }
 
         private static bool FileError(Exception e) => e is IOException or InvalidDataException or UnauthorizedAccessException or JsonException or ArgumentException or NotSupportedException;

@@ -1,0 +1,352 @@
+using System.Text;
+using System.Text.Json;
+using System.Text.RegularExpressions;
+
+namespace Lightspeed.Intfic;
+
+/// <summary>A story file played by an interpreter over RemGlk's JSON
+/// protocol (its docs.html, vendored in native\remglk). RemGlk reports
+/// windows: a buffer window is the story's text, read as lines into
+/// the transcript; a grid window is the status line, or a menu, kept
+/// whole and read on demand - and spoken as it changes only while a
+/// key is wanted, which is when a grid is a menu rather than a status.
+/// Every update ends by saying what input is wanted, and every input
+/// sent back carries that update's generation.</summary>
+internal sealed partial class StoryWorld(IWorldHost host, string story, Func<string, IStoryProcess> launch) : IWorld
+{
+    private IStoryProcess? _process;
+    private long _gen;
+    private readonly Dictionary<long, string> _windows = new();
+    private readonly Dictionary<long, string[]> _grids = new();
+    private long? _lineWindow, _keyWindow;
+    private ulong? _timerAt;
+    private long _timerMs;
+    private bool _asking;
+    // The buffer's last line, still open: a paragraph that follows may
+    // append to it. It is usually the prompt.
+    private OpenLine? _open;
+
+    private sealed class OpenLine
+    {
+        public readonly StringBuilder Game = new(), Input = new();
+        public int Said;
+    }
+
+    public string Story => story;
+
+    /// <summary>Whether the interpreter is running.</summary>
+    public bool Running => _process is not null;
+
+    public bool EchoesInput => true;
+    public bool Accepting => _lineWindow is not null && !_asking;
+
+    /// <summary>Start the interpreter, ending one already running.</summary>
+    public void Start()
+    {
+        Stop();
+        _gen = 0;
+        _windows.Clear();
+        _grids.Clear();
+        _open = null;
+        try { _process = launch(story); }
+        catch (Exception e) when (e is IOException or System.ComponentModel.Win32Exception or InvalidOperationException)
+        {
+            host.Notice($"Couldn't start the story: {e.Message}");
+            return;
+        }
+        Send(w =>
+        {
+            w.WriteString("type", "init");
+            w.WriteNumber("gen", 0);
+            w.WriteStartObject("metrics");
+            w.WriteNumber("width", 80);
+            w.WriteNumber("height", 25);
+            w.WriteEndObject();
+            w.WriteStartArray("support");
+            w.WriteStringValue("timer");
+            w.WriteEndArray();
+        });
+    }
+
+    public void Stop()
+    {
+        _process?.Dispose();
+        _process = null;
+        _lineWindow = _keyWindow = null;
+        _timerAt = null;
+        _asking = false;
+        host.Input(InputMode.None);
+    }
+
+    public void Submit(string text)
+    {
+        if (_lineWindow is not { } window) return;
+        _lineWindow = null;
+        Send(w =>
+        {
+            w.WriteString("type", "line");
+            w.WriteNumber("gen", _gen);
+            w.WriteNumber("window", window);
+            w.WriteString("value", text.ReplaceLineEndings(" "));
+        });
+    }
+
+    public void Key(string key)
+    {
+        if (_keyWindow is not { } window || _asking) return;
+        _keyWindow = null;
+        Send(w =>
+        {
+            w.WriteString("type", "char");
+            w.WriteNumber("gen", _gen);
+            w.WriteNumber("window", window);
+            w.WriteString("value", key);
+        });
+    }
+
+    private void Send(Action<Utf8JsonWriter> body)
+    {
+        if (_process is null) return;
+        var buffer = new MemoryStream();
+        using (var w = new Utf8JsonWriter(buffer))
+        {
+            w.WriteStartObject();
+            body(w);
+            w.WriteEndObject();
+        }
+        _process.Send(Encoding.UTF8.GetString(buffer.ToArray()));
+    }
+
+    public void Tick()
+    {
+        for (var n = 0; n < 32 && _process is not null && _process.TryRead(out var item); n++)
+        {
+            switch (item)
+            {
+                case StoryEvent.Output output:
+                    try
+                    {
+                        using var document = JsonDocument.Parse(output.Json);
+                        Receive(document.RootElement);
+                    }
+                    catch (JsonException) { /* Not RemGlk's; nothing to act on. */ }
+                    break;
+                case StoryEvent.Exited exited:
+                    FinishOpen();
+                    Stop();
+                    host.Notice(exited.Error is null ? "The story has ended." : $"The interpreter stopped: {exited.Error}");
+                    return;
+            }
+        }
+        if (_timerAt is { } due && host.Now >= due && _process is not null && !_asking)
+        {
+            _timerAt = host.Now + (ulong)_timerMs;
+            Send(w =>
+            {
+                w.WriteString("type", "timer");
+                w.WriteNumber("gen", _gen);
+            });
+        }
+    }
+
+    private void Receive(JsonElement root)
+    {
+        var type = root.TryGetProperty("type", out var t) ? t.GetString() : null;
+        if (type == "error")
+        {
+            host.Notice($"Interpreter error: {(root.TryGetProperty("message", out var m) ? m.GetString() : "unknown")}");
+            return;
+        }
+        if (type != "update") return;
+        if (root.TryGetProperty("gen", out var gen) && gen.TryGetInt64(out var g)) _gen = g;
+        if (root.TryGetProperty("windows", out var windows) && windows.ValueKind == JsonValueKind.Array)
+            Windows(windows);
+        var grids = false;
+        if (root.TryGetProperty("content", out var content) && content.ValueKind == JsonValueKind.Array)
+        {
+            foreach (var window in content.EnumerateArray())
+            {
+                if (!window.TryGetProperty("id", out var id) || !id.TryGetInt64(out var key)) continue;
+                if (window.TryGetProperty("text", out var text) && text.ValueKind == JsonValueKind.Array)
+                    Buffer(text);
+                if (window.TryGetProperty("lines", out var lines) && lines.ValueKind == JsonValueKind.Array)
+                    grids |= Grid(key, lines, window.TryGetProperty("clear", out var c) && c.ValueKind == JsonValueKind.True);
+            }
+        }
+        // The last line stays open, since the next update may append
+        // to it - the reader's echoed command follows a prompt - but
+        // is said now unless it is a bare prompt.
+        if (_open is { } open && open.Input.Length == 0)
+        {
+            var rest = open.Game.ToString(open.Said, open.Game.Length - open.Said);
+            if (!IsBarePrompt(rest)) host.Line(rest.TrimEnd());
+            open.Said = open.Game.Length;
+        }
+        Inputs(root);
+        if (grids) Status(speak: _keyWindow is not null);
+        if (root.TryGetProperty("timer", out var timer))
+        {
+            if (timer.ValueKind == JsonValueKind.Number && timer.TryGetInt64(out var ms) && ms > 0)
+            {
+                _timerMs = ms;
+                _timerAt = host.Now + (ulong)ms;
+            }
+            else _timerAt = null;
+        }
+        if (root.TryGetProperty("specialinput", out var special) && special.ValueKind == JsonValueKind.Object)
+            Special(special);
+    }
+
+    private void Windows(JsonElement windows)
+    {
+        _windows.Clear();
+        foreach (var window in windows.EnumerateArray())
+        {
+            if (!window.TryGetProperty("id", out var id) || !id.TryGetInt64(out var key)) continue;
+            var type = window.TryGetProperty("type", out var t) ? t.GetString() ?? "" : "";
+            _windows[key] = type;
+            if (type != "grid") continue;
+            var height = window.TryGetProperty("gridheight", out var h) && h.TryGetInt32(out var rows) ? Math.Clamp(rows, 0, 200) : 1;
+            var old = _grids.GetValueOrDefault(key, []);
+            var lines = new string[height];
+            for (var i = 0; i < height; i++) lines[i] = i < old.Length ? old[i] : "";
+            _grids[key] = lines;
+        }
+        foreach (var gone in _grids.Keys.Where(k => !_windows.ContainsKey(k)).ToList()) _grids.Remove(gone);
+    }
+
+    /// <summary>A buffer window's new paragraphs: each starts a line
+    /// unless it appends to the open one. The reader's own input
+    /// arrives in the "input" style and is told apart from the
+    /// story's.</summary>
+    private void Buffer(JsonElement paragraphs)
+    {
+        foreach (var paragraph in paragraphs.EnumerateArray())
+        {
+            var append = paragraph.ValueKind == JsonValueKind.Object
+                && paragraph.TryGetProperty("append", out var a) && a.ValueKind == JsonValueKind.True;
+            if (!append || _open is null)
+            {
+                FinishOpen();
+                _open = new OpenLine();
+            }
+            if (paragraph.ValueKind != JsonValueKind.Object || !paragraph.TryGetProperty("content", out var content)) continue;
+            foreach (var (style, text) in Spans(content))
+                (style == "input" ? _open.Input : _open.Game).Append(text);
+        }
+    }
+
+    /// <summary>The open line is complete: whatever of the story's
+    /// text has not been said is a line, and an echoed command is the
+    /// transcript's "> look".</summary>
+    private void FinishOpen()
+    {
+        if (_open is not { } open) return;
+        _open = null;
+        var rest = open.Game.ToString(open.Said, open.Game.Length - open.Said);
+        if (!IsBarePrompt(rest)) host.Line(rest.TrimEnd());
+        if (open.Input.Length > 0) host.Echo("> " + open.Input);
+    }
+
+    private static bool IsBarePrompt(string text) => text.Trim() is "" or ">";
+
+    /// <summary>A grid window's changed lines. True when any changed.</summary>
+    private bool Grid(long window, JsonElement lines, bool clear)
+    {
+        if (!_grids.TryGetValue(window, out var grid)) return false;
+        if (clear) Array.Fill(grid, "");
+        foreach (var line in lines.EnumerateArray())
+        {
+            if (!line.TryGetProperty("line", out var n) || !n.TryGetInt32(out var row) || row < 0 || row >= grid.Length) continue;
+            grid[row] = line.TryGetProperty("content", out var content)
+                ? string.Concat(Spans(content).Select(s => s.Text))
+                : "";
+        }
+        return true;
+    }
+
+    private string[] _said = [];
+
+    /// <summary>Tell the host the status lines; while a key is wanted,
+    /// say the lines that changed, which is a menu's cursor moving.</summary>
+    private void Status(bool speak)
+    {
+        var lines = _grids.Values.SelectMany(g => g).Select(Readable).Where(l => l.Length > 0).ToList();
+        host.Status(lines);
+        if (speak)
+            foreach (var line in lines.Where(l => !_said.Contains(l)))
+                host.Line(line);
+        _said = [.. lines];
+    }
+
+    /// <summary>A grid line as it reads: a run of spaces lays out
+    /// columns on screen, and is a pause when read.</summary>
+    internal static string Readable(string line) => Columns().Replace(line.Trim(), ", ");
+
+    [GeneratedRegex(@"\s{2,}")]
+    private static partial Regex Columns();
+
+    private static IEnumerable<(string Style, string Text)> Spans(JsonElement content)
+    {
+        if (content.ValueKind != JsonValueKind.Array) yield break;
+        string? pendingStyle = null;
+        foreach (var span in content.EnumerateArray())
+        {
+            if (span.ValueKind == JsonValueKind.Object)
+            {
+                var style = span.TryGetProperty("style", out var s) ? s.GetString() ?? "" : "";
+                if (span.TryGetProperty("text", out var t) && t.GetString() is { } text) yield return (style, text);
+            }
+            // The older form alternates a style and its text.
+            else if (span.ValueKind == JsonValueKind.String)
+            {
+                if (pendingStyle is null) pendingStyle = span.GetString() ?? "";
+                else { yield return (pendingStyle, span.GetString() ?? ""); pendingStyle = null; }
+            }
+        }
+    }
+
+    private void Inputs(JsonElement root)
+    {
+        _lineWindow = _keyWindow = null;
+        if (root.TryGetProperty("input", out var inputs) && inputs.ValueKind == JsonValueKind.Array)
+        {
+            foreach (var input in inputs.EnumerateArray())
+            {
+                if (!input.TryGetProperty("id", out var id) || !id.TryGetInt64(out var window)) continue;
+                var type = input.TryGetProperty("type", out var t) ? t.GetString() : null;
+                if (type == "line") _lineWindow ??= window;
+                else if (type == "char") _keyWindow ??= window;
+            }
+        }
+        host.Input(_lineWindow is not null ? InputMode.Line : _keyWindow is not null ? InputMode.Key : InputMode.None);
+    }
+
+    /// <summary>The interpreter wants a file named - a save, a
+    /// restore, a transcript - and waits for nothing else until it has
+    /// the answer, a path or null for a cancel.</summary>
+    private void Special(JsonElement special)
+    {
+        if (special.TryGetProperty("type", out var type) && type.GetString() != "fileref_prompt") return;
+        var mode = special.TryGetProperty("filemode", out var m) ? m.GetString() : "read";
+        var kind = special.TryGetProperty("filetype", out var k) ? k.GetString() ?? "data" : "data";
+        _asking = true;
+        var process = _process;
+        host.AskForFile(new FileAsk(mode != "read", kind), path =>
+        {
+            // An answer for an interpreter since stopped goes nowhere.
+            if (!_asking || _process != process) return;
+            _asking = false;
+            Send(w =>
+            {
+                w.WriteString("type", "specialresponse");
+                w.WriteNumber("gen", _gen);
+                w.WriteString("response", "fileref_prompt");
+                if (path is null) w.WriteNull("value");
+                else w.WriteString("value", path);
+            });
+        });
+    }
+
+    public void Dispose() => _process?.Dispose();
+}

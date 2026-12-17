@@ -15,5 +15,11 @@
     <ProjectReference Include="$(LightspeedRoot)Files\Lightspeed.Files.csproj" Private="false" />
     <InternalsVisibleTo Include="Lightspeed.Tests" />
   </ItemGroup>
+  <ItemGroup>
+    <!-- The story interpreters, built by native\build-native.ps1 and
+         committed; they travel in the package beside the assembly. -->
+    <Content Include="native\out\*.exe" Link="interpreters\%(Filename)%(Extension)"
+             CopyToOutputDirectory="PreserveNewest" CopyToPublishDirectory="PreserveNewest" />
+  </ItemGroup>
   <Import Project="$(LightspeedRoot)build\Program.targets" />
 </Project>
