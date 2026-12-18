@@ -326,6 +326,8 @@ public sealed class IntficTests
         Assert.Equal(new ClientMessage.Play("a<<b.ogg", -100, 100), ClientMessage.Parse("<<play<<a<<b.ogg<<-180<<400"));
         Assert.IsType<ClientMessage.Malformed>(ClientMessage.Parse("<<play<<ding.ogg<<loud"));
         Assert.Equal(new ClientMessage.Buffer("chat", "Sam: a << b"), ClientMessage.Parse("<<buffer<<chat<<Sam: a << b"));
+        Assert.Equal(new ClientMessage.Music("mainzone1.ogg"), ClientMessage.Parse("<<music<<mainzone1.ogg"));
+        Assert.Equal(new ClientMessage.Music(""), ClientMessage.Parse("<<music<<"));
         Assert.IsType<ClientMessage.Malformed>(ClientMessage.Parse("<<buffer<<chat"));
 
         using var sandbox = new IndexSandbox();
@@ -371,6 +373,48 @@ public sealed class IntficTests
         ui.Wait(10); ui.ExpectNoSpeech();
         ui.Press("end"); ui.Expect("Sam: back");
         ui.Press("escape"); ui.Expect("input blank");
+    }
+
+    [Fact]
+    public void MusicLoopsATrackUntilAnotherSilenceOrADisconnectAndF9AndF10SetItsVolume()
+    {
+        using var sandbox = new IndexSandbox();
+        var pack = sandbox.Path("pack");
+        Directory.CreateDirectory(pack);
+        File.WriteAllText(Path.Combine(pack, "a.ogg"), "");
+        File.WriteAllText(Path.Combine(pack, "b.ogg"), "");
+        var path = sandbox.Path("world.mud");
+        new WorldFile { Host = "localhost", Name = "Wolf", Sounds = pack }.Save(path);
+        var session = new FakeSession();
+        using var ui = new ShellTestUi(IntficProgram.Create(sandbox.Index, (_, _) => session));
+        ui.Spawn("Intfic", path); ui.Wait(1);
+        session.Events.Enqueue(new SessionEvent.Connected());
+        // The same track again, as a world sends on each connect, plays on.
+        session.Events.Enqueue(new SessionEvent.Data(Encoding.UTF8.GetBytes("<<music<<a.ogg\r\n<<music<<a.ogg\r\n")));
+        ui.Wait(10); ui.Expect("Connected.");
+        var music = Assert.Single(ui.Audio.Channels);
+        Assert.Equal([Path.Combine(pack, "a.ogg")], music.Loaded);
+        Assert.True(music.Looping);
+        Assert.True(music.IsPlaying);
+        Assert.Equal(50, music.VolumePercent);
+        ui.Press("f10"); ui.Expect("Music 60%");
+        ui.Press("f9"); ui.Press("f9"); ui.Expect("Music 40%");
+        Assert.Equal(40, music.VolumePercent);
+        Assert.Equal(40, WorldFile.Open(path).MusicVolume);
+        session.Events.Enqueue(new SessionEvent.Data(Encoding.UTF8.GetBytes("<<music<<b.ogg\r\n")));
+        ui.Wait(10);
+        Assert.Equal(Path.Combine(pack, "b.ogg"), music.Loaded[^1]);
+        Assert.Equal(40, music.VolumePercent);
+        session.Events.Enqueue(new SessionEvent.Data(Encoding.UTF8.GetBytes("<<music<<\r\n")));
+        ui.Wait(10);
+        Assert.False(music.IsPlaying);
+        // Back on, then the world goes: the music goes with it.
+        session.Events.Enqueue(new SessionEvent.Data(Encoding.UTF8.GetBytes("<<music<<a.ogg\r\n")));
+        ui.Wait(10);
+        Assert.True(music.IsPlaying);
+        session.Events.Enqueue(new SessionEvent.Ended(null));
+        ui.Wait(10); ui.Expect("Disconnected.");
+        Assert.False(music.IsPlaying);
     }
 
     [Fact]

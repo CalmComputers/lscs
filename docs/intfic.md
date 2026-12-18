@@ -119,7 +119,7 @@ the `.mud` extension.
 
 Opening a world file connects immediately. Ctrl+O opens a world file or a
 story in another Intfic instance, leaving the current world running. World
-files contain only the name, host, port, sound folder, login commands, the
+files contain only the name, host, port, sound folder, music volume, login commands, the
 reconnection choice, the world's aliases and triggers, and format version;
 they do not contain command history or transcripts.
 Saving a world does not save game state.
@@ -140,7 +140,7 @@ scripting are not implemented.
 
 ## 7. Sounds and buffers
 
-WolfMOO2 sends a client two kinds of line that are acted on and never shown
+WolfMOO2 sends a client three kinds of line that are acted on and never shown
 or spoken (`ClientMessage.cs`). They are recognised on every world, by how
 the line opens.
 
@@ -155,6 +155,15 @@ Sound Folder, in the palette, chooses the folder. It is part of the world
 file: written at once when the world has a file, and with the first save
 otherwise. A world that asks for a sound with no folder set says so once.
 On WolfMOO2, `sounds on` starts the messages.
+
+`<<music<<name` loops a track from the sound folder as the world's music,
+in place of the one before. The track already playing is left to play on,
+so a world may send it again freely, as WolfMOO2 does on each connect; an
+empty name, `<<music<<`, is silence, and so is a track the pack lacks. The
+music outlives a dropped connection that is being made again, and stops
+when the world is disconnected. F9 and F10, Music Quieter and Music Louder,
+turn it down and up by a tenth; the volume is part of the world file,
+written at once as the sound folder is, and starts at half.
 
 `<<buffer<<name<<text` files a line under a named buffer: a channel files
 what is said on it under its own name. Ctrl+B, Buffers, opens them as tabs,

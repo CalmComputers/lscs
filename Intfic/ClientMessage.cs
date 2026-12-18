@@ -4,16 +4,20 @@ namespace Lightspeed.Intfic;
 /// the client acts on and does not show. <c>&lt;&lt;play&lt;&lt;name&lt;&lt;pan&lt;&lt;volume</c>
 /// plays a sound from the pack, pan -100 for hard left to 100 for hard
 /// right, volume 0 to 100; <c>&lt;&lt;buffer&lt;&lt;name&lt;&lt;text</c> files a line
-/// under a named buffer for reading back later. A line that opens as
+/// under a named buffer for reading back later; <c>&lt;&lt;music&lt;&lt;name</c>
+/// loops a track from the pack as the world's music, in place of the
+/// one before, and an empty name is silence. A line that opens as
 /// one of these and does not parse is still not shown: it was never
 /// meant for the reader.</summary>
 internal abstract record ClientMessage
 {
     public sealed record Play(string Name, int Pan, int Volume) : ClientMessage;
     public sealed record Buffer(string Name, string Text) : ClientMessage;
+    public sealed record Music(string Name) : ClientMessage;
     public sealed record Malformed : ClientMessage;
 
-    private const string Separator = "<<", PlayPrefix = "<<play<<", BufferPrefix = "<<buffer<<";
+    private const string Separator = "<<", PlayPrefix = "<<play<<", BufferPrefix = "<<buffer<<",
+        MusicPrefix = "<<music<<";
 
     /// <summary>The message a line is, or null for a line of the game's.</summary>
     public static ClientMessage? Parse(string line)
@@ -29,6 +33,8 @@ internal abstract record ClientMessage
             return name.Length == 0 ? new Malformed()
                 : new Play(name, Math.Clamp(pan, -100, 100), Math.Clamp(volume, 0, 100));
         }
+        if (line.StartsWith(MusicPrefix, StringComparison.Ordinal))
+            return new Music(line[MusicPrefix.Length..]);
         if (line.StartsWith(BufferPrefix, StringComparison.Ordinal))
         {
             var rest = line[BufferPrefix.Length..];

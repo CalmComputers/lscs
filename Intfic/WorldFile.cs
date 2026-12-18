@@ -14,6 +14,10 @@ internal sealed record WorldFile
     /// for none. Absent from a file saved before there was one.</summary>
     public string Sounds { get; init; } = "";
 
+    /// <summary>How loud the world's music plays, 0 to 100, as a share
+    /// of full volume. F9 and F10 turn it down and up.</summary>
+    public int MusicVolume { get; init; } = 50;
+
     /// <summary>Lines sent as soon as the world connects, one command
     /// a line, blank for none. Kept as typed, so a password in them is
     /// in the file as plain text.</summary>

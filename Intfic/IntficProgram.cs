@@ -55,6 +55,9 @@ public static class IntficProgram
     /// itself off.</summary>
     internal const int TriggerSendsPerSecond = 20;
 
+    /// <summary>How far F9 and F10 move the music's volume, in percent.</summary>
+    internal const int MusicStep = 10;
+
     private sealed class Instance : IWorldHost
     {
         private readonly ProgramContext _context;
@@ -79,6 +82,11 @@ public static class IntficProgram
         private TabControl? _bufferTabs;
         private readonly List<ListBox> _bufferLists = new();
         private bool _soundHint;
+        // The world's music (ClientMessage.Music): one track looping on
+        // a channel of its own, and the name the world last asked for,
+        // blank for silence.
+        private IAudioChannel? _music;
+        private string _musicName = "";
         private string? _saveFolder;
         // Aliases and triggers: the story's own (a MUD's are in its
         // file), where they are kept, and what they have queued to send.
@@ -104,7 +112,7 @@ public static class IntficProgram
             _settings = context.Settings(IntficJson.Default.IntficSettings);
             _pane.Submitted += Submit;
             _pane.RawInput += RawKey;
-            context.Hosted.Closed += () => _world?.Dispose();
+            context.Hosted.Closed += () => { _world?.Dispose(); _music?.Dispose(); };
             Commands();
             App.StartTicker(10).Tick += Tick;
             if (context.Argument is not { Length: > 0 } path)
@@ -162,6 +170,10 @@ public static class IntficProgram
                 description: "Commands typed that send something else");
             Add("Triggers", () => RulesDialog(triggers: true), HasWorld, category: "World",
                 description: "Lines from the world that are hidden, kept unspoken, replaced, filed, sounded, or answered");
+            Add("Music Quieter", () => MusicVolume(-MusicStep), () => _mudFile is not null, KeyCombo.Plain(Key.F(9)), "World",
+                "Turns this world's music down");
+            Add("Music Louder", () => MusicVolume(MusicStep), () => _mudFile is not null, KeyCombo.Plain(Key.F(10)), "World",
+                "Turns this world's music up");
             Add("Buffers", BuffersDialog, () => true, KeyCombo.WithCtrl(Key.Char('b')), "World",
                 "What the world filed under each of its buffers, such as a channel");
         }
@@ -275,6 +287,7 @@ public static class IntficProgram
                 case null: Triggered(text); break;
                 case ClientMessage.Play play: Play(play); break;
                 case ClientMessage.Buffer buffer: FileLine(buffer); break;
+                case ClientMessage.Music music: PlayMusic(music.Name); break;
             }
         }
 
@@ -426,6 +439,47 @@ public static class IntficProgram
             catch (Exception) { /* No device, or a file it will not open. */ }
         }
 
+        /// <summary>Loops a track from the sound folder as the world's
+        /// music, in place of the one before. The track already playing
+        /// is left to play on, so a world may send it again freely, as
+        /// it does on each connect; a blank name is silence.</summary>
+        private void PlayMusic(string name)
+        {
+            if (name == _musicName) return;
+            _musicName = name;
+            _music?.Stop();
+            if (name.Length == 0) return;
+            if (_mudFile?.Sounds is not { Length: > 0 } folder)
+            {
+                if (!_soundHint) _pane.Append("No sound folder is set. Sound Folder in the palette chooses one.");
+                _soundHint = true;
+                return;
+            }
+            // A track the pack lacks is silence, not the last one carrying on.
+            if (ClientMessage.Resolve(folder, name) is not { } path) return;
+            try
+            {
+                _music ??= _context.OpenAudioChannel();
+                _music.Looping = true;
+                _music.Volume = _mudFile.MusicVolume / 100f;
+                _music.Load(path);
+                _music.Play();
+            }
+            catch (Exception) { /* No device, or a file it will not open. */ }
+        }
+
+        /// <summary>F9 and F10: the music's volume, kept in the world
+        /// file as the sound folder is.</summary>
+        private void MusicVolume(int by)
+        {
+            var volume = Math.Clamp(_mudFile!.MusicVolume + by, 0, 100);
+            _mudFile = _mudFile with { MusicVolume = volume };
+            if (Mud is { } mud) mud.File = _mudFile;
+            if (_music is not null) _music.Volume = volume / 100f;
+            App.Announce($"Music {volume}%");
+            if (_path is not null) SaveTo(_path, announce: false);
+        }
+
         private void FileLine(ClientMessage.Buffer buffer)
         {
             var at = _buffers.FindIndex(b => string.Equals(b.Name, buffer.Name, StringComparison.OrdinalIgnoreCase));
@@ -493,6 +547,9 @@ public static class IntficProgram
             // world already running. Announcements only: the lines.
             _context.Hosted.AnnouncesInBackground = _settings.SpeakInBackground;
             _world?.Tick();
+            // The music outlives a drop that is being reconnected, and
+            // stops with the world: a disconnect, or a story.
+            if (_musicName.Length > 0 && Mud is not { Active: true }) PlayMusic("");
             Pump();
         }
 
