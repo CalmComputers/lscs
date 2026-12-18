@@ -1,5 +1,4 @@
-using System.Diagnostics;
-using System.Net;
+﻿using System.Net;
 using System.Net.Sockets;
 using System.Text;
 using Lightspeed.Core;
@@ -14,7 +13,7 @@ public sealed class IntficTests
     [Fact]
     public void EveryPacketSplitPreservesTextNegotiationAndPrompts()
     {
-        byte[] wire = [.. Encoding.UTF8.GetBytes("\x1b[32mCafé\x1b[0m\r\nName: "),
+        byte[] wire = [.. Encoding.UTF8.GetBytes("\x1b[32mCafÃ©\x1b[0m\r\nName: "),
             255, 249, 255, 251, 1, 255, 252, 1, 255, 253, 24,
             255, 250, 24, 1, 255, 240, .. Encoding.UTF8.GetBytes("\r\nNext\r\0Last\n")];
         for (var split = 0; split <= wire.Length; split++)
@@ -26,7 +25,7 @@ public sealed class IntficTests
             parser.Feed(wire.AsSpan(0, split));
             parser.Feed(wire.AsSpan(split));
             parser.Finish();
-            Assert.Equal(new[] { "Café", "Name:", "Next", "Last" }, lines);
+            Assert.Equal(new[] { "CafÃ©", "Name:", "Next", "Last" }, lines);
             Assert.Equal(new[] { true, false }, echoes);
             byte[] expected = [255, 253, 1, 255, 254, 1, 255, 251, 24,
                 255, 250, 24, 0, .. Encoding.ASCII.GetBytes("LIGHTSPEED"), 255, 240];
@@ -39,12 +38,12 @@ public sealed class IntficTests
     {
         var lines = new List<string>();
         var parser = new Telnet(_ => { }, lines.Add, _ => { });
-        foreach (var b in Encoding.UTF8.GetBytes("\x1b]0;title\x1b\\\x1b[31mHello 🌍\x1b[0m"))
+        foreach (var b in Encoding.UTF8.GetBytes("\x1b]0;title\x1b\\\x1b[31mHello ðŸŒ\x1b[0m"))
             parser.Feed([b]);
         parser.Flush();
         parser.Flush();
         parser.Feed([13, 10]);
-        Assert.Equal(new[] { "Hello 🌍" }, lines);
+        Assert.Equal(new[] { "Hello ðŸŒ" }, lines);
     }
 
     [Fact]
@@ -487,18 +486,33 @@ public sealed class IntficTests
     public async Task LocalhostWithAnIpv4OnlyServerDoesNotWaitOnIpv6()
     {
         // localhost resolves to ::1 before 127.0.0.1, and Windows takes two seconds to
-        // report ::1 refused. The IPv4 attempt starts one stagger later and wins.
-        // The bound is against that two seconds, not against the stagger: alone this
-        // connects in about 270 ms, but under the rest of the suite it has been seen at
-        // 1200, and a threshold near the stagger measured the machine's load, not the
-        // property. A connect that did wait on ::1 takes 2000 or more.
+        // report ::1 refused. Here the ::1 attempt never answers at all, so a race that
+        // waited on it would never connect: the property is held without a clock. (It
+        // was a wall-clock bound, which under the rest of the suite measured the
+        // thread pool's load as often as the race.)
         using var listener = new TcpListener(IPAddress.Loopback, 0);
         listener.Start();
-        var clock = Stopwatch.StartNew();
-        using var session = new MudSession("localhost", ((IPEndPoint)listener.LocalEndpoint).Port);
-        using var server = await listener.AcceptTcpClientAsync().WaitAsync(TimeSpan.FromSeconds(5));
-        Assert.IsType<SessionEvent.Connected>(await FirstEvent(session));
-        Assert.True(clock.Elapsed < TimeSpan.FromMilliseconds(1500), $"connected after {clock.ElapsedMilliseconds} ms");
+        var port = ((IPEndPoint)listener.LocalEndpoint).Port;
+        var silent = new TaskCompletionSource();
+        async Task<Socket> Attempt(IPAddress address, CancellationToken token)
+        {
+            if (address.Equals(IPAddress.IPv6Loopback))
+            {
+                try { await Task.Delay(Timeout.Infinite, token); }
+                catch (OperationCanceledException) { silent.TrySetResult(); throw; }
+                throw new OperationCanceledException(token);
+            }
+            var socket = new Socket(address.AddressFamily, SocketType.Stream, ProtocolType.Tcp);
+            await socket.ConnectAsync(new IPEndPoint(address, port), token);
+            return socket;
+        }
+        var connecting = MudSession.Race([IPAddress.IPv6Loopback, IPAddress.Loopback], Attempt, CancellationToken.None);
+        // Only a guard against a hang, which is the failure; never near it otherwise.
+        using var socket = await connecting.WaitAsync(TimeSpan.FromSeconds(30));
+        using var server = await listener.AcceptTcpClientAsync().WaitAsync(TimeSpan.FromSeconds(30));
+        Assert.Equal(AddressFamily.InterNetwork, socket.AddressFamily);
+        // The loser is called off once IPv4 wins.
+        await silent.Task.WaitAsync(TimeSpan.FromSeconds(30));
     }
 
     private static async Task<SessionEvent?> FirstEvent(MudSession session)

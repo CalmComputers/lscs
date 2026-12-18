@@ -213,6 +213,54 @@ public sealed class IntficStoryTests
         Assert.Equal(after, story.Sent.Count);
     }
 
+    /// <summary>RemGlk moves to the next generation as it answers, so
+    /// nothing may be sent between an input and its update: a timer
+    /// that comes due waits, and a key or line is held and sent with
+    /// the new generation. Wumpus 2000's "Press any key" times out
+    /// every tenth of a second, and a key pressed there was a fatal
+    /// "Input generation number does not match".</summary>
+    [Fact]
+    public void NothingIsSentWhileAnInputsUpdateIsOnItsWay()
+    {
+        var (ui, story, sandbox, path) = Open();
+        using var _ = sandbox; using var __ = ui;
+        ui.Spawn("Intfic", path); ui.Wait(1);
+        story.Update($$"""{"type":"update","gen":1,{{Windows}},"timer":100,"input":[{"id":26,"gen":1,"type":"char"}]}""");
+        ui.Wait(10);
+        ui.Type(" ");
+        Assert.Equal("char", story.Sent[^1].GetProperty("type").GetString());
+        Assert.Equal(1, story.Sent[^1].GetProperty("gen").GetInt32());
+        // The timer comes due while the key's update is on its way.
+        var sent = story.Sent.Count;
+        ui.Wait(300);
+        Assert.Equal(sent, story.Sent.Count);
+        story.Update("""{"type":"update","gen":2,"input":[{"id":26,"gen":2,"type":"char"}]}""");
+        ui.Wait(10);
+        Assert.Equal("timer", story.Sent[^1].GetProperty("type").GetString());
+        Assert.Equal(2, story.Sent[^1].GetProperty("gen").GetInt32());
+        // A key pressed while the timer's update is on its way is held.
+        sent = story.Sent.Count;
+        ui.Type("q");
+        Assert.Equal(sent, story.Sent.Count);
+        story.Update("""{"type":"update","gen":3,"input":[{"id":26,"gen":3,"type":"char"}]}""");
+        ui.Wait(10);
+        var key = story.Sent[sent];
+        Assert.Equal("q", key.GetProperty("value").GetString());
+        Assert.Equal(3, key.GetProperty("gen").GetInt32());
+        // And a line, the same.
+        story.Update($$"""{"type":"update","gen":4,"input":{{LineInput(4)}}}""");
+        ui.Wait(200);
+        Assert.Equal("timer", story.Sent[^1].GetProperty("type").GetString());
+        sent = story.Sent.Count;
+        ui.Type("north"); ui.Press("enter"); ui.ExpectNoSpeech();
+        Assert.Equal(sent, story.Sent.Count);
+        story.Update($$"""{"type":"update","gen":5,"input":{{LineInput(5)}}}""");
+        ui.Wait(10);
+        var line = story.Sent[sent];
+        Assert.Equal("north", line.GetProperty("value").GetString());
+        Assert.Equal(5, line.GetProperty("gen").GetInt32());
+    }
+
     [Fact]
     public void AnInterpreterIsChosenByWhatTheStoryIs()
     {

@@ -22,6 +22,14 @@ internal sealed partial class StoryWorld(IWorldHost host, string story, Func<str
     private ulong? _timerAt;
     private long _timerMs;
     private bool _asking;
+    // Something was sent and its update has not come back. RemGlk moves
+    // to the next generation as it answers, so anything sent meanwhile
+    // carries a stale one and is a fatal error: a timer that comes due
+    // waits, and the reader's key or line is held and sent when the
+    // update lands - a story with a timer running (a key prompt that
+    // times out) has one in flight a tenth of a second at a time.
+    private bool _awaiting;
+    private string? _heldLine, _heldKey;
     // The buffer's last line, still open: a paragraph that follows may
     // append to it. It is usually the prompt.
     private OpenLine? _open;
@@ -74,14 +82,16 @@ internal sealed partial class StoryWorld(IWorldHost host, string story, Func<str
         _process = null;
         _lineWindow = _keyWindow = null;
         _timerAt = null;
-        _asking = false;
+        _asking = _awaiting = false;
+        _heldLine = _heldKey = null;
         host.Input(InputMode.None);
     }
 
     public void Submit(string text)
     {
-        if (_lineWindow is not { } window) return;
+        if (_lineWindow is not { } window || _asking) return;
         _lineWindow = null;
+        if (_awaiting) { _heldLine = text; return; }
         Send(w =>
         {
             w.WriteString("type", "line");
@@ -95,6 +105,7 @@ internal sealed partial class StoryWorld(IWorldHost host, string story, Func<str
     {
         if (_keyWindow is not { } window || _asking) return;
         _keyWindow = null;
+        if (_awaiting) { _heldKey = key; return; }
         Send(w =>
         {
             w.WriteString("type", "char");
@@ -115,6 +126,7 @@ internal sealed partial class StoryWorld(IWorldHost host, string story, Func<str
             w.WriteEndObject();
         }
         _process.Send(Encoding.UTF8.GetString(buffer.ToArray()));
+        _awaiting = true;
     }
 
     public void Tick()
@@ -138,7 +150,7 @@ internal sealed partial class StoryWorld(IWorldHost host, string story, Func<str
                     return;
             }
         }
-        if (_timerAt is { } due && host.Now >= due && _process is not null && !_asking)
+        if (_timerAt is { } due && host.Now >= due && _process is not null && !_asking && !_awaiting)
         {
             _timerAt = host.Now + (ulong)_timerMs;
             Send(w =>
@@ -158,6 +170,7 @@ internal sealed partial class StoryWorld(IWorldHost host, string story, Func<str
             return;
         }
         if (type != "update") return;
+        _awaiting = false;
         if (root.TryGetProperty("gen", out var gen) && gen.TryGetInt64(out var g)) _gen = g;
         if (root.TryGetProperty("windows", out var windows) && windows.ValueKind == JsonValueKind.Array)
             Windows(windows);
@@ -195,6 +208,12 @@ internal sealed partial class StoryWorld(IWorldHost host, string story, Func<str
         }
         if (root.TryGetProperty("specialinput", out var special) && special.ValueKind == JsonValueKind.Object)
             Special(special);
+        // What the reader sent while this update was on its way goes
+        // now, if the story still wants that kind of input.
+        var (heldLine, heldKey) = (_heldLine, _heldKey);
+        _heldLine = _heldKey = null;
+        if (heldLine is not null) Submit(heldLine);
+        else if (heldKey is not null) Key(heldKey);
     }
 
     private void Windows(JsonElement windows)

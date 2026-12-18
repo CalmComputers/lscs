@@ -111,21 +111,29 @@ internal sealed class MudSession : IMudSession
             ? [literal]
             : await Dns.GetHostAddressesAsync(host, token).ConfigureAwait(false);
         if (addresses.Length == 0) throw new SocketException((int)SocketError.HostNotFound);
+        return await Race(addresses, (address, t) => Attempt(address, port, t), token).ConfigureAwait(false);
+    }
+
+    /// <summary>The race itself, with how an address is attempted passed
+    /// in, so a test can hold one attempt open for ever.</summary>
+    internal static async Task<Socket> Race(IReadOnlyList<IPAddress> addresses,
+        Func<IPAddress, CancellationToken, Task<Socket>> attempt, CancellationToken token)
+    {
         using var losers = CancellationTokenSource.CreateLinkedTokenSource(token);
         var pending = new List<Task<Socket>>();
         Exception? firstFailure = null;
-        for (var i = 0; i < addresses.Length; i++)
+        for (var i = 0; i < addresses.Count; i++)
         {
-            pending.Add(Attempt(addresses[i], port, losers.Token));
-            if (i == addresses.Length - 1) break;
+            pending.Add(attempt(addresses[i], losers.Token));
+            if (i == addresses.Count - 1) break;
             // A failure ends the stagger early, so a quick refusal moves straight on.
             var stagger = Task.Delay(AttemptStagger, losers.Token);
             var first = await Task.WhenAny(pending.Append(stagger)).ConfigureAwait(false);
             if (first == stagger) continue;
-            var attempt = (Task<Socket>)first;
-            if (attempt.IsCompletedSuccessfully) break;
-            pending.Remove(attempt);
-            firstFailure ??= attempt.Exception?.InnerException ?? attempt.Exception;
+            var finished = (Task<Socket>)first;
+            if (finished.IsCompletedSuccessfully) break;
+            pending.Remove(finished);
+            firstFailure ??= finished.Exception?.InnerException ?? finished.Exception;
         }
         while (pending.Count > 0)
         {
