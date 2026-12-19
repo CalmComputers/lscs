@@ -1,3 +1,4 @@
+using System.Runtime.CompilerServices;
 using Srui;
 
 namespace Lightspeed.Core;
@@ -93,11 +94,24 @@ public static partial class CommandPalette
             combo == KeyCombo.WithCtrl(Key.Space) || base.ReservesKey(combo);
     }
 
+    /// <summary>The palette last opened in each app. Kept by app,
+    /// because one left open in a program is no reason another cannot
+    /// have its own; and asked whether it is still open rather than
+    /// cleared when it closes, because an app that goes takes its
+    /// dialogs with it and no dialog's Closed is raised. An entry holds
+    /// neither the app nor the dialog alive.</summary>
+    private static readonly ConditionalWeakTable<SruiApp, Dialog> Opened = new();
+
+    /// <summary>Open the palette on the app the user is in. A second
+    /// open while it is up there is a silent no-op rather than a
+    /// palette inside a palette.</summary>
     public static void Push(Shell shell)
     {
-        if (shell.Palette is not null || shell.Active is not { } active)
+        if (shell.Active is not { } active)
             return;
         var app = active.App;
+        if (Opened.TryGetValue(app, out var opened) && opened.IsOpen)
+            return;
 
         var items = new List<CommandItem>();
         if (app.FocusedWidget is ICommandOwner owner)
@@ -127,8 +141,7 @@ public static partial class CommandPalette
         // No title label: the opening announcement reads the All list
         // directly - the palette is self-evident.
         var dialog = app.OpenDialog();
-        shell.Palette = dialog;
-        dialog.Closed += () => shell.Palette = null;
+        Opened.AddOrUpdate(app, dialog);
 
         void Activate(CommandItem item)
         {

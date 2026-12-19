@@ -252,6 +252,52 @@ public sealed class CommandPaletteTests
         ui.Expect("All list Do Thing, control d, does the thing 1 of 2 no filter alt a");
     }
 
+    /// <summary>A palette left open in one program is that program's
+    /// alone: it opens in another, and is still there to come back to.</summary>
+    [Fact]
+    public void APaletteOpenInOneProgramDoesNotStopAnother()
+    {
+        var (player, _) = GlobalProgram();
+        var (prog, _) = TestProgram();
+        using var ui = new ShellTestUi(player, prog);
+        var first = ui.Spawn("Player")!;
+        ui.Press("ctrl+shift+p");
+        ui.Expect("All list Ping, control shift 9, Answer from anywhere 1 of 1 no filter alt a");
+
+        ui.Spawn("Prog");
+        ui.Press("ctrl+shift+p");
+        ui.Expect("All list Do Thing, control d, does the thing 1 of 4 no filter alt a");
+        ui.Press("escape");
+
+        // Back where it was left open, a second open is still a no-op.
+        ui.Shell.Activate(first);
+        ui.Drain();
+        ui.Press("ctrl+shift+p");
+        ui.ExpectNoSpeech();
+        Assert.True(first.App.HasOpenDialog);
+        ui.Press("escape");
+        Assert.False(first.App.HasOpenDialog);
+    }
+
+    /// <summary>A program closed with its palette open takes the palette
+    /// with it, and every other program can still open one.</summary>
+    [Fact]
+    public void AProgramClosedWithItsPaletteOpenLeavesThePaletteWorking()
+    {
+        var (player, _) = GlobalProgram();
+        var (prog, _) = TestProgram();
+        using var ui = new ShellTestUi(player, prog);
+        ui.Spawn("Prog");
+        var closing = ui.Spawn("Player")!;
+        ui.Press("ctrl+shift+p");
+        closing.Close();
+        ui.Drain();
+        Assert.True(closing.IsClosed);
+
+        ui.Press("ctrl+shift+p");
+        ui.Expect("All list Do Thing, control d, does the thing 1 of 2 no filter alt a");
+    }
+
     [Fact]
     public void DialogsHideWidgetCommandsButNotAppCommands()
     {
