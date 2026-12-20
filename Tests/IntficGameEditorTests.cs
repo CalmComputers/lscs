@@ -185,8 +185,11 @@ public sealed class IntficGameEditorTests
         var project = bench.Project("Cave", Cave);
         ui.Spawn("Intfic", project);
         ui.Type("x"); ui.Press("backspace");
-        ui.Press("f5"); ui.Expect("Compiling", "console input blank");
-        ui.Until(() => bench.Stories.Count == 1, "the game to start");
+        // The console is where a build that worked lands, not where F5 does.
+        ui.Press("f5"); ui.Expect("Compiling");
+        ui.UntilHeard(s => s.Contains("console input"), "the console");
+        ui.Expect("console input blank");
+        Assert.Single(bench.Stories);
         Assert.Equal(Path.Combine(project, "Build", "Cave.ulx"), bench.Stories[0].Path);
         Assert.Equal(Cave, File.ReadAllText(InformProject.SourceOf(project)));
         bench.Stories[0].Turn(1, "Welcome.");

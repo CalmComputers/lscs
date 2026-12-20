@@ -256,10 +256,11 @@ so Enter keeps the line's and adds one after a colon, Enter on a line of
 only tabs clears it, and Ctrl+] and Ctrl+[ add and remove one. The number
 of tabs is said when one of these changes it.
 
-F5, Run, saves, moves to the console, compiles, and plays the result in
-place of the build before. It works from the console too, and while the
-game wants a key. A build that fails leaves the old game loaded and opens
-a box of its errors, one after another; closing it lands on the first
+F5, Run, saves, compiles, and when the build works moves to the console
+and plays the result in place of the build before. It works from the
+console too, and while the game wants a key. A build that fails leaves
+the user where they were and the old game loaded, and opens a box of its
+errors, one after another; closing it lands on the first
 one's line, and F8 and Shift+F8 step through them. An error finds its line
 by that line's text, so editing above it does not lose it.
 

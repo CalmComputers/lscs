@@ -662,13 +662,16 @@ internal sealed class GameEditor
         if (_building is not null) { App.Announce("Still compiling."); return; }
         void Start()
         {
-            // Now, not when it is done: the user may be typing by then.
-            _console.Input.Focus();
             App.Announce("Compiling");
             var project = _project!;
             var folder = _language.BuildFolder(project, _context.DataDirectory);
-            Build(new BuildRequest(project, _build, folder), story => _play(story,
-                Path.Combine(folder, InformProject.NameOf(project) + Path.GetExtension(story)), replay));
+            Build(new BuildRequest(project, _build, folder), story =>
+            {
+                // When it is done, not now: a build that fails leaves the
+                // user in the source, under its errors.
+                if (!InDialog) _console.Input.Focus();
+                _play(story, Path.Combine(folder, InformProject.NameOf(project) + Path.GetExtension(story)), replay);
+            });
         }
         if (_dirty || _project is null) Save(Start);
         else Start();
