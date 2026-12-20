@@ -103,7 +103,9 @@ public sealed class IntficTests
         using var sandbox = new IndexSandbox();
         using var ui = new ShellTestUi(IntficProgram.Create(sandbox.Index, (_, _) => new FakeSession()));
         ui.Spawn("Intfic");
-        ui.Expect("Intfic", "Host edit blank");
+        ui.Expect("Intfic", "console input blank");
+        ui.Press("ctrl+shift+p"); ui.Type("Connect");
+        ui.Press("enter"); ui.Expect("Host edit blank");
         ui.Press("tab"); ui.Expect("Port edit selected 4000");
         ui.Press("tab"); ui.Expect("MUD name edit blank");
         ui.Press("tab"); ui.Expect("Login commands edit multi line blank These are sent each time you connect. Put each command on its own line. They are saved in the world file as plain text, including any password.");
@@ -113,6 +115,31 @@ public sealed class IntficTests
         ui.Press("shift+tab");
         ui.Press("enter"); ui.Expect("Enter a host name or IP address.");
         ui.Press("escape"); ui.Expect("input blank");
+    }
+
+    [Fact]
+    public void ConnectFromAnOpenWorldAsksAfreshAndLeavesThatOneRunning()
+    {
+        using var sandbox = new IndexSandbox();
+        var path = sandbox.Path("utopia.mud");
+        new WorldFile { Host = "first", Name = "Utopia" }.Save(path);
+        var sessions = new List<(string Host, int Port, FakeSession Session)>();
+        using var ui = new ShellTestUi(IntficProgram.Create(sandbox.Index, (host, port) =>
+        { var session = new FakeSession(); sessions.Add((host, port, session)); return session; }));
+        var first = ui.Spawn("Intfic", path)!;
+        ui.Wait(1); ui.Drain();
+        ui.Shell.AppCommandsOf(ui.Shell.Active!)!.Commands.Single(c => c.Name == "Connect").Execute();
+        ui.Expect("Host edit blank");
+        ui.Type("second"); ui.Press("tab"); ui.Type("23"); ui.Press("tab"); ui.Type("Wolf");
+        ui.Press("enter"); ui.Expect("Wolf, Intfic", "console input blank");
+        ui.Wait(1); ui.Expect("Connecting...");
+        Assert.Equal(("second", 23), (sessions[1].Host, sessions[1].Port));
+        Assert.Equal("Utopia, Intfic", first.Name);
+        Assert.False(first.IsClosed);
+        // The first has closed its dialog, and takes commands again.
+        ui.Shell.Activate(first);
+        ui.Type("look"); ui.Press("enter");
+        Assert.Empty(sessions[1].Session.Writes);
     }
 
     [Fact]
@@ -154,6 +181,7 @@ public sealed class IntficTests
         var session = new FakeSession();
         using var ui = new ShellTestUi(IntficProgram.Create(sandbox.Index, (_, _) => session));
         ui.Spawn("Intfic"); ui.Wait(1);
+        ui.Shell.AppCommandsOf(ui.Shell.Active!)!.Commands.Single(c => c.Name == "Connect").Execute();
         ui.Type("localhost"); ui.Press("tab"); ui.Press("tab"); ui.Type("Utopia");
         ui.Press("enter"); ui.Expect("Connecting...", "input blank");
         ui.Press("ctrl+s"); ui.Press("tab");

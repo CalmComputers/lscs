@@ -7,8 +7,9 @@ instance is one world with its own transcript and input, and we switch
 between worlds through Lightspeed's task switcher. Opening a story file
 (`.z1` to `.z8`, `.zblorb`, `.zlb`, `.ulx`, `.gblorb`, `.glb`,
 `.blorb`, `.blb`) plays it; opening a `.mud` world file connects to it;
-launching Intfic by name opens a MUD's connection fields, with a button
-for the game creator. Opening an Inform project opens it there.
+opening an Inform project opens it in the game creator. Launching Intfic
+by name opens an empty console, where the palette's Connect, Open, and
+"IDE: Inform 7" are the three ways on.
 
 ## 1. Worlds
 
@@ -60,15 +61,17 @@ instance ends the interpreter.
 
 ## 3. Connecting to a MUD
 
-Intfic connects to MUDs over Telnet. Launch it and enter the host,
+Intfic connects to MUDs over Telnet. Run Connect and enter the host,
 port, and MUD name, then activate Connect. A host with several addresses
 is tried on each of them, a quarter of a second apart, and the first to
 answer is kept. Each instance has its own connection and transcript. We
 switch between worlds through Lightspeed's task switcher.
 
 Connect, Disconnect, Reconnect, and Edit World are available in the command
-palette. Connect opens the world's fields when disconnected. Reconnect uses
-the current world's details. Disconnect leaves the transcript available for
+palette. Connect works anywhere: in an instance with something in it already,
+its fields start blank and the MUD opens in an instance of its own, its
+details carried in the launch argument. Reconnect uses the current world's
+details. Disconnect leaves the transcript available for
 review. Closing an instance closes its connection.
 
 Edit World opens the same fields under a connection that stays as it is. Its
@@ -222,7 +225,7 @@ share a set. Rules cannot be reordered yet: a new one goes last.
 
 ## 9. The game creator
 
-"IDE: Inform 7", in the palette and on the launch dialog, puts a source
+"IDE: Inform 7", in the palette, puts a source
 box beside the console (`GameEditor.cs`). It opens in the instance it was
 asked for in when that has nothing in it, and in one of its own otherwise.
 Opening a `.inform` folder or the `story.ni` inside one opens the project

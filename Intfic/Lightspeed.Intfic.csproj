@@ -7,7 +7,7 @@
     <ProgramKey>intfic</ProgramKey>
     <ProgramDisplayName>Intfic</ProgramDisplayName>
     <Version>1.0.0</Version>
-    <Description>Interactive fiction and MUDs: story files, worlds over Telnet, and an Inform 7 game creator</Description>
+    <Description>Text adventure creation and interpreter kit with MUD support</Description>
     <ProgramPublisher>CalmComputers</ProgramPublisher>
   </PropertyGroup>
   <ItemGroup>

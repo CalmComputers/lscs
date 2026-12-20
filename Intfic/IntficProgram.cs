@@ -27,7 +27,7 @@ public static class IntficProgram
         Func<string, IStoryProcess>? launch = null, Func<ProgramContext, IInformCompiler>? compiler = null) => new()
     {
         Name = ProgramName,
-        Tagline = "Interactive fiction, MUDs, and Inform 7",
+        Tagline = "Text adventure creation and interpreter kit with MUD support",
         SettingsKey = "intfic",
         Capabilities = [new Capability.OpensFiles(["mud", "ni", .. Interpreters.StoryExtensions]),
             new Capability.OpensFolderTypes(["inform"]), new Capability.DeclaresSettings(DeclareSettings)],
@@ -60,6 +60,11 @@ public static class IntficProgram
     /// <summary>The launch argument that opens the game creator on a
     /// new project.</summary>
     internal const string GameCreator = "ide:inform7";
+
+    /// <summary>What opens a launch argument that is a MUD's details,
+    /// as a world file holds them, rather than a path: Connect, from an
+    /// instance with something in it already.</summary>
+    internal const string ConnectTo = "connect:";
 
     private const string GameCreatorName = "IDE: Inform 7";
 
@@ -133,18 +138,8 @@ public static class IntficProgram
             context.Hosted.Closed += () => { _world?.Dispose(); _music?.Dispose(); };
             Commands();
             App.StartTicker(10).Tick += Tick;
-            if (context.Argument is not { Length: > 0 } path)
-            {
-                // Opened in Build, so the dialog's focus is the settled
-                // one when the spawn's batch drains: "Intfic, Host edit
-                // blank", never the console underneath first. The
-                // console is focused first so the dialog has a ground
-                // to return to: the spawn's own EnsureFocus comes after
-                // Build, and would land in the dialog's layer.
-                App.EnsureFocus();
-                WorldDialog(connect: true);
-                return;
-            }
+            // By name, an empty console: the palette says what to put in it.
+            if (context.Argument is not { Length: > 0 } path) return;
             if (path == GameCreator || InformProject.IsSource(path) || InformProject.IsProject(path))
             {
                 OpenEditor(path == GameCreator ? null : path);
@@ -153,8 +148,9 @@ public static class IntficProgram
             // A file names the task now, so the spawn announces it; the
             // world itself starts one tick later so its transcript lines
             // follow the name and focus rather than precede them.
-            var story = Interpreters.IsStory(path);
-            var failure = story ? LoadStory(path) : Load(path);
+            var details = path.StartsWith(ConnectTo + "{", StringComparison.Ordinal);
+            var story = !details && Interpreters.IsStory(path);
+            var failure = details ? Adopt(path[ConnectTo.Length..]) : story ? LoadStory(path) : Load(path);
             var start = App.StartTicker(1);
             start.Tick += () =>
             {
@@ -170,8 +166,8 @@ public static class IntficProgram
             void Add(string name, Action execute, Func<bool> enabled, KeyCombo? binding = null, string category = "Connection", string? description = null) =>
                 _context.AppCommands.Add(new Command { Name = name, Category = category, Execute = execute,
                     Enabled = () => !_dialog && _editor is not { InDialog: true } && enabled(), Binding = binding, Description = description });
-            Add("Connect", () => WorldDialog(connect: true), () => _world is null && _editor is null,
-                description: "Enter a MUD's address, port, and name, and any commands to send when you log in, then connect to it");
+            Add("Connect", () => WorldDialog(connect: true), () => true,
+                description: "Enter a MUD's address, port, and name, and any commands to send when you log in, then connect to it. If you already have something open here, it keeps running, and the MUD opens in a new Intfic window.");
             Add("Disconnect", () => Mud!.Disconnect(true), () => Mud is { Active: true },
                 description: "Close the connection to this MUD and stop any automatic reconnection. The output stays open so you can still read it.");
             Add("Reconnect", () => Connect(), () => _mudFile is not null,
@@ -218,26 +214,36 @@ public static class IntficProgram
         private void WorldDialog(bool connect)
         {
             _dialog = true;
+            // Connect is for another MUD when there is something here.
+            var elsewhere = connect && !IsEmpty;
+            var now = elsewhere ? null : _mudFile;
             var dialog = App.OpenDialog();
-            var host = new EditBox(dialog, "Host", _mudFile?.Host ?? "");
-            var port = new EditBox(dialog, "Port", (_mudFile?.Port ?? 4000).ToString());
-            var name = new EditBox(dialog, "MUD name", _mudFile?.Name ?? "");
-            var login = new EditBox(dialog, "Login commands", _mudFile?.Login ?? "", multiline: true)
+            var host = new EditBox(dialog, "Host", now?.Host ?? "");
+            var port = new EditBox(dialog, "Port", (now?.Port ?? 4000).ToString());
+            var name = new EditBox(dialog, "MUD name", now?.Name ?? "");
+            var login = new EditBox(dialog, "Login commands", now?.Login ?? "", multiline: true)
             { Description = "These are sent each time you connect. Put each command on its own line. They are saved in the world file as plain text, including any password." };
-            var reconnect = new CheckBox(dialog, "Reconnect automatically", _mudFile?.Reconnect ?? false);
+            var reconnect = new CheckBox(dialog, "Reconnect automatically", now?.Reconnect ?? false);
             var accept = new Button(dialog, connect ? "Connect" : "Save");
             var cancel = new Button(dialog, "Cancel");
             accept.Activated += () =>
             {
                 if (!int.TryParse(port.Text, out var number))
                 { App.Announce("Port must be between 1 and 65535."); return; }
-                var world = (_mudFile ?? new WorldFile()) with
+                var world = (now ?? new WorldFile()) with
                 {
                     Host = host.Text.Trim(), Port = number, Name = name.Text.Trim(),
                     Login = login.Text.ReplaceLineEndings("\n").Trim('\n'), Reconnect = reconnect.Checked,
                 };
                 try { world.Validate(); }
                 catch (InvalidDataException e) { App.Announce(e.Message); return; }
+                if (elsewhere)
+                {
+                    _dialog = false;
+                    _context.Shell.Spawn(ProgramName, ConnectTo + JsonSerializer.Serialize(world, IntficJson.Default.WorldFile));
+                    dialog.Close();
+                    return;
+                }
                 _mudFile = world;
                 ApplyRules();
                 if (connect) Connect();
@@ -255,14 +261,23 @@ public static class IntficProgram
                 dialog.Close();
             };
             cancel.Activated += () => { _dialog = false; dialog.Close(); };
-            if (connect)
-            {
-                var create = new Button(dialog, GameCreatorName);
-                create.Activated += () => { _dialog = false; ShowEditor(); dialog.Close(); };
-            }
             App.SetPrimary(accept);
             App.SetCancel(cancel);
             dialog.AnnounceOpened();
+        }
+
+        /// <summary>Whether this instance has nothing in it yet.</summary>
+        private bool IsEmpty => _world is null && _mudFile is null && _editor is null && _path is null;
+
+        /// <summary>Adopt a MUD's details, sent from another instance.
+        /// Null on success, else the line to append.</summary>
+        private string? Adopt(string details)
+        {
+            try { _mudFile = JsonSerializer.Deserialize(details, IntficJson.Default.WorldFile)!; }
+            catch (JsonException e) { return $"Couldn't open world: {e.Message}"; }
+            NameTask();
+            ApplyRules();
+            return null;
         }
 
         // ── The game creator ──
@@ -272,9 +287,9 @@ public static class IntficProgram
         private void ShowEditor()
         {
             if (_editor is not null) _editor.Source.Focus();
-            else if (_world is null && _mudFile is null && _path is null)
-                // Once the palette or the dialog that asked has closed:
-                // a widget made under one is its, and goes with it.
+            else if (IsEmpty)
+                // Once the palette that asked has closed: a widget made
+                // under a dialog is its, and goes with it.
                 App.Post(() => { if (_editor is null) OpenEditor(null); });
             else _context.Shell.Spawn(ProgramName, GameCreator);
         }

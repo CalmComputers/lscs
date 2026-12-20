@@ -78,18 +78,6 @@ public sealed class IntficGameEditorTests
     private static BuildResult Errors(params Problem[] problems) => new(null, problems);
 
     [Fact]
-    public void TheLaunchDialogOpensTheGameCreatorOnANewProject()
-    {
-        using var bench = new Bench();
-        var ui = bench.Ui;
-        ui.Spawn("Intfic");
-        ui.Press("shift+tab"); ui.Expect("IDE: Inform 7 button");
-        ui.Press("enter"); ui.Expect("Source edit multi line \"Untitled\" with help");
-        Assert.Equal("Untitled, Intfic", ui.Shell.Active!.Name);
-        Assert.Equal(InformProject.NewSource, bench.Source.Text);
-    }
-
-    [Fact]
     public void ThePaletteOpensItHereAndInAnotherInstanceFromAStory()
     {
         using var bench = new Bench();
@@ -102,9 +90,9 @@ public sealed class IntficGameEditorTests
             ui.Expect("Source edit multi line \"Untitled\" with help");
         }
         var here = ui.Spawn("Intfic");
-        ui.Press("escape");
         FromPalette();
         Assert.Same(here, ui.Shell.Active);
+        Assert.Equal("Untitled, Intfic", here!.Name);
         ui.Press("down"); ui.Expect("blank");
         File.WriteAllText(bench.Sandbox.Path("advent.z5"), "");
         var story = ui.Spawn("Intfic", bench.Sandbox.Path("advent.z5"));
