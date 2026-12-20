@@ -51,7 +51,11 @@ a menu - every key goes to it as it is pressed, and Enter, the arrows,
 Escape, Backspace, and the function keys go by name. Tab still moves to
 the transcript, and Intfic's own commands keep their keys. While a key
 is wanted, the lines of the story's upper window that change are said,
-which is how a menu's cursor is heard to move.
+which is how a menu's cursor is heard to move. The Inform 6 library marks
+the choice with a ">" in front of it, so a move rewrites two lines, the
+marker off one and onto the next: lines are compared without the marker,
+and when it is all that moved, only the choice it landed on is said,
+without it.
 
 A text window beside the story's own is a pane, and is said after the
 story's text. TADS 3 draws its menus in one - hints, instructions - and

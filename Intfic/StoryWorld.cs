@@ -388,16 +388,31 @@ internal sealed partial class StoryWorld(IWorldHost host, string story, Func<str
     private string[] _said = [];
 
     /// <summary>Tell the host the status lines; while a key is wanted,
-    /// say the lines that changed, which is a menu's cursor moving.</summary>
+    /// say what changed, which in a menu is its cursor moving. The
+    /// Inform 6 library marks the choice with a ">" in front of it, so a
+    /// move rewrites two lines - the marker off one and onto the next -
+    /// and only the choice it landed on is said, without the marker.</summary>
     private void Status(bool speak)
     {
         var lines = _grids.Values.SelectMany(g => g).Select(Readable).Where(l => l.Length > 0).ToList();
         host.Status(lines);
         if (speak)
-            foreach (var line in lines.Where(l => !_said.Contains(l)))
-                host.Line(line);
+        {
+            var heard = _said.Select(Unmarked).ToHashSet();
+            foreach (var line in lines.Where(l => !heard.Contains(Unmarked(l))))
+                host.Line(Unmarked(line));
+            if (Marked(lines) is { } choice && choice != Marked(_said) && heard.Contains(Unmarked(choice)))
+                host.Line(Unmarked(choice));
+        }
         _said = [.. lines];
     }
+
+    /// <summary>The one line a menu's cursor marks, or null when there
+    /// is not exactly one.</summary>
+    private static string? Marked(IReadOnlyList<string> lines) =>
+        lines.Count(l => l.StartsWith('>')) == 1 ? lines.Single(l => l.StartsWith('>')) : null;
+
+    private static string Unmarked(string line) => line.StartsWith('>') ? line[1..].TrimStart() : line;
 
     /// <summary>A grid line as it reads: a run of spaces lays out
     /// columns on screen, and is a pause when read.</summary>

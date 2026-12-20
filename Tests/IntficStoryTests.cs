@@ -115,7 +115,7 @@ public sealed class IntficStoryTests
     }
 
     [Fact]
-    public void AKeyIsSentAsPressedAndAMenusChangedLinesAreSaid()
+    public void AKeyIsSentAsPressedAndAMenusChoiceIsSaid()
     {
         var (ui, story, sandbox, path) = Open();
         using var _ = sandbox; using var __ = ui;
@@ -126,7 +126,7 @@ public sealed class IntficStoryTests
             {"line":1,"content":[{"style":"normal","text":" > Introduction"}]},{"line":2,"content":[{"style":"normal","text":"   Credits"}]}]}],
             "input":[{"id":6,"gen":1,"type":"char"}]}
             """);
-        ui.Wait(10); ui.Expect("Help", "> Introduction", "Credits");
+        ui.Wait(10); ui.Expect("Help", "Introduction", "Credits");
         ui.Press("down");
         var key = story.Sent[^1];
         Assert.Equal("char", key.GetProperty("type").GetString());
@@ -135,20 +135,26 @@ public sealed class IntficStoryTests
             {"type":"update","gen":2,"content":[{"id":5,"lines":[{"line":1,"content":[{"style":"normal","text":"   Introduction"}]},
             {"line":2,"content":[{"style":"normal","text":" > Credits"}]}]}],"input":[{"id":6,"gen":2,"type":"char"}]}
             """);
-        ui.Wait(10); ui.Expect("Introduction", "> Credits");
+        // The marker moved off one line and onto another: only where it landed.
+        ui.Wait(10); ui.Expect("Credits");
         ui.Type("q");
         Assert.Equal("q", story.Sent[^1].GetProperty("value").GetString());
         // Only one key per request: the story has not asked again yet.
         ui.Type("x");
         Assert.Equal(3, story.Sent.Count);
-        story.Update("""{"type":"update","gen":3,"input":[{"id":6,"gen":3,"type":"char"}]}""");
-        ui.Wait(10);
+        // Back again, as the library draws it: the marker in a column
+        // of its own, a space where it was.
+        story.Update("""
+            {"type":"update","gen":3,"content":[{"id":5,"lines":[{"line":1,"content":[{"style":"normal","text":" > Introduction"}]},
+            {"line":2,"content":[{"style":"normal","text":"   Credits"}]}]}],"input":[{"id":6,"gen":3,"type":"char"}]}
+            """);
+        ui.Wait(10); ui.Expect("Introduction");
         ui.Press("enter");
         Assert.Equal("return", story.Sent[^1].GetProperty("value").GetString());
         // Tab still reaches the transcript while a key is wanted.
         story.Update("""{"type":"update","gen":4,"input":[{"id":6,"gen":4,"type":"char"}]}""");
         ui.Wait(10);
-        ui.Press("tab"); ui.Expect("output > Credits");
+        ui.Press("tab"); ui.Expect("output Introduction");
         Assert.Equal(4, story.Sent.Count);
     }
 
