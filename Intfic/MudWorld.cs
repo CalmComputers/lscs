@@ -67,7 +67,7 @@ internal sealed class MudWorld(IWorldHost host, WorldFile file, Func<string, int
     private void Send(byte[] bytes)
     {
         if (_session is null || !_session.Send(bytes))
-            throw new IOException("Couldn't send: connection closed or send queue full.");
+            throw new IOException("Disconnected: couldn't send.");
     }
 
     public void Submit(string text)

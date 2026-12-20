@@ -112,7 +112,7 @@ public sealed class IntficRulesTests
         var (ui, sandbox, session, _) = Mud(new RuleSet { Triggers = [new Trigger { Pattern = "echo *", Show = Showing.Hidden, Send = "say echo %1" }] });
         using var _1 = sandbox; using var _2 = ui;
         session.Say(string.Concat(Enumerable.Range(0, 30).Select(i => $"echo {i}\r\n")));
-        ui.Wait(10); ui.Expect("Triggers are sending too fast. Some commands were not sent.");
+        ui.Wait(10); ui.Expect("Triggers sending too fast.");
         Assert.Equal(IntficProgram.TriggerSendsPerSecond, session.Writes.Count);
         ui.Wait(1100);
         session.Say("echo again\r\n");
@@ -128,10 +128,10 @@ public sealed class IntficRulesTests
         var app = ui.Shell.Active!;
         ui.Shell.AppCommandsOf(app)!.Commands.Single(c => c.Name == "Aliases").Execute();
         ui.Expect("Add button");
-        ui.Press("enter"); ui.Expect("Pattern edit blank A star is any text, and the pattern is the whole line. %1 to %9 are what the stars matched.");
+        ui.Press("enter"); ui.Expect("Pattern edit blank The text to match, which must be the whole line. Use a star to stand for any text. In the other fields, %1 is whatever the first star matched, %2 the second, and so on up to %9.");
         ui.Type("gg *");
         ui.Press("tab"); ui.Press("tab"); ui.Type("get %1 from corpse");
-        ui.Press("tab"); ui.Expect("Every world check box not checked Unchecked, it is this world's alone.");
+        ui.Press("tab"); ui.Expect("Every world check box not checked Use this in every story and MUD, instead of only in this world.");
         ui.Press("tab"); ui.Expect("Save button");
         ui.Press("enter"); ui.Expect("list gg *: get %1 from corpse");
         Assert.Equal([new Alias { Pattern = "gg *", Send = "get %1 from corpse" }], WorldFile.Open(path).Rules.Aliases);
@@ -197,7 +197,7 @@ public sealed class IntficRulesTests
         ui.Shell.AppCommandsOf(app)!.Commands.Single(c => c.Name == "Aliases").Execute();
         ui.Press("enter"); ui.Type("ll");
         ui.Press("tab"); ui.Press("tab"); ui.Type("look"); ui.Press("enter"); ui.Type("inventory");
-        ui.Press("tab"); ui.Expect("Every world check box not checked Unchecked, it is this story's alone.");
+        ui.Press("tab"); ui.Expect("Every world check box not checked Use this in every story and MUD, instead of only in this story.");
         ui.Press("tab"); ui.Press("enter");
         ui.Press("escape");
         var kept = Path.Combine(ui.Shell.Settings.DataPath, "intfic", "stories", "ZCODE-3-240101-BEEF.json");

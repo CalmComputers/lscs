@@ -40,7 +40,7 @@ public static class IntficProgram
         [
             new SettingDescriptor.Toggle(
                 "Intfic speaks in the background",
-                "Say a world's lines while another task is in front.",
+                "Keep reading new text from your stories and MUDs while you are using another program in Lightspeed.",
                 Get: () => s.SpeakInBackground,
                 Set: on => { s.SpeakInBackground = on; return null; })
             { Keywords = ["intfic", "mud", "telnet", "background", "speech"] },
@@ -147,35 +147,41 @@ public static class IntficProgram
             void Add(string name, Action execute, Func<bool> enabled, KeyCombo? binding = null, string category = "Connection", string? description = null) =>
                 _context.AppCommands.Add(new Command { Name = name, Category = category, Execute = execute,
                     Enabled = () => !_dialog && enabled(), Binding = binding, Description = description });
-            Add("Connect", () => WorldDialog(connect: true), () => _world is null);
-            Add("Disconnect", () => Mud!.Disconnect(true), () => Mud is { Active: true });
-            Add("Reconnect", () => Connect(), () => _mudFile is not null);
+            Add("Connect", () => WorldDialog(connect: true), () => _world is null,
+                description: "Enter a MUD's address, port, and name, and any commands to send when you log in, then connect to it");
+            Add("Disconnect", () => Mud!.Disconnect(true), () => Mud is { Active: true },
+                description: "Close the connection to this MUD and stop any automatic reconnection. The output stays open so you can still read it.");
+            Add("Reconnect", () => Connect(), () => _mudFile is not null,
+                description: "Connect to this MUD again with the same details. If you are still connected, that connection is closed first.");
             Add("Edit World", () => WorldDialog(connect: false), () => _mudFile is not null,
-                description: "The address, name, login commands, and automatic reconnection");
+                description: "Change this MUD's address, port, name, login commands, or automatic reconnection. You stay connected while you edit, and the changes take effect the next time you connect.");
             Add("Send Privately", () =>
             {
                 _privateSubmission = true;
                 _pane.SubmitWithoutHistory();
-            }, () => Mud is { Accepting: true }, KeyCombo.CtrlShift(Key.Enter), description: "Omits the submission from command history and the transcript");
-            Add("Save", () => Save(false), () => _mudFile is not null, KeyCombo.WithCtrl(Key.Char('s')), "File");
-            Add("Save As", () => Save(true), () => _mudFile is not null, KeyCombo.CtrlShift(Key.Char('s')), "File");
-            Add("Open", Open, () => true, KeyCombo.WithCtrl(Key.Char('o')), "File");
+            }, () => Mud is { Accepting: true }, KeyCombo.CtrlShift(Key.Enter), description: "Send what you have typed without keeping it in the output or the command history. Use this for commands that contain a password.");
+            Add("Save", () => Save(false), () => _mudFile is not null, KeyCombo.WithCtrl(Key.Char('s')), "File",
+                "Save this MUD's connection details, login commands, sound folder, aliases, and triggers to a world file. Opening that file connects you again.");
+            Add("Save As", () => Save(true), () => _mudFile is not null, KeyCombo.CtrlShift(Key.Char('s')), "File",
+                "Save this MUD's details to a new world file, and use that file from now on");
+            Add("Open", Open, () => true, KeyCombo.WithCtrl(Key.Char('o')), "File",
+                "Open a story or a saved MUD in a new Intfic window. Whatever you are playing here keeps running.");
             Add("Sound Folder", SoundFolder, () => _mudFile is not null, category: "File",
-                description: "The folder this world's sounds are played from");
+                description: "Choose the folder that holds this MUD's sound pack. Sounds and music the MUD asks for are played from there.");
             Add("Restart Story", () => { _sends.Clear(); Story!.Start(); }, () => Story is { Running: false }, category: "World",
-                description: "Starts the story again from the beginning, once it has ended");
+                description: "Play the story again from the beginning. This is available once the story has ended; to start over before then, type restart.");
             Add("Status Line", ReadStatus, () => true, KeyCombo.WithCtrl(Key.Char('i')), "World",
-                "Reads the story's status line: where you are, the score, the turns");
+                "Read the line a story keeps at the top of its screen. It usually gives your location, and often your score and the number of turns you have taken.");
             Add("Aliases", () => RulesDialog(triggers: false), HasWorld, category: "World",
-                description: "Commands typed that send something else");
+                description: "Create short commands that send longer ones. For example, k could send kill, or one word could send several commands in a row. You can keep an alias to this world or use it in all of them.");
             Add("Triggers", () => RulesDialog(triggers: true), HasWorld, category: "World",
-                description: "Lines from the world that are hidden, kept unspoken, replaced, filed, sounded, or answered");
+                description: "Choose what happens when a certain line of text arrives. A trigger can hide the line, stop it from being spoken, or replace it with your own text. It can also play a sound, copy the line to a buffer, or send commands for you.");
             Add("Music Quieter", () => MusicVolume(-MusicStep), () => _mudFile is not null, KeyCombo.Plain(Key.F(9)), "World",
-                "Turns this world's music down");
+                "Turn this MUD's music down by 10%. Other sounds stay at the same volume, and the setting is saved with the world.");
             Add("Music Louder", () => MusicVolume(MusicStep), () => _mudFile is not null, KeyCombo.Plain(Key.F(10)), "World",
-                "Turns this world's music up");
+                "Turn this MUD's music up by 10%. Other sounds stay at the same volume, and the setting is saved with the world.");
             Add("Buffers", BuffersDialog, () => true, KeyCombo.WithCtrl(Key.Char('b')), "World",
-                "What the world filed under each of its buffers, such as a channel");
+                "Read back messages sorted by where they came from, with a tab for each chat channel or other group. The MUD sorts some of these itself, and your triggers can add more.");
         }
 
         /// <summary>The MUD's details, for connecting to it or for
@@ -190,7 +196,7 @@ public static class IntficProgram
             var port = new EditBox(dialog, "Port", (_mudFile?.Port ?? 4000).ToString());
             var name = new EditBox(dialog, "MUD name", _mudFile?.Name ?? "");
             var login = new EditBox(dialog, "Login commands", _mudFile?.Login ?? "", multiline: true)
-            { Description = "Sent when the world connects, one command a line. Saved in the world file as typed." };
+            { Description = "These are sent each time you connect. Put each command on its own line. They are saved in the world file as plain text, including any password." };
             var reconnect = new CheckBox(dialog, "Reconnect automatically", _mudFile?.Reconnect ?? false);
             var accept = new Button(dialog, connect ? "Connect" : "Save");
             var cancel = new Button(dialog, "Cancel");
@@ -314,7 +320,7 @@ public static class IntficProgram
                 while (_triggerSends.Count > 0 && Now - _triggerSends.Peek() >= 1000) _triggerSends.Dequeue();
                 if (_triggerSends.Count >= TriggerSendsPerSecond)
                 {
-                    if (!_tooFastSaid) _pane.Append("Triggers are sending too fast. Some commands were not sent.");
+                    if (!_tooFastSaid) _pane.Append("Triggers sending too fast.");
                     _tooFastSaid = true;
                     continue;
                 }
@@ -429,7 +435,7 @@ public static class IntficProgram
             {
                 // Once: the world is asking for sounds and has nowhere
                 // to play them from, which silence would not explain.
-                if (!_soundHint) _pane.Append("No sound folder is set. Sound Folder in the palette chooses one.");
+                if (!_soundHint) _pane.Append("No sound folder set.");
                 _soundHint = true;
                 return;
             }
@@ -451,7 +457,7 @@ public static class IntficProgram
             if (name.Length == 0) return;
             if (_mudFile?.Sounds is not { Length: > 0 } folder)
             {
-                if (!_soundHint) _pane.Append("No sound folder is set. Sound Folder in the palette chooses one.");
+                if (!_soundHint) _pane.Append("No sound folder set.");
                 _soundHint = true;
                 return;
             }
@@ -588,7 +594,7 @@ public static class IntficProgram
                         Directory.CreateDirectory(Path.GetDirectoryName(_storyRulesPath)!);
                         File.WriteAllText(_storyRulesPath, JsonSerializer.Serialize(set, IntficJson.Default.RuleSet));
                     }
-                    catch (Exception e) when (FileError(e)) { App.Announce($"Couldn't keep this story's aliases and triggers: {e.Message}"); }
+                    catch (Exception e) when (FileError(e)) { App.Announce($"Couldn't save aliases and triggers: {e.Message}"); }
                 }
             }
             ApplyRules();
@@ -666,7 +672,7 @@ public static class IntficProgram
             List<string> what = [];
             switch (trigger.Show)
             {
-                case Showing.Silent: what.Add("unspoken"); break;
+                case Showing.Silent: what.Add("not spoken"); break;
                 case Showing.Hidden: what.Add("hidden"); break;
                 case Showing.Replaced: what.Add($"replaced with {trigger.Replacement}"); break;
             }
@@ -674,7 +680,7 @@ public static class IntficProgram
             if (trigger.Sound.Length > 0) what.Add($"plays {trigger.Sound}");
             var commands = Patterns.Commands(trigger.Send).ToList();
             if (commands.Count > 0) what.Add($"sends {string.Join("; ", commands)}");
-            return $"{trigger.Pattern}: {(what.Count == 0 ? "said" : string.Join(", ", what))}";
+            return $"{trigger.Pattern}: {(what.Count == 0 ? "spoken" : string.Join(", ", what))}";
         }
 
         /// <summary>Put an edited rule back: in place within the set it
@@ -700,9 +706,9 @@ public static class IntficProgram
         {
             var dialog = App.OpenDialog();
             var patternBox = new EditBox(dialog, "Pattern", pattern)
-            { Description = "A star is any text, and the pattern is the whole line. %1 to %9 are what the stars matched." };
+            { Description = "The text to match, which must be the whole line. Use a star to stand for any text. In the other fields, %1 is whatever the first star matched, %2 the second, and so on up to %9." };
             var regexBox = new CheckBox(dialog, "Regular expression", regex)
-            { Description = "Read the pattern as a .NET regular expression, found anywhere in the line; its groups are %1 to %9." };
+            { Description = "Treat the pattern as a .NET regular expression, which can match any part of the line. %1 to %9 are its groups." };
             return (dialog, patternBox, regexBox);
         }
 
@@ -729,9 +735,9 @@ public static class IntficProgram
             var alias = index >= 0 ? (wasEverywhere ? Everywhere : WorldRules).Aliases[index] : new Alias();
             var (dialog, pattern, regex) = RuleFields(alias.Pattern, alias.Regex);
             var send = new EditBox(dialog, "Sends", alias.Send, multiline: true)
-            { Description = "One command a line." };
+            { Description = "The commands to send instead of what you typed. Put each one on its own line." };
             var everywhere = new CheckBox(dialog, "Every world", wasEverywhere)
-            { Description = $"Unchecked, it is {Here}'s alone." };
+            { Description = $"Use this in every story and MUD, instead of only in {Here}." };
             RuleButtons(dialog, pattern, regex, () =>
             {
                 Replace(wasEverywhere, index, everywhere.Checked,
@@ -745,18 +751,18 @@ public static class IntficProgram
         {
             var trigger = index >= 0 ? (wasEverywhere ? Everywhere : WorldRules).Triggers[index] : new Trigger();
             var (dialog, pattern, regex) = RuleFields(trigger.Pattern, trigger.Regex);
-            var show = new ListBox(dialog, "The line", ["said", "kept unspoken", "hidden", "replaced"]);
+            var show = new ListBox(dialog, "The line", ["Spoken", "Not spoken", "Hidden", "Replaced"]);
             show.SelectedIndex = (int)trigger.Show;
             var replacement = new EditBox(dialog, "Replacement", trigger.Replacement)
-            { Description = "What is said in its place, when the line is replaced." };
+            { Description = "The text to show and speak instead of the line. Only used when the line is set to Replaced." };
             var send = new EditBox(dialog, "Sends", trigger.Send, multiline: true)
-            { Description = "One command a line, sent when the world takes one." };
+            { Description = "Commands to send when the line arrives. Put each one on its own line." };
             var sound = new EditBox(dialog, "Sound", trigger.Sound)
-            { Description = "A file inside the world's sound folder, or a whole path." };
+            { Description = "A sound to play when the line arrives. Type the name of a file in the sound folder, or a full path." };
             var buffer = new EditBox(dialog, "Buffer", trigger.Buffer)
-            { Description = "The buffer the line is filed under, read with Ctrl+B." };
+            { Description = "The name of a buffer to copy the line to. Control+B opens your buffers." };
             var everywhere = new CheckBox(dialog, "Every world", wasEverywhere)
-            { Description = $"Unchecked, it is {Here}'s alone." };
+            { Description = $"Use this in every story and MUD, instead of only in {Here}." };
             RuleButtons(dialog, pattern, regex, () =>
             {
                 Replace(wasEverywhere, index, everywhere.Checked,
@@ -819,8 +825,8 @@ public static class IntficProgram
         {
             _path = Path.GetFullPath(path);
             _context.Hosted.Name = $"{Path.GetFileNameWithoutExtension(path)}, Intfic";
-            if (!File.Exists(_path)) return "Couldn't open story: the file is not there.";
-            if (Interpreters.For(_path) is null) return "Couldn't open story: it is in no format Intfic plays.";
+            if (!File.Exists(_path)) return "Couldn't open story: file not found.";
+            if (Interpreters.For(_path) is null) return "Couldn't open story: unknown format.";
             Remember(_path);
             _world = new StoryWorld(this, _path, _launch);
             if (StoryId.Of(_path) is { } id)
@@ -831,7 +837,7 @@ public static class IntficProgram
                     if (File.Exists(_storyRulesPath))
                         _storyRules = RuleSet.Normal(JsonSerializer.Deserialize(File.ReadAllText(_storyRulesPath), IntficJson.Default.RuleSet));
                 }
-                catch (Exception e) when (FileError(e)) { _pane.Append($"Couldn't read this story's aliases and triggers: {e.Message}"); }
+                catch (Exception e) when (FileError(e)) { _pane.Append($"Couldn't read aliases and triggers: {e.Message}"); }
             }
             ApplyRules();
             return null;

@@ -106,7 +106,7 @@ public sealed class IntficTests
         ui.Expect("Intfic", "Host edit blank");
         ui.Press("tab"); ui.Expect("Port edit selected 4000");
         ui.Press("tab"); ui.Expect("MUD name edit blank");
-        ui.Press("tab"); ui.Expect("Login commands edit multi line blank Sent when the world connects, one command a line. Saved in the world file as typed.");
+        ui.Press("tab"); ui.Expect("Login commands edit multi line blank These are sent each time you connect. Put each command on its own line. They are saved in the world file as plain text, including any password.");
         ui.Press("tab"); ui.Expect("Reconnect automatically check box not checked");
         ui.Press("tab"); ui.Expect("Connect button");
         ui.Press("tab"); ui.Expect("Cancel button");
@@ -426,7 +426,7 @@ public sealed class IntficTests
         using var ui = new ShellTestUi(IntficProgram.Create(sandbox.Index, (_, _) => session));
         ui.Spawn("Intfic", path); ui.Wait(1);
         session.Events.Enqueue(new SessionEvent.Data(Encoding.UTF8.GetBytes("<<play<<a.ogg<<0<<50\r\n<<play<<b.ogg<<0<<50\r\n")));
-        ui.Wait(10); ui.Expect("No sound folder is set. Sound Folder in the palette chooses one.");
+        ui.Wait(10); ui.Expect("No sound folder set.");
         Assert.Empty(ui.Audio.OneShots);
     }
 
