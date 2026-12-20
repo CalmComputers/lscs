@@ -144,11 +144,13 @@ public sealed class FileRouter
                 && RouteFor(forFolder) is OpenRoute.Internal(var chosen)
                 && _programs.Any(p => p.Name == chosen && p.CanOpenFolder(path)))
                 return new OpenRoute.Internal(chosen);
-            // Highest declared priority wins; OrderByDescending is
-            // stable, so ties keep registration order.
+            // A folder of a program's own kind is its; then the highest
+            // declared priority wins. OrderByDescending is stable, so
+            // ties keep registration order.
             var opener = _programs
                 .Where(p => p.CanOpenFolder(path))
-                .OrderByDescending(p => p.FolderPriority)
+                .OrderByDescending(p => p.ClaimsFolder(path))
+                .ThenByDescending(p => p.FolderPriority)
                 .FirstOrDefault();
             return opener is null ? null : new OpenRoute.Internal(opener.Name);
         }

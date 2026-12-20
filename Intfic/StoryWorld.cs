@@ -48,6 +48,9 @@ internal sealed partial class StoryWorld(IWorldHost host, string story, Func<str
     public bool EchoesInput => true;
     public bool Accepting => _lineWindow is not null && !_asking;
 
+    /// <summary>Whether the story is waiting for one key.</summary>
+    public bool WantsKey => _keyWindow is not null && !_asking;
+
     /// <summary>Start the interpreter, ending one already running.</summary>
     public void Start()
     {

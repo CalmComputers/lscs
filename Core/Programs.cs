@@ -96,6 +96,13 @@ public abstract record Capability
         public bool Remote { get; init; }
     }
 
+    /// <summary>I can open folders with these extensions (dotless,
+    /// matched case-insensitively), which are documents in the shape of
+    /// a folder - an Inform project, "Cave.inform". Such a folder comes
+    /// to me ahead of the programs that open any folder. Local ones
+    /// only.</summary>
+    public sealed record OpensFolderTypes(IReadOnlyList<string> Extensions) : Capability;
+
     /// <summary>I contribute results to the launcher's search (saved
     /// playlists, and whatever else a program wants findable). The
     /// factory runs once per search session; the provider slots into
@@ -186,10 +193,17 @@ public sealed class ProgramDefinition
     public bool OpensFolders => Capabilities.OfType<Capability.OpensFolders>().Any();
 
     /// <summary>Whether the program can open this folder: it claims
-    /// folders, and remote ones when the path is remote.</summary>
-    public bool CanOpenFolder(string path) => Capabilities
+    /// folders, and remote ones when the path is remote, or it claims
+    /// this kind of folder.</summary>
+    public bool CanOpenFolder(string path) => ClaimsFolder(path) || Capabilities
         .OfType<Capability.OpensFolders>()
         .Any(c => c.Remote || Drives.IsLocal(path));
+
+    /// <summary>Whether the folder is one of the program's own kind
+    /// (<see cref="Capability.OpensFolderTypes"/>).</summary>
+    public bool ClaimsFolder(string path) => Drives.IsLocal(path) && Capabilities
+        .OfType<Capability.OpensFolderTypes>()
+        .Any(c => c.Extensions.Contains(Executables.ExtensionOf(path.TrimEnd('\\', '/')), StringComparer.OrdinalIgnoreCase));
 
     public bool CanOpen(string extension) => Capabilities
         .OfType<Capability.OpensFiles>()

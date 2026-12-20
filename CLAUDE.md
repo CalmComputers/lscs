@@ -186,7 +186,10 @@ CalmComputers' private `guidelines\licensing.md` says why.
   are vendored and patched in `Intfic\native`, built by its
   `build-native.ps1` with MSYS2's clang64, and committed in
   `native\out`, so only a change to them needs a C compiler; they ship
-  beside the assembly in `interpreters\`. It was MUD until 18 December
+  beside the assembly in `interpreters\`. Its game creator
+  (`GameEditor.cs`) is an Inform 7 source box beside that console; the
+  compiler is our fork's (`..\inform7`), copied into `native\inform` by
+  `build-inform.ps1` and committed. It was MUD until 18 December
   2026. `docs\intfic.md` is the whole of it.
 - `Settings` - indexed folders, the indexing log, audio,
   and the Notifications page (section 7).

@@ -1,0 +1,429 @@
+using System.Text.Json;
+using Lightspeed.Core;
+using Lightspeed.Intfic;
+using Srui;
+using Xunit;
+
+namespace Lightspeed.Tests;
+
+/// <summary>Intfic's game creator over a fake compiler and a fake
+/// interpreter, and once over the real compiler.</summary>
+public sealed class IntficGameEditorTests
+{
+    private sealed class FakeCompiler : IInformCompiler
+    {
+        public List<BuildRequest> Requests { get; } = new();
+        public Queue<BuildResult> Results { get; } = new();
+        public ManualResetEventSlim Gate { get; } = new(true);
+
+        public BuildResult Build(BuildRequest request, CancellationToken cancel)
+        {
+            Gate.Wait(cancel);
+            lock (Requests)
+            {
+                Requests.Add(request);
+                if (Results.TryDequeue(out var result)) return result;
+            }
+            var story = request.Export ?? InformCompiler.Built(request);
+            File.WriteAllText(story, "story");
+            return new BuildResult(story, []);
+        }
+    }
+
+    private sealed class FakeStory(string path) : IStoryProcess
+    {
+        public string Path { get; } = path;
+        public Queue<StoryEvent> Events { get; } = new();
+        public List<JsonElement> Sent { get; } = new();
+        public bool Disposed { get; private set; }
+        public bool TryRead(out StoryEvent? item) => Events.TryDequeue(out item);
+        public void Send(string json) => Sent.Add(JsonDocument.Parse(json).RootElement.Clone());
+        public void Dispose() => Disposed = true;
+
+        /// <summary>A turn: a line of text, then the story waiting for a
+        /// command, or for a key.</summary>
+        public void Turn(int gen, string text, string wants = "line") => Events.Enqueue(new StoryEvent.Output($$"""
+            {"type":"update","gen":{{gen}},"windows":[{"id":1,"type":"buffer","rock":0}],
+            "content":[{"id":1,"text":[{"content":[{"style":"normal","text":{{JsonSerializer.Serialize(text)}}}]},{"content":[{"style":"normal","text":">"}]}]}],
+            "input":[{"id":1,"gen":{{gen}},"type":"{{wants}}","maxlen":256}]}
+            """));
+
+        public string[] Commands => [.. Sent.Where(s => s.TryGetProperty("value", out _)).Select(s => s.GetProperty("value").GetString()!)];
+    }
+
+    private sealed class Bench : IDisposable
+    {
+        public IndexSandbox Sandbox { get; } = new();
+        public FakeCompiler Compiler { get; } = new();
+        public List<FakeStory> Stories { get; } = new();
+        public ShellTestUi Ui { get; }
+
+        public Bench() => Ui = new ShellTestUi(IntficProgram.Create(Sandbox.Index, (_, _) => throw new Exception("No MUD here"),
+            path => { var story = new FakeStory(path); Stories.Add(story); return story; }, _ => Compiler));
+
+        public string Project(string name, string source)
+        {
+            var project = Sandbox.Path(name + ".inform");
+            InformProject.Write(project, source);
+            return project;
+        }
+
+        public SourceBox Source => (SourceBox)Ui.Shell.Active!.App.FocusedWidget!;
+
+        public void Dispose() { Compiler.Gate.Set(); Ui.Dispose(); Sandbox.Dispose(); }
+    }
+
+    private const string Cave = "\"Cave\" by Viv\n\nThe Lab is a room.\n\nInstead of jumping:\n\tsay \"No.\";\n";
+
+    private static BuildResult Errors(params Problem[] problems) => new(null, problems);
+
+    [Fact]
+    public void TheLaunchDialogOpensTheGameCreatorOnANewProject()
+    {
+        using var bench = new Bench();
+        var ui = bench.Ui;
+        ui.Spawn("Intfic");
+        ui.Press("shift+tab"); ui.Expect("IDE: Inform 7 button");
+        ui.Press("enter"); ui.Expect("Source edit multi line \"Untitled\" with help");
+        Assert.Equal("Untitled, Intfic", ui.Shell.Active!.Name);
+        Assert.Equal(InformProject.NewSource, bench.Source.Text);
+    }
+
+    [Fact]
+    public void ThePaletteOpensItHereAndInAnotherInstanceFromAStory()
+    {
+        using var bench = new Bench();
+        var ui = bench.Ui;
+        void FromPalette()
+        {
+            ui.Press("ctrl+shift+p");
+            ui.Type("IDE");
+            ui.Press("enter");
+            ui.Expect("Source edit multi line \"Untitled\" with help");
+        }
+        var here = ui.Spawn("Intfic");
+        ui.Press("escape");
+        FromPalette();
+        Assert.Same(here, ui.Shell.Active);
+        ui.Press("down"); ui.Expect("blank");
+        File.WriteAllText(bench.Sandbox.Path("advent.z5"), "");
+        var story = ui.Spawn("Intfic", bench.Sandbox.Path("advent.z5"));
+        ui.Wait(1);
+        ui.Press("ctrl+shift+p"); ui.Type("IDE"); ui.Press("enter");
+        Assert.NotSame(story, ui.Shell.Active);
+        Assert.False(story!.IsClosed);
+        Assert.Equal(InformProject.NewSource, bench.Source.Text);
+    }
+
+    [Fact]
+    public void AProjectsFolderAndItsSourceBothOpenItWithoutCompiling()
+    {
+        using var bench = new Bench();
+        var ui = bench.Ui;
+        var project = bench.Project("Cave", Cave);
+        foreach (var path in new[] { project, InformProject.SourceOf(project) })
+        {
+            ui.Spawn("Intfic", path);
+            ui.Expect("Cave, Intfic", "Source edit multi line \"Cave\" by Viv with help");
+            ui.Wait(200); ui.ExpectNoSpeech();
+        }
+        Assert.Empty(bench.Compiler.Requests);
+    }
+
+    [Fact]
+    public void AProjectFolderRoutesToIntficAndOtherFoldersDoNot()
+    {
+        using var sandbox = new IndexSandbox();
+        var intfic = IntficProgram.Create(sandbox.Index);
+        var folders = new ProgramDefinition { Name = "Folders", Capabilities = [new Capability.OpensFolders(10)], Build = _ => { } };
+        var router = new FileRouter([folders, intfic]);
+        Assert.Equal(new OpenRoute.Internal("Intfic"), router.Resolve(sandbox.Path("Cave.inform"), isDirectory: true));
+        Assert.Equal(new OpenRoute.Internal("Intfic"), router.Resolve(sandbox.Path("Cave.inform") + "\\", isDirectory: true));
+        Assert.Equal(new OpenRoute.Internal("Folders"), router.Resolve(sandbox.Path("Cave.materials"), isDirectory: true));
+        Assert.Equal(new OpenRoute.Internal("Intfic"), router.Resolve(sandbox.Path("story.ni"), isDirectory: false));
+    }
+
+    [Fact]
+    public void RunSavesCompilesAndPlaysAndAFailureKeepsTheOldGame()
+    {
+        using var bench = new Bench();
+        var ui = bench.Ui;
+        var project = bench.Project("Cave", Cave);
+        ui.Spawn("Intfic", project);
+        ui.Type("x"); ui.Press("backspace");
+        ui.Press("f5"); ui.Expect("Compiling", "console input blank");
+        ui.Until(() => bench.Stories.Count == 1, "the game to start");
+        Assert.Equal(Path.Combine(project, "Build", "Cave.ulx"), bench.Stories[0].Path);
+        Assert.Equal(Cave, File.ReadAllText(InformProject.SourceOf(project)));
+        bench.Stories[0].Turn(1, "Welcome.");
+        ui.Wait(10); ui.Expect("Welcome.");
+        // Tab goes round: the output, the source, and the input again.
+        ui.Press("tab"); ui.Press("tab"); ui.Expect("Source edit multi line \"Cave\" by Viv with help");
+        bench.Compiler.Results.Enqueue(Errors(new Problem(5, "That did not make sense."), new Problem(null, "Nor did this.")));
+        ui.Press("f5");
+        ui.UntilHeard(s => s.Contains("error"), "the errors");
+        ui.Expect("2 errors edit read only multi line Line 5: That did not make sense.");
+        ui.Press("down"); ui.Expect("Nor did this.");
+        ui.Press("escape"); ui.Expect("Source edit multi line Instead of jumping: with help");
+        Assert.False(bench.Stories[0].Disposed);
+        Assert.Single(bench.Stories);
+        // The old game is still there to play.
+        ui.Press("tab");
+        ui.Type("look"); ui.Press("enter");
+        Assert.Equal(["look"], bench.Stories[0].Commands);
+    }
+
+    [Fact]
+    public void ErrorsAreSteppedThroughAndFollowTheirLines()
+    {
+        using var bench = new Bench();
+        var ui = bench.Ui;
+        ui.Spawn("Intfic", bench.Project("Cave", Cave));
+        ui.Press("f8"); ui.Expect("No errors.");
+        bench.Compiler.Results.Enqueue(Errors(new Problem(3, "One."), new Problem(5, "Two.")));
+        ui.Press("f5");
+        ui.UntilHeard(s => s.Contains("error"), "the errors");
+        ui.Press("escape"); ui.Expect("Source edit multi line The Lab is a room. with help");
+        // A line put in above both moves them down.
+        ui.Press("ctrl+home"); ui.Press("enter");
+        ui.Press("f8"); ui.Expect("Line 5: Two.", "Instead of jumping:");
+        ui.Press("f8"); ui.Expect("Line 3: One.", "The Lab is a room.");
+        ui.Press("shift+f8"); ui.Expect("Line 5: Two.", "Instead of jumping:");
+    }
+
+    [Fact]
+    public void ReplaySendsTheLastSessionsCommandsAndSpeaksOnlyTheLastAnswer()
+    {
+        using var bench = new Bench();
+        var ui = bench.Ui;
+        ui.Spawn("Intfic", bench.Project("Cave", Cave));
+        ui.Press("f5");
+        ui.Until(() => bench.Stories.Count == 1, "the game to start");
+        var first = bench.Stories[0];
+        first.Turn(1, "Welcome."); ui.Wait(10);
+        ui.Type("take key"); ui.Press("enter");
+        first.Turn(2, "Press a key.", "char"); ui.Wait(10);
+        ui.Press("space");
+        first.Turn(3, "Taken."); ui.Wait(10);
+        ui.Type("north"); ui.Press("enter");
+        first.Turn(4, "The Cave."); ui.Wait(10);
+        // F5 is ours even while the story wants a key.
+        ui.Press("shift+f5"); ui.Expect("Compiling");
+        ui.Until(() => bench.Stories.Count == 2, "the game to start again");
+        Assert.True(first.Disposed);
+        var second = bench.Stories[1];
+        second.Turn(1, "Welcome."); ui.Wait(10); ui.ExpectNoSpeech();
+        second.Turn(2, "Press a key.", "char"); ui.Wait(10); ui.ExpectNoSpeech();
+        second.Turn(3, "Taken."); ui.Wait(10); ui.ExpectNoSpeech();
+        second.Turn(4, "The Cave."); ui.Wait(10); ui.Expect("The Cave.");
+        Assert.Equal(first.Commands, second.Commands);
+        Assert.Equal(["take key", " ", "north"], second.Commands);
+        // A third time, it goes another way.
+        ui.Press("shift+f5");
+        ui.Until(() => bench.Stories.Count == 3, "the game to start again");
+        bench.Stories[2].Turn(1, "Press any key.", "char");
+        ui.Wait(10); ui.Expect("Replay stopped.");
+        Assert.Empty(bench.Stories[2].Commands);
+    }
+
+    [Fact]
+    public void ASecondRunWaitsForTheFirst()
+    {
+        using var bench = new Bench();
+        var ui = bench.Ui;
+        ui.Spawn("Intfic", bench.Project("Cave", Cave));
+        bench.Compiler.Gate.Reset();
+        ui.Press("f5"); ui.Press("f5"); ui.Expect("Still compiling.");
+        ui.Press("f6"); ui.Expect("Still compiling.");
+        bench.Compiler.Gate.Set();
+        ui.Until(() => bench.Stories.Count == 1, "the game to start");
+        Assert.Single(bench.Compiler.Requests);
+    }
+
+    [Fact]
+    public void ANewProjectIsNamedBeforeItRuns()
+    {
+        using var bench = new Bench();
+        var ui = bench.Ui;
+        // So the save dialog opens in the sandbox.
+        bench.Project("Other", Cave);
+        ui.Spawn("Intfic", bench.Sandbox.Path("Other.inform"));
+        ui.Press("ctrl+shift+s");
+        ui.Press("tab"); ui.Expect("File name edit selected Other");
+        ui.Type("Cave"); ui.Press("enter"); ui.Expect("Saved.", "Source edit multi line \"Cave\" by Viv with help");
+        Assert.Equal(Cave, File.ReadAllText(InformProject.SourceOf(bench.Sandbox.Path("Cave.inform"))));
+        Assert.True(File.Exists(bench.Sandbox.Path("Cave.inform\\uuid.txt")));
+        Assert.Equal("Cave, Intfic", ui.Shell.Active!.Name);
+        ui.Spawn("Intfic", "ide:inform7");
+        ui.Press("f5");
+        ui.Press("tab"); ui.Expect("File name edit selected Untitled");
+        ui.Type("Third"); ui.Press("enter");
+        ui.Until(() => bench.Stories.Count == 1, "the game to start");
+        Assert.Equal(bench.Sandbox.Path("Third.inform"), Assert.Single(bench.Compiler.Requests).Project);
+    }
+
+    [Fact]
+    public void ExportUsesTheProjectsFormatAndLeavesTheGameAlone()
+    {
+        using var bench = new Bench();
+        var ui = bench.Ui;
+        ui.Spawn("Intfic", bench.Project("Cave", Cave));
+        ui.Press("f6");
+        ui.Press("tab"); ui.Expect("File name edit selected Cave.gblorb");
+        ui.Press("enter"); ui.Expect("Exporting", "Source edit multi line \"Cave\" by Viv with help");
+        ui.UntilHeard(s => s.StartsWith("Exported"), "the export");
+        ui.Expect("Exported Cave.gblorb.");
+        Assert.Equal(bench.Sandbox.Path("Cave.gblorb"), bench.Compiler.Requests[0].Export);
+        Assert.Empty(bench.Stories);
+    }
+
+    [Fact]
+    public void SettingsChangeTheTitleLineAndAreKeptInTheProject()
+    {
+        using var bench = new Bench();
+        var ui = bench.Ui;
+        var project = bench.Project("Cave", Cave);
+        ui.Spawn("Intfic", project);
+        ui.Press("f7"); ui.Expect("Title edit selected Cave");
+        ui.Type("Deep Cave");
+        ui.Press("tab"); ui.Expect("Author edit selected Viv");
+        ui.Type("Viv & Co");
+        ui.Press("tab"); ui.Press("down"); ui.Expect("Glulx, .ulx");
+        ui.Press("tab"); ui.Press("space"); ui.Expect("checked");
+        ui.Press("enter"); ui.Expect("Source edit multi line \"Deep Cave\" by \"Viv & Co\" with help");
+        Assert.Equal("*Cave, Intfic", ui.Shell.Active!.Name);
+        Assert.Equal(new InformSettings { Blorb = false, FixedRandom = true }, InformProject.ReadSettings(project));
+        ui.Press("ctrl+z");
+        Assert.Equal(Cave, bench.Source.Text);
+    }
+
+    [Fact]
+    public void EnterKeepsTheIndentAndAddsOneAfterAColon()
+    {
+        using var bench = new Bench();
+        var ui = bench.Ui;
+        ui.Spawn("Intfic", bench.Project("Cave", "Instead of jumping:"));
+        ui.Press("end");
+        ui.Press("enter"); ui.Expect("new line", "1 tab");
+        ui.Type("say \"No.\";");
+        ui.Press("enter"); ui.Expect("new line");
+        ui.Type("stop.");
+        ui.Press("ctrl+]"); ui.Expect("2 tabs");
+        ui.Press("ctrl+["); ui.Expect("1 tab");
+        ui.Press("enter"); ui.Press("enter"); ui.Expect("new line", "No tabs");
+        ui.Press("ctrl+]"); ui.Expect("1 tab");
+        ui.Type("A");
+        Assert.Equal("Instead of jumping:\n\tsay \"No.\";\n\tstop.\n\n\tA", bench.Source.Text);
+    }
+
+    [Fact]
+    public void FindGoToLineAndHeadingsMoveTheCursor()
+    {
+        using var bench = new Bench();
+        var ui = bench.Ui;
+        ui.Spawn("Intfic", bench.Project("Cave", "\"Cave\"\n\nChapter 1 - Above\n\nThe Lab is a room.\n\nPart of the lab is a lamp.\nMore.\n\nSection 2 - Below\n\nThe Pit is a room."));
+        ui.Press("ctrl+f"); ui.Type("room"); ui.Press("enter"); ui.Expect("1 of 2, The Lab is a room.", "Source edit multi line selected room with help");
+        ui.Press("f3"); ui.Expect("2 of 2, The Pit is a room.");
+        ui.Press("f3"); ui.Expect("wrapped, 1 of 2, The Lab is a room.");
+        ui.Press("ctrl+h"); ui.Expect("list Chapter 1 - Above");
+        ui.Press("down"); ui.Expect("Section 2 - Below");
+        ui.Press("enter"); ui.Expect("Source edit multi line Section 2 - Below with help");
+        ui.Press("ctrl+g"); ui.Type("5"); ui.Press("enter"); ui.Expect("Source edit multi line The Lab is a room. with help");
+    }
+
+    [Fact]
+    public void UnsavedChangesAreAskedAboutOnClosing()
+    {
+        using var bench = new Bench();
+        var ui = bench.Ui;
+        var project = bench.Project("Cave", Cave);
+        var app = ui.Spawn("Intfic", project)!;
+        ui.Type("x");
+        ui.Press("ctrl+w");
+        ui.Expect("Cave has unsaved changes. Save button");
+        ui.Press("enter");
+        Assert.True(app.IsClosed);
+        Assert.Equal("x" + Cave, File.ReadAllText(InformProject.SourceOf(project)));
+    }
+
+    [Fact]
+    public void ProblemsAreReadFromWhatTheCompilerSays()
+    {
+        var problems = InformCompiler.Problems(
+            "In Chapter 2 - Foo:\r\n"
+            + "\x1b[1mC:\\My Games\\Cave.inform\\Source\\story.ni:15: \x1b[31mproblem: \x1b[0m In the sentence 'x' (source text, line 15), I was lost:\r\n"
+            + "    if (c is not y - a condition): \r\n"
+            + "\x1b[1m\x1b[31mproblem: \x1b[0m The project has no metadata.\r\n"
+            + "\x1b[1mC:\\Ext\\Locks.i7x:4: \x1b[31mproblem: \x1b[0m No such door.\r\n"
+            + "(Building BasicInformKit for architecture 32d)\r\n");
+        Assert.Equal([
+            new Problem(15, "In the sentence 'x', I was lost:\nif (c is not y - a condition):"),
+            new Problem(null, "The project has no metadata."),
+            new Problem(null, "Locks.i7x, line 4: No such door."),
+        ], problems);
+    }
+
+    [Theory]
+    [InlineData("\"Cave\" by Viv\n\nX", "Cave", "Viv", 13)]
+    [InlineData("\"Cave\" by \"Viv & Co\"\n", "Cave", "Viv & Co", 20)]
+    [InlineData("\"Cave\"", "Cave", "", 6)]
+    [InlineData("The Lab is a room.", "", "", 0)]
+    public void TheTitleLineIsRead(string source, string title, string author, int length) =>
+        Assert.Equal((title, author, length), InformProject.TitleOf(source));
+
+    [Fact]
+    public void SettingsLeaveTheRestOfAnInformAppsFileAlone()
+    {
+        using var sandbox = new IndexSandbox();
+        var project = sandbox.Path("Cave.inform");
+        InformProject.Write(project, Cave);
+        Assert.Equal(new InformSettings(), InformProject.ReadSettings(project));
+        var path = Path.Combine(project, "Settings.plist");
+        File.WriteAllText(path, """
+            <?xml version="1.0" encoding="UTF-8"?>
+            <!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+            <plist version="1.0"><dict>
+            <key>IFMiscSettings</key><dict><key>IFSettingTestingTabShownCount</key><integer>4</integer></dict>
+            <key>IFOutputSettings</key><dict><key>IFSettingCreateBlorb</key><false/><key>IFSettingZCodeVersion</key><integer>8</integer></dict>
+            </dict></plist>
+            """);
+        var settings = InformProject.ReadSettings(project);
+        Assert.Equal(new InformSettings { Glulx = false, Blorb = false }, settings);
+        InformProject.WriteSettings(project, settings with { TestingCommands = true });
+        Assert.Equal(settings with { TestingCommands = true }, InformProject.ReadSettings(project));
+        Assert.Contains("IFSettingTestingTabShownCount", File.ReadAllText(path));
+    }
+
+    /// <summary>The real compiler: errors, a game to play, and an
+    /// export, in a folder whose name is not in the system's code page,
+    /// with the unpacked library left as it was.</summary>
+    [Fact]
+    public void TheRealCompilerFindsErrorsMakesAGameAndExportsIt()
+    {
+        using var sandbox = new IndexSandbox();
+        var compiler = new InformCompiler(sandbox.Path("data"));
+        var project = sandbox.Path("Łódź.inform");
+        var glulx = new BuildRequest(project, new InformSettings());
+        InformProject.Write(project, "\"Cave\" by Viv\n\nThe Lab is a room.\n\nInstead of taking the sprocket:\n\tsay \"No.\";\n");
+        var bad = compiler.Build(glulx, default);
+        Assert.Null(bad.Failure);
+        Assert.Equal(5, Assert.Single(bad.Problems).Line);
+
+        var library = Directory.GetFiles(sandbox.Path("data"), "*", SearchOption.AllDirectories);
+        // F5, with the real interpreter too.
+        InformProject.Write(project, Cave);
+        using var ui = new ShellTestUi(IntficProgram.Create(sandbox.Index, (_, _) => throw new Exception("No MUD here"), null, _ => compiler));
+        ui.Spawn("Intfic", project);
+        ui.Press("f5");
+        ui.UntilHeard(s => s == "Lab", "the game to start", timeoutMs: 30000);
+        ui.Type("jump"); ui.Press("enter");
+        ui.UntilHeard(s => s == "No.", "the game's answer");
+        Assert.All(library, path => Assert.Equal(2026 * 12, File.GetLastWriteTimeUtc(path).Year * 12 + File.GetLastWriteTimeUtc(path).Month - 1));
+
+        var plain = sandbox.Path("Cave.inform");
+        InformProject.Write(plain, Cave);
+        var exported = compiler.Build(new BuildRequest(plain, new InformSettings(), sandbox.Path("Cave.gblorb")), default);
+        Assert.Null(exported.Failure);
+        Assert.Equal("glulxe.exe", Interpreters.For(exported.Story!));
+    }
+}

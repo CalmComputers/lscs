@@ -7,7 +7,7 @@
     <ProgramKey>intfic</ProgramKey>
     <ProgramDisplayName>Intfic</ProgramDisplayName>
     <Version>1.0.0</Version>
-    <Description>Interactive fiction and MUDs: story files played by an interpreter, and worlds over Telnet</Description>
+    <Description>Interactive fiction and MUDs: story files, worlds over Telnet, and an Inform 7 game creator</Description>
     <ProgramPublisher>CalmComputers</ProgramPublisher>
   </PropertyGroup>
   <ItemGroup>
@@ -19,6 +19,10 @@
     <!-- The story interpreters, built by native\build-native.ps1 and
          committed; they travel in the package beside the assembly. -->
     <Content Include="native\out\*.exe" Link="interpreters\%(Filename)%(Extension)"
+             CopyToOutputDirectory="PreserveNewest" CopyToPublishDirectory="PreserveNewest" />
+    <!-- The Inform 7 compiler, brought here by native\build-inform.ps1
+         and committed. -->
+    <Content Include="native\inform\*" Link="inform\%(Filename)%(Extension)"
              CopyToOutputDirectory="PreserveNewest" CopyToPublishDirectory="PreserveNewest" />
   </ItemGroup>
   <Import Project="$(LightspeedRoot)build\Program.targets" />

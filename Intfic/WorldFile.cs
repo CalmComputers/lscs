@@ -65,6 +65,9 @@ internal sealed class IntficSettings
 {
     public string LastFolder { get; set; } = "";
 
+    /// <summary>Where a game was last exported to.</summary>
+    public string ExportFolder { get; set; } = "";
+
     /// <summary>Whether a world's lines are spoken while another task
     /// is in front.</summary>
     public bool SpeakInBackground { get; set; } = true;

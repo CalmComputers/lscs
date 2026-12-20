@@ -478,7 +478,7 @@ public sealed class Shell
     {
         var extension = Executables.ExtensionOf(path);
         var taker = isDirectory
-            ? Definitions.Where(d => d.CanOpenFolder(path)).MaxBy(d => d.FolderPriority)
+            ? Definitions.Where(d => d.CanOpenFolder(path)).MaxBy(d => (d.ClaimsFolder(path), d.FolderPriority ?? int.MinValue))
             : Definitions.Where(d => d.CanOpen(extension)).MaxBy(d => d.FilePriority(extension))
                 ?? Definitions.FirstOrDefault(d => d.OpensAnyFile);
         if (taker is not null)

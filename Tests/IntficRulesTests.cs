@@ -121,26 +121,44 @@ public sealed class IntficRulesTests
     }
 
     [Fact]
-    public void AnAliasAddedInTheDialogIsKeptInTheWorldFile()
+    public void ALocalAliasIsKeptInTheWorldFileAndAGlobalOneInTheSettings()
     {
         var (ui, sandbox, session, path) = Mud(new RuleSet());
         using var _1 = sandbox; using var _2 = ui;
         var app = ui.Shell.Active!;
-        ui.Shell.AppCommandsOf(app)!.Commands.Single(c => c.Name == "Aliases").Execute();
+        ui.Drain();
+        ui.Shell.AppCommandsOf(app)!.Commands.Single(c => c.Name == "Local Aliases").Execute();
         ui.Expect("Add button");
         ui.Press("enter"); ui.Expect("Pattern edit blank The text to match, which must be the whole line. Use a star to stand for any text. In the other fields, %1 is whatever the first star matched, %2 the second, and so on up to %9.");
         ui.Type("gg *");
         ui.Press("tab"); ui.Press("tab"); ui.Type("get %1 from corpse");
-        ui.Press("tab"); ui.Expect("Every world check box not checked Use this in every story and MUD, instead of only in this world.");
         ui.Press("tab"); ui.Expect("Save button");
         ui.Press("enter"); ui.Expect("list gg *: get %1 from corpse");
         Assert.Equal([new Alias { Pattern = "gg *", Send = "get %1 from corpse" }], WorldFile.Open(path).Rules.Aliases);
-        // Moved to every world: out of the file, into the settings.
-        ui.Press("enter"); ui.Press("tab"); ui.Press("tab"); ui.Press("tab");
-        ui.Press("space"); ui.Expect("checked");
-        ui.Press("tab"); ui.Press("enter"); ui.Expect("list gg *: get %1 from corpse, every world");
+        ui.Press("escape");
+        // The global ones are a list of their own, kept in the settings.
+        ui.Drain();
+        ui.Shell.AppCommandsOf(app)!.Commands.Single(c => c.Name == "Global Aliases").Execute();
+        ui.Expect("Add button");
+        ui.Press("enter"); ui.Type("gg *");
+        ui.Press("tab"); ui.Press("tab"); ui.Type("grab %1");
+        ui.Press("tab"); ui.Press("enter"); ui.Expect("list gg *: grab %1");
+        Assert.Equal([new Alias { Pattern = "gg *", Send = "grab %1" }],
+            ui.Shell.Settings.Get("intfic", IntficJson.Default.IntficSettings).Everywhere.Aliases);
+        Assert.Single(WorldFile.Open(path).Rules.Aliases);
+        ui.Press("escape");
+        // The local one wins.
+        ui.Type("gg sword"); ui.Press("enter");
+        Assert.Equal("get sword from corpse", session.Writes[^1]);
+        ui.Drain();
+        ui.Shell.AppCommandsOf(app)!.Commands.Single(c => c.Name == "Local Aliases").Execute();
+        ui.Press("delete"); ui.Expect("Deleted", "Add button");
         Assert.Empty(WorldFile.Open(path).Rules.Aliases);
-        Assert.Single(ui.Shell.Settings.Get("intfic", IntficJson.Default.IntficSettings).Everywhere.Aliases);
+        ui.Press("escape");
+        ui.Type("gg sword"); ui.Press("enter");
+        Assert.Equal("grab sword", session.Writes[^1]);
+        ui.Drain();
+        ui.Shell.AppCommandsOf(app)!.Commands.Single(c => c.Name == "Global Aliases").Execute();
         ui.Press("delete"); ui.Expect("Deleted", "Add button");
         Assert.Empty(ui.Shell.Settings.Get("intfic", IntficJson.Default.IntficSettings).Everywhere.Aliases);
         ui.Press("escape");
@@ -194,10 +212,9 @@ public sealed class IntficRulesTests
         var app = ui.Spawn("Intfic", story)!; ui.Wait(1);
         fake.Turn("You are in a cave.");
         ui.Wait(10); ui.Expect("You are in a cave.");
-        ui.Shell.AppCommandsOf(app)!.Commands.Single(c => c.Name == "Aliases").Execute();
+        ui.Shell.AppCommandsOf(app)!.Commands.Single(c => c.Name == "Local Aliases").Execute();
         ui.Press("enter"); ui.Type("ll");
         ui.Press("tab"); ui.Press("tab"); ui.Type("look"); ui.Press("enter"); ui.Type("inventory");
-        ui.Press("tab"); ui.Expect("Every world check box not checked Use this in every story and MUD, instead of only in this story.");
         ui.Press("tab"); ui.Press("enter");
         ui.Press("escape");
         var kept = Path.Combine(ui.Shell.Settings.DataPath, "intfic", "stories", "ZCODE-3-240101-BEEF.json");

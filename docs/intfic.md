@@ -1,12 +1,14 @@
 # Intfic
 
-Intfic plays text worlds of two kinds: a story file, played by an
+Intfic plays text worlds, and makes them: section 9 is the Inform 7 game
+creator. The worlds are of two kinds: a story file, played by an
 interpreter on this machine, and a MUD, reached over Telnet. Each
 instance is one world with its own transcript and input, and we switch
 between worlds through Lightspeed's task switcher. Opening a story file
 (`.z1` to `.z8`, `.zblorb`, `.zlb`, `.ulx`, `.gblorb`, `.glb`,
 `.blorb`, `.blb`) plays it; opening a `.mud` world file connects to it;
-launching Intfic by name opens a MUD's connection fields.
+launching Intfic by name opens a MUD's connection fields, with a button
+for the game creator. Opening an Inform project opens it there.
 
 ## 1. Worlds
 
@@ -176,10 +178,12 @@ list without moving the cursor.
 ## 8. Aliases and triggers
 
 An alias is a command typed that sends something else; a trigger is a
-line from the world that is acted on. Aliases and Triggers, in the
-palette, list them, this world's first and then the ones for every
-world; Enter edits one, Delete removes it, Add makes one
-(`Rules.cs`).
+line from the world that is acted on. The commands for them, in the
+palette, list them: Enter edits one, Delete removes it, Add makes one
+(`Rules.cs`). Aliases have a list each, Local Aliases for this world's
+and Global Aliases for every world's; Triggers is one list, this world's
+first, where a trigger's "Every world" box says which it is. Where a local
+and a global one both match, the local one is used.
 
 A pattern is a wildcard pattern by default: `*` is any text, the
 pattern is the whole line, and case is ignored, so `k *` matches
@@ -216,7 +220,61 @@ otherwise the release, serial number, and checksum from its header, in
 the Treaty of Babel's shape, so a `.z5` and the `.zblorb` that wraps it
 share a set. Rules cannot be reordered yet: a new one goes last.
 
-## 9. Verification
+## 9. The game creator
+
+"IDE: Inform 7", in the palette and on the launch dialog, puts a source
+box beside the console (`GameEditor.cs`). It opens in the instance it was
+asked for in when that has nothing in it, and in one of its own otherwise.
+Opening a `.inform` folder or the `story.ni` inside one opens the project
+there too, and compiles nothing until asked. A `.ni` in no project becomes
+the text of a new one.
+
+The box has Editor's commands and keys: Ctrl+S, Ctrl+Shift+S, Ctrl+O,
+Ctrl+F, F3, Ctrl+G; and Ctrl+H, a list of the headings. Tab goes round the
+source, the console's input, and its output. Inform's indentation is tabs,
+so Enter keeps the line's and adds one after a colon, Enter on a line of
+only tabs clears it, and Ctrl+] and Ctrl+[ add and remove one. The number
+of tabs is said when one of these changes it.
+
+F5, Run, saves, moves to the console, compiles, and plays the result in
+place of the build before. It works from the console too, and while the
+game wants a key. A build that fails leaves the old game loaded and opens
+a box of its errors, one after another; closing it lands on the first
+one's line, and F8 and Shift+F8 step through them. An error finds its line
+by that line's text, so editing above it does not lose it.
+
+Shift+F5, Run and Replay, sends the new build everything the last session
+was sent, keys included, and speaks only the answer to the last. It stops,
+and says so, when the game wants a key where it had a command or the other
+way about. A run that is sent nothing does not replace the session.
+
+F6, Export, makes a release: the format is the project's, and the testing
+commands are left out unless the project keeps them. F7, Project Settings,
+edits the title and author, which are the source's first line and so an
+edit of it, and the settings, which are kept in the project's
+`Settings.plist` under the Inform apps' own names.
+
+### 9.1 The compiler
+
+It is our fork of Inform 7 (`..\inform7`, whose `fork\README.md` covers
+building it) with its Inform 6 and inblorb, in `Intfic\native\inform`.
+`native\build-inform.ps1` brings them from that checkout; run it and
+commit what it writes after changing the compiler. `InformCompiler.cs`
+runs them. It always passes `-no-index`: the index is a third of a small
+build and nothing here shows it. A small game takes about a second and a
+half.
+
+The compiler's library travels as one zip, unpacked to
+`data\intfic\inform\` on the first build. It cannot be used where it is
+installed: the compiler rebuilds any kit whose source looks newer than its
+binary and writes it into the library, and a changed file in an installed
+program is refused at the next start. So we unpack it and set the times.
+
+inblorb reads its paths from a file the compiler writes in Latin-1. A
+blorb export therefore fails for a project whose path has characters
+outside the system's code page, and says so; `.ulx` and `.z8` do not.
+
+## 10. Verification
 
 `dotnet test Lightspeed.slnx` includes Intfic protocol, transcript, persistence,
 sound, buffer, background speech, login, reconnection, and loopback socket
@@ -232,6 +290,10 @@ interpreter, and the JSON splitter. One test plays the real Bocfel on a
 story, a few turns and a save: the story is not in this repository, so
 `INTFIC_STORY` names it, else `C:\admin\zcodegames\Advent.z5`, and on a
 machine with neither it returns at once.
+
+`IntficGameEditorTests` drives the game creator with a fake compiler and
+interpreter, and once, for a few seconds, with the real ones: an error, a
+game played, and an export.
 
 `IntficRulesTests` covers patterns and their captures, the world's
 rules before the ones for every world, an alias's commands on a MUD and

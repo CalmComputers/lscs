@@ -24,13 +24,15 @@ public static class IntficProgram
         new StoryProcess(Path.Combine(Interpreters.Folder, Interpreters.For(story)!), story);
 
     internal static ProgramDefinition Create(FileIndexService index, Func<string, int, IMudSession> connect,
-        Func<string, IStoryProcess>? launch = null) => new()
+        Func<string, IStoryProcess>? launch = null, Func<ProgramContext, IInformCompiler>? compiler = null) => new()
     {
         Name = ProgramName,
-        Tagline = "Interactive fiction and MUDs",
+        Tagline = "Interactive fiction, MUDs, and Inform 7",
         SettingsKey = "intfic",
-        Capabilities = [new Capability.OpensFiles(["mud", .. Interpreters.StoryExtensions]), new Capability.DeclaresSettings(DeclareSettings)],
-        Build = context => _ = new Instance(context, index, connect, launch ?? Launch),
+        Capabilities = [new Capability.OpensFiles(["mud", "ni", .. Interpreters.StoryExtensions]),
+            new Capability.OpensFolderTypes(["inform"]), new Capability.DeclaresSettings(DeclareSettings)],
+        Build = context => _ = new Instance(context, index, connect, launch ?? Launch,
+            compiler ?? (c => new InformCompiler(c.DataDirectory))),
     };
 
     private static IReadOnlyList<SettingDescriptor> DeclareSettings(Shell shell)
@@ -55,6 +57,12 @@ public static class IntficProgram
     /// itself off.</summary>
     internal const int TriggerSendsPerSecond = 20;
 
+    /// <summary>The launch argument that opens the game creator on a
+    /// new project.</summary>
+    internal const string GameCreator = "ide:inform7";
+
+    private const string GameCreatorName = "IDE: Inform 7";
+
     /// <summary>How far F9 and F10 move the music's volume, in percent.</summary>
     internal const int MusicStep = 10;
 
@@ -64,6 +72,7 @@ public static class IntficProgram
         private readonly FileIndexService _index;
         private readonly Func<string, int, IMudSession> _connect;
         private readonly Func<string, IStoryProcess> _launch;
+        private readonly Func<ProgramContext, IInformCompiler> _compiler;
         private readonly ConsolePane _pane;
         private readonly FileDialogs _files;
         private readonly IntficSettings _settings;
@@ -96,13 +105,22 @@ public static class IntficProgram
         private readonly Queue<string> _sends = new();
         private readonly Queue<ulong> _triggerSends = new();
         private bool _tooFastSaid;
+        // The game creator, once it is open, and what was sent to the
+        // game it last played: kept until the next one is sent
+        // something, so a run can be replayed whatever came of it.
+        private GameEditor? _editor;
+        private readonly List<(bool Key, string Text)> _session = new();
+        private bool _newSession;
+        private readonly Queue<(bool Key, string Text)> _replay = new();
+        private bool _replaying;
         private SruiApp App => _context.App;
         private MudWorld? Mud => _world as MudWorld;
         private StoryWorld? Story => _world as StoryWorld;
 
         public Instance(ProgramContext context, FileIndexService index, Func<string, int, IMudSession> connect,
-            Func<string, IStoryProcess> launch)
+            Func<string, IStoryProcess> launch, Func<ProgramContext, IInformCompiler> compiler)
         {
+            _compiler = compiler;
             _context = context;
             _index = index;
             _connect = connect;
@@ -127,6 +145,11 @@ public static class IntficProgram
                 WorldDialog(connect: true);
                 return;
             }
+            if (path == GameCreator || InformProject.IsSource(path) || InformProject.IsProject(path))
+            {
+                OpenEditor(path == GameCreator ? null : path);
+                return;
+            }
             // A file names the task now, so the spawn announces it; the
             // world itself starts one tick later so its transcript lines
             // follow the name and focus rather than precede them.
@@ -146,8 +169,8 @@ public static class IntficProgram
         {
             void Add(string name, Action execute, Func<bool> enabled, KeyCombo? binding = null, string category = "Connection", string? description = null) =>
                 _context.AppCommands.Add(new Command { Name = name, Category = category, Execute = execute,
-                    Enabled = () => !_dialog && enabled(), Binding = binding, Description = description });
-            Add("Connect", () => WorldDialog(connect: true), () => _world is null,
+                    Enabled = () => !_dialog && _editor is not { InDialog: true } && enabled(), Binding = binding, Description = description });
+            Add("Connect", () => WorldDialog(connect: true), () => _world is null && _editor is null,
                 description: "Enter a MUD's address, port, and name, and any commands to send when you log in, then connect to it");
             Add("Disconnect", () => Mud!.Disconnect(true), () => Mud is { Active: true },
                 description: "Close the connection to this MUD and stop any automatic reconnection. The output stays open so you can still read it.");
@@ -165,16 +188,20 @@ public static class IntficProgram
             Add("Save As", () => Save(true), () => _mudFile is not null, KeyCombo.CtrlShift(Key.Char('s')), "File",
                 "Save this MUD's details to a new world file, and use that file from now on");
             Add("Open", Open, () => true, KeyCombo.WithCtrl(Key.Char('o')), "File",
-                "Open a story or a saved MUD in a new Intfic window. Whatever you are playing here keeps running.");
+                "Open a story, a saved MUD, or an Inform 7 project in a new Intfic window. Whatever you are playing here keeps running.");
             Add("Sound Folder", SoundFolder, () => _mudFile is not null, category: "File",
                 description: "Choose the folder that holds this MUD's sound pack. Sounds and music the MUD asks for are played from there.");
             Add("Restart Story", () => { _sends.Clear(); Story!.Start(); }, () => Story is { Running: false }, category: "World",
                 description: "Play the story again from the beginning. This is available once the story has ended; to start over before then, type restart.");
             Add("Status Line", ReadStatus, () => true, KeyCombo.WithCtrl(Key.Char('i')), "World",
                 "Read the line a story keeps at the top of its screen. It usually gives your location, and often your score and the number of turns you have taken.");
-            Add("Aliases", () => RulesDialog(triggers: false), HasWorld, category: "World",
-                description: "Create short commands that send longer ones. For example, k could send kill, or one word could send several commands in a row. You can keep an alias to this world or use it in all of them.");
-            Add("Triggers", () => RulesDialog(triggers: true), HasWorld, category: "World",
+            Add(GameCreatorName, ShowEditor, () => true, category: "Game Creator",
+                description: "Write your own interactive fiction in Inform 7, which reads much like plain English. You get an editor for your game's source text, and the console beside it plays the game each time you press F5.");
+            Add("Local Aliases", () => AliasesDialog(everywhere: false), HasWorld, category: "World",
+                description: "Create short commands that send longer ones, for this story or MUD only. For example, k could send kill, or one word could send several commands in a row. If a global alias matches the same command, the local one is used.");
+            Add("Global Aliases", () => AliasesDialog(everywhere: true), () => true, category: "World",
+                description: "Create short commands that send longer ones, for every story and MUD you play. For example, i could send inventory wherever you are.");
+            Add("Triggers", () => TriggersDialog(), HasWorld, category: "World",
                 description: "Choose what happens when a certain line of text arrives. A trigger can hide the line, stop it from being spoken, or replace it with your own text. It can also play a sound, copy the line to a buffer, or send commands for you.");
             Add("Music Quieter", () => MusicVolume(-MusicStep), () => _mudFile is not null, KeyCombo.Plain(Key.F(9)), "World",
                 "Turn this MUD's music down by 10%. Other sounds stay at the same volume, and the setting is saved with the world.");
@@ -228,9 +255,105 @@ public static class IntficProgram
                 dialog.Close();
             };
             cancel.Activated += () => { _dialog = false; dialog.Close(); };
+            if (connect)
+            {
+                var create = new Button(dialog, GameCreatorName);
+                create.Activated += () => { _dialog = false; ShowEditor(); dialog.Close(); };
+            }
             App.SetPrimary(accept);
             App.SetCancel(cancel);
             dialog.AnnounceOpened();
+        }
+
+        // ── The game creator ──
+
+        /// <summary>To the game creator: here when this instance has
+        /// nothing in it, else in one of its own.</summary>
+        private void ShowEditor()
+        {
+            if (_editor is not null) _editor.Source.Focus();
+            else if (_world is null && _mudFile is null && _path is null)
+                // Once the palette or the dialog that asked has closed:
+                // a widget made under one is its, and goes with it.
+                App.Post(() => { if (_editor is null) OpenEditor(null); });
+            else _context.Shell.Spawn(ProgramName, GameCreator);
+        }
+
+        private void OpenEditor(string? path)
+        {
+            _editor = new GameEditor(_context, _index, _files, _settings, _compiler(_context), _pane, PlayBuild);
+            var failure = path is null ? null : _editor.Open(path);
+            _editor.Source.Focus();
+            if (failure is not null) App.Announce(failure);
+        }
+
+        /// <summary>Play what the game creator just built, in place of
+        /// the build before it. Moved to its own name first, and only
+        /// once the old interpreter has let go of it.</summary>
+        private void PlayBuild(string built, string story, bool replay)
+        {
+            _world?.Dispose();
+            _world = null;
+            _sends.Clear();
+            _replay.Clear();
+            _replaying = false;
+            try { File.Move(built, story, overwrite: true); }
+            catch (Exception e) when (FileError(e)) { App.Announce($"Couldn't start the game: {e.Message}"); return; }
+            _path = story;
+            // Saved games go beside the project, not among its builds.
+            _saveFolder ??= Path.GetDirectoryName(Path.GetDirectoryName(Path.GetDirectoryName(story)));
+            _status = [];
+            _pane.Output.Text = "";
+            _pane.Output.Suppress(Fields.Value, Fields.SelectedText);
+            AdoptStory();
+            _newSession = true;
+            if (replay) foreach (var sent in _session) _replay.Enqueue(sent);
+            _replaying = _replay.Count > 0;
+            Story!.Start();
+        }
+
+        /// <summary>Everything the reader, an alias, or a trigger sends,
+        /// kept for a replay while a game is being made.</summary>
+        private void SendLine(IWorld world, string text)
+        {
+            Record(key: false, text);
+            world.Submit(text);
+        }
+
+        private void SendKey(string key)
+        {
+            if (Story is { WantsKey: true }) Record(key: true, key);
+            _world!.Key(key);
+        }
+
+        private void Record(bool key, string text)
+        {
+            if (_editor is null) return;
+            if (_newSession) _session.Clear();
+            _newSession = false;
+            _session.Add((key, text));
+        }
+
+        /// <summary>The next of a replay, when the story wants it. Its
+        /// lines go unspoken until the answer to the last. A story that
+        /// wants a key where it had a command, or the other way about,
+        /// has gone another way, and the replay ends there.</summary>
+        private void Replay()
+        {
+            if (_replay.Count == 0 || Story is not { } story) return;
+            if (!story.Running) { _replay.Clear(); _replaying = false; return; }
+            if (!story.Accepting && !story.WantsKey) return;
+            var (key, text) = _replay.Peek();
+            if (key != story.WantsKey)
+            {
+                _replay.Clear();
+                _replaying = false;
+                App.Announce("Replay stopped.");
+                return;
+            }
+            _replay.Dequeue();
+            _replaying = _replay.Count > 0;
+            if (key) SendKey(text); else SendLine(story, text);
         }
 
         private void NameTask() => _context.Hosted.Name = $"{_mudFile!.Name}, Intfic";
@@ -267,7 +390,7 @@ public static class IntficProgram
                 foreach (var command in commands) _sends.Enqueue(command);
                 Pump();
             }
-            else world.Submit(text);
+            else SendLine(world, text);
             if (!world.EchoesInput && !privately && _input == InputMode.Line && text.Length > 0)
                 _pane.Append("> " + text, speak: false);
         }
@@ -277,7 +400,7 @@ public static class IntficProgram
         private void Pump()
         {
             while (_sends.Count > 0 && _world is { Accepting: true } world)
-                world.Submit(_sends.Dequeue());
+                SendLine(world, _sends.Dequeue());
         }
 
         // ── IWorldHost ──
@@ -303,17 +426,19 @@ public static class IntficProgram
         {
             if (_rules.Match(text) is not var (trigger, match))
             {
-                _pane.Append(text);
+                _pane.Append(text, speak: !_replaying);
                 return;
             }
             var shown = trigger.Show == Showing.Replaced ? Patterns.Expand(trigger.Replacement, match) : text;
             switch (trigger.Show)
             {
-                case Showing.Spoken or Showing.Replaced: _pane.Append(shown); break;
+                case Showing.Spoken or Showing.Replaced: _pane.Append(shown, speak: !_replaying); break;
                 case Showing.Silent: _pane.Append(shown, speak: false); break;
             }
             if (trigger.Buffer.Length > 0)
                 FileLine(new ClientMessage.Buffer(Patterns.Expand(trigger.Buffer, match), shown));
+            // What it sent last time is in the replay already.
+            if (_replaying) return;
             if (trigger.Sound.Length > 0) PlayFile(Patterns.Expand(trigger.Sound, match));
             foreach (var command in Patterns.Commands(Patterns.Expand(trigger.Send, match)))
             {
@@ -373,13 +498,13 @@ public static class IntficProgram
             if (_world is null) return;
             if (input.Kind == InputKind.TypeChar)
             {
-                _world.Key(char.ConvertFromUtf32((int)input.Ch));
+                SendKey(char.ConvertFromUtf32((int)input.Ch));
                 return;
             }
-            if (input.Kind == InputKind.Activate) { _world.Key("return"); return; }
-            if (input.Kind == InputKind.DeleteBackward) { _world.Key("delete"); return; }
+            if (input.Kind == InputKind.Activate) { SendKey("return"); return; }
+            if (input.Kind == InputKind.DeleteBackward) { SendKey("delete"); return; }
             if (input.Kind is InputKind.NavigateNext or InputKind.NavigatePrev) { _pane.Output.Focus(); return; }
-            if (input.Kind is InputKind.Dismiss) { _world.Key("escape"); return; }
+            if (input.Kind is InputKind.Dismiss) { SendKey("escape"); return; }
             var name = input.Kind switch
             {
                 InputKind.MoveUp or InputKind.MoveLineUp => "up",
@@ -403,7 +528,7 @@ public static class IntficProgram
                     : key.IsF(out var f) && f is >= 1 and <= 12 ? $"func{f}" : null;
                 if (key == Key.Tab) { _pane.Output.Focus(); return; }
             }
-            if (name is not null) _world.Key(name);
+            if (name is not null) SendKey(name);
         }
 
         /// <summary>A story's save, restore, or transcript: the file
@@ -556,6 +681,7 @@ public static class IntficProgram
             // The music outlives a drop that is being reconnected, and
             // stops with the world: a disconnect, or a story.
             if (_musicName.Length > 0 && Mud is not { Active: true }) PlayMusic("");
+            Replay();
             Pump();
         }
 
@@ -602,9 +728,14 @@ public static class IntficProgram
 
         private string Here => _mudFile is null ? "this story" : "this world";
 
-        /// <summary>The aliases or the triggers in force, this world's
-        /// first: Enter edits one, Delete removes it, Add makes one.</summary>
-        private void RulesDialog(bool triggers)
+        private void AliasesDialog(bool everywhere) => RulesDialog(triggers: false, [everywhere]);
+
+        private void TriggersDialog() => RulesDialog(triggers: true, [false, true]);
+
+        /// <summary>The aliases of one scope, or the triggers of both,
+        /// this world's first: Enter edits one, Delete removes it, Add
+        /// makes one.</summary>
+        private void RulesDialog(bool triggers, bool[] scopes)
         {
             _dialog = true;
             var dialog = App.OpenDialog();
@@ -613,7 +744,7 @@ public static class IntficProgram
             {
                 entries.Clear();
                 var lines = new List<string>();
-                foreach (var everywhere in new[] { false, true })
+                foreach (var everywhere in scopes)
                 {
                     var set = everywhere ? Everywhere : WorldRules;
                     var count = triggers ? set.Triggers.Count : set.Aliases.Count;
@@ -621,12 +752,12 @@ public static class IntficProgram
                     {
                         entries.Add((everywhere, i));
                         var line = triggers ? Describe(set.Triggers[i]) : Describe(set.Aliases[i]);
-                        lines.Add(everywhere ? line + ", every world" : line);
+                        lines.Add(triggers && everywhere ? line + ", every world" : line);
                     }
                 }
                 return lines;
             }
-            // Nameless: the user activated "Aliases" or "Triggers" to get here.
+            // Nameless: the user activated the command to get here.
             var list = new ListBox(dialog, "", Lines(), activateItems: true);
             var add = new Button(dialog, "Add");
             var delete = new Button(dialog, "Delete");
@@ -641,7 +772,7 @@ public static class IntficProgram
             }
             void Edit(int at)
             {
-                var (everywhere, index) = at >= 0 && at < entries.Count ? entries[at] : (false, -1);
+                var (everywhere, index) = at >= 0 && at < entries.Count ? entries[at] : (scopes[0], -1);
                 if (triggers) EditTrigger(everywhere, index, Refresh);
                 else EditAlias(everywhere, index, Refresh);
             }
@@ -730,20 +861,18 @@ public static class IntficProgram
             dialog.AnnounceOpened();
         }
 
-        private void EditAlias(bool wasEverywhere, int index, Action<int> refresh)
+        private void EditAlias(bool everywhere, int index, Action<int> refresh)
         {
-            var alias = index >= 0 ? (wasEverywhere ? Everywhere : WorldRules).Aliases[index] : new Alias();
+            var alias = index >= 0 ? (everywhere ? Everywhere : WorldRules).Aliases[index] : new Alias();
             var (dialog, pattern, regex) = RuleFields(alias.Pattern, alias.Regex);
             var send = new EditBox(dialog, "Sends", alias.Send, multiline: true)
             { Description = "The commands to send instead of what you typed. Put each one on its own line." };
-            var everywhere = new CheckBox(dialog, "Every world", wasEverywhere)
-            { Description = $"Use this in every story and MUD, instead of only in {Here}." };
             RuleButtons(dialog, pattern, regex, () =>
             {
-                Replace(wasEverywhere, index, everywhere.Checked,
+                Replace(everywhere, index, everywhere,
                     new Alias { Pattern = pattern.Text.Trim(), Regex = regex.Checked, Send = send.Text.ReplaceLineEndings("\n").Trim('\n') },
                     set => set.Aliases, (set, list) => set with { Aliases = list });
-                refresh(Position(everywhere.Checked, index, wasEverywhere, triggers: false));
+                refresh(index >= 0 ? index : (everywhere ? Everywhere : WorldRules).Aliases.Count - 1);
             });
         }
 
@@ -773,15 +902,15 @@ public static class IntficProgram
                         Send = send.Text.ReplaceLineEndings("\n").Trim('\n'), Sound = sound.Text.Trim(), Buffer = buffer.Text.Trim(),
                     },
                     set => set.Triggers, (set, list) => set with { Triggers = list });
-                refresh(Position(everywhere.Checked, index, wasEverywhere, triggers: true));
+                refresh(Position(everywhere.Checked, index, wasEverywhere));
             });
         }
 
-        /// <summary>Where a saved rule is in the dialog's list, this
+        /// <summary>Where a saved trigger is in the dialog's list, this
         /// world's first: in place, or last in the set it moved to.</summary>
-        private int Position(bool everywhere, int index, bool wasEverywhere, bool triggers)
+        private int Position(bool everywhere, int index, bool wasEverywhere)
         {
-            int Count(RuleSet set) => triggers ? set.Triggers.Count : set.Aliases.Count;
+            static int Count(RuleSet set) => set.Triggers.Count;
             var at = index >= 0 && everywhere == wasEverywhere ? index : Count(everywhere ? Everywhere : WorldRules) - 1;
             return everywhere ? Count(WorldRules) + at : at;
         }
@@ -794,13 +923,12 @@ public static class IntficProgram
         private void Open()
         {
             _dialog = true;
-            _files.PushOpenFile(Folder(), path =>
+            GameEditor.PickProject(_files, Folder(), path =>
             {
                 _dialog = false;
-                if (path is null) return;
                 // A file opens its own world; an active connection stays intact.
                 _context.Shell.Spawn(ProgramName, path);
-            });
+            }, () => _dialog = false);
         }
 
         /// <summary>Adopt a world file: the world, its path, and the
@@ -828,8 +956,18 @@ public static class IntficProgram
             if (!File.Exists(_path)) return "Couldn't open story: file not found.";
             if (Interpreters.For(_path) is null) return "Couldn't open story: unknown format.";
             Remember(_path);
-            _world = new StoryWorld(this, _path, _launch);
-            if (StoryId.Of(_path) is { } id)
+            AdoptStory();
+            return null;
+        }
+
+        /// <summary>The story at the path as this instance's world, with
+        /// the aliases and triggers kept for it.</summary>
+        private void AdoptStory()
+        {
+            _world = new StoryWorld(this, _path!, _launch);
+            _storyRules = new();
+            _storyRulesPath = null;
+            if (StoryId.Of(_path!) is { } id)
             {
                 _storyRulesPath = Path.Combine(_context.DataDirectory, "stories", id + ".json");
                 try
@@ -840,7 +978,6 @@ public static class IntficProgram
                 catch (Exception e) when (FileError(e)) { _pane.Append($"Couldn't read aliases and triggers: {e.Message}"); }
             }
             ApplyRules();
-            return null;
         }
 
         private static bool FileError(Exception e) => e is IOException or InvalidDataException or UnauthorizedAccessException or JsonException or ArgumentException or NotSupportedException;
