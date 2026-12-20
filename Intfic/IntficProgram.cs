@@ -133,10 +133,16 @@ public static class IntficProgram
             Commands();
             App.StartTicker(10).Tick += Tick;
             // By name, an empty console: the palette says what to put in it.
-            if (context.Argument is not { Length: > 0 } path) return;
+            if (context.Argument is { Length: > 0 } argument) Begin(argument);
+        }
+
+        /// <summary>Put something in this instance, which has nothing in
+        /// it: a file, a blank game, or a MUD's details.</summary>
+        private void Begin(string path)
+        {
             if (GameLanguage.All.FirstOrDefault(l => l.Argument == path) is { } blank) { OpenEditor(blank, null); return; }
             if (GameLanguage.Of(path) is { } language) { OpenEditor(language, path); return; }
-            // A file names the task now, so the spawn announces it; the
+            // A file names the task now, so a spawn announces it; the
             // world itself starts one tick later so its transcript lines
             // follow the name and focus rather than precede them.
             var details = path.StartsWith(ConnectTo + "{", StringComparison.Ordinal);
@@ -175,7 +181,7 @@ public static class IntficProgram
             Add("Save As", () => Save(true), () => _mudFile is not null, KeyCombo.CtrlShift(Key.Char('s')), "File",
                 "Save this MUD's details to a new world file, and use that file from now on");
             Add("Open", Open, () => true, KeyCombo.WithCtrl(Key.Char('o')), "File",
-                "Open a story, a saved MUD, or an Inform project in a new Intfic window. Whatever you are playing here keeps running.");
+                "Open a story, a saved MUD, or an Inform project. If you already have something open here, it keeps running, and the file opens in a new Intfic window.");
             Add("Sound Folder", SoundFolder, () => _mudFile is not null, category: "File",
                 description: "Choose the folder that holds this MUD's sound pack. Sounds and music the MUD asks for are played from there.");
             Add("Restart Story", () => { _sends.Clear(); Story!.Start(); }, () => Story is { Running: false }, category: "World",
@@ -932,8 +938,10 @@ public static class IntficProgram
             GameEditor.PickProject(_files, Folder(), path =>
             {
                 _dialog = false;
-                // A file opens its own world; an active connection stays intact.
-                _context.Shell.Spawn(ProgramName, path);
+                // Here when there is nothing here, once the file dialog
+                // has closed: a widget made under a dialog goes with it.
+                if (IsEmpty) App.Post(() => Begin(path));
+                else _context.Shell.Spawn(ProgramName, path);
             }, () => _dialog = false);
         }
 
@@ -957,10 +965,10 @@ public static class IntficProgram
         /// task name. Null on success, else the line to append.</summary>
         private string? LoadStory(string path)
         {
-            _path = Path.GetFullPath(path);
             _context.Hosted.Name = $"{Path.GetFileNameWithoutExtension(path)}, Intfic";
-            if (!File.Exists(_path)) return "Couldn't open story: file not found.";
-            if (Interpreters.For(_path) is null) return "Couldn't open story: unknown format.";
+            if (!File.Exists(path)) return "Couldn't open story: file not found.";
+            if (Interpreters.For(path) is null) return "Couldn't open story: unknown format.";
+            _path = Path.GetFullPath(path);
             Remember(_path);
             AdoptStory();
             return null;

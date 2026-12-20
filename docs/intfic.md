@@ -123,8 +123,9 @@ file picker with the MUD name as the suggested filename. Subsequent saves
 use the same path. Ctrl+Shift+S opens Save As. A filename without a dot gets
 the `.mud` extension.
 
-Opening a world file connects immediately. Ctrl+O opens a world file or a
-story in another Intfic instance, leaving the current world running. World
+Opening a world file connects immediately. Ctrl+O opens a world file, a
+story, or a project: in the same instance when that has nothing in it, and
+otherwise in one of its own, leaving the current world running. World
 files contain only the name, host, port, sound folder, music volume, login commands, the
 reconnection choice, the world's aliases and triggers, and format version;
 they do not contain command history or transcripts.

@@ -1,5 +1,6 @@
 using System.Text.Json;
 using Lightspeed.Core;
+using Lightspeed.Files;
 using Lightspeed.Intfic;
 using Srui;
 using Xunit;
@@ -102,6 +103,50 @@ public sealed class IntficGameEditorTests
         Assert.NotSame(story, ui.Shell.Active);
         Assert.False(story!.IsClosed);
         Assert.Equal(InformProject.NewSource, bench.Source.Text);
+    }
+
+    [Fact]
+    public void OpenUsesAnEmptyInstanceAndLeavesAFullOneAlone()
+    {
+        using var bench = new Bench();
+        var ui = bench.Ui;
+        void Open(string path)
+        {
+            // Listed now, not when the watcher gets to it.
+            bench.Sandbox.Index.ApplyCreate(path, isDirectory: false);
+            ui.Press("ctrl+o");
+            var pane = (DirectoryPane)ui.Shell.Active!.App.FocusedWidget!;
+            pane.NavigateTo(bench.Sandbox.Root);
+            ui.Drain();
+            ui.Type(Path.GetFileName(path));
+            Assert.Equal(Path.GetFileName(path), pane.SelectedItem?.Name);
+            ui.Press("enter");
+        }
+        var advent = bench.Sandbox.Path("advent.z5");
+        File.WriteAllText(advent, "");
+        var here = ui.Spawn("Intfic")!;
+        // A file that will not open leaves the instance empty.
+        var bad = bench.Sandbox.Path("bad.mud");
+        File.WriteAllText(bad, "{");
+        Open(bad); ui.Wait(1);
+        Assert.Empty(bench.Stories);
+        Open(advent); ui.Wait(1);
+        Assert.Same(here, ui.Shell.Active);
+        Assert.Equal("advent, Intfic", here.Name);
+        var story = Assert.Single(bench.Stories);
+        story.Turn(1, "Welcome."); ui.Wait(10); ui.Expect("Welcome.");
+        Open(advent); ui.Wait(1);
+        Assert.NotSame(here, ui.Shell.Active);
+        Assert.False(here.IsClosed);
+        Assert.Equal(2, bench.Stories.Count);
+
+        // The game creator's box outlives the dialog that asked for it.
+        var source = bench.Sandbox.Path("cave.inf");
+        File.WriteAllText(source, "[ Main; ];");
+        var maker = ui.Spawn("Intfic")!;
+        Open(source); ui.Wait(1);
+        Assert.Same(maker, ui.Shell.Active);
+        Assert.Equal("[ Main; ];", bench.Source.Text);
     }
 
     [Fact]
