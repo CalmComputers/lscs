@@ -14,6 +14,10 @@ internal static partial class TadsCompiler
 
     private static string Home => Path.Combine(GameCompiler.Beside, "t3make");
 
+    /// <summary>Libraries that do not come with TADS: adv3Lite
+    /// (native\get-adv3lite.ps1).</summary>
+    private static string Libraries => Path.Combine(GameCompiler.Beside, "tadslib");
+
     /// <summary>What the game's start-up code writes when the compiler
     /// runs it: its title and the rest, from versionInfo.</summary>
     private const string GameInfo = "GameInfo.txt";
@@ -23,7 +27,7 @@ internal static partial class TadsCompiler
     private static Dictionary<string, string> Environment => new()
     {
         ["T3_INCDIR"] = Path.Combine(Home, "include"), ["T3_LIBDIR"] = Path.Combine(Home, "lib"),
-        ["T3_RESDIR"] = Home, ["T3_USERLIBDIR"] = "", ["LC_CTYPE"] = "utf-8",
+        ["T3_RESDIR"] = Home, ["T3_USERLIBDIR"] = Libraries, ["LC_CTYPE"] = "utf-8",
     };
 
     public static BuildResult Compile(BuildRequest request, CancellationToken cancel)
@@ -90,7 +94,7 @@ internal static partial class TadsCompiler
                 before.Clear();
                 int? at = int.TryParse(match.Groups["line"].Value, out var number) ? number : null;
                 string? file = at is null ? null : Path.GetFullPath(Path.Combine(folder, match.Groups["path"].Value));
-                if (file is not null && file.StartsWith(Home, StringComparison.OrdinalIgnoreCase))
+                if (file is not null && (file.StartsWith(Home, StringComparison.OrdinalIgnoreCase) || file.StartsWith(Libraries, StringComparison.OrdinalIgnoreCase)))
                 {
                     text = $"{Path.GetFileName(file)}, line {at}: {text}";
                     (at, file) = (null, null);

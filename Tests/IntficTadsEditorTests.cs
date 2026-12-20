@@ -9,6 +9,7 @@ namespace Lightspeed.Tests;
 
 /// <summary>The game creator on TADS 3, whose games are several files:
 /// the project file, the list, and t3make, faked and real.</summary>
+[Collection(IntficTemplateTests.Compilers)]
 public sealed class IntficTadsEditorTests
 {
     private sealed class FakeCompiler : IGameCompiler
@@ -189,7 +190,8 @@ public sealed class IntficTadsEditorTests
         // So the save dialog opens in the sandbox.
         ui.Spawn("Intfic", bench.Cave());
         ui.Spawn("Intfic", "ide:tads3");
-        ui.Expect("Untitled, Intfic", "main.t edit multi line #charset \"utf-8\" with help");
+        ui.Expect("Untitled, Intfic", "list adv3, the standard library");
+        ui.Press("escape"); ui.Expect("main.t edit multi line #charset \"utf-8\" with help");
         ui.Press("f5");
         ui.Press("tab"); ui.Expect("File name edit selected Untitled");
         ui.Type("Pit"); ui.Press("enter");
@@ -206,6 +208,31 @@ public sealed class IntficTadsEditorTests
         ui.Press("ctrl+shift+s"); ui.Press("tab"); ui.Type("Deep Pit"); ui.Press("enter"); ui.Expect("Saved.", "main.t edit multi line #charset \"utf-8\" with help");
         Assert.Equal(["Deep Pit.t3m", "main.t", "my.h"], Directory.GetFiles(bench.Sandbox.Path("Deep Pit")).Select(Path.GetFileName).Order());
         Assert.Equal(TadsProject.New("Deep Pit", "main"), File.ReadAllText(bench.Sandbox.Path("Deep Pit\\Deep Pit.t3m")));
+    }
+
+    [Fact]
+    public void Adv3LiteStartsFromAFileOfAnotherName()
+    {
+        using var bench = new Bench();
+        var ui = bench.Ui;
+        ui.Spawn("Intfic", bench.Cave());
+        ui.Spawn("Intfic", "ide:tads3");
+        ui.Press("down"); ui.Expect("adv3Lite, a lighter library");
+        ui.Press("enter"); ui.Expect("start.t edit multi line #charset \"utf-8\" with help");
+        ui.Press("f5");
+        ui.Press("tab"); ui.Type("Lite"); ui.Press("enter");
+        ui.Until(() => bench.Stories.Count == 1, "the game to start");
+        Assert.Equal(TadsProject.New("Lite", "start", TadsLibrary.Adv3Lite), File.ReadAllText(bench.Sandbox.Path("Lite\\Lite.t3m")));
+        Assert.Contains("#include <advlite.h>", File.ReadAllText(bench.Sandbox.Path("Lite\\start.t")));
+    }
+
+    [Fact]
+    public void ALooseSourceIsBuiltOnTheLibraryItIncludes()
+    {
+        Assert.Same(TadsLibrary.Adv3, TadsLibrary.Of(Main));
+        Assert.Same(TadsLibrary.Adv3Lite, TadsLibrary.Of("#include <tads.h>\n#include \"advlite.h\"\n"));
+        Assert.Same(TadsLibrary.None, TadsLibrary.Of("#include <tads.h>\nmain(args) { }\n"));
+        Assert.Equal("-o g.t3\n-FC\n-Fy obj\n-Fo obj\n\n-source reflect\n-lib system\n-source g\n", TadsProject.New("g", "g", TadsLibrary.None));
     }
 
     [Fact]

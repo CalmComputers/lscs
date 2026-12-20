@@ -9,7 +9,7 @@ namespace Lightspeed.Intfic;
 /// a language offers. Inform 7's are kept in the project's own
 /// Settings.plist under the names the Inform apps use, so a project
 /// goes between them and Intfic with its choices; only
-/// <see cref="TestingCommands"/> is ours.</summary>
+/// <see cref="TestingCommands"/> and <see cref="Basic"/> are ours.</summary>
 internal sealed record GameSettings
 {
     /// <summary>Glulx, or the Z-machine.</summary>
@@ -25,6 +25,10 @@ internal sealed record GameSettings
 
     /// <summary>Whether an export keeps the testing commands.</summary>
     public bool TestingCommands { get; init; }
+
+    /// <summary>Inform 7 on Basic Inform alone, with no world model and
+    /// no parser: the compiler's -basic. Chosen with a game's template.</summary>
+    public bool Basic { get; init; }
 
     /// <summary>The Z-machine's version. Inform 7 makes only 8.</summary>
     public int Version { get; init; } = 8;
@@ -141,6 +145,7 @@ internal static partial class InformProject
             Blorb = Flag("IFSettingCreateBlorb", defaults.Blorb),
             FixedRandom = Flag("IFSettingNobbleRng", defaults.FixedRandom),
             TestingCommands = Flag("LightspeedTestingCommands", defaults.TestingCommands),
+            Basic = Flag("LightspeedBasicInform", defaults.Basic),
         };
     }
 
@@ -158,6 +163,9 @@ internal static partial class InformProject
         Set("IFSettingCreateBlorb", new XElement(settings.Blorb ? "true" : "false"));
         Set("IFSettingNobbleRng", new XElement(settings.FixedRandom ? "true" : "false"));
         Set("LightspeedTestingCommands", new XElement(settings.TestingCommands ? "true" : "false"));
+        // Only where it is on, so that a project that never was is as the Inform apps left it.
+        if (settings.Basic || Value(output, "LightspeedBasicInform") is not null)
+            Set("LightspeedBasicInform", new XElement(settings.Basic ? "true" : "false"));
         // The parser drops the document type with the rest of the DTD.
         var whole = new XDocument(new XDocumentType("plist", "-//Apple//DTD PLIST 1.0//EN",
             "http://www.apple.com/DTDs/PropertyList-1.0.dtd", null), document.Root);

@@ -9,6 +9,7 @@ namespace Lightspeed.Tests;
 
 /// <summary>Intfic's game creator over a fake compiler and a fake
 /// interpreter, and once over the real compiler.</summary>
+[Collection(IntficTemplateTests.Compilers)]
 public sealed class IntficGameEditorTests
 {
     private sealed class FakeCompiler : IGameCompiler
@@ -89,7 +90,9 @@ public sealed class IntficGameEditorTests
             ui.Press("ctrl+shift+p");
             ui.Type("IDE");
             ui.Press("enter");
-            ui.Expect("Source edit multi line \"Untitled\" with help");
+            // A new game asks what it starts from; Escape is the first.
+            ui.Expect("list Standard Rules");
+            ui.Press("escape"); ui.Expect("Source edit multi line \"Untitled\" with help");
         }
         var here = ui.Spawn("Intfic");
         FromPalette();
@@ -100,6 +103,7 @@ public sealed class IntficGameEditorTests
         var story = ui.Spawn("Intfic", bench.Sandbox.Path("advent.z5"));
         ui.Wait(1);
         ui.Press("ctrl+shift+p"); ui.Type("IDE"); ui.Press("enter");
+        ui.Press("escape");
         Assert.NotSame(story, ui.Shell.Active);
         Assert.False(story!.IsClosed);
         Assert.Equal(InformProject.NewSource, bench.Source.Text);
@@ -292,11 +296,65 @@ public sealed class IntficGameEditorTests
         Assert.True(File.Exists(bench.Sandbox.Path("Cave.inform\\uuid.txt")));
         Assert.Equal("Cave, Intfic", ui.Shell.Active!.Name);
         ui.Spawn("Intfic", "ide:inform7");
+        ui.Press("escape");
         ui.Press("f5");
         ui.Press("tab"); ui.Expect("File name edit selected Untitled");
         ui.Type("Third"); ui.Press("enter");
         ui.Until(() => bench.Stories.Count == 1, "the game to start");
         Assert.Equal(bench.Sandbox.Path("Third.inform"), Assert.Single(bench.Compiler.Requests).Project);
+    }
+
+    [Fact]
+    public void ANewGameStartsFromATemplateWithItsSettings()
+    {
+        using var bench = new Bench();
+        var ui = bench.Ui;
+        // So the save dialog opens in the sandbox.
+        ui.Spawn("Intfic", bench.Project("Other", Cave));
+        ui.Spawn("Intfic", "ide:inform7");
+        ui.Expect("Untitled, Intfic", "list Standard Rules");
+        ui.Press("down"); ui.Expect("Basic Inform alone, guess the number");
+        ui.Press("tab"); ui.Expect("Title edit selected Untitled");
+        ui.Type("Guess");
+        ui.Press("tab"); ui.Type("Viv");
+        ui.Press("tab"); ui.Press("down"); ui.Expect("Glulx, .ulx");
+        ui.Press("enter"); ui.Expect("Source edit multi line \"Guess\" by Viv with help");
+        Assert.Equal("\"Guess\" by Viv" + new Inform7Language().Templates[1].Source["\"Untitled\"".Length..], bench.Source.Text);
+        Assert.Equal("Untitled, Intfic", ui.Shell.Active!.Name);
+        ui.Press("f5");
+        ui.Press("tab"); ui.Type("Guess"); ui.Press("enter");
+        ui.Until(() => bench.Stories.Count == 1, "the game to start");
+        var project = bench.Sandbox.Path("Guess.inform");
+        var basic = new GameSettings { Blorb = false, Basic = true };
+        Assert.Equal(basic, Assert.Single(bench.Compiler.Requests).Settings);
+        Assert.Equal(basic, InformProject.ReadSettings(project));
+        // It is not a setting, and the settings keep it.
+        ui.Press("f7"); ui.Press("tab"); ui.Press("tab"); ui.Press("up"); ui.Expect("Glulx with cover and details, .gblorb");
+        ui.Press("enter");
+        Assert.Equal(basic with { Blorb = true }, InformProject.ReadSettings(project));
+    }
+
+    [Fact]
+    public void PunyInformMakesOnlyZMachineGames()
+    {
+        using var bench = new Bench();
+        var ui = bench.Ui;
+        ui.Spawn("Intfic", "ide:inform6");
+        ui.Expect("Untitled, Intfic", "list Standard library");
+        var about = new Inform6Language().FormatDescription;
+        ui.Press("tab"); ui.Press("tab"); ui.Press("tab"); ui.Expect($"Export as list Z-machine, .z8 {about}");
+        ui.Press("end"); ui.Expect("Glulx, .ulx");
+        // The formats follow the template.
+        ui.Press("shift+tab"); ui.Press("shift+tab"); ui.Press("shift+tab");
+        ui.Press("down"); ui.Expect("PunyInform, a smaller library for the Z-machine");
+        ui.Wait(60);
+        ui.Press("tab"); ui.Press("tab"); ui.Press("tab"); ui.Expect($"Export as list Z-machine, .z5 {about}");
+        ui.Press("end"); ui.Expect("Z-machine, .z3");
+        ui.Press("enter"); ui.Expect("Source edit multi line !% $OMIT_UNUSED_ROUTINES=1 with help");
+        Assert.Equal(new Inform6Language().Templates[1].Source.Replace("!% -v5\n", "") .Replace("!% $ZCODE_LESS_DICT_DATA=1\n", "!% $ZCODE_LESS_DICT_DATA=1\n!% -v3\n"),
+            bench.Source.Text);
+        Assert.True(Inform6Language.IsPuny(bench.Source.Text));
+        Assert.Equal(".z3", new Inform6Language().Settings(null, bench.Source.Text).Extension);
     }
 
     [Fact]
@@ -420,6 +478,7 @@ public sealed class IntficGameEditorTests
         var ui = bench.Ui;
         var seven = ui.Spawn("Intfic", bench.Project("Seven", Cave));
         ui.Press("ctrl+shift+p"); ui.Type("IDE: Inform 6"); ui.Press("enter");
+        ui.Press("escape");
         Assert.NotSame(seven, ui.Shell.Active);
         Assert.Equal(new Inform6Language().NewSource, bench.Source.Text);
         var path = Source6(bench, "Cave", Cave6);
@@ -478,7 +537,9 @@ public sealed class IntficGameEditorTests
         Assert.Equal(".z3", Of("!% -v3\nSwitches v8;\n").Extension);
         Assert.Equal(".ulx", Of("!% -~SG\n!% $MAX_LABELS=2\n").Extension);
         Assert.False(Of("!% -~D\n").TestingCommands);
-        Assert.Contains(six.Formats(Of("!% -v3\n")), f => f.Name == "Z-machine, .z3");
+        Assert.Contains(six.Formats(Of("!% -v3\n"), "!% -v3\n"), f => f.Name == "Z-machine, .z3");
+        // PunyInform makes no Glulx.
+        Assert.Equal([".z5", ".z8", ".z3"], six.Formats(Of("!% -v5\n"), "Include \"globals.h\";\n").Select(f => f.Settings.Extension));
         // Only what changed goes; the rest of a line stays.
         Assert.Equal("!% -~SCu\n!% $MAX_LABELS=2\n!% -v8\nX", six.Change(null, "!% -~SGCu\n!% $MAX_LABELS=2\nX", new() { Glulx = false, Blorb = false }));
         Assert.Equal(("Dark", "A \"Game\"\nby Viv"), six.Details("Constant Story = \"Dark\";\nConstant Headline \"^A ~Game~^\n   by Viv^\";"));
@@ -545,7 +606,7 @@ public sealed class IntficGameEditorTests
         Assert.NotNull(warned.Story);
         Assert.StartsWith("Warning: ", Assert.Single(warned.Problems).Text);
 
-        foreach (var format in six.Formats(new() { Glulx = true, Blorb = false }))
+        foreach (var format in six.Formats(new() { Glulx = true, Blorb = false }, Cave6))
         {
             var target = sandbox.Path("Cave" + format.Settings.Extension);
             var exported = Build(six.Change(null, Cave6.Replace("plain", "caf\u00e9"), format.Settings), target);

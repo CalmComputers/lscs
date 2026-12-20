@@ -246,8 +246,21 @@ the text of a new one.
 
 What differs between the languages is a `GameLanguage`
 (`GameLanguage.cs`): where a source is kept, its settings, its outline,
-and the words that describe them. The rest of this section is Inform 7
-where it names one; 9.2 is what Inform 6 does otherwise, and 9.3 TADS 3.
+its templates, and the words that describe them. The rest of this section
+is Inform 7 where it names one; 9.2 is what Inform 6 does otherwise, and
+9.3 TADS 3.
+
+A new game starts from a template (`GameTemplate`): a dialog with no title
+opens over the empty box, the list of the language's templates first and
+then the project's settings, as F7 has them. Enter creates the game; Escape
+leaves the first template, which is in the box already. The library is the
+template's, not a setting, because a game written for one does not compile
+on another. Each language has the usual one, and one with no library at
+all - guess the number, which reads a line for itself and so shows how
+that is done in a language with nothing above it. A template's name says
+what it is in a few words, since the list is the whole of the dialog: a
+description would be read out on every opening. The formats follow the
+template under the cursor, since PunyInform makes no Glulx.
 
 The box has Editor's commands and keys: Ctrl+S, Ctrl+Shift+S, Ctrl+O,
 Ctrl+F, F3, Ctrl+G; and Ctrl+H, a list of the headings. Tab goes round the
@@ -274,6 +287,18 @@ commands are left out unless the project keeps them. F7, Project Settings,
 edits the title and author, which are the source's first line and so an
 edit of it, and the settings, which are kept in the project's
 `Settings.plist` under the Inform apps' own names.
+
+Inform 7's other template is Basic Inform alone: no rooms, no things, and
+no parser, the game being the phrase "To begin". Basic Inform cannot read
+a line, so its guess the number has a phrase written in Inform 6, which
+calls the architecture kits' `VM_ReadKeyboard` and reads the buffer as each
+machine lays it out. The compiler is told `-basic`, and the choice is kept
+in `Settings.plist` as `LightspeedBasicInform`, beside our testing-commands
+key. Inform 7 can also be told by the project's metadata
+(`<name>.materials\project_metadata.json`, needing BasicInformKit and not
+CommandParserKit), but that file holds the game's title, and the compiler
+refuses a project whose title no longer matches it, so a rename would break
+the build.
 
 ### 9.1 The compiler
 
@@ -311,6 +336,16 @@ nothing about the format. The title and headline are the `Story` and
 `Headline` constants. A change of any of these is one edit, which one undo
 takes back. There is no switch for fixed random numbers: the library's own
 debugging verb, `random`, does it, and a replay sends it again.
+
+The other templates are PunyInform (`Intfic\native\punyinform`, fetched by
+`native\get-punyinform.ps1`), a library for the Z-machine alone, small and
+quick on old computers, which makes version 3 games; and no library, a
+`Main` routine that reads with the `read` statement. PunyInform is MIT, and
+needs Inform 6.44 or later. Its `parser.h` and `grammar.h` have the standard
+library's names, so it is a folder of its own, and a source that includes
+`globals.h` or `puny.h` is compiled with that folder on its include path in
+place of the standard library's (`Inform6Language.IsPuny`). Such a source
+is offered version 5, 8, and 3, and no Glulx.
 
 Builds go to `data\intfic\builds\`, a folder for each source, since a story
 beside the source may be one the author keeps. The story's ID is its release,
@@ -351,8 +386,9 @@ can be edited by hand too, which is how to change the library or the
 compiler's options, and the list follows it at each save. Headers are not in
 a project file, so the ones in the folder are all listed.
 
-The first save makes a folder of the name given, with `<name>.t3m` and
-`main.t` in it. Save As copies the sources and headers to another such
+The first save makes a folder of the name given, with `<name>.t3m` and the
+first source in it: `main.t`, or `start.t` on adv3Lite, which has a
+`main.t` of its own that a game's would collide with. Save As copies the sources and headers to another such
 folder, but not what `-res` names.
 
 F7 edits the title and byline, in whichever source has `versionInfo`. There
@@ -372,15 +408,25 @@ build writes nothing among the author's files. Builds go to
 `data\intfic\builds\`, as Inform 6's do. A run is compiled for debugging,
 which puts the file and line in a running game's errors and leaves out its
 resources; with no IFID in it, its story ID is a checksum, as Inform 6's
-is. An export has both the other way about. `GameInfo.txt`, which the game's
-start-up code writes when the compiler runs it, is made in the builds folder
-and bundled from there. A first build compiles all of adv3, in about two
+is. An export has both the other way about. `GameInfo.txt`, which the
+library's start-up code writes when the compiler runs it, is made in the
+builds folder and bundled from there; a game with no library writes none,
+and its project file names none. A first build compiles all of adv3, in about two
 seconds; later ones only what changed.
 
-adv3Lite is not included, but compiles. With its folder beside the game's,
-the project file wants `-D LANGUAGE=english` for `en_us`, `-I ../adv3Lite`
-among the options, and `-lib ../adv3Lite/adv3Lite` for `-lib adv3/adv3`; and
-the sources include `<tads.h>` and `"advlite.h"`.
+The templates are adv3, Eric Eve's adv3Lite, and no library, a game that
+is its own `main()` (`TadsLibrary`: what the project file defines and the
+libraries it lists). adv3Lite 2.2.3 is in `Intfic\native\tadslib\adv3Lite`,
+fetched by `native\get-adv3lite.ps1` with its English and its extensions;
+it is MIT, so it lives apart from t3make's folder, which is not, and which
+`build-t3make.ps1` replaces whole. `native\tadslib` is t3make's user library
+folder (`T3_USERLIBDIR`), so a project file names it as
+`-lib adv3Lite/adv3Lite`, with `-D LANGUAGE=english`, and its sources
+include `<tads.h>` and `<advlite.h>`. An error in its files is told as one
+in adv3's is, with the file's name, since there is nothing to go to. A
+source with no project gets one on the library it includes.
+The no-library template defines a `GameID` class of its own, so that the
+title and byline have the `versionInfo` F7 edits.
 
 ## 10. Verification
 
@@ -411,6 +457,13 @@ game played, and exports.
 `IntficTadsEditorTests` is the same for TADS 3: the project file, the list
 and the files in it, and the real t3make and library, down to the line given
 by an error in the running game.
+
+`IntficTemplateTests` compiles and plays every template that is not the
+usual one with the real compilers and interpreters: Basic Inform on both
+machines, PunyInform with version 3, adv3Lite, and each guess the number as
+far as a word refused and a number read. The three classes that run real
+compilers share an xUnit collection, so they run one at a time: together
+they starved the suite's real-time tests.
 
 `IntficRulesTests` covers patterns and their captures, the world's
 rules before the ones for every world, an alias's commands on a MUD and

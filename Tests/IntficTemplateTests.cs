@@ -1,0 +1,100 @@
+using Lightspeed.Intfic;
+using Lightspeed.Testing;
+using Xunit;
+
+namespace Lightspeed.Tests;
+
+/// <summary>Every template a new game can start from, compiled by the
+/// real compiler and played by the real interpreter: the libraries that
+/// are not the usual one, and the games with none, which read numbers
+/// for themselves.</summary>
+[Collection(IntficTemplateTests.Compilers)]
+public sealed class IntficTemplateTests
+{
+    /// <summary>The classes that run the real compilers, one at a time:
+    /// three at once, each starting several, starved the suite's
+    /// real-time tests.</summary>
+    public const string Compilers = "Intfic compilers";
+
+    private static GameTemplate Template(GameLanguage language, string name) => language.Templates.Single(t => t.Name.StartsWith(name, StringComparison.Ordinal));
+
+    /// <summary>Run the game at a path, and play guess the number far
+    /// enough to know it reads a line: nothing is below 1, or above 100.</summary>
+    private static void Guess(IndexSandbox sandbox, GameCompiler compiler, string path)
+    {
+        using var ui = new ShellTestUi(IntficProgram.Create(sandbox.Index, (_, _) => throw new Exception("No MUD here"), null, _ => compiler));
+        ui.Spawn("Intfic", path);
+        ui.Press("f5");
+        ui.UntilHeard(s => s.Contains("I'm thinking of a number"), "the game to start", timeoutMs: 30000);
+        ui.Type("lots"); ui.Press("enter");
+        ui.UntilHeard(s => s.Contains("That isn't a number."), "the game to refuse a word");
+        ui.Type("0"); ui.Press("enter");
+        ui.UntilHeard(s => s.Contains("Higher."), "the game to read a number");
+        ui.Type("101"); ui.Press("enter");
+        ui.UntilHeard(s => s.Contains("Lower."), "the game to read another");
+    }
+
+    private static void Plays(IndexSandbox sandbox, GameCompiler compiler, string path)
+    {
+        using var ui = new ShellTestUi(IntficProgram.Create(sandbox.Index, (_, _) => throw new Exception("No MUD here"), null, _ => compiler));
+        ui.Spawn("Intfic", path);
+        ui.Press("f5");
+        ui.UntilHeard(s => s.Contains("An empty room."), "the game to start", timeoutMs: 30000);
+        ui.Type("jump"); ui.Press("enter");
+        ui.UntilHeard(s => s.Contains("jump", StringComparison.OrdinalIgnoreCase), "the library's answer");
+    }
+
+    [Fact]
+    public void BasicInformReadsNumbersOnBothMachines()
+    {
+        using var sandbox = new IndexSandbox();
+        var compiler = new GameCompiler(sandbox.Path("data"));
+        var project = sandbox.Path("Guess.inform");
+        InformProject.Write(project, Template(new Inform7Language(), "Basic Inform").Source);
+        // The Z-machine's half of the routine, which the game below does not use.
+        var z = new GameSettings { Glulx = false, Blorb = false, Basic = true };
+        var built = compiler.Build(new BuildRequest(project, z, Path.Combine(project, "Build")), default);
+        Assert.Null(built.Failure);
+        Assert.Empty(built.Problems);
+        InformProject.WriteSettings(project, new GameSettings { Basic = true });
+        Guess(sandbox, compiler, project);
+    }
+
+    [Fact]
+    public void Inform6PlaysOnPunyInformAndOnNothing()
+    {
+        using var sandbox = new IndexSandbox();
+        var six = new Inform6Language();
+        var compiler = new GameCompiler(sandbox.Path("data"));
+        var puny = sandbox.Path("Puny.inf");
+        six.Write(puny, Template(six, "PunyInform").Source);
+        Plays(sandbox, compiler, puny);
+        // Version 3 too, which it is made for.
+        var three = six.Change(null, six.Read(puny), new GameSettings { Glulx = false, Blorb = false, Version = 3 });
+        six.Write(puny, three);
+        var built = compiler.Build(new BuildRequest(puny, six.Settings(puny, three), six.BuildFolder(puny, sandbox.Path("data"))), default);
+        Assert.Null(built.Failure);
+        Assert.Equal(3, File.ReadAllBytes(built.Story!)[0]);
+
+        var none = sandbox.Path("Guess.inf");
+        six.Write(none, Template(six, "No library").Source);
+        Guess(sandbox, compiler, none);
+    }
+
+    [Fact]
+    public void Tads3PlaysOnAdv3LiteAndOnNothing()
+    {
+        using var sandbox = new IndexSandbox();
+        var tads = new Tads3Language();
+        var compiler = new GameCompiler(sandbox.Path("data"));
+        string Game(string name, GameTemplate template)
+        {
+            var project = sandbox.Path($"{name}\\{name}.t3m");
+            tads.Write(project, TadsProject.New(name, template.File[..^2], template.Tads));
+            tads.Write(sandbox.Path($"{name}\\{template.File}"), template.Source);
+            return project;
+        }
+        Plays(sandbox, compiler, Game("Lite", Template(tads, "adv3Lite")));
+        Guess(sandbox, compiler, Game("Guess", Template(tads, "No library")));
+    }
+}

@@ -227,22 +227,21 @@ internal static partial class TadsProject
         return text;
     }
 
-    /// <summary>A makefile for a game of one source on the standard
-    /// library. reflect is what gives an error in a running game its
-    /// file and line.</summary>
-    public static string New(string name, string source) =>
-        $"-o {Quoted(name + ".t3")}\n"
-        + "-D LANGUAGE=en_us\n"
-        + "-D MESSAGESTYLE=neu\n"
-        + "-FC\n"
-        + "-Fy obj\n"
-        + "-Fo obj\n\n"
-        + "-source reflect\n"
-        + "-lib system\n"
-        + "-lib adv3/adv3\n"
-        + $"-source {Quoted(source)}\n\n"
-        + "-res\n"
-        + "GameInfo.txt\n";
+    /// <summary>A makefile for a game of one source on a library, adv3
+    /// unless told otherwise. reflect is what gives an error in a running
+    /// game its file and line.</summary>
+    public static string New(string name, string source, TadsLibrary? library = null)
+    {
+        library ??= TadsLibrary.Adv3;
+        var text = new StringBuilder($"-o {Quoted(name + ".t3")}\n");
+        foreach (var define in library.Defines) text.Append($"-D {define}\n");
+        text.Append("-FC\n-Fy obj\n-Fo obj\n\n-source reflect\n-lib system\n");
+        foreach (var lib in library.Libraries) text.Append($"-lib {lib}\n");
+        text.Append($"-source {Quoted(source)}\n");
+        // What the library's start-up code writes; with none, nothing does.
+        if (library.Libraries.Count > 0) text.Append("\n-res\nGameInfo.txt\n");
+        return text.ToString();
+    }
 
     // ── A source's character set ──
 
@@ -292,4 +291,25 @@ internal static partial class TadsProject
 
     [GeneratedRegex(@"^iso(?:[-_]?8859)?[-_]?(?<part>\d{1,2})$")]
     private static partial Regex IsoPage();
+}
+
+/// <summary>What a TADS 3 game is built on: what its makefile defines,
+/// and the libraries it lists after the system one.</summary>
+internal sealed record TadsLibrary(IReadOnlyList<string> Defines, IReadOnlyList<string> Libraries)
+{
+    /// <summary>Michael Roberts' library, which comes with TADS.</summary>
+    public static readonly TadsLibrary Adv3 = new(["LANGUAGE=en_us", "MESSAGESTYLE=neu"], ["adv3/adv3"]);
+
+    /// <summary>Eric Eve's lighter one (native\get-adv3lite.ps1).</summary>
+    public static readonly TadsLibrary Adv3Lite = new(["LANGUAGE=english"], ["adv3Lite/adv3Lite"]);
+
+    /// <summary>The language alone: the game is its main().</summary>
+    public static readonly TadsLibrary None = new([], []);
+
+    /// <summary>The library a source is written for, by what it includes.</summary>
+    public static TadsLibrary Of(string source) =>
+        Include("advlite.h").IsMatch(source) ? Adv3Lite : Include("adv3.h").IsMatch(source) || !Include("tads.h").IsMatch(source) ? Adv3 : None;
+
+    private static Regex Include(string header) =>
+        new($"""^[ \t]*#include[ \t]*[<"]{Regex.Escape(header)}[>"]""", RegexOptions.Multiline | RegexOptions.IgnoreCase);
 }

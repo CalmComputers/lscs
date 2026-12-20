@@ -148,7 +148,7 @@ internal sealed class GameEditor
     private List<SourceFile> _sources = [];
 
     private string? _project;
-    private GameSettings _build;
+    private GameSettings _build = new();
     private bool _dirty;
     private int _dialogs;
     private Task<BuildResult>? _building;
@@ -193,7 +193,6 @@ internal sealed class GameEditor
         _settings = settings;
         _compiler = compiler;
         _language = language;
-        _build = language.Settings(null, language.NewSource);
         _console = console;
         _play = play;
         if (language.HasFiles)
@@ -205,13 +204,26 @@ internal sealed class GameEditor
                     + "Alt+Up and Alt+Down change the order the files are put together in. It only matters when one file changes something that another one makes, which has to come first.\n"
                     + "The last file is the project file, which lists the others and the libraries the game uses.",
             };
-            Load([(Tads3Language.Main, null, language.NewSource), ("Untitled" + language.Extension, null, TadsProject.New("Untitled", Tads3Language.Main[..^2]))]);
         }
-        else Load([("Source", null, language.NewSource)]);
+        var first = language.Templates[0];
+        Start(first, first.Source, Defaults(first));
         AddCommands();
         context.CloseGuard = CloseRequested;
         context.Hosted.Closed += _closing.Cancel;
         NameTask();
+    }
+
+    /// <summary>A template's settings before anything is chosen.</summary>
+    private GameSettings Defaults(GameTemplate template) => _language.Settings(null, template.Source) with { Basic = template.Basic };
+
+    /// <summary>Begin a new game from a template, with its source as given.</summary>
+    private void Start(GameTemplate template, string source, GameSettings build)
+    {
+        if (_list is not null)
+            Load([(template.File, null, source),
+                ("Untitled" + _language.Extension, null, TadsProject.New("Untitled", template.File[..^2], template.Tads))]);
+        else Load([("Source", null, source)]);
+        _build = build;
     }
 
     /// <summary>A file's box, and its line in the list.</summary>
@@ -353,8 +365,9 @@ internal sealed class GameEditor
         {
             var name = project is null ? Tads3Language.Main : Path.GetFileName(full);
             var game = project is null ? "Untitled" : InformProject.NameOf(project);
-            var makefile = TadsProject.New(game, Path.GetFileNameWithoutExtension(name));
-            List<(string, string?, string)> files = [(name, project is null ? null : full, _language.Read(full))];
+            var loose = _language.Read(full);
+            var makefile = TadsProject.New(game, Path.GetFileNameWithoutExtension(name), TadsLibrary.Of(loose));
+            List<(string, string?, string)> files = [(name, project is null ? null : full, loose)];
             if (project is not null)
                 files.AddRange(TadsProject.Files(project, makefile).Where(f => !f.Equals(full, StringComparison.OrdinalIgnoreCase))
                     .Select(f => (NameOf(project, f), (string?)f, _language.Read(f))));
@@ -785,42 +798,125 @@ internal sealed class GameEditor
 
     // ── Settings ──
 
+    /// <summary>The project's settings as widgets in a dialog: the
+    /// title and the line with it, then how it is built.</summary>
+    private sealed class SettingsFields
+    {
+        public required EditBox Title { get; init; }
+        public required EditBox Second { get; init; }
+        public ListBox? Format { get; init; }
+        public CheckBox? Random { get; init; }
+        public CheckBox? Testing { get; init; }
+        public List<GameFormat> Formats { get; set; } = [];
+    }
+
+    private SettingsFields AddSettings(Dialog dialog, string source, GameSettings build)
+    {
+        var (title, second) = _language.Details(source);
+        var formats = _language.Formats(build, source).ToList();
+        var fields = new SettingsFields
+        {
+            Title = new EditBox(dialog, "Title", title),
+            Second = new EditBox(dialog, _language.SecondName, second, multiline: second.Contains('\n')) { Description = _language.SecondDescription },
+            Format = formats.Count == 1 ? null : new ListBox(dialog, "Export as", formats.Select(f => f.Name).ToList()) { Description = _language.FormatDescription },
+            Random = !_language.HasFixedRandom ? null : new CheckBox(dialog, "Fixed random numbers while testing", build.FixedRandom)
+            { Description = "Anything left to chance turns out the same way each time you run the game. Exported games are always random." },
+            Testing = !_language.HasTestingCommands ? null : new CheckBox(dialog, "Testing commands in exported games", build.TestingCommands)
+            { Description = _language.TestingDescription },
+        };
+        ShowFormats(fields, source, build);
+        return fields;
+    }
+
+    /// <summary>The formats a source can be made into, with the one it
+    /// is made into now selected, or the first.</summary>
+    private void ShowFormats(SettingsFields fields, string source, GameSettings build)
+    {
+        fields.Formats = [.. _language.Formats(build, source)];
+        if (fields.Format is not { } format) return;
+        var names = fields.Formats.Select(f => f.Name).ToList();
+        if (!format.Items.Select(i => i.Value).SequenceEqual(names)) format.SetItems(names);
+        format.SelectedIndex = Math.Max(0, fields.Formats.FindIndex(f => f.Settings.Extension == build.Extension));
+    }
+
+    /// <summary>What the fields say, over what is not theirs to say.</summary>
+    private static GameSettings Chosen(SettingsFields fields, GameSettings now) =>
+        fields.Formats[Math.Clamp(fields.Format?.SelectedIndex ?? 0, 0, fields.Formats.Count - 1)].Settings with
+        { FixedRandom = fields.Random is { Checked: true }, TestingCommands = fields.Testing is { Checked: true }, Basic = now.Basic };
+
+    /// <summary>A source with the fields' title and line, and its
+    /// settings, in it; or null, said why, when there is no title.</summary>
+    private string? Apply(SettingsFields fields, string? project, string source, GameSettings build)
+    {
+        var title = fields.Title.Text.Trim();
+        var second = fields.Second.Text.ReplaceLineEndings("\n").Trim();
+        if (title.Length == 0) { App.Announce("Enter a title."); return null; }
+        try { source = _language.Change(project, source, build); }
+        catch (Exception e) when (FileError(e)) { App.Announce($"Couldn't save settings: {e.Message}"); return null; }
+        return (title, second) == _language.Details(source) ? source : _language.ChangeDetails(source, title, second);
+    }
+
     private void SettingsDialog()
     {
         var file = Titled;
-        var (title, second) = _language.Details(file.Box.Text);
         // In the text, they may have been edited there.
-        if (!_language.IsFolder) _build = _language.Settings(_project, file.Box.Text);
-        var formats = _language.Formats(_build).ToList();
+        if (!_language.IsFolder) _build = _language.Settings(_project, file.Box.Text) with { Basic = _build.Basic };
         var dialog = Track(App.OpenDialog());
-        var titleBox = new EditBox(dialog, "Title", title);
-        var secondBox = new EditBox(dialog, _language.SecondName, second, multiline: second.Contains('\n')) { Description = _language.SecondDescription };
-        var format = formats.Count == 1 ? null : new ListBox(dialog, "Export as", formats.Select(f => f.Name).ToList()) { Description = _language.FormatDescription };
-        if (format is not null) format.SelectedIndex = Math.Max(0, formats.FindIndex(f => f.Settings.Extension == _build.Extension));
-        var random = !_language.HasFixedRandom ? null : new CheckBox(dialog, "Fixed random numbers while testing", _build.FixedRandom)
-        { Description = "Anything left to chance turns out the same way each time you run the game. Exported games are always random." };
-        var testing = !_language.HasTestingCommands ? null : new CheckBox(dialog, "Testing commands in exported games", _build.TestingCommands)
-        { Description = _language.TestingDescription };
+        var fields = AddSettings(dialog, file.Box.Text, _build);
         var save = new Button(dialog, "Save");
         var cancel = new Button(dialog, "Cancel");
         save.Activated += () =>
         {
-            var newTitle = titleBox.Text.Trim();
-            var newSecond = secondBox.Text.ReplaceLineEndings("\n").Trim();
-            if (newTitle.Length == 0) { App.Announce("Enter a title."); return; }
-            var build = formats[Math.Clamp(format?.SelectedIndex ?? 0, 0, formats.Count - 1)].Settings with
-            { FixedRandom = random is { Checked: true }, TestingCommands = testing is { Checked: true } };
-            var text = file.Box.Text;
-            try { text = _language.Change(_project, text, build); }
-            catch (Exception e) when (FileError(e)) { App.Announce($"Couldn't save settings: {e.Message}"); return; }
+            var build = Chosen(fields, _build);
+            if (Apply(fields, _project, file.Box.Text, build) is not { } text) return;
             _build = build;
-            if (newTitle != title || newSecond != second) text = _language.ChangeDetails(text, newTitle, newSecond);
             Become(file, text);
             dialog.Close();
         };
         cancel.Activated += dialog.Close;
         App.SetPrimary(save);
         App.SetCancel(cancel);
+        dialog.AnnounceOpened();
+    }
+
+    /// <summary>What a new game starts from, and its settings, chosen
+    /// before anything is written. Cancel keeps the first template,
+    /// which is in the editor already.</summary>
+    public void ChooseTemplate()
+    {
+        var templates = _language.Templates;
+        var dialog = Track(App.OpenDialog());
+        var list = new ListBox(dialog, "", templates.Select(t => t.Name).ToList());
+        GameTemplate Template() => templates[Math.Clamp(list.SelectedIndex, 0, templates.Count - 1)];
+        var fields = AddSettings(dialog, templates[0].Source, Defaults(templates[0]));
+        // The formats are a template's: PunyInform makes no Glulx.
+        var shown = 0;
+        void Follow()
+        {
+            if (list.SelectedIndex == shown) return;
+            shown = list.SelectedIndex;
+            var template = Template();
+            ShowFormats(fields, template.Source, Chosen(fields, Defaults(template)));
+        }
+        var follow = App.StartTicker(50);
+        follow.Tick += Follow;
+        dialog.Closed += follow.Stop;
+        var create = new Button(dialog, "Create");
+        var cancel = new Button(dialog, "Cancel");
+        create.Activated += () =>
+        {
+            Follow();
+            var template = Template();
+            var build = Chosen(fields, Defaults(template));
+            if (Apply(fields, null, template.Source, build) is not { } source) return;
+            Start(template, source, build);
+            Source.Focus();
+            dialog.Close();
+        };
+        cancel.Activated += dialog.Close;
+        App.SetPrimary(create);
+        App.SetCancel(cancel);
+        list.Focus();
         dialog.AnnounceOpened();
     }
 

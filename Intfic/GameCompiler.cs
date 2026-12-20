@@ -55,6 +55,9 @@ internal sealed partial class GameCompiler(string data) : IGameCompiler
     /// where it is installed.</summary>
     private static string Library6 => Path.Combine(Beside, "inform6lib");
 
+    /// <summary>PunyInform (native\get-punyinform.ps1).</summary>
+    private static string Puny => Path.Combine(Beside, "punyinform");
+
     public BuildResult Build(BuildRequest request, CancellationToken cancel)
     {
         try
@@ -81,6 +84,9 @@ internal sealed partial class GameCompiler(string data) : IGameCompiler
         // Where the Inform apps put the extensions they install.
         var external = Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.MyDocuments), "Inform");
         if (Directory.Exists(external)) arguments.AddRange(["-external", external]);
+        // Basic Inform alone: the project's metadata can say so too, but
+        // it holds the title, and refuses a project whose title changed.
+        if (settings.Basic) arguments.Add("-basic");
         if (export is null && settings.FixedRandom) arguments.Add("-rng");
         if (export is not null) arguments.Add("-release");
         var testing = export is null || settings.TestingCommands;
@@ -130,10 +136,11 @@ internal sealed partial class GameCompiler(string data) : IGameCompiler
         List<string> arguments = [export is null ? "-E1D" : "-E1~S"];
         var bytes = File.ReadAllBytes(source);
         if (Inform6Language.IsUtf8(bytes)) arguments.Add("-Cu");
+        var text = Inform6Language.Text(bytes);
         // The blank path is the folder it runs in: the source's.
-        arguments.AddRange([$"+include_path=,{Library6}", @".\" + Path.GetFileName(source), story]);
+        arguments.AddRange([$"+include_path=,{(Inform6Language.IsPuny(text) ? Puny : Library6)}", @".\" + Path.GetFileName(source), story]);
         var (exit, said) = Run("inform6.exe", arguments, Path.GetDirectoryName(source)!, cancel);
-        var problems = Problems6(said, Path.GetFileName(source), Inform6Language.Text(bytes).ReplaceLineEndings("\n").Split('\n'));
+        var problems = Problems6(said, Path.GetFileName(source), text.ReplaceLineEndings("\n").Split('\n'));
         if (exit != 0 || !File.Exists(story))
         {
             var errors = problems.Where(p => !p.Warning).Select(p => p.Problem).ToList();

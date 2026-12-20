@@ -297,6 +297,8 @@ public static class IntficProgram
             var failure = path is null ? null : _editor.Open(path);
             _editor.Source.Focus();
             if (failure is not null) App.Announce(failure);
+            // A new game: what it starts from, then its settings.
+            if (path is null) _editor.ChooseTemplate();
         }
 
         /// <summary>Play what the game creator just built, in place of

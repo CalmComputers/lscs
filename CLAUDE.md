@@ -194,7 +194,11 @@ CalmComputers' private `guidelines\licensing.md` says why.
   library, is by `get-inform6lib.ps1`, and `native\t3make`, the TADS 3
   compiler and library, by `build-t3make.ps1`. That last is under TADS's own
   freeware licence, not the GPL: it is only ever run, never linked, and
-  nothing in it but the port is changed. It was MUD until 18 December
+  nothing in it but the port is changed. A new game starts from a
+  template, which fixes its library: the usual one, PunyInform for Inform 6
+  (`native\punyinform`), adv3Lite for TADS 3 (`native\tadslib`), Basic
+  Inform alone, or none at all. Those two libraries are MIT, each fetched by
+  a `get-*.ps1` that names its release. It was MUD until 18 December
   2026. `docs\intfic.md` is the whole of it.
 - `Settings` - indexed folders, the indexing log, audio,
   and the Notifications page (section 7).

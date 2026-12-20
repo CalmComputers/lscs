@@ -11,7 +11,7 @@ internal sealed partial class Tads3Language : GameLanguage
     public override string Name => "TADS 3";
     public override string Argument => "ide:tads3";
     public override string CommandDescription =>
-        "Write your own interactive fiction in TADS 3, a programming language made for text adventures with detailed worlds and characters. You get a list of your game's files with an editor for each one, and the console beside it plays the game each time you press F5. The standard library, adv3, is included.";
+        "Write your own interactive fiction in TADS 3, a programming language made for text adventures with detailed worlds and characters. You get a list of your game's files with an editor for each one, and the console beside it plays the game each time you press F5. A new game starts from a template: the standard library adv3, the lighter adv3Lite, or no library at all.";
     public override string KeyHelp =>
         "Control+N adds a new file to the game. Control+Page Down and Control+Page Up move to the next and previous file, and Shift+Tab goes to the list of files.\n"
         + "Enter keeps the current indentation, and adds to it after an opening brace. "
@@ -29,10 +29,20 @@ internal sealed partial class Tads3Language : GameLanguage
     public override string IndentDescription => "Add a tab to the start of this line, or of every selected line";
     public override char Opener => '{';
 
-    /// <summary>The first source of a new game.</summary>
+    /// <summary>The first source of a new game, unless its template
+    /// says otherwise.</summary>
     public const string Main = "main.t";
 
-    public override string NewSource =>
+    public override IReadOnlyList<GameTemplate> Templates =>
+    [
+        new("adv3, the standard library", Adv3()) { Tads = TadsLibrary.Adv3 },
+        new("adv3Lite, a lighter library", Adv3Lite()) { Tads = TadsLibrary.Adv3Lite, File = "start.t" },
+        new("No library, guess the number", GuessTheNumber) { Tads = TadsLibrary.None },
+    ];
+
+    /// <summary>Made each time it is asked for, since each game has an
+    /// IFID of its own.</summary>
+    private static string Adv3() =>
         "#charset \"utf-8\"\n\n"
         + "#include <adv3.h>\n"
         + "#include <en_us.h>\n\n"
@@ -55,6 +65,86 @@ internal sealed partial class Tads3Language : GameLanguage
         + ";\n\n"
         + "+ me: Actor\n"
         + ";\n";
+
+    /// <summary>As adv3Lite's own template has it. Its first file is
+    /// start.t because the library has a main.t.</summary>
+    private static string Adv3Lite() =>
+        "#charset \"utf-8\"\n\n"
+        + "#include <tads.h>\n"
+        + "#include <advlite.h>\n\n"
+        + "versionInfo: GameID\n"
+        + $"\tIFID = '{Guid.NewGuid():D}'\n"
+        + "\tname = 'Untitled'\n"
+        + "\tbyline = 'by Anonymous'\n"
+        + "\tversion = '1'\n"
+        + "\tdesc = 'An interactive fiction.'\n"
+        + ";\n\n"
+        + "gameMain: GameMainDef\n"
+        + "\tinitialPlayerChar = me\n"
+        + "\tshowIntro()\n"
+        + "\t{\n"
+        + "\t\t\"<b><<versionInfo.name>></b>\\n<<versionInfo.byline>>\\b\";\n"
+        + "\t}\n"
+        + ";\n\n"
+        + "startRoom: Room 'Example Location'\n"
+        + "\t\"An empty room. \"\n"
+        + ";\n\n"
+        + "+ me: Player 'you'\n"
+        + ";\n";
+
+    private const string GuessTheNumber = """
+        #charset "utf-8"
+
+        #include <tads.h>
+
+        /*
+         *   No library: the game is main(), and what it prints and reads is
+         *   up to it. GameID is a class of this game's own, there so that the
+         *   title and byline have somewhere to be.
+         */
+        class GameID: object
+        	name = ''
+        	byline = ''
+        ;
+
+        versionInfo: GameID
+        	name = 'Untitled'
+        	byline = 'by Anonymous'
+        ;
+
+        main(args)
+        {
+        	"<b><<versionInfo.name>></b>\n<<versionInfo.byline>>\b";
+        	randomize();
+        	local secret = rand(100) + 1;
+        	local guesses = 0;
+        	"I'm thinking of a number between 1 and 100.\n";
+        	for (;;)
+        	{
+        		"\bYour guess? ";
+        		local line = inputLine();
+        		if (line == nil)
+        			return;
+        		if (rexMatch('<space>*(<digit>+)<space>*$', line) == nil)
+        		{
+        			"That isn't a number.\n";
+        			continue;
+        		}
+        		local guess = toInteger(rexGroup(1)[3]);
+        		++guesses;
+        		if (guess < secret)
+        			"Higher.\n";
+        		else if (guess > secret)
+        			"Lower.\n";
+        		else
+        		{
+        			"That's it, in <<guesses>> <<guesses == 1 ? 'guess' : 'guesses'>>.\n";
+        			return;
+        		}
+        	}
+        }
+
+        """;
 
     public override bool HasFiles => true;
     public override string Extension => TadsProject.Extension;
@@ -82,7 +172,7 @@ internal sealed partial class Tads3Language : GameLanguage
 
     public override GameSettings Settings(string? project, string source) => T3;
     public override string Change(string? project, string source, GameSettings settings) => source;
-    public override IReadOnlyList<GameFormat> Formats(GameSettings now) => [new(T3, "TADS 3, .t3")];
+    public override IReadOnlyList<GameFormat> Formats(GameSettings now, string source) => [new(T3, "TADS 3, .t3")];
     public override string FormatDescription => "";
     public override bool HasFixedRandom => false;
     public override bool HasTestingCommands => false;

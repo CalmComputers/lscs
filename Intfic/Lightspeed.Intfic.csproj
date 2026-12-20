@@ -28,6 +28,15 @@
          native\get-inform6lib.ps1 and committed. -->
     <Content Include="native\inform6lib\*" Link="inform6lib\%(Filename)%(Extension)"
              CopyToOutputDirectory="PreserveNewest" CopyToPublishDirectory="PreserveNewest" />
+    <!-- PunyInform, fetched by native\get-punyinform.ps1 and committed:
+         a folder of its own, since its headers have the standard
+         library's names. MIT licence, in the folder. -->
+    <Content Include="native\punyinform\*" Link="punyinform\%(Filename)%(Extension)"
+             CopyToOutputDirectory="PreserveNewest" CopyToPublishDirectory="PreserveNewest" />
+    <!-- adv3Lite, fetched by native\get-adv3lite.ps1 and committed: the
+         TADS compiler's user library folder. MIT licence, in the folder. -->
+    <Content Include="native\tadslib\**\*" Link="tadslib\%(RecursiveDir)%(Filename)%(Extension)"
+             CopyToOutputDirectory="PreserveNewest" CopyToPublishDirectory="PreserveNewest" />
     <!-- The TADS 3 compiler and its library, built by
          native\build-t3make.ps1 and committed. They are under a licence
          of their own, which is in the folder. -->

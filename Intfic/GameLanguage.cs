@@ -8,6 +8,22 @@ namespace Lightspeed.Intfic;
 /// make it, and its name in Project Settings.</summary>
 internal sealed record GameFormat(GameSettings Settings, string Name);
 
+/// <summary>What a new game starts from: its source, and what it is
+/// built on, which is chosen once since a game written for one library
+/// does not compile on another.</summary>
+/// <param name="Name">What it is, in a few words: the list of them is
+/// the whole of the dialog that offers them.</param>
+internal sealed record GameTemplate(string Name, string Source)
+{
+    /// <summary>Inform 7: Basic Inform alone, with no world and no parser.</summary>
+    public bool Basic { get; init; }
+
+    /// <summary>TADS 3: what it is built on, and the name of its first
+    /// source, which must not be one of the library's own.</summary>
+    public TadsLibrary? Tads { get; init; }
+    public string File { get; init; } = "main.t";
+}
+
 /// <summary>A language the game creator writes in: where its source is
 /// kept, what the parts of it are called, and how its settings are read
 /// and written. The editor, the builds, and the console are the same
@@ -39,8 +55,11 @@ internal abstract class GameLanguage
     /// <summary>What a line ends with when the next belongs to it.</summary>
     public abstract char Opener { get; }
 
-    /// <summary>What a new game starts with.</summary>
-    public abstract string NewSource { get; }
+    /// <summary>What a new game may start from, the usual first.</summary>
+    public abstract IReadOnlyList<GameTemplate> Templates { get; }
+
+    /// <summary>What a new game starts with, told nothing else.</summary>
+    public string NewSource => Templates[0].Source;
 
     // ── On disk ──
 
@@ -86,7 +105,8 @@ internal abstract class GameLanguage
     /// are kept beside it.</summary>
     public abstract string Change(string? project, string source, GameSettings settings);
 
-    public abstract IReadOnlyList<GameFormat> Formats(GameSettings now);
+    /// <summary>The kinds of file a source can be made into.</summary>
+    public abstract IReadOnlyList<GameFormat> Formats(GameSettings now, string source);
     public abstract string FormatDescription { get; }
     public abstract bool HasFixedRandom { get; }
 
@@ -111,7 +131,7 @@ internal sealed class Inform7Language : GameLanguage
     public override string Name => "Inform 7";
     public override string Argument => "ide:inform7";
     public override string CommandDescription =>
-        "Write your own interactive fiction in Inform 7, which reads much like plain English. You get an editor for your game's source text, and the console beside it plays the game each time you press F5.";
+        "Write your own interactive fiction in Inform 7, which reads much like plain English. You get an editor for your game's source text, and the console beside it plays the game each time you press F5. A new game starts from a template: the Standard Rules, or Basic Inform alone.";
     public override string KeyHelp =>
         "Inform uses tabs to show what belongs to a rule. Enter keeps the current indentation, and adds a tab after a colon. "
         + "Control with the right and left brackets adds or removes a tab.\nControl+H lists the headings.";
@@ -130,7 +150,68 @@ internal sealed class Inform7Language : GameLanguage
     public override string IndentDescription =>
         "Add a tab to the start of this line, or of every selected line. Inform uses tabs to show which lines belong to a rule.";
     public override char Opener => ':';
-    public override string NewSource => InformProject.NewSource;
+    public override IReadOnlyList<GameTemplate> Templates { get; } =
+    [
+        new("Standard Rules", InformProject.NewSource),
+        new("Basic Inform alone, guess the number", GuessTheNumber) { Basic = true },
+    ];
+
+    /// <summary>Basic Inform cannot read a line, so the template shows
+    /// the way to say what it lacks in Inform 6.</summary>
+    private const string GuessTheNumber = """
+        "Untitled"
+
+        [Basic Inform alone: no rooms, no things, and no parser. The game is the phrase "To begin", and what it prints and reads is up to it. Basic Inform has no way to read a line, so that is a phrase written in Inform 6, below.]
+
+        To decide what number is a typed number: (- ReadTypedNumber() -).
+
+        Include (-
+        [ ReadTypedNumber n i c len;
+        	#Ifdef TARGET_ZCODE;
+        	buffer->0 = INPUT_BUFFER_LEN;
+        	VM_ReadKeyboard(buffer, 0);
+        	len = buffer->1;
+        	#Ifnot;
+        	VM_ReadKeyboard(buffer, 0);
+        	len = buffer-->0;
+        	#Endif;
+        	n = -1;
+        	for (i = 0 : i < len : i++) {
+        		#Ifdef TARGET_ZCODE;
+        		c = buffer->(i + 2);
+        		#Ifnot;
+        		c = buffer-->(i + 1);
+        		#Endif;
+        		if (c >= '0' && c <= '9') {
+        			if (n < 0) n = 0;
+        			n = n * 10 + c - '0';
+        		}
+        		else if (c ~= ' ') return -1;
+        	}
+        	return n;
+        ];
+        -).
+
+        To begin:
+        	let the secret be a random number between 1 and 100;
+        	let the guesses be 0;
+        	say "I'm thinking of a number between 1 and 100.";
+        	while true is true:
+        		say "[line break]Your guess? ";
+        		let the guess be a typed number;
+        		if the guess is -1:
+        			say "That isn't a number.";
+        		otherwise:
+        			increment the guesses;
+        			if the guess is less than the secret:
+        				say "Higher.";
+        			otherwise if the guess is greater than the secret:
+        				say "Lower.";
+        			otherwise:
+        				say "That's it, in [guesses] guess[if guesses is not 1]es[end if].";
+        				stop;
+
+        """;
 
     public override string Extension => InformProject.Extension;
     public override bool IsFolder => true;
@@ -149,7 +230,7 @@ internal sealed class Inform7Language : GameLanguage
         return source;
     }
 
-    public override IReadOnlyList<GameFormat> Formats(GameSettings now) =>
+    public override IReadOnlyList<GameFormat> Formats(GameSettings now, string source) =>
     [
         new(new() { Glulx = true, Blorb = true }, "Glulx with cover and details, .gblorb"),
         new(new() { Glulx = true, Blorb = false }, "Glulx, .ulx"),
@@ -191,7 +272,7 @@ internal sealed partial class Inform6Language : GameLanguage
     public override string Name => "Inform 6";
     public override string Argument => "ide:inform6";
     public override string CommandDescription =>
-        "Write your own interactive fiction in Inform 6, a programming language made for text adventures. You get an editor for your game's source code, and the console beside it plays the game each time you press F5. The standard library, with its parser and verbs, is included.";
+        "Write your own interactive fiction in Inform 6, a programming language made for text adventures. You get an editor for your game's source code, and the console beside it plays the game each time you press F5. A new game starts from a template: the standard library, PunyInform, or no library at all.";
     public override string KeyHelp =>
         "Enter keeps the current indentation, and adds to it after an opening brace. "
         + "Control with the right and left brackets adds or removes a tab.\nControl+H lists your objects and routines.";
@@ -209,7 +290,14 @@ internal sealed partial class Inform6Language : GameLanguage
     public override string IndentDescription => "Add a tab to the start of this line, or of every selected line";
     public override char Opener => '{';
 
-    public override string NewSource =>
+    public override IReadOnlyList<GameTemplate> Templates { get; } =
+    [
+        new("Standard library", Standard),
+        new("PunyInform, a smaller library for the Z-machine", Puny),
+        new("No library, guess the number", GuessTheNumber),
+    ];
+
+    private const string Standard =
         "!% -v8\n"
         + "Constant Story \"Untitled\";\n"
         + "Constant Headline \"^An Interactive Fiction^\";\n\n"
@@ -222,6 +310,85 @@ internal sealed partial class Inform6Language : GameLanguage
         + "\tlocation = Example_Location;\n"
         + "];\n\n"
         + "Include \"Grammar\";\n";
+
+    /// <summary>As PunyInform's own minimal game has it.</summary>
+    private const string Puny = """
+        !% -v5
+        !% $OMIT_UNUSED_ROUTINES=1
+        !% $ZCODE_LESS_DICT_DATA=1
+        Constant Story "Untitled";
+        Constant Headline "^An Interactive Fiction^";
+
+        ! PunyInform's options are constants defined before globals.h, such
+        ! as OPTIONAL_NO_DARKNESS or OPTIONAL_EXTENDED_VERBSET: its manual
+        ! lists them. Where the player starts is one of them.
+        Constant INITIAL_LOCATION_VALUE = Example_Location;
+
+        Include "globals.h";
+        Include "puny.h";
+
+        Object Example_Location "Example Location"
+        	with description "An empty room.",
+        	has light;
+
+        [ Initialise;
+        ];
+
+        """;
+
+    private const string GuessTheNumber = """
+        !% -v5
+        Constant Story "Untitled";
+        Constant Headline "^An Interactive Fiction^";
+
+        ! No library: the game is Main, and what it prints and reads is up to
+        ! it. On the Z-machine, read fills a buffer whose first byte says how
+        ! much it holds and whose second how much was typed.
+
+        Constant LINE_LENGTH = 80;
+        Array typed -> LINE_LENGTH + 2;
+
+        [ ReadNumber i c n;
+        	typed->0 = LINE_LENGTH;
+        	read typed 0;
+        	n = -1;
+        	for (i = 0 : i < typed->1 : i++) {
+        		c = typed->(i + 2);
+        		if (c >= '0' && c <= '9') {
+        			if (n < 0) n = 0;
+        			n = n * 10 + c - '0';
+        		}
+        		else if (c ~= ' ') return -1;
+        	}
+        	return n;
+        ];
+
+        [ Main secret guesses guess;
+        	print (string) Story, (string) Headline, "^";
+        	secret = random(100);
+        	print "I'm thinking of a number between 1 and 100.^";
+        	for (::) {
+        		print "^Your guess? ";
+        		guess = ReadNumber();
+        		if (guess < 0) { print "That isn't a number.^"; continue; }
+        		guesses++;
+        		if (guess < secret) print "Higher.^";
+        		else if (guess > secret) print "Lower.^";
+        		else {
+        			print "That's it, in ", guesses, " guess";
+        			if (guesses ~= 1) print "es";
+        			print ".^";
+        			return;
+        		}
+        	}
+        ];
+
+        """;
+
+    /// <summary>Whether a source is written for PunyInform, which is
+    /// compiled with its own folder of headers in place of the standard
+    /// library's: the two have files of the same names.</summary>
+    public static bool IsPuny(string source) => PunyInclude().IsMatch(source);
 
     public override string Extension => ".inf";
     public override bool IsFolder => false;
@@ -317,12 +484,13 @@ internal sealed partial class Inform6Language : GameLanguage
         return header + source[end..];
     }
 
-    public override IReadOnlyList<GameFormat> Formats(GameSettings now)
+    public override IReadOnlyList<GameFormat> Formats(GameSettings now, string source)
     {
         static GameFormat Z(int version) => new(new() { Glulx = false, Blorb = false, Version = version }, $"Z-machine, .z{version}");
-        List<GameFormat> formats = [Z(8), Z(5), new(new() { Glulx = true, Blorb = false }, "Glulx, .ulx")];
+        // PunyInform makes nothing else, and is made for version 3.
+        List<GameFormat> formats = IsPuny(source) ? [Z(5), Z(8), Z(3)] : [Z(8), Z(5), new(new() { Glulx = true, Blorb = false }, "Glulx, .ulx")];
         // The less usual ones only for a source that asks for one.
-        if (formats.All(f => f.Settings.Extension != now.Extension)) formats.Add(Z(now.Version));
+        if (!now.Glulx && formats.All(f => f.Settings.Extension != now.Extension)) formats.Add(Z(now.Version));
         return formats;
     }
 
@@ -386,6 +554,9 @@ internal sealed partial class Inform6Language : GameLanguage
         }
         return places;
     }
+
+    [GeneratedRegex("""^[ \t]*Include\s+"(?:puny|globals)(?:\.h)?"\s*;""", RegexOptions.IgnoreCase | RegexOptions.Multiline)]
+    private static partial Regex PunyInclude();
 
     [GeneratedRegex(@"^!%\s*-(?<switches>[~A-Za-z0-9]+)\s*$")]
     private static partial Regex HeaderSwitches();
