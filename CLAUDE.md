@@ -182,7 +182,7 @@ CalmComputers' private `guidelines\licensing.md` says why.
   interpreter in a child process (`StoryWorld`), or a MUD over Telnet
   (`MudWorld`); the instance keeps the console, buffers, sounds, and
   aliases and triggers. The interpreters - Bocfel for Z-code, Glulxe
-  for Glulx, both on RemGlk, which speaks JSON over stdin and stdout -
+  for Glulx, tadsr for TADS 2 and 3, all on RemGlk, which speaks JSON over stdin and stdout -
   are vendored and patched in `Intfic\native`, built by its
   `build-native.ps1` with MSYS2's clang64, and committed in
   `native\out`, so only a change to them needs a C compiler; they ship

@@ -22,13 +22,13 @@ internal interface IStoryProcess : IDisposable
 }
 
 /// <summary>Which interpreter plays a story file, by what the file
-/// is: Bocfel for Z-code, Glulxe for Glulx. A blorb says which in its
+/// is: Bocfel for Z-code, Glulxe for Glulx, tadsr for TADS 2 and 3. A blorb says which in its
 /// executable chunk, so its extension does not have to.</summary>
 internal static class Interpreters
 {
     /// <summary>The extensions Intfic opens as stories.</summary>
     public static readonly string[] StoryExtensions =
-        ["z1", "z2", "z3", "z4", "z5", "z6", "z7", "z8", "zblorb", "zlb", "ulx", "gblorb", "glb", "blorb", "blb"];
+        ["z1", "z2", "z3", "z4", "z5", "z6", "z7", "z8", "zblorb", "zlb", "ulx", "gblorb", "glb", "blorb", "blb", "gam", "t3"];
 
     /// <summary>The interpreters' folder: beside the assembly, as the
     /// build and the package lay it out.</summary>
@@ -44,6 +44,7 @@ internal static class Interpreters
         var extension = Path.GetExtension(path).TrimStart('.').ToLowerInvariant();
         if (extension is ['z', >= '1' and <= '8'] or "zblorb" or "zlb") return "bocfel.exe";
         if (extension is "ulx" or "gblorb" or "glb") return "glulxe.exe";
+        if (extension is "gam" or "t3") return "tadsr.exe";
         if (extension is "blorb" or "blb")
         {
             return BlorbExecutable(path) switch

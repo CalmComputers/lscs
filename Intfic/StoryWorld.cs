@@ -10,13 +10,22 @@ namespace Lightspeed.Intfic;
 /// the transcript; a grid window is the status line, or a menu, kept
 /// whole and read on demand - and spoken as it changes only while a
 /// key is wanted, which is when a grid is a menu rather than a status.
+/// A buffer window beside the main one is a pane: TADS 3 draws its
+/// menus and their pages in them, whole again at every key.
 /// Every update ends by saying what input is wanted, and every input
 /// sent back carries that update's generation.</summary>
 internal sealed partial class StoryWorld(IWorldHost host, string story, Func<string, IStoryProcess> launch) : IWorld
 {
     private IStoryProcess? _process;
     private long _gen;
-    private readonly Dictionary<long, string> _windows = new();
+    private readonly Dictionary<long, Window> _windows = new();
+    // The buffer window that holds the story; any other is a pane.
+    private long? _main;
+    private readonly Dictionary<long, List<StringBuilder>> _panes = new();
+    // What was last heard from each pane in view. TADS closes a pane
+    // and opens it again to redraw it, so it is known by its rock,
+    // which stays the same, rather than its ID.
+    private readonly Dictionary<long, List<string>> _heard = new();
     private readonly Dictionary<long, string[]> _grids = new();
     private long? _lineWindow, _keyWindow;
     private ulong? _timerAt;
@@ -33,6 +42,10 @@ internal sealed partial class StoryWorld(IWorldHost host, string story, Func<str
     // The buffer's last line, still open: a paragraph that follows may
     // append to it. It is usually the prompt.
     private OpenLine? _open;
+
+    /// <summary>A window as RemGlk describes it. One with no height is
+    /// hidden behind another.</summary>
+    private sealed record Window(string Type, long Rock, bool Visible);
 
     private sealed class OpenLine
     {
@@ -58,6 +71,9 @@ internal sealed partial class StoryWorld(IWorldHost host, string story, Func<str
         _gen = 0;
         _windows.Clear();
         _grids.Clear();
+        _main = null;
+        _panes.Clear();
+        _heard.Clear();
         _open = null;
         try { _process = launch(story); }
         catch (Exception e) when (e is IOException or System.ComponentModel.Win32Exception or InvalidOperationException)
@@ -177,14 +193,23 @@ internal sealed partial class StoryWorld(IWorldHost host, string story, Func<str
         if (root.TryGetProperty("gen", out var gen) && gen.TryGetInt64(out var g)) _gen = g;
         if (root.TryGetProperty("windows", out var windows) && windows.ValueKind == JsonValueKind.Array)
             Windows(windows);
+        Main(root);
         var grids = false;
+        var drawn = new List<long>();
         if (root.TryGetProperty("content", out var content) && content.ValueKind == JsonValueKind.Array)
         {
             foreach (var window in content.EnumerateArray())
             {
                 if (!window.TryGetProperty("id", out var id) || !id.TryGetInt64(out var key)) continue;
                 if (window.TryGetProperty("text", out var text) && text.ValueKind == JsonValueKind.Array)
-                    Buffer(text);
+                {
+                    if (key == _main || !_windows.ContainsKey(key)) Buffer(text);
+                    else
+                    {
+                        Pane(key, text, window.TryGetProperty("clear", out var wiped) && wiped.ValueKind == JsonValueKind.True);
+                        drawn.Add(key);
+                    }
+                }
                 if (window.TryGetProperty("lines", out var lines) && lines.ValueKind == JsonValueKind.Array)
                     grids |= Grid(key, lines, window.TryGetProperty("clear", out var c) && c.ValueKind == JsonValueKind.True);
             }
@@ -200,6 +225,7 @@ internal sealed partial class StoryWorld(IWorldHost host, string story, Func<str
         }
         Inputs(root);
         if (grids) Status(speak: _keyWindow is not null);
+        Panes(drawn);
         if (root.TryGetProperty("timer", out var timer))
         {
             if (timer.ValueKind == JsonValueKind.Number && timer.TryGetInt64(out var ms) && ms > 0)
@@ -226,7 +252,9 @@ internal sealed partial class StoryWorld(IWorldHost host, string story, Func<str
         {
             if (!window.TryGetProperty("id", out var id) || !id.TryGetInt64(out var key)) continue;
             var type = window.TryGetProperty("type", out var t) ? t.GetString() ?? "" : "";
-            _windows[key] = type;
+            var rock = window.TryGetProperty("rock", out var r) && r.TryGetInt64(out var named) ? named : 0;
+            var hidden = window.TryGetProperty("height", out var tall) && tall.TryGetDouble(out var size) && size <= 0;
+            _windows[key] = new Window(type, rock, !hidden);
             if (type != "grid") continue;
             var height = window.TryGetProperty("gridheight", out var h) && h.TryGetInt32(out var rows) ? Math.Clamp(rows, 0, 200) : 1;
             var old = _grids.GetValueOrDefault(key, []);
@@ -235,7 +263,77 @@ internal sealed partial class StoryWorld(IWorldHost host, string story, Func<str
             _grids[key] = lines;
         }
         foreach (var gone in _grids.Keys.Where(k => !_windows.ContainsKey(k)).ToList()) _grids.Remove(gone);
+        foreach (var gone in _panes.Keys.Where(k => !_windows.ContainsKey(k)).ToList()) _panes.Remove(gone);
     }
+
+    /// <summary>Settle which buffer window holds the story: the one a
+    /// command is typed in, and until there is one, the one a key is
+    /// asked for in, or the first. It stays so until it closes or a
+    /// command is asked for in another.</summary>
+    private void Main(JsonElement root)
+    {
+        long? line = null, key = null;
+        if (root.TryGetProperty("input", out var inputs) && inputs.ValueKind == JsonValueKind.Array)
+        {
+            foreach (var input in inputs.EnumerateArray())
+            {
+                if (!input.TryGetProperty("id", out var id) || !id.TryGetInt64(out var window)
+                    || _windows.GetValueOrDefault(window)?.Type != "buffer") continue;
+                if (input.TryGetProperty("type", out var t) && t.GetString() == "line") line ??= window;
+                else key ??= window;
+            }
+        }
+        var main = line ?? (_main is { } now && _windows.ContainsKey(now) ? now
+            : key ?? _windows.Where(w => w.Value.Type == "buffer").Select(w => (long?)w.Key).FirstOrDefault());
+        if (main == _main) return;
+        FinishOpen();
+        _main = main;
+        if (main is { } taken) _panes.Remove(taken);
+    }
+
+    private void Pane(long window, JsonElement paragraphs, bool clear)
+    {
+        if (!_panes.TryGetValue(window, out var lines)) _panes[window] = lines = [];
+        if (clear) lines.Clear();
+        foreach (var paragraph in paragraphs.EnumerateArray())
+        {
+            var append = paragraph.ValueKind == JsonValueKind.Object
+                && paragraph.TryGetProperty("append", out var a) && a.ValueKind == JsonValueKind.True;
+            if (!append || lines.Count == 0) lines.Add(new StringBuilder());
+            if (paragraph.ValueKind != JsonValueKind.Object || !paragraph.TryGetProperty("content", out var content)) continue;
+            foreach (var (_, text) in Spans(content)) lines[^1].Append(text);
+        }
+    }
+
+    /// <summary>Say what is new in the panes just drawn: in a menu the
+    /// choice the cursor is on, and in anything else the lines after
+    /// those already heard, so a page of hints says each one as it is
+    /// uncovered.</summary>
+    private void Panes(List<long> drawn)
+    {
+        static long Name(long id, Window window) => window.Rock != 0 ? window.Rock : -id;
+        foreach (var id in drawn)
+        {
+            if (!_windows.TryGetValue(id, out var window) || !window.Visible || !_panes.TryGetValue(id, out var pane)) continue;
+            var lines = pane.Select(l => l.ToString().TrimEnd()).Where(l => l.Length > 0).ToList();
+            var old = _heard.GetValueOrDefault(Name(id, window), []);
+            _heard[Name(id, window)] = lines;
+            if (lines.SequenceEqual(old)) continue;
+            if (_keyWindow is not null && Choice(lines) is { } choice) { host.Line(choice); continue; }
+            var heard = 0;
+            while (heard < old.Count && heard < lines.Count && old[heard] == lines[heard]) heard++;
+            foreach (var line in lines.Skip(heard)) host.Line(line);
+        }
+        // Out of view is forgotten, so coming back to it says it again.
+        var visible = _windows.Where(w => w.Value.Visible).Select(w => Name(w.Key, w.Value)).ToHashSet();
+        foreach (var gone in _heard.Keys.Where(k => !visible.Contains(k)).ToList()) _heard.Remove(gone);
+    }
+
+    /// <summary>The choice a menu's cursor is on, or null when the lines
+    /// are no menu: one is marked with ">" and the rest are indented to
+    /// match.</summary>
+    private static string? Choice(List<string> lines) =>
+        lines.Count(l => l[0] == '>') == 1 && lines.All(l => l[0] is '>' or ' ') ? lines.Single(l => l[0] == '>')[1..].Trim() : null;
 
     /// <summary>A buffer window's new paragraphs: each starts a line
     /// unless it appends to the open one. The reader's own input

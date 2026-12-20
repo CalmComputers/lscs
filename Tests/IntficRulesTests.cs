@@ -248,6 +248,19 @@ public sealed class IntficRulesTests
     }
 
     [Fact]
+    public void ATadsStorysIdIsItsGameInformationsOrTheFilesChecksum()
+    {
+        using var sandbox = new IndexSandbox();
+        var path = sandbox.Path("game.t3");
+        File.WriteAllText(path, "T3-image\r\n" + new string('x', 80) + "IFID: TADS3-84EC545A7D48EEF7377BD571B9CD8C9D\r\nName: Return to Ditch Day");
+        Assert.Equal("TADS3-84EC545A7D48EEF7377BD571B9CD8C9D", StoryId.Of(path));
+        File.WriteAllText(path, "T3-image\r\n" + new string('x', 80) + "IFID: 0a1b2c3d-0000-4000-8000-123456789abc\r\n");
+        Assert.Equal("0a1b2c3d-0000-4000-8000-123456789abc", StoryId.Of(path));
+        File.WriteAllText(path, "TADS2 bin\n\r" + new string('x', 80));
+        Assert.Matches("^TADS2-[0-9A-F]{32}$", StoryId.Of(path));
+    }
+
+    [Fact]
     public void TheRulesOfAWorldFileSurviveAHandEditedNull()
     {
         using var sandbox = new IndexSandbox();

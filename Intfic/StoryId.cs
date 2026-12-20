@@ -1,3 +1,4 @@
+using System.Security.Cryptography;
 using System.Text;
 using System.Text.RegularExpressions;
 
@@ -8,7 +9,8 @@ namespace Lightspeed.Intfic;
 /// carries one - a blorb's metadata says it, and Inform writes
 /// "UUID://...//" into the story itself - and otherwise the release,
 /// serial number, and checksum from the story's header, in the shape
-/// the Treaty of Babel gives them. A .z5 and the .zblorb wrapping it
+/// the Treaty of Babel gives them; for TADS, the IFID in its game
+/// information, or the treaty's checksum of the file. A .z5 and the .zblorb wrapping it
 /// are the same story.</summary>
 internal static partial class StoryId
 {
@@ -22,6 +24,7 @@ internal static partial class StoryId
             var story = Executable(file, out var ifid);
             if (ifid is not null) return Safe(ifid);
             if (story is null || story.Length < 64) return null;
+            if (Tads(story) is { } tads) return tads;
             if (Uuid().Match(Encoding.ASCII.GetString(story)) is { Success: true } uuid) return Safe(uuid.Groups[1].Value);
             if (Encoding.ASCII.GetString(story, 0, 4) == "Glul")
             {
@@ -80,6 +83,17 @@ internal static partial class StoryId
         return story;
     }
 
+    /// <summary>A TADS story's key, or null when it is not one. The
+    /// game information is kept as plain text in either version.</summary>
+    private static string? Tads(byte[] story)
+    {
+        var version = story.AsSpan().StartsWith("TADS2 bin"u8) ? "TADS2" : story.AsSpan().StartsWith("T3-image"u8) ? "TADS3" : null;
+        if (version is null) return null;
+        return GameInfo().Match(Encoding.Latin1.GetString(story)) is { Success: true } info
+            ? Safe(info.Groups[1].Value)
+            : $"{version}-{Convert.ToHexString(MD5.HashData(story))}";
+    }
+
     private static string Safe(string id) => NotSafe().Replace(id, "_");
 
     private static int Be16(byte[] b, int at) => b[at] << 8 | b[at + 1];
@@ -90,6 +104,9 @@ internal static partial class StoryId
 
     [GeneratedRegex(@"<ifid>([^<]+)</ifid>")]
     private static partial Regex Ifid();
+
+    [GeneratedRegex(@"IFID:[ \t]*((?:TADS[23]?-)?[0-9A-F-]{32,36})", RegexOptions.IgnoreCase | RegexOptions.CultureInvariant)]
+    private static partial Regex GameInfo();
 
     [GeneratedRegex(@"[^A-Za-z0-9-]")]
     private static partial Regex NotSafe();

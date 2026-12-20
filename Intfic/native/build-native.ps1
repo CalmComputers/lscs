@@ -3,8 +3,10 @@
 #
 #   glulxe.exe - Glulx (.ulx, .gblorb), Andrew Plotkin's Glulxe
 #   bocfel.exe - Z-code (.z1 to .z8, .zblorb), Chris Spiegel's Bocfel
+#   tadsr.exe  - TADS 2 and 3 (.gam, .t3), Michael Roberts' TADS in
+#                Gargoyle's Glk port
 #
-# Both are linked against RemGlk, which turns the Glk calls an
+# All are linked against RemGlk, which turns the Glk calls an
 # interpreter makes into JSON on stdout and reads input as JSON on
 # stdin; Intfic's RemGlk world speaks that protocol. Run this after
 # changing anything under native/, and commit what it writes.
@@ -45,7 +47,7 @@ $library = Join-Path $build 'libremglk.a'
 Remove-Item -ErrorAction SilentlyContinue $library
 Run llvm-ar (@('rcs', $library) + $objects)
 
-# The UTF-8 code page manifest, linked into both.
+# The UTF-8 code page manifest, linked into each.
 $manifest = Join-Path $build 'utf8.o'
 Push-Location $native
 try { Run windres @('utf8.rc', '-O', 'coff', '-o', $manifest) } finally { Pop-Location }
@@ -65,5 +67,32 @@ Run clang ($common + @('-DOS_UNIX', "-I$remglk") + $sources + $link + @('-o', (J
 $bocfel = Get-ChildItem (Join-Path $native 'bocfel') -Filter *.cpp | ForEach-Object FullName
 Run clang++ (@('-std=c++17', '-O2', '-w', '-DZTERP_GLK', '-DZTERP_GLK_UNIX', '-DZTERP_OS_WIN32', "-I$remglk") +
     $bocfel + $link + @('-o', (Join-Path $out 'bocfel.exe')))
+
+# TADS. The sources are the port's own list, upstream's glk\CMakeLists.txt.
+# That defines DMSDOS and DT_WIN32 for Windows, where the code asks for
+# MSDOS and T_WIN32: without those a "C:\" path is taken as relative and
+# no TADS 3 save can be written. C++11, since the code says "register".
+$tads = Join-Path $native 'tads'
+$folder = ''
+$sources = foreach ($line in Get-Content (Join-Path $tads 'glk\CMakeLists.txt')) {
+    if ($line -match '^add_sources\(tadsr "([^"]+)"') { $folder = $Matches[1] }
+    elseif ($folder) {
+        foreach ($name in [regex]::Matches($line, '[a-z0-9_]+\.(cpp|cc|c)\b')) { Join-Path (Join-Path 'glk' $folder) $name.Value }
+        if ($line.TrimEnd().EndsWith(')')) { $folder = '' }
+    }
+}
+if ($sources.Count -lt 100) { throw "Only $($sources.Count) TADS sources found in glk\CMakeLists.txt" }
+$options = $common + @("-I$remglk", '-Iglk', '-Itads2', '-Itads3', '-DGLK', '-DGLK_TIMERS', '-DGLK_UNICODE',
+    '-DTC_TARGET_T3', '-DRUNTIME', '-DVMGLOB_STRUCT', '-DMSDOS', '-DT_WIN32')
+Push-Location $tads
+try {
+    $objects = foreach ($source in $sources) {
+        $object = Join-Path $build ('tads-' + ($source -replace '[\\/.]+', '_') + '.o')
+        if ($source.EndsWith('.c')) { Run clang ($options + @('-std=gnu11', '-c', $source, '-o', $object)) }
+        else { Run clang++ ($options + @('-std=gnu++11', '-c', $source, '-o', $object)) }
+        $object
+    }
+} finally { Pop-Location }
+Run clang++ ($objects + $link + @('-o', (Join-Path $out 'tadsr.exe')))
 
 Get-ChildItem $out | ForEach-Object { "{0}  {1:N0} bytes" -f $_.Name, $_.Length }

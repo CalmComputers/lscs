@@ -152,6 +152,58 @@ public sealed class IntficStoryTests
         Assert.Equal(4, story.Sent.Count);
     }
 
+    /// <summary>TADS 3 closes and reopens a menu's windows at every
+    /// key, with new IDs and the same rocks.</summary>
+    private static void TadsMenu(FakeStory story, int gen, string title, params string[] lines) => story.Update($$"""
+        {"type":"update","gen":{{gen}},"windows":[{"id":{{gen * 100}},"type":"buffer","rock":1003,"height":23},
+        {"id":{{gen * 100 + 1}},"type":"grid","rock":1002,"gridwidth":80,"gridheight":1,"height":2},{"id":20,"type":"buffer","rock":0,"height":0}],
+        "content":[{"id":{{gen * 100}},"text":[{{Text(lines)}}]},
+        {"id":{{gen * 100 + 1}},"lines":[{"line":0,"content":[{"style":"normal","text":{{JsonSerializer.Serialize(title + "      Q=Quit ")}}}]}]}],
+        "input":[{"id":20,"gen":{{gen}},"type":"char"}]}
+        """);
+
+    [Fact]
+    public void AMenuInAPaneSaysTheChoiceUnderTheCursorAndAPageOnlyWhatIsNew()
+    {
+        var (ui, story, sandbox, path) = Open("ditch3.t3");
+        using var _ = sandbox; using var __ = ui;
+        ui.Spawn("Intfic", path); ui.Wait(1);
+        story.Update("""
+            {"type":"update","gen":1,"windows":[{"id":20,"type":"buffer","rock":0,"height":25}],
+            "content":[{"id":20,"text":[{"content":[{"style":"normal","text":"A cave."}]},{"content":[{"style":"normal","text":">"}]}]}],
+            "input":[{"id":20,"gen":1,"type":"line"}]}
+            """);
+        ui.Wait(10); ui.Expect("A cave.");
+        ui.Type("hint"); ui.Press("enter");
+        TadsMenu(story, 2, "Hints", ">Overview", " Power Plant", " Campus");
+        ui.Wait(10); ui.Expect("Hints, Q=Quit", "Overview");
+        ui.Press("down");
+        TadsMenu(story, 3, "Hints", " Overview", ">Power Plant", " Campus");
+        ui.Wait(10); ui.Expect("Power Plant");
+        // A page of hints is uncovered one at a time.
+        ui.Press("enter");
+        TadsMenu(story, 4, "Power Plant", "Look around. [1/2]");
+        ui.Wait(10); ui.Expect("Power Plant, Q=Quit", "Look around. [1/2]");
+        ui.Press("enter");
+        TadsMenu(story, 5, "Power Plant", "Look around. [1/2]", "Look again. [2/2]");
+        ui.Wait(10); ui.Expect("Look again. [2/2]");
+        // A long page stands in front of the menu, which is said again
+        // when it goes.
+        ui.Press("escape");
+        TadsMenu(story, 6, "Hints", " Overview", ">Power Plant", " Campus");
+        ui.Wait(10); ui.Expect("Hints, Q=Quit", "Power Plant");
+        ui.Press("up");
+        story.Update("""
+            {"type":"update","gen":7,"windows":[{"id":71,"type":"buffer","rock":1004,"height":25},{"id":70,"type":"buffer","rock":1003,"height":0},
+            {"id":20,"type":"buffer","rock":0,"height":0}],"content":[{"id":71,"text":[{"content":[{"style":"normal","text":"A long page."}]}]}],
+            "input":[{"id":20,"gen":7,"type":"char"}]}
+            """);
+        ui.Wait(10); ui.Expect("A long page.");
+        ui.Press("escape");
+        TadsMenu(story, 8, "Hints", " Overview", ">Power Plant", " Campus");
+        ui.Wait(10); ui.Expect("Power Plant");
+    }
+
     [Fact]
     public void ASaveAsksForAFileAndTheAnswerGoesBack()
     {
@@ -269,6 +321,8 @@ public sealed class IntficStoryTests
         Assert.Equal("bocfel.exe", Interpreters.For("a.zblorb"));
         Assert.Equal("glulxe.exe", Interpreters.For("a.gblorb"));
         Assert.Equal("glulxe.exe", Interpreters.For("a.ulx"));
+        Assert.Equal("tadsr.exe", Interpreters.For("a.gam"));
+        Assert.Equal("tadsr.exe", Interpreters.For("a.T3"));
         Assert.Null(Interpreters.For("a.z9"));
         Assert.Null(Interpreters.For("a.mud"));
         using var sandbox = new IndexSandbox();
@@ -334,5 +388,48 @@ public sealed class IntficStoryTests
         ui.Type(save); ui.Press("enter");
         ui.UntilHeard(l => l == "Ok.", "the save");
         Assert.True(File.Exists(save + ".glksave"));
+    }
+
+    /// <summary>The real TADS interpreter on both versions of Ditch Day:
+    /// the first room, a save under a name outside ASCII and its
+    /// restore, and TADS 3's hint menu. The stories are not in this
+    /// repository: INTFIC_TADS names the folder that has them, else the
+    /// knowledge base's fileshare, and without them it returns at
+    /// once.</summary>
+    [Theory]
+    [InlineData("ditch.gam", "Room 3", "Room 3, 0/0")]
+    [InlineData("ditch3.t3", "Control Room", "Control Room, 0/0|Exits: west")]
+    public void TheRealTadsInterpreterPlaysAStory(string file, string room, string status)
+    {
+        var folder = Environment.GetEnvironmentVariable("INTFIC_TADS") is { Length: > 0 } named ? named : @"C:\CalmComputersCentral\fileshare\tads";
+        var source = Path.Combine(folder, file);
+        if (!File.Exists(source)) return;
+        using var sandbox = new IndexSandbox();
+        var path = sandbox.Path(file);
+        File.Copy(source, path);
+        using var ui = new ShellTestUi(IntficProgram.Create(sandbox.Index));
+        ui.Spawn("Intfic", path);
+        if (file == "ditch3.t3")
+        {
+            ui.UntilHeard(l => l.Contains("Copyright \u00a92004"), "the title");
+            ui.Press("enter");
+        }
+        ui.UntilHeard(l => l == room, "the first room");
+        ui.Press("ctrl+i");
+        ui.Expect(status.Split('|'));
+        ui.Type("save"); ui.Press("enter");
+        ui.Until(() => ui.Shell.Active!.App.FocusedWidget is Lightspeed.Files.DirectoryPane, "the save dialog");
+        ui.Press("tab");
+        var save = sandbox.Path("s\u00e4v\u00e9 \u0436");
+        ui.Type(save); ui.Press("enter");
+        ui.UntilHeard(l => l == "Saved.", "the save");
+        Assert.True(File.Exists(save + ".glksave"));
+        if (file != "ditch3.t3") return;
+        ui.Type("hint"); ui.Press("enter");
+        ui.UntilHeard(l => l.Contains("type HINT"), "the warning");
+        ui.Type("hint"); ui.Press("enter");
+        ui.UntilHeard(l => l == "Hint System Overview", "the menu");
+        ui.Press("down");
+        ui.UntilHeard(l => l == "A Few Words of Advice", "the next choice");
     }
 }

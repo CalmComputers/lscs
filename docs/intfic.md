@@ -6,7 +6,7 @@ interpreter on this machine, and a MUD, reached over Telnet. Each
 instance is one world with its own transcript and input, and we switch
 between worlds through Lightspeed's task switcher. Opening a story file
 (`.z1` to `.z8`, `.zblorb`, `.zlb`, `.ulx`, `.gblorb`, `.glb`,
-`.blorb`, `.blb`) plays it; opening a `.mud` world file connects to it;
+`.blorb`, `.blb`, and TADS's `.gam` and `.t3`) plays it; opening a `.mud` world file connects to it;
 opening an Inform 7 project or an Inform 6 source (`.inf`) opens it in
 the game creator. Launching Intfic
 by name opens an empty console, where the palette's Connect, Open,
@@ -30,7 +30,9 @@ against RemGlk, which reports the story's windows as JSON on its output
 and reads input as JSON (`StoryProcess.cs`, `StoryWorld.cs`; the
 protocol is `Intfic\native\remglk\docs.html`). Bocfel plays Z-code and
 Glulxe plays Glulx; a `.blorb` is played by whichever its executable
-chunk names. They are built from source in `Intfic\native` and ship
+chunk names. tadsr, Gargoyle's Glk port of TADS, plays TADS 2 and TADS 3.
+It is the one that is not MIT-licensed: it is GPL 2, and a program of its
+own. They are built from source in `Intfic\native` and ship
 beside the assembly in `interpreters\`; `native\PATCHES.md` says what
 was changed and why.
 
@@ -50,6 +52,13 @@ Escape, Backspace, and the function keys go by name. Tab still moves to
 the transcript, and Intfic's own commands keep their keys. While a key
 is wanted, the lines of the story's upper window that change are said,
 which is how a menu's cursor is heard to move.
+
+A text window beside the story's own is a pane, and is said after the
+story's text. TADS 3 draws its menus in one - hints, instructions - and
+draws the whole of it again at every key, so what is said is the choice the
+cursor is on, and on a page, the lines after those already heard: the next
+hint, not the ones before it. A pane that goes out of view is said again
+when it comes back.
 
 Saving, restoring, and a transcript are the story's own commands; the
 file is named in Lightspeed's file dialogs, in the story's folder until
@@ -223,7 +232,8 @@ the profile's `data\intfic\stories\`, under the story's ID
 metadata, or the `UUID://...//` Inform writes into the story - and
 otherwise the release, serial number, and checksum from its header, in
 the Treaty of Babel's shape, so a `.z5` and the `.zblorb` that wraps it
-share a set. Rules cannot be reordered yet: a new one goes last.
+share a set. A TADS story's is the IFID in its game information, or the
+checksum of the file. Rules cannot be reordered yet: a new one goes last.
 
 ## 9. The game creator
 
@@ -331,6 +341,11 @@ interpreter, and the JSON splitter. One test plays the real Bocfel on a
 story, a few turns and a save: the story is not in this repository, so
 `INTFIC_STORY` names it, else `C:\admin\zcodegames\Advent.z5`, and on a
 machine with neither it returns at once.
+
+Another plays the real tadsr on both versions of Ditch Day, with a save and
+TADS 3's hint menu: `ditch.gam` and `ditch3.t3`, from the folder
+`INTFIC_TADS` names, else the knowledge base's `fileshare\tads`. Both are in
+the `tests` folder of github.com/tads-intfic/tads-runner.
 
 `IntficGameEditorTests` drives the game creator with a fake compiler and
 interpreter, and once for each language with the real ones: errors, a
