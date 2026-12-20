@@ -71,7 +71,8 @@ Run clang++ (@('-std=c++17', '-O2', '-w', '-DZTERP_GLK', '-DZTERP_GLK_UNIX', '-D
 # TADS. The sources are the port's own list, upstream's glk\CMakeLists.txt.
 # That defines DMSDOS and DT_WIN32 for Windows, where the code asks for
 # MSDOS and T_WIN32: without those a "C:\" path is taken as relative and
-# no TADS 3 save can be written. C++11, since the code says "register".
+# no TADS 3 save can be written. It also calls methods on null and asks
+# them whether "this" is, which clang drops unless told not to. C++11, since the code says "register".
 $tads = Join-Path $native 'tads'
 $folder = ''
 $sources = foreach ($line in Get-Content (Join-Path $tads 'glk\CMakeLists.txt')) {
@@ -83,7 +84,8 @@ $sources = foreach ($line in Get-Content (Join-Path $tads 'glk\CMakeLists.txt'))
 }
 if ($sources.Count -lt 100) { throw "Only $($sources.Count) TADS sources found in glk\CMakeLists.txt" }
 $options = $common + @("-I$remglk", '-Iglk', '-Itads2', '-Itads3', '-DGLK', '-DGLK_TIMERS', '-DGLK_UNICODE',
-    '-DTC_TARGET_T3', '-DRUNTIME', '-DVMGLOB_STRUCT', '-DMSDOS', '-DT_WIN32')
+    '-DTC_TARGET_T3', '-DRUNTIME', '-DVMGLOB_STRUCT', '-DMSDOS', '-DT_WIN32',
+    '-fno-delete-null-pointer-checks')
 Push-Location $tads
 try {
     $objects = foreach ($source in $sources) {

@@ -6,7 +6,7 @@ namespace Lightspeed.Intfic;
 
 /// <summary>A kind of file a game can be exported as: the settings that
 /// make it, and its name in Project Settings.</summary>
-internal sealed record GameFormat(InformSettings Settings, string Name);
+internal sealed record GameFormat(GameSettings Settings, string Name);
 
 /// <summary>A language the game creator writes in: where its source is
 /// kept, what the parts of it are called, and how its settings are read
@@ -14,7 +14,7 @@ internal sealed record GameFormat(InformSettings Settings, string Name);
 /// for each.</summary>
 internal abstract class GameLanguage
 {
-    public static readonly IReadOnlyList<GameLanguage> All = [new Inform7Language(), new Inform6Language()];
+    public static readonly IReadOnlyList<GameLanguage> All = [new Inform7Language(), new Inform6Language(), new Tads3Language()];
 
     /// <summary>The language of a project or a source file, or null.</summary>
     public static GameLanguage? Of(string path) => All.FirstOrDefault(l => l.Opens(path));
@@ -52,6 +52,18 @@ internal abstract class GameLanguage
 
     public abstract bool Opens(string path);
 
+    /// <summary>Whether a game may be several files, which its project
+    /// names (<see cref="TadsProject"/>). Then <see cref="Read"/> and
+    /// <see cref="Write"/> are of one file.</summary>
+    public virtual bool HasFiles => false;
+
+    /// <summary>Where a project saved by this name goes.</summary>
+    public virtual string Place(string path) => path;
+
+    /// <summary>What a file added to a game starts with, given the
+    /// game's first.</summary>
+    public virtual string NewFile(string path, string first) => "";
+
     /// <summary>The project a path is, or is the source of. Null for a
     /// source that is in none.</summary>
     public abstract string? Locate(string path);
@@ -68,15 +80,19 @@ internal abstract class GameLanguage
 
     // ── Settings ──
 
-    public abstract InformSettings Settings(string? project, string source);
+    public abstract GameSettings Settings(string? project, string source);
 
     /// <summary>The source with its settings changed, writing any that
     /// are kept beside it.</summary>
-    public abstract string Change(string? project, string source, InformSettings settings);
+    public abstract string Change(string? project, string source, GameSettings settings);
 
-    public abstract IReadOnlyList<GameFormat> Formats(InformSettings now);
+    public abstract IReadOnlyList<GameFormat> Formats(GameSettings now);
     public abstract string FormatDescription { get; }
     public abstract bool HasFixedRandom { get; }
+
+    /// <summary>Whether the language has commands for testing, which an
+    /// export may keep.</summary>
+    public virtual bool HasTestingCommands => true;
     public abstract string TestingDescription { get; }
 
     /// <summary>The title, and the line that goes with it: the author,
@@ -100,7 +116,7 @@ internal sealed class Inform7Language : GameLanguage
         "Inform uses tabs to show what belongs to a rule. Enter keeps the current indentation, and adds a tab after a colon. "
         + "Control with the right and left brackets adds or removes a tab.\nControl+H lists the headings.";
     public override string OpenDescription =>
-        "Open another project in place of this one. Choose the project's folder, which ends in .inform, or the story.ni file inside it. An Inform 6 game opens in a new Intfic window.";
+        "Open another project in place of this one. Choose the project's folder, which ends in .inform, or the story.ni file inside it. An Inform 6 or TADS game opens in a new Intfic window.";
     public override string SaveAsDescription =>
         "Save a copy of this project under another name, with its pictures, sounds, and extensions, and work on the copy from now on";
     public override string ReplayDescription =>
@@ -125,15 +141,15 @@ internal sealed class Inform7Language : GameLanguage
     public override void Moved(string from, string to) => InformProject.CopyMaterials(from, to);
     public override string BuildFolder(string project, string data) => Path.Combine(project, "Build");
 
-    public override InformSettings Settings(string? project, string source) => project is null ? new() : InformProject.ReadSettings(project);
+    public override GameSettings Settings(string? project, string source) => project is null ? new() : InformProject.ReadSettings(project);
 
-    public override string Change(string? project, string source, InformSettings settings)
+    public override string Change(string? project, string source, GameSettings settings)
     {
         if (project is not null) InformProject.WriteSettings(project, settings);
         return source;
     }
 
-    public override IReadOnlyList<GameFormat> Formats(InformSettings now) =>
+    public override IReadOnlyList<GameFormat> Formats(GameSettings now) =>
     [
         new(new() { Glulx = true, Blorb = true }, "Glulx with cover and details, .gblorb"),
         new(new() { Glulx = true, Blorb = false }, "Glulx, .ulx"),
@@ -180,7 +196,7 @@ internal sealed partial class Inform6Language : GameLanguage
         "Enter keeps the current indentation, and adds to it after an opening brace. "
         + "Control with the right and left brackets adds or removes a tab.\nControl+H lists your objects and routines.";
     public override string OpenDescription =>
-        "Open another game in place of this one. Choose its source file, which ends in .inf. An Inform 7 project opens in a new Intfic window.";
+        "Open another game in place of this one. Choose its source file, which ends in .inf. An Inform 7 or TADS game opens in a new Intfic window.";
     public override string SaveAsDescription =>
         "Save your source code under another name, and work on the new file from now on. If you save it to another folder, copy over any files of your own that the game includes.";
     public override string ReplayDescription =>
@@ -268,13 +284,13 @@ internal sealed partial class Inform6Language : GameLanguage
 
     /// <summary>What the source says. Told nothing, the compiler makes
     /// version 5.</summary>
-    public override InformSettings Settings(string? project, string source)
+    public override GameSettings Settings(string? project, string source)
     {
         var header = Header(source).Lines.SelectMany(l => l.Switches).ToList();
         // Failing the header, the directive it replaced.
         var format = header.LastOrDefault(IsFormat)
             ?? (SwitchesDirective().Match(source) is { Success: true } match ? Switches(match).LastOrDefault(IsFormat) : null);
-        return new InformSettings
+        return new GameSettings
         {
             Blorb = false, Glulx = format == "G",
             Version = format is not null && int.TryParse(format.AsSpan(1), out var version) ? version : 5,
@@ -282,7 +298,7 @@ internal sealed partial class Inform6Language : GameLanguage
         };
     }
 
-    public override string Change(string? project, string source, InformSettings settings)
+    public override string Change(string? project, string source, GameSettings settings)
     {
         var now = Settings(project, source);
         var format = now.Extension != settings.Extension;
@@ -301,7 +317,7 @@ internal sealed partial class Inform6Language : GameLanguage
         return header + source[end..];
     }
 
-    public override IReadOnlyList<GameFormat> Formats(InformSettings now)
+    public override IReadOnlyList<GameFormat> Formats(GameSettings now)
     {
         static GameFormat Z(int version) => new(new() { Glulx = false, Blorb = false, Version = version }, $"Z-machine, .z{version}");
         List<GameFormat> formats = [Z(8), Z(5), new(new() { Glulx = true, Blorb = false }, "Glulx, .ulx")];

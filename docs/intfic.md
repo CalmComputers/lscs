@@ -237,17 +237,17 @@ checksum of the file. Rules cannot be reordered yet: a new one goes last.
 
 ## 9. The game creator
 
-"IDE: Inform 7" and "IDE: Inform 6", in the palette, put a source
+"IDE: Inform 7", "IDE: Inform 6", and "IDE: TADS 3", in the palette, put a source
 box beside the console (`GameEditor.cs`). It opens in the instance it was
 asked for in when that has nothing in it, and in one of its own otherwise.
 Opening a `.inform` folder or the `story.ni` inside one opens the project
 there too, and compiles nothing until asked. A `.ni` in no project becomes
 the text of a new one.
 
-What differs between the two languages is a `GameLanguage`
+What differs between the languages is a `GameLanguage`
 (`GameLanguage.cs`): where a source is kept, its settings, its outline,
 and the words that describe them. The rest of this section is Inform 7
-where it names one; 9.2 is what Inform 6 does otherwise.
+where it names one; 9.2 is what Inform 6 does otherwise, and 9.3 TADS 3.
 
 The box has Editor's commands and keys: Ctrl+S, Ctrl+Shift+S, Ctrl+O,
 Ctrl+F, F3, Ctrl+G; and Ctrl+H, a list of the headings. Tab goes round the
@@ -279,7 +279,7 @@ edit of it, and the settings, which are kept in the project's
 It is our fork of Inform 7 (`..\inform7`, whose `fork\README.md` covers
 building it) with its Inform 6 and inblorb, in `Intfic\native\inform`.
 `native\build-inform.ps1` brings them from that checkout; run it and
-commit what it writes after changing the compiler. `InformCompiler.cs`
+commit what it writes after changing the compiler. `GameCompiler.cs`
 runs them. It always passes `-no-index`: the index is a third of a small
 build and nothing here shows it. A small game takes about a second and a
 half.
@@ -325,6 +325,62 @@ A source that is not UTF-8 is read as Latin-1, as Inform 6 did for most of
 its life, and saved as it was found, unless something is typed into it that
 Latin-1 does not have. The compiler is told `-Cu` for a UTF-8 one.
 
+### 9.3 TADS 3
+
+A game is a project file, the `.t3m` makefile t3make and TADS Workbench
+use, and the sources it lists (`TadsProject.cs`). Opening either kind opens
+the game; a `.t` that nothing lists gets a project of its own name beside it
+when it is first saved. TADS 2 plays but cannot be written: its `.t` files
+would go to the wrong compiler.
+
+Before the source box comes a list of the game's files: its sources in the
+order they are linked, the headers in its folder, and the project file last.
+It is an SRUI tab control under another role, with a box per file, and the
+box of the file under the cursor is the one that shows. Enter or Tab goes to
+it; Ctrl+Page Down and Ctrl+Page Up go to the next file's and the last's from
+anywhere. Find, Go To Line, and Ctrl+H are of the file in view. An error
+names its file, and F8 goes there.
+
+Ctrl+N makes a file, opening with the `#include` lines of the first. Add
+Existing File, in the palette, takes a source or a `.tl` library. On the
+list, Delete takes a file out of the game and leaves it on disk, and Alt+Up
+and Alt+Down move one, which matters when it modifies what another defines.
+All of these are edits of the project file's text, saved with the rest. It
+can be edited by hand too, which is how to change the library or the
+compiler's options, and the list follows it at each save. Headers are not in
+a project file, so the ones in the folder are all listed.
+
+The first save makes a folder of the name given, with `<name>.t3m` and
+`main.t` in it. Save As copies the sources and headers to another such
+folder, but not what `-res` names.
+
+F7 edits the title and byline, in whichever source has `versionInfo`. There
+is no format to choose and adv3 has no testing commands to keep. A source
+is read and saved in the character set its `#charset` names, and in UTF-8
+when it names none.
+
+The compiler is the real one, Michael Roberts' t3make 3.1.3, with adv3 and the
+rest of its library, in `Intfic\native\t3make`; `native\build-t3make.ps1`
+fetches FrobTADS, builds it, and writes that folder. It is under TADS's
+freeware licence and not the GPL (`native\PATCHES.md`): it stays a program
+of its own, and whoever sells a copy of Lightspeed has to take it out.
+
+`TadsCompiler.cs` passes the project file's options on t3make's command line
+rather than the file, leaving out the ones that say where things go, so a
+build writes nothing among the author's files. Builds go to
+`data\intfic\builds\`, as Inform 6's do. A run is compiled for debugging,
+which puts the file and line in a running game's errors and leaves out its
+resources; with no IFID in it, its story ID is a checksum, as Inform 6's
+is. An export has both the other way about. `GameInfo.txt`, which the game's
+start-up code writes when the compiler runs it, is made in the builds folder
+and bundled from there. A first build compiles all of adv3, in about two
+seconds; later ones only what changed.
+
+adv3Lite is not included, but compiles. With its folder beside the game's,
+the project file wants `-D LANGUAGE=english` for `en_us`, `-I ../adv3Lite`
+among the options, and `-lib ../adv3Lite/adv3Lite` for `-lib adv3/adv3`; and
+the sources include `<tads.h>` and `"advlite.h"`.
+
 ## 10. Verification
 
 `dotnet test Lightspeed.slnx` includes Intfic protocol, transcript, persistence,
@@ -350,6 +406,10 @@ the `tests` folder of github.com/tads-intfic/tads-runner.
 `IntficGameEditorTests` drives the game creator with a fake compiler and
 interpreter, and once for each language with the real ones: errors, a
 game played, and exports.
+
+`IntficTadsEditorTests` is the same for TADS 3: the project file, the list
+and the files in it, and the real t3make and library, down to the line given
+by an error in the running game.
 
 `IntficRulesTests` covers patterns and their captures, the world's
 rules before the ones for every world, an alias's commands on a MUD and

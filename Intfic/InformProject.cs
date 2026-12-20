@@ -5,11 +5,12 @@ using System.Xml.Linq;
 
 namespace Lightspeed.Intfic;
 
-/// <summary>How a project is compiled. Kept in the project's own
+/// <summary>How a game is compiled: the kind of story, and the choices
+/// a language offers. Inform 7's are kept in the project's own
 /// Settings.plist under the names the Inform apps use, so a project
 /// goes between them and Intfic with its choices; only
 /// <see cref="TestingCommands"/> is ours.</summary>
-internal sealed record InformSettings
+internal sealed record GameSettings
 {
     /// <summary>Glulx, or the Z-machine.</summary>
     public bool Glulx { get; init; } = true;
@@ -28,7 +29,11 @@ internal sealed record InformSettings
     /// <summary>The Z-machine's version. Inform 7 makes only 8.</summary>
     public int Version { get; init; } = 8;
 
-    public string Extension => (Glulx, Blorb) switch
+    /// <summary>TADS 3, which is neither, and which nothing above is
+    /// about.</summary>
+    public bool Tads { get; init; }
+
+    public string Extension => Tads ? ".t3" : (Glulx, Blorb) switch
     {
         (true, true) => ".gblorb",
         (true, false) => ".ulx",
@@ -125,12 +130,12 @@ internal static partial class InformProject
     /// <summary>The project's settings, or the defaults when it has
     /// none that can be read: they are four choices, and not worth
     /// refusing a project over.</summary>
-    public static InformSettings ReadSettings(string project)
+    public static GameSettings ReadSettings(string project)
     {
-        var defaults = new InformSettings();
+        var defaults = new GameSettings();
         if (Read(project) is not { } document || Section(document, create: false) is not { } output) return defaults;
         bool Flag(string key, bool otherwise) => Value(output, key)?.Name.LocalName switch { "true" => true, "false" => false, _ => otherwise };
-        return new InformSettings
+        return new GameSettings
         {
             Glulx = Value(output, "IFSettingZCodeVersion")?.Value.Trim() is not { Length: > 0 } version || version == "256",
             Blorb = Flag("IFSettingCreateBlorb", defaults.Blorb),
@@ -140,7 +145,7 @@ internal static partial class InformProject
     }
 
     /// <summary>Set ours and leave the rest of the file as it was.</summary>
-    public static void WriteSettings(string project, InformSettings settings)
+    public static void WriteSettings(string project, GameSettings settings)
     {
         var document = Read(project) ?? new XDocument(new XElement("plist", new XAttribute("version", "1.0"), new XElement("dict")));
         var output = Section(document, create: true)!;

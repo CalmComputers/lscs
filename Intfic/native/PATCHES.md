@@ -47,7 +47,10 @@ the process's code page.
 Not a change to the source, but needed with it: the build defines `MSDOS` and
 `T_WIN32`, where upstream's `glk/CMakeLists.txt` defines `DMSDOS` and
 `DT_WIN32` on Windows, which nothing reads. Without them `C:\` is not seen as
-the start of a full path, and every TADS 3 save fails.
+the start of a full path, and every TADS 3 save fails. It also passes
+`-fno-delete-null-pointer-checks`, as `build-t3make.ps1` does: the TADS
+compiler, part of which is in the interpreter, calls a method on null and
+asks whether `this` is, a test clang otherwise removes.
 
 ## 4. New files
 
@@ -56,3 +59,25 @@ the start of a full path, and every TADS 3 save fails.
   C runtime's. No upstream source is edited for this.
 - `utf8.manifest` and `utf8.rc`: the process's active code page is
   UTF-8, so `fopen` and `argv` take any filename.
+
+# The TADS 3 Compiler
+
+`t3make/` is built by `build-t3make.ps1` from github.com/realnc/frobtads,
+commit `05c44ba1876b3ff94b9044b0a3f1f62f6d1a252b`, which the script fetches.
+It is committed as built: `t3make.exe`, the whole library and headers, the
+character maps, the licence, and a note of whose it is.
+
+It is not under the GPL. The permission that covers `tads/` is for the
+runtime and the parts of the compiler the runtime uses, so the compiler is
+under the TADS 3 freeware licence (`t3make/LICENSE.TXT`): free to copy with
+the licence, never for a fee or with anything sold, and not to be changed
+except to port it. So none of `tads/` goes into it, no source of it is kept
+here, and no upstream file is edited. Windows's side of the port is
+`t3make-port/`, under the same licence as the rest of it:
+
+- `frob_config.h`: what FrobTADS's CMake would have written.
+- `posix.h`, forced into every file: the POSIX calls Windows lacks.
+- `osnetwin.h`: stand-ins for the networking layer, which is not built, so
+  a game for the web interface will not compile.
+- `oswinport.c`: the time zone, and whether a file is in a folder. FrobTADS
+  looks for "/" alone, and so let no game write its `GameInfo.txt`.

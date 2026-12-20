@@ -187,10 +187,14 @@ CalmComputers' private `guidelines\licensing.md` says why.
   `build-native.ps1` with MSYS2's clang64, and committed in
   `native\out`, so only a change to them needs a C compiler; they ship
   beside the assembly in `interpreters\`. Its game creator
-  (`GameEditor.cs`) is an Inform 7 or Inform 6 source box beside that
-  console, the two told apart by `GameLanguage.cs`; the compiler is our fork's (`..\inform7`), copied into `native\inform` by
+  (`GameEditor.cs`) is an Inform 7, Inform 6, or TADS 3 source box beside that
+  console, told apart by `GameLanguage.cs`; a TADS game is several files,
+  and has a list of them with a box for each. The Inform compiler is our fork's (`..\inform7`), copied into `native\inform` by
   `build-inform.ps1` and committed, as `native\inform6lib`, the Inform 6
-  library, is by `get-inform6lib.ps1`. It was MUD until 18 December
+  library, is by `get-inform6lib.ps1`, and `native\t3make`, the TADS 3
+  compiler and library, by `build-t3make.ps1`. That last is under TADS's own
+  freeware licence, not the GPL: it is only ever run, never linked, and
+  nothing in it but the port is changed. It was MUD until 18 December
   2026. `docs\intfic.md` is the whole of it.
 - `Settings` - indexed folders, the indexing log, audio,
   and the Notifications page (section 7).

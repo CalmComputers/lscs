@@ -7,23 +7,30 @@ using System.Text.RegularExpressions;
 namespace Lightspeed.Intfic;
 
 /// <summary>Something wrong with a source: the line of it this is on,
-/// counted from 1, or null when it is not on one; and what the compiler
-/// says, which may run to several lines.</summary>
-internal sealed record Problem(int? Line, string Text)
+/// counted from 1, or null when it is not on one; what the compiler
+/// says, which may run to several lines; and which file, in full, when a
+/// game may have several.</summary>
+internal sealed record Problem(int? Line, string Text, string? File = null)
 {
-    public override string ToString() => Line is { } line ? $"Line {line}: {Text}" : Text;
+    public override string ToString() => Line is not { } line ? Text
+        : File is null ? $"Line {line}: {Text}" : $"{Path.GetFileName(File)}, line {line}: {Text}";
 }
 
 /// <summary>What to compile: a project, to play or to export to the
 /// file named, and the folder its builds go in.</summary>
-internal sealed record BuildRequest(string Project, InformSettings Settings, string Folder, string? Export = null);
+internal sealed record BuildRequest(string Project, GameSettings Settings, string Folder, string? Export = null)
+{
+    /// <summary>The file a test build writes. The game being played is
+    /// another, so a build that fails leaves it alone.</summary>
+    public string Built => Path.Combine(Folder, "next" + (Settings with { Blorb = false }).Extension);
+}
 
 /// <summary>How a build went: the story made, with any warnings; or the
 /// problems that stopped it; or why it could not be done at all.</summary>
 internal sealed record BuildResult(string? Story, IReadOnlyList<Problem> Problems, string? Failure = null);
 
 /// <summary>The compiler, as the game editor sees it. Tests fake it.</summary>
-internal interface IInformCompiler
+internal interface IGameCompiler
 {
     /// <summary>Compile, on the caller's thread, which is never the app
     /// thread. Throws only for a cancel.</summary>
@@ -32,14 +39,15 @@ internal interface IInformCompiler
 
 /// <summary>Our Inform 7, Inform 6, and inblorb, run one after another
 /// (native\build-inform.ps1 brings them here), or Inform 6 alone on a
-/// source in it, with its library (native\get-inform6lib.ps1). The index is never made:
+/// source in it, with its library (native\get-inform6lib.ps1), or the
+/// TADS 3 compiler (<see cref="TadsCompiler"/>). The index is never made:
 /// nothing here shows it, and it is a third of the time on a small
 /// project.</summary>
-internal sealed partial class InformCompiler(string data) : IInformCompiler
+internal sealed partial class GameCompiler(string data) : IGameCompiler
 {
     private static readonly object Unpacking = new();
 
-    private static string Beside => Path.GetDirectoryName(typeof(InformCompiler).Assembly.Location)!;
+    internal static string Beside => Path.GetDirectoryName(typeof(GameCompiler).Assembly.Location)!;
 
     private static string Tools => Path.Combine(Beside, "inform");
 
@@ -47,14 +55,13 @@ internal sealed partial class InformCompiler(string data) : IInformCompiler
     /// where it is installed.</summary>
     private static string Library6 => Path.Combine(Beside, "inform6lib");
 
-    /// <summary>The file a test build writes. The game being played is
-    /// another, so a build that fails leaves it alone.</summary>
-    internal static string Built(BuildRequest request) =>
-        Path.Combine(request.Folder, "next" + (request.Settings with { Blorb = false }).Extension);
-
     public BuildResult Build(BuildRequest request, CancellationToken cancel)
     {
-        try { return Inform6Language.IsSource(request.Project) ? Compile6(request, cancel) : Compile(request, cancel); }
+        try
+        {
+            return TadsProject.IsProject(request.Project) ? TadsCompiler.Compile(request, cancel)
+                : Inform6Language.IsSource(request.Project) ? Compile6(request, cancel) : Compile(request, cancel);
+        }
         catch (Exception e) when (e is IOException or UnauthorizedAccessException or InvalidDataException
             or System.ComponentModel.Win32Exception or InvalidOperationException)
         {
@@ -85,7 +92,7 @@ internal sealed partial class InformCompiler(string data) : IInformCompiler
         if (exit != 0 || !File.Exists(code)) return new BuildResult(null, [], Said("Inform 7", exit, said));
 
         // A blorb is made from the story where Release.blurb expects it.
-        var story = export is null ? Built(request) : Path.Combine(build, settings.Glulx ? "output.ulx" : "output.z8");
+        var story = export is null ? request.Built : Path.Combine(build, settings.Glulx ? "output.ulx" : "output.z8");
         var switches = (testing ? "-E2wSD" : "-E2w~S~D") + (settings.Glulx ? "G" : "v8");
         File.Delete(story);
         (exit, said) = Run("inform6.exe", [switches, code, story], build, cancel);
@@ -116,7 +123,7 @@ internal sealed partial class InformCompiler(string data) : IInformCompiler
     {
         var (source, settings, build, export) = request;
         Directory.CreateDirectory(build);
-        var story = export is null ? Built(request) : Path.Combine(build, "output" + settings.Extension);
+        var story = export is null ? request.Built : Path.Combine(build, "output" + settings.Extension);
         File.Delete(story);
         // D is the debugging verbs. S, strict checking, is on unless
         // told otherwise, and is for testing too.
@@ -176,13 +183,16 @@ internal sealed partial class InformCompiler(string data) : IInformCompiler
 
     /// <summary>The last of what a tool said, when that is all there is
     /// to go on.</summary>
-    private static string Said(string tool, int exit, string output)
+    internal static string Said(string tool, int exit, string output)
     {
         var lines = output.Split('\n', StringSplitOptions.TrimEntries | StringSplitOptions.RemoveEmptyEntries);
         return $"{tool} stopped, exit code {exit}." + string.Concat(lines.TakeLast(8).Select(l => "\n" + l));
     }
 
-    private static (int Exit, string Output) Run(string tool, IEnumerable<string> arguments, string folder, CancellationToken cancel)
+    /// <summary>Run a tool to its end: one of Inform's by its name, or
+    /// another by its path.</summary>
+    internal static (int Exit, string Output) Run(string tool, IEnumerable<string> arguments, string folder, CancellationToken cancel,
+        IReadOnlyDictionary<string, string>? environment = null)
     {
         cancel.ThrowIfCancellationRequested();
         var start = new ProcessStartInfo(Path.Combine(Tools, tool))
@@ -192,6 +202,7 @@ internal sealed partial class InformCompiler(string data) : IInformCompiler
             StandardOutputEncoding = Encoding.UTF8, StandardErrorEncoding = Encoding.UTF8,
         };
         foreach (var argument in arguments) start.ArgumentList.Add(argument);
+        foreach (var (name, value) in environment ?? new Dictionary<string, string>()) start.Environment[name] = value;
         using var process = Process.Start(start) ?? throw new IOException($"{tool} did not start.");
         using var stop = cancel.Register(() =>
         {

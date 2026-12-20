@@ -11,7 +11,7 @@ namespace Lightspeed.Tests;
 /// interpreter, and once over the real compiler.</summary>
 public sealed class IntficGameEditorTests
 {
-    private sealed class FakeCompiler : IInformCompiler
+    private sealed class FakeCompiler : IGameCompiler
     {
         public List<BuildRequest> Requests { get; } = new();
         public Queue<BuildResult> Results { get; } = new();
@@ -26,7 +26,7 @@ public sealed class IntficGameEditorTests
                 Requests.Add(request);
                 if (Results.TryDequeue(out var result)) return result;
             }
-            var story = request.Export ?? InformCompiler.Built(request);
+            var story = request.Export ?? request.Built;
             File.WriteAllText(story, "story");
             return new BuildResult(story, []);
         }
@@ -326,7 +326,7 @@ public sealed class IntficGameEditorTests
         ui.Press("tab"); ui.Press("space"); ui.Expect("checked");
         ui.Press("enter"); ui.Expect("Source edit multi line \"Deep Cave\" by \"Viv & Co\" with help");
         Assert.Equal("*Cave, Intfic", ui.Shell.Active!.Name);
-        Assert.Equal(new InformSettings { Blorb = false, FixedRandom = true }, InformProject.ReadSettings(project));
+        Assert.Equal(new GameSettings { Blorb = false, FixedRandom = true }, InformProject.ReadSettings(project));
         ui.Press("ctrl+z");
         Assert.Equal(Cave, bench.Source.Text);
     }
@@ -383,7 +383,7 @@ public sealed class IntficGameEditorTests
     [Fact]
     public void ProblemsAreReadFromWhatTheCompilerSays()
     {
-        var problems = InformCompiler.Problems(
+        var problems = GameCompiler.Problems(
             "In Chapter 2 - Foo:\r\n"
             + "\x1b[1mC:\\My Games\\Cave.inform\\Source\\story.ni:15: \x1b[31mproblem: \x1b[0m In the sentence 'x' (source text, line 15), I was lost:\r\n"
             + "    if (c is not y - a condition): \r\n"
@@ -469,7 +469,7 @@ public sealed class IntficGameEditorTests
     public void Inform6SettingsAreReadAsTheCompilerReadsThem()
     {
         var six = new Inform6Language();
-        InformSettings Of(string source) => six.Settings(null, source);
+        GameSettings Of(string source) => six.Settings(null, source);
         Assert.Equal(".z5", Of("Constant Story \"X\";").Extension);
         Assert.Equal(".z8", Of("Switches v8s;\n").Extension);
         Assert.Equal(".z3", Of("!% -v3\nSwitches v8;\n").Extension);
@@ -522,7 +522,7 @@ public sealed class IntficGameEditorTests
     {
         using var sandbox = new IndexSandbox();
         var six = new Inform6Language();
-        var compiler = new InformCompiler(sandbox.Path("data"));
+        var compiler = new GameCompiler(sandbox.Path("data"));
         Directory.CreateDirectory(sandbox.Path("\u0141\u00f3d\u017a (2)"));
         var path = sandbox.Path("\u0141\u00f3d\u017a (2)\\Cave.inf");
         BuildResult Build(string source, string? export = null)
@@ -575,7 +575,7 @@ public sealed class IntficGameEditorTests
         using var sandbox = new IndexSandbox();
         var project = sandbox.Path("Cave.inform");
         InformProject.Write(project, Cave);
-        Assert.Equal(new InformSettings(), InformProject.ReadSettings(project));
+        Assert.Equal(new GameSettings(), InformProject.ReadSettings(project));
         var path = Path.Combine(project, "Settings.plist");
         File.WriteAllText(path, """
             <?xml version="1.0" encoding="UTF-8"?>
@@ -586,7 +586,7 @@ public sealed class IntficGameEditorTests
             </dict></plist>
             """);
         var settings = InformProject.ReadSettings(project);
-        Assert.Equal(new InformSettings { Glulx = false, Blorb = false }, settings);
+        Assert.Equal(new GameSettings { Glulx = false, Blorb = false }, settings);
         InformProject.WriteSettings(project, settings with { TestingCommands = true });
         Assert.Equal(settings with { TestingCommands = true }, InformProject.ReadSettings(project));
         Assert.Contains("IFSettingTestingTabShownCount", File.ReadAllText(path));
@@ -599,9 +599,9 @@ public sealed class IntficGameEditorTests
     public void TheRealCompilerFindsErrorsMakesAGameAndExportsIt()
     {
         using var sandbox = new IndexSandbox();
-        var compiler = new InformCompiler(sandbox.Path("data"));
+        var compiler = new GameCompiler(sandbox.Path("data"));
         var project = sandbox.Path("Łódź.inform");
-        var glulx = new BuildRequest(project, new InformSettings(), Path.Combine(project, "Build"));
+        var glulx = new BuildRequest(project, new GameSettings(), Path.Combine(project, "Build"));
         InformProject.Write(project, "\"Cave\" by Viv\n\nThe Lab is a room.\n\nInstead of taking the sprocket:\n\tsay \"No.\";\n");
         var bad = compiler.Build(glulx, default);
         Assert.Null(bad.Failure);
@@ -620,7 +620,7 @@ public sealed class IntficGameEditorTests
 
         var plain = sandbox.Path("Cave.inform");
         InformProject.Write(plain, Cave);
-        var exported = compiler.Build(new BuildRequest(plain, new InformSettings(), Path.Combine(plain, "Build"), sandbox.Path("Cave.gblorb")), default);
+        var exported = compiler.Build(new BuildRequest(plain, new GameSettings(), Path.Combine(plain, "Build"), sandbox.Path("Cave.gblorb")), default);
         Assert.Null(exported.Failure);
         Assert.Equal("glulxe.exe", Interpreters.For(exported.Story!));
     }

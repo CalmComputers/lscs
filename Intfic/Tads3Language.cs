@@ -1,0 +1,242 @@
+using System.Security.Cryptography;
+using System.Text;
+using System.Text.RegularExpressions;
+
+namespace Lightspeed.Intfic;
+
+/// <summary>TADS 3: a game is a makefile and the sources it lists, and
+/// its title is in the versionInfo object of one of them.</summary>
+internal sealed partial class Tads3Language : GameLanguage
+{
+    public override string Name => "TADS 3";
+    public override string Argument => "ide:tads3";
+    public override string CommandDescription =>
+        "Write your own interactive fiction in TADS 3, a programming language made for text adventures with detailed worlds and characters. You get a list of your game's files with an editor for each one, and the console beside it plays the game each time you press F5. The standard library, adv3, is included.";
+    public override string KeyHelp =>
+        "Control+N adds a new file to the game. Control+Page Down and Control+Page Up move to the next and previous file, and Shift+Tab goes to the list of files.\n"
+        + "Enter keeps the current indentation, and adds to it after an opening brace. "
+        + "Control with the right and left brackets adds or removes a tab.\nControl+H lists the objects, classes, and functions in this file.";
+    public override string OpenDescription =>
+        "Open another game in place of this one. Choose its project file, which ends in .t3m, or one of its source files, which end in .t. An Inform game opens in a new Intfic window.";
+    public override string SaveAsDescription =>
+        "Copy this game's project file and source files to a new folder with the name you give, and work on the copy from now on. Any pictures and sounds have to be copied over separately.";
+    public override string ReplayDescription =>
+        "Save, compile, and start your game, then repeat every command from your last session to bring you back to where you were. "
+        + "If your game leaves anything to chance, it may turn out differently each time.";
+    public override string SettingsDescription => "Change the title and byline of your game, which are kept in your source code";
+    public override string OutlineName => "Objects and Functions";
+    public override string OutlineDescription => "List the objects, classes, and functions in this file, and go to the one you choose";
+    public override string IndentDescription => "Add a tab to the start of this line, or of every selected line";
+    public override char Opener => '{';
+
+    /// <summary>The first source of a new game.</summary>
+    public const string Main = "main.t";
+
+    public override string NewSource =>
+        "#charset \"utf-8\"\n\n"
+        + "#include <adv3.h>\n"
+        + "#include <en_us.h>\n\n"
+        + "versionInfo: GameID\n"
+        + $"\tIFID = '{Guid.NewGuid():D}'\n"
+        + "\tname = 'Untitled'\n"
+        + "\tbyline = 'by Anonymous'\n"
+        + "\tversion = '1'\n"
+        + "\tdesc = 'An interactive fiction.'\n"
+        + ";\n\n"
+        + "gameMain: GameMainDef\n"
+        + "\tinitialPlayerChar = me\n"
+        + "\tshowIntro()\n"
+        + "\t{\n"
+        + "\t\t\"<b><<versionInfo.name>></b>\\n<<versionInfo.byline>>\\b\";\n"
+        + "\t}\n"
+        + ";\n\n"
+        + "startRoom: Room 'Example Location'\n"
+        + "\t\"An empty room. \"\n"
+        + ";\n\n"
+        + "+ me: Actor\n"
+        + ";\n";
+
+    public override bool HasFiles => true;
+    public override string Extension => TadsProject.Extension;
+    public override bool IsFolder => false;
+    public override bool Opens(string path) => TadsProject.IsProject(path) || TadsProject.IsSource(path);
+    public override string? Locate(string path) => TadsProject.Locate(path);
+    public override string Read(string path) => TadsProject.ReadFile(path);
+    public override void Write(string path, string source) => TadsProject.WriteFile(path, source);
+
+    /// <summary>In a folder of its own, since a game is several files.</summary>
+    public override string Place(string path)
+    {
+        var name = InformProject.NameOf(path);
+        return Path.Combine(Path.GetDirectoryName(path)!, name, name + Extension);
+    }
+
+    /// <summary>In the data folder: a build is a few megabytes of files
+    /// the author has no use for.</summary>
+    public override string BuildFolder(string project, string data) => Path.Combine(data, "builds",
+        Convert.ToHexString(SHA256.HashData(Encoding.UTF8.GetBytes(Path.GetFullPath(project).ToUpperInvariant())))[..16]);
+
+    // ── Settings ──
+
+    private static readonly GameSettings T3 = new() { Glulx = false, Blorb = false, Tads = true };
+
+    public override GameSettings Settings(string? project, string source) => T3;
+    public override string Change(string? project, string source, GameSettings settings) => source;
+    public override IReadOnlyList<GameFormat> Formats(GameSettings now) => [new(T3, "TADS 3, .t3")];
+    public override string FormatDescription => "";
+    public override bool HasFixedRandom => false;
+    public override bool HasTestingCommands => false;
+    public override string TestingDescription => "";
+
+    // ── The title ──
+
+    private static string Unquoted(string text) => Escape().Replace(Whitespace().Replace(text, " "), m => m.Value[1] == 'n' ? "\n" : m.Value[1..]);
+
+    private static string Quoted(string text) => text.Replace("\\", "\\\\").Replace("'", "\\'").Replace("\n", "\\n");
+
+    /// <summary>Where a property of versionInfo has its string.</summary>
+    private static Group? Property(string source, string name)
+    {
+        if (VersionInfo().Match(source) is not { Success: true } info) return null;
+        return PropertyLine().Matches(info.Groups["body"].Value).FirstOrDefault(m => m.Groups["name"].Value == name)?.Groups["text"];
+    }
+
+    private static int BodyAt(string source) => VersionInfo().Match(source).Groups["body"].Index;
+
+    public override (string Title, string Second) Details(string source) =>
+        (Unquoted(Property(source, "name")?.Value ?? ""), Unquoted(Property(source, "byline")?.Value ?? ""));
+
+    public override string SecondName => "Byline";
+    public override string SecondDescription => "This is printed under the title, and usually says who wrote the game";
+
+    public override string ChangeDetails(string source, string title, string second)
+    {
+        if (!VersionInfo().IsMatch(source))
+        {
+            // After the includes, which define what it is made from.
+            var at = Includes().Matches(source).LastOrDefault() is { } last ? last.Index + last.Length : 0;
+            var made = $"versionInfo: GameID\n\tIFID = '{Guid.NewGuid():D}'\n\tname = '{Quoted(title)}'\n\tbyline = '{Quoted(second)}'\n\tversion = '1'\n;\n";
+            return at == 0 ? $"{made}\n{source}" : $"{source[..at]}{(source[at - 1] == '\n' ? "" : "\n")}\n{made}{source[at..]}";
+        }
+        var (oldTitle, oldSecond) = Details(source);
+        if (second != oldSecond) source = Set(source, "byline", second);
+        if (title != oldTitle) source = Set(source, "name", title);
+        return source;
+    }
+
+    private static string Set(string source, string name, string text)
+    {
+        var body = BodyAt(source);
+        if (Property(source, name) is { } old)
+            return source[..(body + old.Index)] + Quoted(text) + source[(body + old.Index + old.Length)..];
+        return $"{source[..body]}\n\t{name} = '{Quoted(text)}'{source[body..]}";
+    }
+
+    // ── Files ──
+
+    /// <summary>A new source opens as the game's first does: its
+    /// character set, and what it includes.</summary>
+    public override string NewFile(string path, string first)
+    {
+        if (TadsProject.IsHeader(path)) return "#charset \"utf-8\"\n\n";
+        var lines = first.Split('\n');
+        var text = new StringBuilder(lines[0].StartsWith("#charset", StringComparison.Ordinal) ? lines[0] + "\n\n" : "#charset \"utf-8\"\n\n");
+        foreach (var line in lines.Where(l => l.StartsWith("#include", StringComparison.Ordinal))) text.Append(line).Append('\n');
+        return text.Append('\n').ToString();
+    }
+
+    // ── Objects and functions ──
+
+    /// <summary>What begins at the left margin, or after the plus signs
+    /// that put an object inside the one before. The bodies of objects
+    /// are indented, by everyone's custom though not by the language.</summary>
+    public override List<(int Line, string Text)> Outline(string source)
+    {
+        var places = new List<(int, string)>();
+        var lines = Blanked(source).Split('\n');
+        var whole = source.Split('\n');
+        for (var i = 0; i < lines.Length; i++)
+        {
+            if (Function().Match(lines[i]) is { Success: true } function && function.Groups["name"].Value is not ("if" or "while" or "for" or "switch" or "return"))
+            {
+                // Not one that is only declared, or called.
+                var rest = string.Join('\n', lines.Skip(i).Take(10));
+                if (FunctionBody().IsMatch(rest)) places.Add((i, $"{function.Groups["name"].Value} function"));
+            }
+            // Read as written: the strings are its names.
+            else if (Definition().IsMatch(lines[i])) places.Add((i, LineComment(lines[i], whole[i]).TrimEnd(' ', '\t', ';', '{')));
+        }
+        return places;
+    }
+
+    /// <summary>A line up to a comment, which blanking took out.</summary>
+    private static string LineComment(string blanked, string line) => line[..Math.Min(line.Length, blanked.TrimEnd().Length)];
+
+    /// <summary>The source with its comments gone and its strings
+    /// filled with a letter, line for line and column for column, so
+    /// that nothing inside one is taken for a definition.</summary>
+    private static string Blanked(string source)
+    {
+        var text = source.ToCharArray();
+        void Fill(int from, int to, char with)
+        {
+            for (var j = from; j < Math.Min(to, text.Length); j++) if (text[j] != '\n') text[j] = with;
+        }
+        for (var i = 0; i < source.Length;)
+        {
+            var from = i;
+            if (string.CompareOrdinal(source, i, "//", 0, 2) == 0)
+            {
+                i = source.IndexOf('\n', i) is >= 0 and var end ? end : source.Length;
+                Fill(from, i, ' ');
+            }
+            else if (string.CompareOrdinal(source, i, "/*", 0, 2) == 0)
+            {
+                i = source.IndexOf("*/", i + 2, StringComparison.Ordinal) is >= 0 and var end ? end + 2 : source.Length;
+                Fill(from, i, ' ');
+            }
+            else if (source[i] is '"' or '\'')
+            {
+                var quote = source[i];
+                var triple = i + 2 < source.Length && source[i + 1] == quote && source[i + 2] == quote;
+                for (i += triple ? 3 : 1; i < source.Length; i++)
+                {
+                    if (source[i] == '\\') i++;
+                    // Code inside a string, with strings of its own.
+                    else if (string.CompareOrdinal(source, i, "<<", 0, 2) == 0 && source.IndexOf(">>", i, StringComparison.Ordinal) is > 0 and var close) i = close + 1;
+                    else if (source[i] == quote && (!triple || string.CompareOrdinal(source, i, new string(quote, 3), 0, 3) == 0)) break;
+                }
+                i = Math.Min(source.Length, i + (triple ? 3 : 1));
+                Fill(from, i, 'x');
+            }
+            else i++;
+        }
+        return new string(text);
+    }
+
+    [GeneratedRegex(@"\\.")]
+    private static partial Regex Escape();
+
+    [GeneratedRegex(@"\s*\n\s*")]
+    private static partial Regex Whitespace();
+
+    /// <summary>The object the library reads the title from, down to the
+    /// semicolon that ends it, which is on a line of its own.</summary>
+    [GeneratedRegex(@"^versionInfo[ \t]*:[ \t]*GameID\b(?<body>.*?)(?=^[ \t]*;)", RegexOptions.Multiline | RegexOptions.Singleline)]
+    private static partial Regex VersionInfo();
+
+    [GeneratedRegex(@"^[ \t]*(?<name>\w+)[ \t]*=\s*'(?<text>(?:\\.|[^'\\])*)'", RegexOptions.Multiline | RegexOptions.Singleline)]
+    private static partial Regex PropertyLine();
+
+    [GeneratedRegex(@"^#include[^\n]*\n?", RegexOptions.Multiline)]
+    private static partial Regex Includes();
+
+    [GeneratedRegex(@"^(?<name>\w+)\s*\(")]
+    private static partial Regex Function();
+
+    [GeneratedRegex(@"\A\w+\s*\([^(){};]*\)\s*\{")]
+    private static partial Regex FunctionBody();
+
+    [GeneratedRegex(@"^(?:(?:\+\s*)+(?:\w+\s*:\s*)?\w+|(?:transient\s+)?\w+\s*:\s*(?:\w|$)|class\s+\w+\s*:|(?:modify|replace|grammar|template|enum|dictionary|property)\s+\w+)")]
+    private static partial Regex Definition();
+}

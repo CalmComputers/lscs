@@ -24,15 +24,15 @@ public static class IntficProgram
         new StoryProcess(Path.Combine(Interpreters.Folder, Interpreters.For(story)!), story);
 
     internal static ProgramDefinition Create(FileIndexService index, Func<string, int, IMudSession> connect,
-        Func<string, IStoryProcess>? launch = null, Func<ProgramContext, IInformCompiler>? compiler = null) => new()
+        Func<string, IStoryProcess>? launch = null, Func<ProgramContext, IGameCompiler>? compiler = null) => new()
     {
         Name = ProgramName,
         Tagline = "Text adventure creation and interpreter kit with MUD support",
         SettingsKey = "intfic",
-        Capabilities = [new Capability.OpensFiles(["mud", "ni", "inf", .. Interpreters.StoryExtensions]),
+        Capabilities = [new Capability.OpensFiles(["mud", "ni", "inf", "t3m", "t", .. Interpreters.StoryExtensions]),
             new Capability.OpensFolderTypes(["inform"]), new Capability.DeclaresSettings(DeclareSettings)],
         Build = context => _ = new Instance(context, index, connect, launch ?? Launch,
-            compiler ?? (c => new InformCompiler(c.DataDirectory))),
+            compiler ?? (c => new GameCompiler(c.DataDirectory))),
     };
 
     private static IReadOnlyList<SettingDescriptor> DeclareSettings(Shell shell)
@@ -71,7 +71,7 @@ public static class IntficProgram
         private readonly FileIndexService _index;
         private readonly Func<string, int, IMudSession> _connect;
         private readonly Func<string, IStoryProcess> _launch;
-        private readonly Func<ProgramContext, IInformCompiler> _compiler;
+        private readonly Func<ProgramContext, IGameCompiler> _compiler;
         private readonly ConsolePane _pane;
         private readonly FileDialogs _files;
         private readonly IntficSettings _settings;
@@ -117,7 +117,7 @@ public static class IntficProgram
         private StoryWorld? Story => _world as StoryWorld;
 
         public Instance(ProgramContext context, FileIndexService index, Func<string, int, IMudSession> connect,
-            Func<string, IStoryProcess> launch, Func<ProgramContext, IInformCompiler> compiler)
+            Func<string, IStoryProcess> launch, Func<ProgramContext, IGameCompiler> compiler)
         {
             _compiler = compiler;
             _context = context;
@@ -181,7 +181,7 @@ public static class IntficProgram
             Add("Save As", () => Save(true), () => _mudFile is not null, KeyCombo.CtrlShift(Key.Char('s')), "File",
                 "Save this MUD's details to a new world file, and use that file from now on");
             Add("Open", Open, () => true, KeyCombo.WithCtrl(Key.Char('o')), "File",
-                "Open a story, a saved MUD, or an Inform project. If you already have something open here, it keeps running, and the file opens in a new Intfic window.");
+                "Open a story, a saved MUD, or the source of a game you are writing. If you already have something open here, it keeps running, and the file opens in a new Intfic window.");
             Add("Sound Folder", SoundFolder, () => _mudFile is not null, category: "File",
                 description: "Choose the folder that holds this MUD's sound pack. Sounds and music the MUD asks for are played from there.");
             Add("Restart Story", () => { _sends.Clear(); Story!.Start(); }, () => Story is { Running: false }, category: "World",
