@@ -29,7 +29,7 @@ public static class IntficProgram
         Name = ProgramName,
         Tagline = "Text adventure creation and interpreter kit with MUD support",
         SettingsKey = "intfic",
-        Capabilities = [new Capability.OpensFiles(["mud", "ni", .. Interpreters.StoryExtensions]),
+        Capabilities = [new Capability.OpensFiles(["mud", "ni", "inf", .. Interpreters.StoryExtensions]),
             new Capability.OpensFolderTypes(["inform"]), new Capability.DeclaresSettings(DeclareSettings)],
         Build = context => _ = new Instance(context, index, connect, launch ?? Launch,
             compiler ?? (c => new InformCompiler(c.DataDirectory))),
@@ -57,16 +57,10 @@ public static class IntficProgram
     /// itself off.</summary>
     internal const int TriggerSendsPerSecond = 20;
 
-    /// <summary>The launch argument that opens the game creator on a
-    /// new project.</summary>
-    internal const string GameCreator = "ide:inform7";
-
     /// <summary>What opens a launch argument that is a MUD's details,
     /// as a world file holds them, rather than a path: Connect, from an
     /// instance with something in it already.</summary>
     internal const string ConnectTo = "connect:";
-
-    private const string GameCreatorName = "IDE: Inform 7";
 
     /// <summary>How far F9 and F10 move the music's volume, in percent.</summary>
     internal const int MusicStep = 10;
@@ -140,11 +134,8 @@ public static class IntficProgram
             App.StartTicker(10).Tick += Tick;
             // By name, an empty console: the palette says what to put in it.
             if (context.Argument is not { Length: > 0 } path) return;
-            if (path == GameCreator || InformProject.IsSource(path) || InformProject.IsProject(path))
-            {
-                OpenEditor(path == GameCreator ? null : path);
-                return;
-            }
+            if (GameLanguage.All.FirstOrDefault(l => l.Argument == path) is { } blank) { OpenEditor(blank, null); return; }
+            if (GameLanguage.Of(path) is { } language) { OpenEditor(language, path); return; }
             // A file names the task now, so the spawn announces it; the
             // world itself starts one tick later so its transcript lines
             // follow the name and focus rather than precede them.
@@ -184,15 +175,15 @@ public static class IntficProgram
             Add("Save As", () => Save(true), () => _mudFile is not null, KeyCombo.CtrlShift(Key.Char('s')), "File",
                 "Save this MUD's details to a new world file, and use that file from now on");
             Add("Open", Open, () => true, KeyCombo.WithCtrl(Key.Char('o')), "File",
-                "Open a story, a saved MUD, or an Inform 7 project in a new Intfic window. Whatever you are playing here keeps running.");
+                "Open a story, a saved MUD, or an Inform project in a new Intfic window. Whatever you are playing here keeps running.");
             Add("Sound Folder", SoundFolder, () => _mudFile is not null, category: "File",
                 description: "Choose the folder that holds this MUD's sound pack. Sounds and music the MUD asks for are played from there.");
             Add("Restart Story", () => { _sends.Clear(); Story!.Start(); }, () => Story is { Running: false }, category: "World",
                 description: "Play the story again from the beginning. This is available once the story has ended; to start over before then, type restart.");
             Add("Status Line", ReadStatus, () => true, KeyCombo.WithCtrl(Key.Char('i')), "World",
                 "Read the line a story keeps at the top of its screen. It usually gives your location, and often your score and the number of turns you have taken.");
-            Add(GameCreatorName, ShowEditor, () => true, category: "Game Creator",
-                description: "Write your own interactive fiction in Inform 7, which reads much like plain English. You get an editor for your game's source text, and the console beside it plays the game each time you press F5.");
+            foreach (var language in GameLanguage.All)
+                Add(language.CommandName, () => ShowEditor(language), () => true, category: "Game Creator", description: language.CommandDescription);
             Add("Local Aliases", () => AliasesDialog(everywhere: false), HasWorld, category: "World",
                 description: "Create short commands that send longer ones, for this story or MUD only. For example, k could send kill, or one word could send several commands in a row. If a global alias matches the same command, the local one is used.");
             Add("Global Aliases", () => AliasesDialog(everywhere: true), () => true, category: "World",
@@ -284,19 +275,19 @@ public static class IntficProgram
 
         /// <summary>To the game creator: here when this instance has
         /// nothing in it, else in one of its own.</summary>
-        private void ShowEditor()
+        private void ShowEditor(GameLanguage language)
         {
-            if (_editor is not null) _editor.Source.Focus();
+            if (_editor?.Language == language) _editor.Source.Focus();
             else if (IsEmpty)
                 // Once the palette that asked has closed: a widget made
                 // under a dialog is its, and goes with it.
-                App.Post(() => { if (_editor is null) OpenEditor(null); });
-            else _context.Shell.Spawn(ProgramName, GameCreator);
+                App.Post(() => { if (_editor is null) OpenEditor(language, null); });
+            else _context.Shell.Spawn(ProgramName, language.Argument);
         }
 
-        private void OpenEditor(string? path)
+        private void OpenEditor(GameLanguage language, string? path)
         {
-            _editor = new GameEditor(_context, _index, _files, _settings, _compiler(_context), _pane, PlayBuild);
+            _editor = new GameEditor(_context, _index, _files, _settings, _compiler(_context), language, _pane, PlayBuild);
             var failure = path is null ? null : _editor.Open(path);
             _editor.Source.Focus();
             if (failure is not null) App.Announce(failure);
@@ -316,7 +307,7 @@ public static class IntficProgram
             catch (Exception e) when (FileError(e)) { App.Announce($"Couldn't start the game: {e.Message}"); return; }
             _path = story;
             // Saved games go beside the project, not among its builds.
-            _saveFolder ??= Path.GetDirectoryName(Path.GetDirectoryName(Path.GetDirectoryName(story)));
+            _saveFolder ??= _editor!.Folder;
             _status = [];
             _pane.Output.Text = "";
             _pane.Output.Suppress(Fields.Value, Fields.SelectedText);

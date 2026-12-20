@@ -1,15 +1,16 @@
 # Intfic
 
-Intfic plays text worlds, and makes them: section 9 is the Inform 7 game
-creator. The worlds are of two kinds: a story file, played by an
+Intfic plays text worlds, and makes them: section 9 is the game
+creator, for Inform 7 and Inform 6. The worlds are of two kinds: a story file, played by an
 interpreter on this machine, and a MUD, reached over Telnet. Each
 instance is one world with its own transcript and input, and we switch
 between worlds through Lightspeed's task switcher. Opening a story file
 (`.z1` to `.z8`, `.zblorb`, `.zlb`, `.ulx`, `.gblorb`, `.glb`,
 `.blorb`, `.blb`) plays it; opening a `.mud` world file connects to it;
-opening an Inform project opens it in the game creator. Launching Intfic
-by name opens an empty console, where the palette's Connect, Open, and
-"IDE: Inform 7" are the three ways on.
+opening an Inform 7 project or an Inform 6 source (`.inf`) opens it in
+the game creator. Launching Intfic
+by name opens an empty console, where the palette's Connect, Open,
+"IDE: Inform 7", and "IDE: Inform 6" are the ways on.
 
 ## 1. Worlds
 
@@ -225,12 +226,17 @@ share a set. Rules cannot be reordered yet: a new one goes last.
 
 ## 9. The game creator
 
-"IDE: Inform 7", in the palette, puts a source
+"IDE: Inform 7" and "IDE: Inform 6", in the palette, put a source
 box beside the console (`GameEditor.cs`). It opens in the instance it was
 asked for in when that has nothing in it, and in one of its own otherwise.
 Opening a `.inform` folder or the `story.ni` inside one opens the project
 there too, and compiles nothing until asked. A `.ni` in no project becomes
 the text of a new one.
+
+What differs between the two languages is a `GameLanguage`
+(`GameLanguage.cs`): where a source is kept, its settings, its outline,
+and the words that describe them. The rest of this section is Inform 7
+where it names one; 9.2 is what Inform 6 does otherwise.
 
 The box has Editor's commands and keys: Ctrl+S, Ctrl+Shift+S, Ctrl+O,
 Ctrl+F, F3, Ctrl+G; and Ctrl+H, a list of the headings. Tab goes round the
@@ -277,6 +283,37 @@ inblorb reads its paths from a file the compiler writes in Latin-1. A
 blorb export therefore fails for a project whose path has characters
 outside the system's code page, and says so; `.ulx` and `.z8` do not.
 
+### 9.2 Inform 6
+
+A game is one `.inf` file, and any files of its own that it includes are
+beside it. The compiler is the Inform 6 that Inform 7 uses. The standard
+library, 6.12.8, is in `Intfic\native\inform6lib`, fetched by
+`native\get-inform6lib.ps1`, which names the release; the compiler only
+reads it, so it is used where it is installed.
+
+The settings are in the source. Inform 6 reads `!%` lines at the top of a
+file as switches, over any on its command line, so F7 edits those: `-v8`,
+`-v5`, or `-G` for the format, and `-D` to keep the debugging verbs in an
+export. A run always adds `-D`, and an export drops strict checking; we pass
+nothing about the format. The title and headline are the `Story` and
+`Headline` constants. A change of any of these is one edit, which one undo
+takes back. There is no switch for fixed random numbers: the library's own
+debugging verb, `random`, does it, and a replay sends it again.
+
+Builds go to `data\intfic\builds\`, a folder for each source, since a story
+beside the source may be one the author keeps. The story's ID is its release,
+serial number, and checksum, so a local alias or trigger made while testing
+lasts until the source next changes.
+
+A build that works may have warnings. They are counted aloud, and F8 steps
+through them as it does errors. Among an object's properties Inform 6 gives
+the line of an earlier statement, so we look from there for the source it
+quotes under the error.
+
+A source that is not UTF-8 is read as Latin-1, as Inform 6 did for most of
+its life, and saved as it was found, unless something is typed into it that
+Latin-1 does not have. The compiler is told `-Cu` for a UTF-8 one.
+
 ## 10. Verification
 
 `dotnet test Lightspeed.slnx` includes Intfic protocol, transcript, persistence,
@@ -295,8 +332,8 @@ story, a few turns and a save: the story is not in this repository, so
 machine with neither it returns at once.
 
 `IntficGameEditorTests` drives the game creator with a fake compiler and
-interpreter, and once, for a few seconds, with the real ones: an error, a
-game played, and an export.
+interpreter, and once for each language with the real ones: errors, a
+game played, and exports.
 
 `IntficRulesTests` covers patterns and their captures, the world's
 rules before the ones for every world, an alias's commands on a MUD and

@@ -25,12 +25,15 @@ internal sealed record InformSettings
     /// <summary>Whether an export keeps the testing commands.</summary>
     public bool TestingCommands { get; init; }
 
+    /// <summary>The Z-machine's version. Inform 7 makes only 8.</summary>
+    public int Version { get; init; } = 8;
+
     public string Extension => (Glulx, Blorb) switch
     {
         (true, true) => ".gblorb",
         (true, false) => ".ulx",
         (false, true) => ".zblorb",
-        (false, false) => ".z8",
+        (false, false) => $".z{Version}",
     };
 }
 
@@ -85,12 +88,12 @@ internal static partial class InformProject
 
     /// <summary>Whole or not at all: a source is never left half
     /// written.</summary>
-    private static void Replace(string path, string text)
+    internal static void Replace(string path, string text, Encoding? encoding = null)
     {
         var temp = path + "." + Guid.NewGuid().ToString("N") + ".tmp";
         try
         {
-            File.WriteAllText(temp, text, new UTF8Encoding(false));
+            File.WriteAllText(temp, text, encoding ?? new UTF8Encoding(false));
             File.Move(temp, path, overwrite: true);
         }
         finally { if (File.Exists(temp)) File.Delete(temp); }

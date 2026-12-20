@@ -1,0 +1,401 @@
+using System.Security.Cryptography;
+using System.Text;
+using System.Text.RegularExpressions;
+
+namespace Lightspeed.Intfic;
+
+/// <summary>A kind of file a game can be exported as: the settings that
+/// make it, and its name in Project Settings.</summary>
+internal sealed record GameFormat(InformSettings Settings, string Name);
+
+/// <summary>A language the game creator writes in: where its source is
+/// kept, what the parts of it are called, and how its settings are read
+/// and written. The editor, the builds, and the console are the same
+/// for each.</summary>
+internal abstract class GameLanguage
+{
+    public static readonly IReadOnlyList<GameLanguage> All = [new Inform7Language(), new Inform6Language()];
+
+    /// <summary>The language of a project or a source file, or null.</summary>
+    public static GameLanguage? Of(string path) => All.FirstOrDefault(l => l.Opens(path));
+
+    public abstract string Name { get; }
+
+    /// <summary>The launch argument that opens the game creator on a new
+    /// game in it.</summary>
+    public abstract string Argument { get; }
+
+    public string CommandName => $"IDE: {Name}";
+    public abstract string CommandDescription { get; }
+    public abstract string KeyHelp { get; }
+    public abstract string OpenDescription { get; }
+    public abstract string SaveAsDescription { get; }
+    public abstract string ReplayDescription { get; }
+    public abstract string SettingsDescription { get; }
+    public abstract string OutlineName { get; }
+    public abstract string OutlineDescription { get; }
+    public abstract string IndentDescription { get; }
+
+    /// <summary>What a line ends with when the next belongs to it.</summary>
+    public abstract char Opener { get; }
+
+    /// <summary>What a new game starts with.</summary>
+    public abstract string NewSource { get; }
+
+    // ── On disk ──
+
+    /// <summary>A project's extension, dot and all.</summary>
+    public abstract string Extension { get; }
+
+    /// <summary>Whether a project is a folder rather than a file.</summary>
+    public abstract bool IsFolder { get; }
+
+    public abstract bool Opens(string path);
+
+    /// <summary>The project a path is, or is the source of. Null for a
+    /// source that is in none.</summary>
+    public abstract string? Locate(string path);
+
+    public abstract string Read(string path);
+    public abstract void Write(string project, string source);
+
+    /// <summary>Bring along what belongs with a project that was saved
+    /// under another name.</summary>
+    public virtual void Moved(string from, string to) { }
+
+    /// <summary>Where its builds are written.</summary>
+    public abstract string BuildFolder(string project, string data);
+
+    // ── Settings ──
+
+    public abstract InformSettings Settings(string? project, string source);
+
+    /// <summary>The source with its settings changed, writing any that
+    /// are kept beside it.</summary>
+    public abstract string Change(string? project, string source, InformSettings settings);
+
+    public abstract IReadOnlyList<GameFormat> Formats(InformSettings now);
+    public abstract string FormatDescription { get; }
+    public abstract bool HasFixedRandom { get; }
+    public abstract string TestingDescription { get; }
+
+    /// <summary>The title, and the line that goes with it: the author,
+    /// or the headline. Blank when the source does not give them.</summary>
+    public abstract (string Title, string Second) Details(string source);
+    public abstract string SecondName { get; }
+    public virtual string SecondDescription => "";
+    public abstract string ChangeDetails(string source, string title, string second);
+
+    /// <summary>The places worth going to, each with its line from 0.</summary>
+    public abstract List<(int Line, string Text)> Outline(string source);
+}
+
+internal sealed class Inform7Language : GameLanguage
+{
+    public override string Name => "Inform 7";
+    public override string Argument => "ide:inform7";
+    public override string CommandDescription =>
+        "Write your own interactive fiction in Inform 7, which reads much like plain English. You get an editor for your game's source text, and the console beside it plays the game each time you press F5.";
+    public override string KeyHelp =>
+        "Inform uses tabs to show what belongs to a rule. Enter keeps the current indentation, and adds a tab after a colon. "
+        + "Control with the right and left brackets adds or removes a tab.\nControl+H lists the headings.";
+    public override string OpenDescription =>
+        "Open another project in place of this one. Choose the project's folder, which ends in .inform, or the story.ni file inside it. An Inform 6 game opens in a new Intfic window.";
+    public override string SaveAsDescription =>
+        "Save a copy of this project under another name, with its pictures, sounds, and extensions, and work on the copy from now on";
+    public override string ReplayDescription =>
+        "Save, compile, and start your game, then repeat every command from your last session to bring you back to where you were. "
+        + "If your game uses chance, turn on fixed random numbers in Project Settings so that it plays out the same way.";
+    public override string SettingsDescription =>
+        "Change the title and author, choose the kind of file Export creates, and set how your game behaves while you test it";
+    public override string OutlineName => "Headings";
+    public override string OutlineDescription =>
+        "List the volumes, books, parts, chapters, and sections in your source text, and go to the one you choose";
+    public override string IndentDescription =>
+        "Add a tab to the start of this line, or of every selected line. Inform uses tabs to show which lines belong to a rule.";
+    public override char Opener => ':';
+    public override string NewSource => InformProject.NewSource;
+
+    public override string Extension => InformProject.Extension;
+    public override bool IsFolder => true;
+    public override bool Opens(string path) => InformProject.IsProject(path) || InformProject.IsSource(path);
+    public override string? Locate(string path) => InformProject.Locate(path);
+    public override string Read(string path) => File.ReadAllText(InformProject.IsProject(path) ? InformProject.SourceOf(path) : path);
+    public override void Write(string project, string source) => InformProject.Write(project, source);
+    public override void Moved(string from, string to) => InformProject.CopyMaterials(from, to);
+    public override string BuildFolder(string project, string data) => Path.Combine(project, "Build");
+
+    public override InformSettings Settings(string? project, string source) => project is null ? new() : InformProject.ReadSettings(project);
+
+    public override string Change(string? project, string source, InformSettings settings)
+    {
+        if (project is not null) InformProject.WriteSettings(project, settings);
+        return source;
+    }
+
+    public override IReadOnlyList<GameFormat> Formats(InformSettings now) =>
+    [
+        new(new() { Glulx = true, Blorb = true }, "Glulx with cover and details, .gblorb"),
+        new(new() { Glulx = true, Blorb = false }, "Glulx, .ulx"),
+        new(new() { Glulx = false, Blorb = true }, "Z-machine with cover and details, .zblorb"),
+        new(new() { Glulx = false, Blorb = false }, "Z-machine, .z8"),
+    ];
+
+    public override string FormatDescription =>
+        "The kind of file Export creates. Glulx has room for a game of any size. The Z-machine plays on older interpreters, but only holds smaller games. "
+        + "Your game is tested in the same one it is exported for.";
+    public override bool HasFixedRandom => true;
+    public override string TestingDescription =>
+        "Keep commands such as showme, purloin, and test in the files you export. They are always available when you run the game here.";
+
+    public override (string Title, string Second) Details(string source)
+    {
+        var (title, author, _) = InformProject.TitleOf(source);
+        return (title, author);
+    }
+
+    public override string SecondName => "Author";
+
+    /// <summary>The title is the source's own first line.</summary>
+    public override string ChangeDetails(string source, string title, string second)
+    {
+        var length = InformProject.TitleOf(source).Length;
+        return InformProject.TitleText(title, second) + (length == 0 ? "\n\n" : "") + source[length..];
+    }
+
+    public override List<(int Line, string Text)> Outline(string source) => InformProject.Headings(source);
+}
+
+/// <summary>Inform 6: a game is one .inf file, with any files of its
+/// own that it includes beside it, and its settings are in its text.
+/// The compiler reads "!%" lines at the top as switches, over any it
+/// was run with, so a source compiles the same here as anywhere.</summary>
+internal sealed partial class Inform6Language : GameLanguage
+{
+    public override string Name => "Inform 6";
+    public override string Argument => "ide:inform6";
+    public override string CommandDescription =>
+        "Write your own interactive fiction in Inform 6, a programming language made for text adventures. You get an editor for your game's source code, and the console beside it plays the game each time you press F5. The standard library, with its parser and verbs, is included.";
+    public override string KeyHelp =>
+        "Enter keeps the current indentation, and adds to it after an opening brace. "
+        + "Control with the right and left brackets adds or removes a tab.\nControl+H lists your objects and routines.";
+    public override string OpenDescription =>
+        "Open another game in place of this one. Choose its source file, which ends in .inf. An Inform 7 project opens in a new Intfic window.";
+    public override string SaveAsDescription =>
+        "Save your source code under another name, and work on the new file from now on. If you save it to another folder, copy over any files of your own that the game includes.";
+    public override string ReplayDescription =>
+        "Save, compile, and start your game, then repeat every command from your last session to bring you back to where you were. "
+        + "If your game uses chance, type random as your first command so that it plays out the same way.";
+    public override string SettingsDescription =>
+        "Change the title and headline, and choose the kind of file Export creates. These are all kept in your source code.";
+    public override string OutlineName => "Objects and Routines";
+    public override string OutlineDescription => "List the objects, classes, and routines in your source code, and go to the one you choose";
+    public override string IndentDescription => "Add a tab to the start of this line, or of every selected line";
+    public override char Opener => '{';
+
+    public override string NewSource =>
+        "!% -v8\n"
+        + "Constant Story \"Untitled\";\n"
+        + "Constant Headline \"^An Interactive Fiction^\";\n\n"
+        + "Include \"Parser\";\n"
+        + "Include \"VerbLib\";\n\n"
+        + "Object Example_Location \"Example Location\"\n"
+        + "\twith description \"An empty room.\",\n"
+        + "\thas light;\n\n"
+        + "[ Initialise;\n"
+        + "\tlocation = Example_Location;\n"
+        + "];\n\n"
+        + "Include \"Grammar\";\n";
+
+    public override string Extension => ".inf";
+    public override bool IsFolder => false;
+    public override bool Opens(string path) => IsSource(path);
+    public static bool IsSource(string path) => Path.GetExtension(path).Equals(".inf", StringComparison.OrdinalIgnoreCase);
+    public override string? Locate(string path) => Path.GetFullPath(path);
+
+    private static readonly UTF8Encoding Utf8 = new(encoderShouldEmitUTF8Identifier: false, throwOnInvalidBytes: true);
+
+    /// <summary>Whether a source is UTF-8, which the compiler has to be
+    /// told. Older ones are Latin-1, and stay it when they are saved.</summary>
+    public static bool IsUtf8(byte[] source)
+    {
+        try { _ = Utf8.GetCharCount(source); return true; }
+        catch (DecoderFallbackException) { return false; }
+    }
+
+    public override string Read(string path) => Text(File.ReadAllBytes(path));
+
+    public static string Text(byte[] bytes)
+    {
+        // The compiler takes a byte order mark for a mistake, so it goes.
+        return IsUtf8(bytes) ? Utf8.GetString(bytes).TrimStart('\uFEFF') : Encoding.Latin1.GetString(bytes);
+    }
+
+    public override void Write(string project, string source)
+    {
+        var latin1 = File.Exists(project) && !IsUtf8(File.ReadAllBytes(project)) && source.All(c => c <= '\u00FF');
+        InformProject.Replace(project, source, latin1 ? Encoding.Latin1 : Utf8);
+    }
+
+    /// <summary>In the data folder, not beside the source, where a story
+    /// of the same name may be one the author keeps.</summary>
+    public override string BuildFolder(string project, string data) => Path.Combine(data, "builds",
+        Convert.ToHexString(SHA256.HashData(Encoding.UTF8.GetBytes(Path.GetFullPath(project).ToUpperInvariant())))[..16]);
+
+    // ── Settings ──
+
+    /// <summary>The "!%" lines a source opens with, each with its
+    /// switches, and where they end. One that is not switches - a path,
+    /// or a memory setting - has none.</summary>
+    private static (List<(string Line, List<string> Switches)> Lines, int End) Header(string source)
+    {
+        var lines = new List<(string, List<string>)>();
+        var at = 0;
+        while (string.CompareOrdinal(source, at, "!%", 0, 2) == 0)
+        {
+            var end = source.IndexOf('\n', at);
+            end = end < 0 ? source.Length : end + 1;
+            var line = source[at..end].TrimEnd('\n');
+            lines.Add((line, HeaderSwitches().Match(line) is { Success: true } match ? Switches(match) : []));
+            at = end;
+        }
+        return (lines, at);
+    }
+
+    private static List<string> Switches(Match match) => [.. Switch().Matches(match.Groups["switches"].Value).Select(m => m.Value)];
+
+    private static bool IsFormat(string s) => s == "G" || s.StartsWith('v');
+
+    /// <summary>What the source says. Told nothing, the compiler makes
+    /// version 5.</summary>
+    public override InformSettings Settings(string? project, string source)
+    {
+        var header = Header(source).Lines.SelectMany(l => l.Switches).ToList();
+        // Failing the header, the directive it replaced.
+        var format = header.LastOrDefault(IsFormat)
+            ?? (SwitchesDirective().Match(source) is { Success: true } match ? Switches(match).LastOrDefault(IsFormat) : null);
+        return new InformSettings
+        {
+            Blorb = false, Glulx = format == "G",
+            Version = format is not null && int.TryParse(format.AsSpan(1), out var version) ? version : 5,
+            TestingCommands = header.LastOrDefault(s => s is "D" or "~D") == "D",
+        };
+    }
+
+    public override string Change(string? project, string source, InformSettings settings)
+    {
+        var now = Settings(project, source);
+        var format = now.Extension != settings.Extension;
+        var testing = now.TestingCommands != settings.TestingCommands;
+        if (!format && !testing) return source;
+        var (lines, end) = Header(source);
+        var header = new StringBuilder();
+        foreach (var (line, switches) in lines)
+        {
+            var kept = switches.Where(s => !((format && IsFormat(s)) || (testing && s is "D" or "~D"))).ToList();
+            if (kept.Count == switches.Count) header.Append(line).Append('\n');
+            else if (kept.Count > 0) header.Append("!% -").Append(string.Concat(kept)).Append('\n');
+        }
+        if (format) header.Append(settings.Glulx ? "!% -G\n" : $"!% -v{settings.Version}\n");
+        if (testing && settings.TestingCommands) header.Append("!% -D\n");
+        return header + source[end..];
+    }
+
+    public override IReadOnlyList<GameFormat> Formats(InformSettings now)
+    {
+        static GameFormat Z(int version) => new(new() { Glulx = false, Blorb = false, Version = version }, $"Z-machine, .z{version}");
+        List<GameFormat> formats = [Z(8), Z(5), new(new() { Glulx = true, Blorb = false }, "Glulx, .ulx")];
+        // The less usual ones only for a source that asks for one.
+        if (formats.All(f => f.Settings.Extension != now.Extension)) formats.Add(Z(now.Version));
+        return formats;
+    }
+
+    public override string FormatDescription =>
+        "The kind of file Export creates. Version 8 of the Z-machine holds twice as much as version 5, and Glulx has room for a game of any size. "
+        + "Your game is tested in the same one it is exported for.";
+    public override bool HasFixedRandom => false;
+    public override string TestingDescription =>
+        "Keep commands such as showobj, purloin, and tree in the files you export. They are always available when you run the game here.";
+
+    // ── The title ──
+
+    /// <summary>A string as it prints: a line break in the source is a
+    /// space, ^ is a new line, and ~ is a quotation mark.</summary>
+    private static string Printed(Match match) => !match.Success ? "" : string.Join("\n",
+        LineBreak().Replace(match.Groups["text"].Value, " ").Replace('~', '"').Split('^', StringSplitOptions.TrimEntries)).Trim();
+
+    private static string Quoted(string text) => text.Replace('"', '~').Replace('\n', '^');
+
+    public override (string Title, string Second) Details(string source) =>
+        (Printed(StoryConstant().Match(source)), Printed(HeadlineConstant().Match(source)));
+
+    public override string SecondName => "Headline";
+    public override string SecondDescription => "This is printed under the title when the game starts. It usually says what kind of game this is and who wrote it.";
+
+    public override string ChangeDetails(string source, string title, string second)
+    {
+        var (oldTitle, oldSecond) = Details(source);
+        // The headline first, so that new ones go in with the title on top.
+        if (second != oldSecond) source = Set(source, HeadlineConstant(), "Headline", $"^{Quoted(second)}^");
+        if (title != oldTitle) source = Set(source, StoryConstant(), "Story", Quoted(title));
+        return source;
+    }
+
+    private static string Set(string source, Regex constant, string name, string text)
+    {
+        if (constant.Match(source) is { Success: true } match)
+        {
+            var old = match.Groups["text"];
+            return source[..old.Index] + text + source[(old.Index + old.Length)..];
+        }
+        // Ahead of the library, which reads them, and after the header.
+        var at = Header(source).End;
+        return $"{source[..at]}{(at > 0 && source[at - 1] != '\n' ? "\n" : "")}Constant {name} \"{text}\";\n{source[at..]}";
+    }
+
+    // ── Objects and routines ──
+
+    public override List<(int Line, string Text)> Outline(string source)
+    {
+        // An object is also made by the name of its class.
+        var makers = ClassName().Matches(source).Select(m => m.Groups["name"].Value).Concat(["Object", "Class", "Nearby"])
+            .ToHashSet(StringComparer.OrdinalIgnoreCase);
+        var places = new List<(int, string)>();
+        var lines = source.Split('\n');
+        for (var i = 0; i < lines.Length; i++)
+        {
+            if (RoutineLine().Match(lines[i]) is { Success: true } routine) places.Add((i, $"{routine.Groups["name"].Value} routine"));
+            else if (DirectiveLine().Match(lines[i]) is { Success: true } directive && makers.Contains(directive.Groups["word"].Value))
+                places.Add((i, directive.Groups["text"].Value.TrimEnd(',', ';')));
+        }
+        return places;
+    }
+
+    [GeneratedRegex(@"^!%\s*-(?<switches>[~A-Za-z0-9]+)\s*$")]
+    private static partial Regex HeaderSwitches();
+
+    [GeneratedRegex(@"Cu|~?[A-Za-z]\d*")]
+    private static partial Regex Switch();
+
+    [GeneratedRegex(@"^[ \t]*#?Switches\s+(?<switches>[~A-Za-z0-9]+)\s*;", RegexOptions.IgnoreCase | RegexOptions.Multiline)]
+    private static partial Regex SwitchesDirective();
+
+    [GeneratedRegex(@"[ \t]*\n[ \t]*")]
+    private static partial Regex LineBreak();
+
+    [GeneratedRegex("""^[ \t]*Constant\s+Story\s*=?\s*"(?<text>[^"]*)"\s*;""", RegexOptions.IgnoreCase | RegexOptions.Multiline)]
+    private static partial Regex StoryConstant();
+
+    [GeneratedRegex("""^[ \t]*Constant\s+Headline\s*=?\s*"(?<text>[^"]*)"\s*;""", RegexOptions.IgnoreCase | RegexOptions.Multiline)]
+    private static partial Regex HeadlineConstant();
+
+    [GeneratedRegex(@"^[ \t]*Class\s+(?<name>\w+)", RegexOptions.IgnoreCase | RegexOptions.Multiline)]
+    private static partial Regex ClassName();
+
+    [GeneratedRegex(@"^[ \t]*\[\s*(?<name>\w+)")]
+    private static partial Regex RoutineLine();
+
+    /// <summary>A directive's first line, up to what the object has.</summary>
+    [GeneratedRegex("""^[ \t]*(?<text>(?<word>\w+)(?:[ \t]+(?!(?:with|has|private|class)\b)(?:"[^"]*"[,;]?|[^\s"!]+))+)""", RegexOptions.IgnoreCase)]
+    private static partial Regex DirectiveLine();
+}

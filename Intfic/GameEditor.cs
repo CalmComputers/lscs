@@ -5,19 +5,30 @@ using Srui;
 namespace Lightspeed.Intfic;
 
 /// <summary>The source: a multiline box with the editor's commands,
-/// and Inform's indentation, which is in tabs and means something. Tab
-/// itself moves to the console, so Enter keeps the line's indent and
-/// adds one after a colon, and two commands change it.</summary>
+/// and indentation, which in Inform 7 is in tabs and means something.
+/// Tab itself moves to the console, so Enter keeps the line's indent and
+/// adds to it after what opens a block, and two commands change it.</summary>
 internal sealed class SourceBox : EditBox, ICommandOwner
 {
     public CommandSet Commands { get; }
 
-    public SourceBox(IWidgetContainer parent, CommandBindings? bindings) : base(parent, "Source", multiline: true) =>
-        Commands = new CommandSet(bindings, "Inform 7");
+    private readonly char _opener;
 
-    private static string Spoken(int tabs) => tabs switch { 0 => "No tabs", 1 => "1 tab", _ => $"{tabs} tabs" };
+    /// <param name="opener">What ends a line that the next belongs to.</param>
+    public SourceBox(IWidgetContainer parent, CommandBindings? bindings, char opener) : base(parent, "Source", multiline: true)
+    {
+        _opener = opener;
+        Commands = new CommandSet(bindings, "Game Creator");
+    }
 
-    private static int TabsOf(string line) => line.Length - line.TrimStart('\t').Length;
+    /// <summary>One step of indent in a source that uses spaces.</summary>
+    private const string Spaces = "    ";
+
+    private static string IndentOf(string line) => line[..(line.Length - line.TrimStart('\t', ' ').Length)];
+
+    private static string Spoken(string indent) => indent.Contains(' ')
+        ? indent.Length == 1 ? "1 space" : $"{indent.Length} spaces"
+        : indent.Length switch { 0 => "No tabs", 1 => "1 tab", _ => $"{indent.Length} tabs" };
 
     protected override bool OnInput(in InputEvent input)
     {
@@ -26,25 +37,25 @@ internal sealed class SourceBox : EditBox, ICommandOwner
         var line = LineTextAt(CursorPosition);
         var start = LineStartAt(CursorPosition);
         var before = line[..Math.Min(CursorPosition - start, line.Length)];
-        var was = TabsOf(before);
-        var tabs = was;
+        var was = IndentOf(before);
+        var indent = was;
         // Enter on a line of nothing but its indent ends the paragraph,
         // as a blank line does in Inform.
         if (line.Length > 0 && string.IsNullOrWhiteSpace(line))
         {
             ReplaceRange(start, start + line.Length, "");
-            tabs = 0;
+            indent = "";
         }
-        else if (before.TrimEnd().EndsWith(':')) tabs++;
+        else if (before.TrimEnd().EndsWith(_opener)) indent += was.Contains(' ') ? Spaces : "\t";
         if (!base.OnInput(input)) return false;
-        if (tabs > 0)
+        if (indent.Length > 0)
         {
             // A splice at the cursor leaves the cursor before it.
             var at = CursorPosition;
-            ReplaceRange(at, at, new string('\t', tabs));
-            CursorPosition = at + tabs;
+            ReplaceRange(at, at, indent);
+            CursorPosition = at + indent.Length;
         }
-        if (tabs != was) Announce(Spoken(tabs));
+        if (indent != was) Announce(Spoken(indent));
         return true;
     }
 
@@ -62,21 +73,22 @@ internal sealed class SourceBox : EditBox, ICommandOwner
         for (var line = last; line >= first; line--)
         {
             var start = PositionAt(line, 0);
+            var indent = IndentOf(LineTextAt(start));
             if (by > 0) ReplaceRange(start, start, "\t");
-            else if (LineTextAt(start).StartsWith('\t')) ReplaceRange(start, start + 1, "");
-            else continue;
+            else if (indent.Length == 0) continue;
+            else ReplaceRange(start, start + (indent[0] == '\t' ? 1 : Math.Min(Spaces.Length, indent.TakeWhile(c => c == ' ').Count())), "");
             changed = true;
         }
         // Typing goes on after the tab, not before it.
         if (by > 0 && atStart) CursorPosition++;
         if (changed) PostChanged();
-        Announce(Spoken(TabsOf(LineTextAt(PositionAt(first, 0)))));
+        Announce(Spoken(IndentOf(LineTextAt(PositionAt(first, 0)))));
     }
 
     public override bool ReservesKey(KeyCombo combo) => Commands.Reserves(combo) || base.ReservesKey(combo);
 }
 
-/// <summary>The Inform 7 game creator: a source box beside Intfic's
+/// <summary>The game creator: a source box for one language, beside Intfic's
 /// console. It owns the project, its files, and its builds; a build
 /// that works is handed to the instance, which plays it.</summary>
 internal sealed class GameEditor
@@ -86,13 +98,14 @@ internal sealed class GameEditor
     private readonly FileDialogs _files;
     private readonly IntficSettings _settings;
     private readonly IInformCompiler _compiler;
+    private readonly GameLanguage _language;
     private readonly ConsolePane _console;
     private readonly Action<string, string, bool> _play;
     private readonly CancellationTokenSource _closing = new();
 
     private string? _project;
     private string _newline = "\n";
-    private InformSettings _build = new();
+    private InformSettings _build;
     private bool _dirty;
     private int _dialogs;
     private Task<BuildResult>? _building;
@@ -112,30 +125,35 @@ internal sealed class GameEditor
 
     private string Name => _project is null ? "Untitled" : InformProject.NameOf(_project);
 
+    public GameLanguage Language => _language;
+
+    /// <summary>The folder the game being made is kept in.</summary>
+    public string? Folder => Path.GetDirectoryName(_project);
+
     /// <param name="play">The story built, the file to keep it as, and
     /// whether the last session's commands are to be sent again.</param>
     public GameEditor(ProgramContext context, FileIndexService index, FileDialogs files, IntficSettings settings,
-        IInformCompiler compiler, ConsolePane console, Action<string, string, bool> play)
+        IInformCompiler compiler, GameLanguage language, ConsolePane console, Action<string, string, bool> play)
     {
         _context = context;
         _index = index;
         _files = files;
         _settings = settings;
         _compiler = compiler;
+        _language = language;
+        _build = language.Settings(null, language.NewSource);
         _console = console;
         _play = play;
-        Source = new SourceBox(App, context.Shell.Bindings)
+        Source = new SourceBox(App, context.Shell.Bindings, language.Opener)
         {
             KeyHelp = "F5 saves the game, compiles it, and starts it in the console. Shift+F5 does the same and then repeats the commands from your last session.\n"
                 + "F6 exports a finished game. F7 opens the project's settings.\n"
-                + "F8 and Shift+F8 move through the errors from the last compile.\n"
+                + "F8 and Shift+F8 move through the errors or warnings from the last compile.\n"
                 + "Tab moves to the console, and Tab or Shift+Tab brings you back.\n"
-                + "Inform uses tabs to show what belongs to a rule. Enter keeps the current indentation, and adds a tab after a colon. "
-                + "Control with the right and left brackets adds or removes a tab.\n"
-                + "Control+H lists the headings.",
+                + language.KeyHelp,
         };
         Source.Changed += () => SetDirty(true);
-        Load(InformProject.NewSource);
+        Load(language.NewSource);
         AddCommands();
         context.CloseGuard = CloseRequested;
         context.Hosted.Closed += _closing.Cancel;
@@ -147,19 +165,17 @@ internal sealed class GameEditor
         void Edit(string name, Action execute, KeyCombo binding, string description, Func<bool>? enabled = null, string category = "Edit") =>
             Source.Commands.Add(new Command { Name = name, Category = category, Execute = execute, Binding = binding, Description = description, Enabled = enabled });
         Edit("Save Project", () => Save(), KeyCombo.WithCtrl(Key.Char('s')),
-            "Save your source text. A new project asks for a name and a place first.", () => _dirty || _project is null, "File");
+            "Save your source. A new project asks for a name and a place first.", () => _dirty || _project is null, "File");
         Edit("Save Project As", () => SaveAs(null), KeyCombo.CtrlShift(Key.Char('s')),
-            "Save a copy of this project under another name, with its pictures, sounds, and extensions, and work on the copy from now on", category: "File");
+            _language.SaveAsDescription, category: "File");
         Edit("Open Project", AskOpen, KeyCombo.WithCtrl(Key.Char('o')),
-            "Open another Inform 7 project in place of this one. Choose the project's folder, which ends in .inform, or the story.ni file inside it.", category: "File");
-        Edit("Find", FindDialog, KeyCombo.WithCtrl(Key.Char('f')), "Search the source text for a word or phrase");
+            _language.OpenDescription, category: "File");
+        Edit("Find", FindDialog, KeyCombo.WithCtrl(Key.Char('f')), "Search your source for a word or phrase");
         Edit("Find Next", () => FindStep(1), KeyCombo.Plain(Key.F(3)), "Go to the next place your last search was found", () => _find.Length > 0);
         Edit("Find Previous", () => FindStep(-1), KeyCombo.WithShift(Key.F(3)), "Go to the previous place your last search was found", () => _find.Length > 0);
         Edit("Go To Line", GoToLine, KeyCombo.WithCtrl(Key.Char('g')), "Go to a line by its number");
-        Edit("Headings", HeadingsDialog, KeyCombo.WithCtrl(Key.Char('h')),
-            "List the volumes, books, parts, chapters, and sections in your source text, and go to the one you choose");
-        Edit("Indent", () => Source.Indent(1), KeyCombo.WithCtrl(Key.Char(']')),
-            "Add a tab to the start of this line, or of every selected line. Inform uses tabs to show which lines belong to a rule.");
+        Edit(_language.OutlineName, OutlineDialog, KeyCombo.WithCtrl(Key.Char('h')), _language.OutlineDescription);
+        Edit("Indent", () => Source.Indent(1), KeyCombo.WithCtrl(Key.Char(']')), _language.IndentDescription);
         Edit("Outdent", () => Source.Indent(-1), KeyCombo.WithCtrl(Key.Char('[')),
             "Remove a tab from the start of this line, or of every selected line");
 
@@ -169,16 +185,15 @@ internal sealed class GameEditor
         Project("Run", () => Run(replay: false), KeyCombo.Plain(Key.F(5)),
             "Save your game, compile it, and start it in the console. If there are errors, they are listed and the last version that worked stays loaded.");
         Project("Run and Replay", () => Run(replay: true), KeyCombo.WithShift(Key.F(5)),
-            "Save, compile, and start your game, then repeat every command from your last session to bring you back to where you were. "
-            + "If your game uses chance, turn on fixed random numbers in Project Settings so that it plays out the same way.");
+            _language.ReplayDescription);
         Project("Export", Export, KeyCombo.Plain(Key.F(6)),
             "Create a finished game file to give to other people. The testing commands are left out unless Project Settings says to keep them.");
         Project("Project Settings", SettingsDialog, KeyCombo.Plain(Key.F(7)),
-            "Change the title and author, choose the kind of file Export creates, and set how your game behaves while you test it");
+            _language.SettingsDescription);
         Project("Next Error", () => ErrorStep(1), KeyCombo.Plain(Key.F(8)),
-            "Go to the line with the next error from the last compile, and read what is wrong with it");
+            "Go to the line with the next error or warning from the last compile, and read what is wrong with it");
         Project("Previous Error", () => ErrorStep(-1), KeyCombo.WithShift(Key.F(8)),
-            "Go to the line with the previous error from the last compile, and read what is wrong with it");
+            "Go to the line with the previous error or warning from the last compile, and read what is wrong with it");
     }
 
     private Dialog Track(Dialog dialog)
@@ -215,10 +230,10 @@ internal sealed class GameEditor
     {
         try
         {
-            var project = InformProject.Locate(path);
-            Load(File.ReadAllText(project is null ? path : InformProject.SourceOf(project)));
+            var project = _language.Locate(path);
+            Load(_language.Read(project ?? path));
             _project = project;
-            _build = project is null ? new() : InformProject.ReadSettings(project);
+            _build = _language.Settings(project, Source.Text);
             _dirty = project is null;
             NameTask();
             if (project is not null) Remember(project);
@@ -235,16 +250,17 @@ internal sealed class GameEditor
     private void Remember(string project)
     {
         _settings.LastFolder = Path.GetDirectoryName(project) ?? "";
-        _context.Shell.Recency.Touch(project, isDirectory: true);
+        _context.Shell.Recency.Touch(project, isDirectory: _language.IsFolder);
     }
 
-    private string Folder() => FileDialogs.StartFolder(Path.GetDirectoryName(_project), _settings.LastFolder, FileDialogs.Documents);
+    private string StartFolder() => FileDialogs.StartFolder(Path.GetDirectoryName(_project), _settings.LastFolder, FileDialogs.Documents);
 
     private void AskOpen()
     {
-        void Ask() => Track(PickProject(_files, Folder(), path =>
+        void Ask() => Track(PickProject(_files, StartFolder(), path =>
         {
-            if (!InformProject.IsProject(path) && !InformProject.IsSource(path)) App.Announce("Not an Inform 7 project.");
+            if (GameLanguage.Of(path) is not { } language) App.Announce("Not an Inform project.");
+            else if (language != _language) _context.Shell.Spawn(IntficProgram.ProgramName, path);
             else if (Open(path) is { } failure) App.Announce(failure);
         }));
         if (_dirty) Track(App.Confirm($"Discard unsaved changes to {Name}?", Ask));
@@ -276,13 +292,14 @@ internal sealed class GameEditor
 
     private void SaveAs(Action? then)
     {
-        var title = InformProject.TitleOf(Source.Text).Title;
+        var title = _language.Details(Source.Text).Title;
         var suggested = _project is null ? title.Length == 0 ? "Untitled" : Safe(title) : Name;
-        Track(_files.PushSaveFile(Folder(), suggested, path =>
+        Track(_files.PushSaveFile(StartFolder(), suggested, path =>
         {
             if (path is null) return;
-            var project = InformProject.IsProject(path) ? path : path + InformProject.Extension;
-            if (Directory.Exists(project) && !project.Equals(_project, StringComparison.OrdinalIgnoreCase))
+            var project = path.EndsWith(_language.Extension, StringComparison.OrdinalIgnoreCase) ? path : path + _language.Extension;
+            // The dialog asked about a file of the name as typed.
+            if ((Directory.Exists(project) || (project != path && File.Exists(project))) && !project.Equals(_project, StringComparison.OrdinalIgnoreCase))
                 Track(App.Confirm($"{InformProject.NameOf(project)} already exists. Overwrite?", () => SaveTo(project, then)));
             else SaveTo(project, then);
         }));
@@ -298,14 +315,16 @@ internal sealed class GameEditor
         try
         {
             var moved = !project.Equals(_project, StringComparison.OrdinalIgnoreCase);
-            InformProject.Write(project, Source.Text.Replace("\n", _newline));
+            _language.Write(project, Source.Text.Replace("\n", _newline));
             if (moved)
             {
-                InformProject.WriteSettings(project, _build);
-                if (_project is not null) InformProject.CopyMaterials(_project, project);
-                _index.ApplyCreate(project, isDirectory: true);
+                _language.Change(project, Source.Text, _build);
+                if (_project is not null) _language.Moved(_project, project);
+                _index.ApplyCreate(project, isDirectory: _language.IsFolder);
             }
             _project = project;
+            // They may be in the text just written.
+            _build = _language.Settings(project, Source.Text);
             _dirty = false;
             NameTask();
             Remember(project);
@@ -343,8 +362,9 @@ internal sealed class GameEditor
             _console.Input.Focus();
             App.Announce("Compiling");
             var project = _project!;
-            Build(new BuildRequest(project, _build), story => _play(story,
-                Path.Combine(project, "Build", InformProject.NameOf(project) + Path.GetExtension(story)), replay));
+            var folder = _language.BuildFolder(project, _context.DataDirectory);
+            Build(new BuildRequest(project, _build, folder), story => _play(story,
+                Path.Combine(folder, InformProject.NameOf(project) + Path.GetExtension(story)), replay));
         }
         if (_dirty || _project is null) Save(Start);
         else Start();
@@ -360,8 +380,8 @@ internal sealed class GameEditor
     private void AskExport()
     {
         var extension = _build.Extension;
-        var title = InformProject.TitleOf(Source.Text).Title;
-        var folder = FileDialogs.StartFolder(_settings.ExportFolder, Folder());
+        var title = _language.Details(Source.Text).Title;
+        var folder = FileDialogs.StartFolder(_settings.ExportFolder, StartFolder());
         Track(_files.PushSaveFile(folder, Safe(title.Length == 0 ? Name : title) + extension, path =>
         {
             if (path is null) return;
@@ -377,7 +397,7 @@ internal sealed class GameEditor
     {
         _settings.ExportFolder = Path.GetDirectoryName(target) ?? "";
         App.Announce("Exporting");
-        Build(new BuildRequest(_project!, _build, target), _ =>
+        Build(new BuildRequest(_project!, _build, _language.BuildFolder(_project!, _context.DataDirectory), target), _ =>
         {
             _index.ApplyCreate(target, isDirectory: false);
             App.Announce($"Exported {Path.GetFileName(target)}.");
@@ -400,20 +420,23 @@ internal sealed class GameEditor
                 : new BuildResult(null, [], build.Exception?.InnerException?.Message ?? "Cancelled.");
             if (result.Story is { } story)
             {
-                _errors = [];
+                Keep(result.Problems);
                 _error = -1;
                 done(story);
+                if (_errors.Count > 0) App.Announce(_errors.Count == 1 ? "1 warning." : $"{_errors.Count} warnings.");
             }
             else Failed(result);
         };
     }
 
+    private void Keep(IReadOnlyList<Problem> problems) => _errors = [.. problems.Select(p => (p,
+        p.Line is { } line && line <= Source.LineCount ? Source.LineTextAt(Source.PositionAt(line - 1, 0)) : null))];
+
     /// <summary>The errors, in a box to read through; closing it leaves
     /// the user on the first one's line.</summary>
     private void Failed(BuildResult result)
     {
-        _errors = [.. result.Problems.Select(p => (p,
-            p.Line is { } line && line <= Source.LineCount ? Source.LineTextAt(Source.PositionAt(line - 1, 0)) : null))];
+        Keep(result.Problems);
         _error = _errors.FindIndex(e => e.Problem.Line is not null);
         if (!InDialog)
         {
@@ -450,52 +473,55 @@ internal sealed class GameEditor
 
     // ── Settings ──
 
-    private static readonly (bool Glulx, bool Blorb, string Name)[] Formats =
-    [
-        (true, true, "Glulx with cover and details, .gblorb"), (true, false, "Glulx, .ulx"),
-        (false, true, "Z-machine with cover and details, .zblorb"), (false, false, "Z-machine, .z8"),
-    ];
-
     private void SettingsDialog()
     {
-        var (title, author, _) = InformProject.TitleOf(Source.Text);
+        var (title, second) = _language.Details(Source.Text);
+        // In the text, they may have been edited there.
+        if (!_language.IsFolder) _build = _language.Settings(_project, Source.Text);
+        var formats = _language.Formats(_build).ToList();
         var dialog = Track(App.OpenDialog());
         var titleBox = new EditBox(dialog, "Title", title);
-        var authorBox = new EditBox(dialog, "Author", author);
-        var format = new ListBox(dialog, "Export as", Formats.Select(f => f.Name).ToList())
-        {
-            Description = "The kind of file Export creates. Glulx has room for a game of any size. The Z-machine plays on older interpreters, but only holds smaller games. "
-                + "Your game is tested in the same one it is exported for.",
-        };
-        format.SelectedIndex = Math.Max(0, Array.FindIndex(Formats, f => f.Glulx == _build.Glulx && f.Blorb == _build.Blorb));
-        var random = new CheckBox(dialog, "Fixed random numbers while testing", _build.FixedRandom)
+        var secondBox = new EditBox(dialog, _language.SecondName, second, multiline: second.Contains('\n')) { Description = _language.SecondDescription };
+        var format = new ListBox(dialog, "Export as", formats.Select(f => f.Name).ToList()) { Description = _language.FormatDescription };
+        format.SelectedIndex = Math.Max(0, formats.FindIndex(f => f.Settings.Extension == _build.Extension));
+        var random = !_language.HasFixedRandom ? null : new CheckBox(dialog, "Fixed random numbers while testing", _build.FixedRandom)
         { Description = "Anything left to chance turns out the same way each time you run the game. Exported games are always random." };
         var testing = new CheckBox(dialog, "Testing commands in exported games", _build.TestingCommands)
-        { Description = "Keep commands such as showme, purloin, and test in the files you export. They are always available when you run the game here." };
+        { Description = _language.TestingDescription };
         var save = new Button(dialog, "Save");
         var cancel = new Button(dialog, "Cancel");
         save.Activated += () =>
         {
-            if (titleBox.Text.Trim().Length == 0) { App.Announce("Enter a title."); return; }
-            var (glulx, blorb, _) = Formats[Math.Clamp(format.SelectedIndex, 0, Formats.Length - 1)];
-            var build = new InformSettings { Glulx = glulx, Blorb = blorb, FixedRandom = random.Checked, TestingCommands = testing.Checked };
-            try { if (_project is not null) InformProject.WriteSettings(_project, build); }
+            var newTitle = titleBox.Text.Trim();
+            var newSecond = secondBox.Text.ReplaceLineEndings("\n").Trim();
+            if (newTitle.Length == 0) { App.Announce("Enter a title."); return; }
+            var build = formats[Math.Clamp(format.SelectedIndex, 0, formats.Count - 1)].Settings with
+            { FixedRandom = random is { Checked: true }, TestingCommands = testing.Checked };
+            var text = Source.Text;
+            try { text = _language.Change(_project, text, build); }
             catch (Exception e) when (FileError(e)) { App.Announce($"Couldn't save settings: {e.Message}"); return; }
             _build = build;
-            if (titleBox.Text.Trim() != title || authorBox.Text.Trim() != author)
-            {
-                // The title is the source's own first line, so this is
-                // an edit of it, and can be undone as one.
-                var length = InformProject.TitleOf(Source.Text).Length;
-                Source.ReplaceRange(0, length, InformProject.TitleText(titleBox.Text, authorBox.Text) + (length == 0 ? "\n\n" : ""));
-                SetDirty(true);
-            }
+            if (newTitle != title || newSecond != second) text = _language.ChangeDetails(text, newTitle, newSecond);
+            Become(text);
             dialog.Close();
         };
         cancel.Activated += dialog.Close;
         App.SetPrimary(save);
         App.SetCancel(cancel);
         dialog.AnnounceOpened();
+    }
+
+    /// <summary>Change the source to this as one edit, of no more than
+    /// differs, so that one undo takes it back.</summary>
+    private void Become(string text)
+    {
+        var now = Source.Text;
+        if (text == now) return;
+        var start = now.AsSpan().CommonPrefixLength(text);
+        var end = 0;
+        while (end < Math.Min(now.Length, text.Length) - start && now[^(end + 1)] == text[^(end + 1)]) end++;
+        Source.ReplaceRange(start, now.Length - end, text[start..^end]);
+        SetDirty(true);
     }
 
     // ── Finding a place ──
@@ -556,10 +582,10 @@ internal sealed class GameEditor
         else Source.CursorPosition = Source.PositionAt(line - 1, 0);
     });
 
-    private void HeadingsDialog()
+    private void OutlineDialog()
     {
-        var headings = InformProject.Headings(Source.Text);
-        if (headings.Count == 0) { App.Announce("No headings."); return; }
+        var headings = _language.Outline(Source.Text);
+        if (headings.Count == 0) { App.Announce($"No {_language.OutlineName.ToLowerInvariant()}."); return; }
         var dialog = Track(App.OpenDialog());
         var list = new ListBox(dialog, "", headings.Select(h => h.Text).ToList(), activateItems: true);
         // On the one the cursor is under.

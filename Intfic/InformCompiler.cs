@@ -6,20 +6,20 @@ using System.Text.RegularExpressions;
 
 namespace Lightspeed.Intfic;
 
-/// <summary>Something wrong with a source: the line of story.ni it is
-/// on, counted from 1, or null when it is not on one; and what the
-/// compiler says, which may run to several lines.</summary>
+/// <summary>Something wrong with a source: the line of it this is on,
+/// counted from 1, or null when it is not on one; and what the compiler
+/// says, which may run to several lines.</summary>
 internal sealed record Problem(int? Line, string Text)
 {
     public override string ToString() => Line is { } line ? $"Line {line}: {Text}" : Text;
 }
 
 /// <summary>What to compile: a project, to play or to export to the
-/// file named.</summary>
-internal sealed record BuildRequest(string Project, InformSettings Settings, string? Export = null);
+/// file named, and the folder its builds go in.</summary>
+internal sealed record BuildRequest(string Project, InformSettings Settings, string Folder, string? Export = null);
 
-/// <summary>How a build went. One of the three is set: the story made;
-/// the problems found; or why it could not be done at all.</summary>
+/// <summary>How a build went: the story made, with any warnings; or the
+/// problems that stopped it; or why it could not be done at all.</summary>
 internal sealed record BuildResult(string? Story, IReadOnlyList<Problem> Problems, string? Failure = null);
 
 /// <summary>The compiler, as the game editor sees it. Tests fake it.</summary>
@@ -31,23 +31,30 @@ internal interface IInformCompiler
 }
 
 /// <summary>Our Inform 7, Inform 6, and inblorb, run one after another
-/// (native\build-inform.ps1 brings them here). The index is never made:
+/// (native\build-inform.ps1 brings them here), or Inform 6 alone on a
+/// source in it, with its library (native\get-inform6lib.ps1). The index is never made:
 /// nothing here shows it, and it is a third of the time on a small
 /// project.</summary>
 internal sealed partial class InformCompiler(string data) : IInformCompiler
 {
     private static readonly object Unpacking = new();
 
-    private static string Tools => Path.Combine(Path.GetDirectoryName(typeof(InformCompiler).Assembly.Location)!, "inform");
+    private static string Beside => Path.GetDirectoryName(typeof(InformCompiler).Assembly.Location)!;
+
+    private static string Tools => Path.Combine(Beside, "inform");
+
+    /// <summary>The Inform 6 library. Only ever read, so it is used
+    /// where it is installed.</summary>
+    private static string Library6 => Path.Combine(Beside, "inform6lib");
 
     /// <summary>The file a test build writes. The game being played is
     /// another, so a build that fails leaves it alone.</summary>
     internal static string Built(BuildRequest request) =>
-        Path.Combine(request.Project, "Build", request.Settings.Glulx ? "next.ulx" : "next.z8");
+        Path.Combine(request.Folder, "next" + (request.Settings with { Blorb = false }).Extension);
 
     public BuildResult Build(BuildRequest request, CancellationToken cancel)
     {
-        try { return Compile(request, cancel); }
+        try { return Inform6Language.IsSource(request.Project) ? Compile6(request, cancel) : Compile(request, cancel); }
         catch (Exception e) when (e is IOException or UnauthorizedAccessException or InvalidDataException
             or System.ComponentModel.Win32Exception or InvalidOperationException)
         {
@@ -57,9 +64,8 @@ internal sealed partial class InformCompiler(string data) : IInformCompiler
 
     private BuildResult Compile(BuildRequest request, CancellationToken cancel)
     {
-        var (project, settings, export) = request;
+        var (project, settings, build, export) = request;
         InformProject.EnsureId(project);
-        var build = Path.Combine(project, "Build");
         // What is here afterwards is this build's, never the last one's.
         var code = Path.Combine(build, "auto.inf");
         File.Delete(code);
@@ -102,6 +108,71 @@ internal sealed partial class InformCompiler(string data) : IInformCompiler
         }
         return new BuildResult(export, []);
     }
+
+    /// <summary>An Inform 6 source. The kind of story is not passed:
+    /// the source's own switches decide it, and the settings were read
+    /// from them.</summary>
+    private static BuildResult Compile6(BuildRequest request, CancellationToken cancel)
+    {
+        var (source, settings, build, export) = request;
+        Directory.CreateDirectory(build);
+        var story = export is null ? Built(request) : Path.Combine(build, "output" + settings.Extension);
+        File.Delete(story);
+        // D is the debugging verbs. S, strict checking, is on unless
+        // told otherwise, and is for testing too.
+        List<string> arguments = [export is null ? "-E1D" : "-E1~S"];
+        var bytes = File.ReadAllBytes(source);
+        if (Inform6Language.IsUtf8(bytes)) arguments.Add("-Cu");
+        // The blank path is the folder it runs in: the source's.
+        arguments.AddRange([$"+include_path=,{Library6}", @".\" + Path.GetFileName(source), story]);
+        var (exit, said) = Run("inform6.exe", arguments, Path.GetDirectoryName(source)!, cancel);
+        var problems = Problems6(said, Path.GetFileName(source), Inform6Language.Text(bytes).ReplaceLineEndings("\n").Split('\n'));
+        if (exit != 0 || !File.Exists(story))
+        {
+            var errors = problems.Where(p => !p.Warning).Select(p => p.Problem).ToList();
+            return new BuildResult(null, errors, errors.Count > 0 ? null : Said("Inform 6", exit, said));
+        }
+        if (export is not null) File.Copy(story, export, overwrite: true);
+        return new BuildResult(export ?? story, [.. problems.Select(p => p.Problem)]);
+    }
+
+    /// <summary>What Inform 6 found, "file(line): Error: text", with the
+    /// source it was reading quoted under it. Among an object's
+    /// properties the line it gives is an earlier one, where the last
+    /// statement or the object began, so the quote is looked for from
+    /// there on.</summary>
+    internal static List<(Problem Problem, bool Warning)> Problems6(string output, string source, string[] text6)
+    {
+        var problems = new List<(Problem, bool)>();
+        var said = output.ReplaceLineEndings("\n").Split('\n');
+        for (var i = 0; i < said.Length; i++)
+        {
+            if (ProblemLine6().Match(said[i]) is not { Success: true } match) continue;
+            var warning = match.Groups["kind"].Value == "Warning";
+            // It names the last place it looked, which is our library.
+            var text = MissingFile().Replace(match.Groups["text"].Value.Trim(), m => $"Couldn't find the file {Path.GetFileName(m.Groups["path"].Value)}.");
+            if (warning) text = $"Warning: {text}";
+            int? at = int.TryParse(match.Groups["line"].Value, out var number) ? number : null;
+            if (at is not null && Path.GetFileName(match.Groups["path"].Value) is var file && !file.Equals(source, StringComparison.OrdinalIgnoreCase))
+            {
+                text = $"{file}, line {at}: {text}";
+                at = null;
+            }
+            if (at is { } from && i + 1 < said.Length && said[i + 1].StartsWith("> ") && said[i + 1][1..].Trim() is { Length: > 0 } quote)
+            {
+                var found = Array.FindIndex(text6, Math.Clamp(from - 1, 0, text6.Length), l => l.TrimStart().StartsWith(quote, StringComparison.Ordinal));
+                if (found >= 0) at = found + 1;
+            }
+            problems.Add((new Problem(at, text), warning));
+        }
+        return problems;
+    }
+
+    [GeneratedRegex(@"^(?:(?<path>.+)\((?<line>\d+)\):\s+)?(?<kind>Error|Warning|Fatal error):\s+(?<text>.*)$")]
+    private static partial Regex ProblemLine6();
+
+    [GeneratedRegex("""^Couldn't open source file "(?<path>[^"]+)".*$""")]
+    private static partial Regex MissingFile();
 
     /// <summary>The last of what a tool said, when that is all there is
     /// to go on.</summary>

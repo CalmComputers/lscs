@@ -24,6 +24,10 @@
          and committed. -->
     <Content Include="native\inform\*" Link="inform\%(Filename)%(Extension)"
              CopyToOutputDirectory="PreserveNewest" CopyToPublishDirectory="PreserveNewest" />
+    <!-- The Inform 6 standard library, fetched by
+         native\get-inform6lib.ps1 and committed. -->
+    <Content Include="native\inform6lib\*" Link="inform6lib\%(Filename)%(Extension)"
+             CopyToOutputDirectory="PreserveNewest" CopyToPublishDirectory="PreserveNewest" />
   </ItemGroup>
   <Import Project="$(LightspeedRoot)build\Program.targets" />
 </Project>

@@ -19,6 +19,7 @@ public sealed class IntficGameEditorTests
         public BuildResult Build(BuildRequest request, CancellationToken cancel)
         {
             Gate.Wait(cancel);
+            Directory.CreateDirectory(request.Folder);
             lock (Requests)
             {
                 Requests.Add(request);
@@ -351,6 +352,170 @@ public sealed class IntficGameEditorTests
         ], problems);
     }
 
+    // ── Inform 6 ──
+
+    private const string Cave6 = "!% -v8\nConstant Story \"Cave\";\nConstant Headline \"^A Game^by Viv^\";\n\nInclude \"Parser\";\nInclude \"VerbLib\";\n\n"
+        + "Object Lab \"Lab\"\n\twith description \"A plain room.\",\n\thas light;\n\n"
+        + "[ Initialise;\n\tlocation = Lab;\n];\n\nInclude \"Grammar\";\n";
+
+    private static string Source6(Bench bench, string name, string text)
+    {
+        var path = bench.Sandbox.Path(name + ".inf");
+        File.WriteAllText(path, text);
+        return path;
+    }
+
+    [Fact]
+    public void Inform6IsACommandOfItsOwnAndRunsFromItsFile()
+    {
+        using var bench = new Bench();
+        var ui = bench.Ui;
+        var seven = ui.Spawn("Intfic", bench.Project("Seven", Cave));
+        ui.Press("ctrl+shift+p"); ui.Type("IDE: Inform 6"); ui.Press("enter");
+        Assert.NotSame(seven, ui.Shell.Active);
+        Assert.Equal(new Inform6Language().NewSource, bench.Source.Text);
+        var path = Source6(bench, "Cave", Cave6);
+        ui.Spawn("Intfic", path);
+        ui.Expect("Cave, Intfic", "Source edit multi line !% -v8 with help");
+        Assert.Empty(bench.Compiler.Requests);
+        bench.Compiler.Results.Enqueue(Errors(new Problem(8, "No.")));
+        ui.Press("f5");
+        ui.UntilHeard(s => s.Contains("error"), "the errors");
+        ui.Press("escape"); ui.Expect("Source edit multi line Object Lab \"Lab\" with help");
+        ui.Press("f5");
+        ui.Until(() => bench.Stories.Count == 1, "the game to start");
+        Assert.Equal("Cave.z8", Path.GetFileName(bench.Stories[0].Path));
+        // Nothing is left beside the source.
+        Assert.Empty(Directory.GetFiles(bench.Sandbox.Path("."), "*.z8"));
+    }
+
+    [Fact]
+    public void WarningsAreCountedAndSteppedThroughWhileTheGamePlays()
+    {
+        using var bench = new Bench();
+        var ui = bench.Ui;
+        ui.Spawn("Intfic", Source6(bench, "Cave", Cave6));
+        var story = bench.Sandbox.Path("made.z8");
+        File.WriteAllText(story, "story");
+        bench.Compiler.Results.Enqueue(new BuildResult(story, [new Problem(8, "Warning: Odd.")]));
+        ui.Press("f5");
+        ui.UntilHeard(s => s == "1 warning.", "the warnings");
+        Assert.Single(bench.Stories);
+        ui.Press("f8"); ui.Expect("Line 8: Warning: Odd.", "Source edit multi line Object Lab \"Lab\" with help");
+    }
+
+    [Fact]
+    public void Inform6SettingsAreEditsOfTheSource()
+    {
+        using var bench = new Bench();
+        var ui = bench.Ui;
+        ui.Spawn("Intfic", Source6(bench, "Cave", Cave6));
+        ui.Press("f7"); ui.Expect("Title edit selected Cave");
+        ui.Type("The \"Cave\"");
+        ui.Press("tab"); ui.Press("tab"); ui.Press("down"); ui.Press("down"); ui.Expect("Glulx, .ulx");
+        ui.Press("tab"); ui.Press("space"); ui.Expect("checked");
+        ui.Press("enter");
+        Assert.Equal(Cave6.Replace("!% -v8\n", "!% -G\n!% -D\n").Replace("Story \"Cave\"", "Story \"The ~Cave~\""), bench.Source.Text);
+        ui.Press("ctrl+z");
+        Assert.Equal(Cave6, bench.Source.Text);
+    }
+
+    [Fact]
+    public void Inform6SettingsAreReadAsTheCompilerReadsThem()
+    {
+        var six = new Inform6Language();
+        InformSettings Of(string source) => six.Settings(null, source);
+        Assert.Equal(".z5", Of("Constant Story \"X\";").Extension);
+        Assert.Equal(".z8", Of("Switches v8s;\n").Extension);
+        Assert.Equal(".z3", Of("!% -v3\nSwitches v8;\n").Extension);
+        Assert.Equal(".ulx", Of("!% -~SG\n!% $MAX_LABELS=2\n").Extension);
+        Assert.False(Of("!% -~D\n").TestingCommands);
+        Assert.Contains(six.Formats(Of("!% -v3\n")), f => f.Name == "Z-machine, .z3");
+        // Only what changed goes; the rest of a line stays.
+        Assert.Equal("!% -~SCu\n!% $MAX_LABELS=2\n!% -v8\nX", six.Change(null, "!% -~SGCu\n!% $MAX_LABELS=2\nX", new() { Glulx = false, Blorb = false }));
+        Assert.Equal(("Dark", "A \"Game\"\nby Viv"), six.Details("Constant Story = \"Dark\";\nConstant Headline \"^A ~Game~^\n   by Viv^\";"));
+        Assert.Equal("!% -v8\nConstant Story \"A\";\nConstant Headline \"^B^\";\nX", six.ChangeDetails("!% -v8\nX", "A", "B"));
+    }
+
+    [Fact]
+    public void Inform6ObjectsAndRoutinesAreListed() => Assert.Equal(
+        [(0, "Class Room"), (1, "Room Lab \"The Lab\""), (3, "Object -> lamp \"brass lamp\""), (6, "Initialise routine")],
+        new Inform6Language().Outline("Class Room\nRoom Lab \"The Lab\" with description \"x\",\n  has light;\nObject -> lamp \"brass lamp\"\n  with before [;\n  ];\n[ Initialise x;\n! Object no\nGlobal y;"));
+
+    [Fact]
+    public void Inform6IndentsAfterABraceAsTheSourceDoes()
+    {
+        using var bench = new Bench();
+        var ui = bench.Ui;
+        ui.Spawn("Intfic", Source6(bench, "Cave", "    if (x) {"));
+        ui.Press("end");
+        ui.Press("enter"); ui.Expect("new line", "8 spaces");
+        ui.Type("y();");
+        ui.Press("ctrl+["); ui.Expect("4 spaces");
+        Assert.Equal("    if (x) {\n    y();", bench.Source.Text);
+    }
+
+    [Fact]
+    public void AnOldInform6SourceStaysInLatin1()
+    {
+        using var sandbox = new IndexSandbox();
+        var six = new Inform6Language();
+        var path = sandbox.Path("old.inf");
+        File.WriteAllBytes(path, [(byte)'c', 0xE9]);
+        Assert.Equal("c\u00e9", six.Read(path));
+        six.Write(path, "\u00e9c");
+        Assert.Equal([0xE9, (byte)'c'], File.ReadAllBytes(path));
+        six.Write(path, "\u0142");
+        Assert.Equal("\u0142", six.Read(path));
+    }
+
+    /// <summary>The real Inform 6 and its library: errors in the source
+    /// and beside it, the game a new one is, and exports without the
+    /// debugging verbs.</summary>
+    [Fact]
+    public void TheRealInform6FindsErrorsMakesAGameAndExportsIt()
+    {
+        using var sandbox = new IndexSandbox();
+        var six = new Inform6Language();
+        var compiler = new InformCompiler(sandbox.Path("data"));
+        Directory.CreateDirectory(sandbox.Path("\u0141\u00f3d\u017a (2)"));
+        var path = sandbox.Path("\u0141\u00f3d\u017a (2)\\Cave.inf");
+        BuildResult Build(string source, string? export = null)
+        {
+            six.Write(path, source);
+            return compiler.Build(new BuildRequest(path, six.Settings(path, source), six.BuildFolder(path, sandbox.Path("data")), export), default);
+        }
+        File.WriteAllText(sandbox.Path("\u0141\u00f3d\u017a (2)\\mine.h"), "[ Mine; lob = 1; ];\n");
+        var bad = Build(Cave6.Replace("has light", "has lihgt") + "Include \"mine\";\nInclude \"nowhere\";\n");
+        Assert.Null(bad.Story);
+        Assert.Equal(10, bad.Problems[0].Line);
+        Assert.Contains(bad.Problems, p => p.Line is null && p.Text.StartsWith("mine.h, line 1: "));
+        Assert.Equal("Couldn't find the file nowhere.h.", bad.Problems[^1].Text);
+        Assert.Equal(18, bad.Problems[^1].Line);
+
+        var warned = Build(Cave6 + "[ Spare; ];\n");
+        Assert.NotNull(warned.Story);
+        Assert.StartsWith("Warning: ", Assert.Single(warned.Problems).Text);
+
+        foreach (var format in six.Formats(new() { Glulx = true, Blorb = false }))
+        {
+            var target = sandbox.Path("Cave" + format.Settings.Extension);
+            var exported = Build(six.Change(null, Cave6.Replace("plain", "caf\u00e9"), format.Settings), target);
+            Assert.Null(exported.Failure);
+            Assert.Empty(exported.Problems);
+            Assert.Equal(format.Settings.Glulx ? (byte)'G' : (byte)format.Settings.Version, File.ReadAllBytes(target)[0]);
+        }
+
+        using var ui = new ShellTestUi(IntficProgram.Create(sandbox.Index, (_, _) => throw new Exception("No MUD here"), null, _ => compiler));
+        six.Write(path, six.NewSource);
+        ui.Spawn("Intfic", path);
+        ui.Press("f5");
+        ui.UntilHeard(s => s.Contains("An empty room."), "the game to start", timeoutMs: 30000);
+        // A debugging verb, which a run always has.
+        ui.Type("random"); ui.Press("enter");
+        ui.UntilHeard(s => s.Contains("predictable"), "the game's answer");
+    }
+
     [Theory]
     [InlineData("\"Cave\" by Viv\n\nX", "Cave", "Viv", 13)]
     [InlineData("\"Cave\" by \"Viv & Co\"\n", "Cave", "Viv & Co", 20)]
@@ -391,7 +556,7 @@ public sealed class IntficGameEditorTests
         using var sandbox = new IndexSandbox();
         var compiler = new InformCompiler(sandbox.Path("data"));
         var project = sandbox.Path("Łódź.inform");
-        var glulx = new BuildRequest(project, new InformSettings());
+        var glulx = new BuildRequest(project, new InformSettings(), Path.Combine(project, "Build"));
         InformProject.Write(project, "\"Cave\" by Viv\n\nThe Lab is a room.\n\nInstead of taking the sprocket:\n\tsay \"No.\";\n");
         var bad = compiler.Build(glulx, default);
         Assert.Null(bad.Failure);
@@ -410,7 +575,7 @@ public sealed class IntficGameEditorTests
 
         var plain = sandbox.Path("Cave.inform");
         InformProject.Write(plain, Cave);
-        var exported = compiler.Build(new BuildRequest(plain, new InformSettings(), sandbox.Path("Cave.gblorb")), default);
+        var exported = compiler.Build(new BuildRequest(plain, new InformSettings(), Path.Combine(plain, "Build"), sandbox.Path("Cave.gblorb")), default);
         Assert.Null(exported.Failure);
         Assert.Equal("glulxe.exe", Interpreters.For(exported.Story!));
     }
