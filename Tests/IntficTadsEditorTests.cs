@@ -192,13 +192,15 @@ public sealed class IntficTadsEditorTests
         ui.Spawn("Intfic", "ide:tads3");
         ui.Expect("Untitled, Intfic", "list adv3, the standard library");
         ui.Press("escape"); ui.Expect("main.t edit multi line #charset \"utf-8\" with help");
-        ui.Press("f5");
+        ui.Press("ctrl+s");
         ui.Press("tab"); ui.Expect("File name edit selected Untitled");
         ui.Type("Pit"); ui.Press("enter");
+        ui.Press("f5");
         ui.Until(() => bench.Stories.Count == 1, "the game to start");
         var project = bench.Sandbox.Path("Pit\\Pit.t3m");
         Assert.Equal(project, Assert.Single(bench.Compiler.Requests).Project);
         Assert.Equal("Pit.t3", Path.GetFileName(bench.Stories[0]));
+        ui.Press("shift+tab");
         Assert.Equal(TadsProject.New("Pit", "main"), File.ReadAllText(project));
         Assert.StartsWith("#charset", File.ReadAllText(bench.Sandbox.Path("Pit\\main.t")));
         Assert.Equal("Pit, Intfic", ui.Shell.Active!.Name);
@@ -219,11 +221,39 @@ public sealed class IntficTadsEditorTests
         ui.Spawn("Intfic", "ide:tads3");
         ui.Press("down"); ui.Expect("adv3Lite, a lighter library");
         ui.Press("enter"); ui.Expect("start.t edit multi line #charset \"utf-8\" with help");
-        ui.Press("f5");
+        ui.Press("ctrl+s");
         ui.Press("tab"); ui.Type("Lite"); ui.Press("enter");
-        ui.Until(() => bench.Stories.Count == 1, "the game to start");
         Assert.Equal(TadsProject.New("Lite", "start", TadsLibrary.Adv3Lite), File.ReadAllText(bench.Sandbox.Path("Lite\\Lite.t3m")));
         Assert.Contains("#include <advlite.h>", File.ReadAllText(bench.Sandbox.Path("Lite\\start.t")));
+    }
+
+    [Fact]
+    public void AnUnsavedGameIsCompiledWithAllItsFilesAndItsErrorsAreFound()
+    {
+        using var bench = new Bench();
+        var ui = bench.Ui;
+        // So the save dialog opens in the sandbox.
+        ui.Spawn("Intfic", bench.Cave());
+        ui.Spawn("Intfic", "ide:tads3");
+        ui.Press("escape");
+        ui.Type("// mine"); ui.Press("enter");
+        ui.Press("f5"); ui.Expect("Compiling");
+        ui.Until(() => bench.Stories.Count == 1, "the game to start");
+        var draft = bench.Compiler.Requests[0].Project;
+        var folder = Path.GetDirectoryName(draft)!;
+        Assert.Equal(TadsProject.New("Untitled", "main"), File.ReadAllText(draft));
+        Assert.StartsWith("// mine\n#charset", File.ReadAllText(Path.Combine(folder, "main.t")));
+        Assert.Equal(Path.Combine(folder, "Build"), bench.Compiler.Requests[0].Folder);
+        Assert.Equal("*Untitled, Intfic", ui.Shell.Active!.Name);
+
+        bench.Compiler.Results.Enqueue(new BuildResult(null, [new Problem(4, "No.", Path.Combine(folder, "main.t"))]));
+        ui.Press("f5");
+        ui.UntilHeard(s => s.Contains("error"), "the errors");
+        ui.Press("escape"); ui.Expect("main.t edit multi line #include <adv3.h> with help");
+        // Still, once it is somewhere else.
+        ui.Press("ctrl+s"); ui.Press("tab"); ui.Type("Pit"); ui.Press("enter");
+        ui.Press("ctrl+home");
+        ui.Press("f8"); ui.Expect("main.t, line 4: No.", "#include <adv3.h>");
     }
 
     [Fact]

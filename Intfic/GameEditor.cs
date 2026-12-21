@@ -148,6 +148,11 @@ internal sealed class GameEditor
     private List<SourceFile> _sources = [];
 
     private string? _project;
+
+    /// <summary>Where a game with no project yet is written to be
+    /// compiled: a project of its own in the data folder, made by the
+    /// first build.</summary>
+    private string? _draft;
     private GameSettings _build = new();
     private bool _dirty;
     private int _dialogs;
@@ -232,7 +237,7 @@ internal sealed class GameEditor
         var tab = _list?.InsertTab(at, name);
         var box = new SourceBox(tab?.Panel ?? (IWidgetContainer)App, _context.Shell.Bindings, _language.Opener, name)
         {
-            KeyHelp = "F5 saves the game, compiles it, and starts it in the console. Shift+F5 does the same and then repeats the commands from your last session.\n"
+            KeyHelp = "F5 saves the game, compiles it, and starts it in the console. A new game runs without being saved until you save it yourself. Shift+F5 does the same and then repeats the commands from your last session.\n"
                 + "F6 exports a finished game. F7 opens the project's settings.\n"
                 + "F8 and Shift+F8 move through the errors or warnings from the last compile.\n"
                 + "Tab moves to the console, and Tab or Shift+Tab brings you back.\n"
@@ -281,7 +286,7 @@ internal sealed class GameEditor
         void Project(string name, Action execute, KeyCombo binding, string description) =>
             _context.AppCommands.Add(new Command { Name = name, Category = "Game Creator", Execute = execute, Binding = binding, Description = description, Enabled = () => !InDialog });
         Project("Run", () => Run(replay: false), KeyCombo.Plain(Key.F(5)),
-            "Save your game, compile it, and start it in the console. If there are errors, they are listed and the last version that worked stays loaded.");
+            "Save your game, compile it, and start it in the console. If there are errors, they are listed and the last version that worked stays loaded. A new game runs without being saved until you save it yourself.");
         Project("Run and Replay", () => Run(replay: true), KeyCombo.WithShift(Key.F(5)),
             _language.ReplayDescription);
         Project("Export", Export, KeyCombo.Plain(Key.F(6)),
@@ -345,6 +350,7 @@ internal sealed class GameEditor
             if (_language.HasFiles) OpenFiles(project, path);
             else Load([("Source", project, _language.Read(project ?? path))]);
             _project = project;
+            _draft = null;
             _build = _language.Settings(project, Source.Text);
             _dirty = project is null || _sources.Any(s => s.Dirty);
             NameTask();
@@ -464,6 +470,7 @@ internal sealed class GameEditor
         try
         {
             var moved = !project.Equals(_project, StringComparison.OrdinalIgnoreCase);
+            if (_project is null && _draft is not null) _language.Named(_draft, project);
             if (_language.HasFiles) WriteFiles(project, moved);
             else _language.Write(project, Source.Text.Replace("\n", _sources[0].Newline));
             if (moved)
@@ -485,6 +492,63 @@ internal sealed class GameEditor
         if (then is null) App.Announce("Saved.");
         else then();
     }
+
+    // ── A game not saved yet ──
+
+    /// <summary>Drafts are kept this long after their last build. Not
+    /// only until the game closes: its interpreter may still hold it.</summary>
+    private static readonly TimeSpan DraftAge = TimeSpan.FromDays(7);
+
+    /// <summary>Go on with a project on disk that is what is in the
+    /// boxes: the game's own, saved, or its draft while it has none. A
+    /// draft is not a save, so the game still counts as unsaved.</summary>
+    private void WithSource(Action<string> then)
+    {
+        if (_project is null) { if (WriteDraft() is { } draft) then(draft); }
+        else if (_dirty) Save(() => then(_project));
+        else then(_project);
+    }
+
+    private string? WriteDraft()
+    {
+        try
+        {
+            if (_draft is null)
+            {
+                var drafts = Path.Combine(_context.DataDirectory, "drafts");
+                SweepDrafts(drafts);
+                _draft = Path.Combine(drafts, Guid.NewGuid().ToString("N")[..8], "Untitled" + _language.Extension);
+            }
+            var folder = Path.GetDirectoryName(_draft)!;
+            Directory.CreateDirectory(folder);
+            foreach (var file in _sources)
+                _language.Write(_language.HasFiles ? DraftOf(file)! : _draft, file.Box.Text.Replace("\n", file.Newline));
+            _language.Change(_draft, Source.Text, _build);
+            // They may be in the text just written.
+            _build = _language.Settings(_draft, Source.Text);
+            Directory.SetLastWriteTimeUtc(folder, DateTime.UtcNow);
+            return _draft;
+        }
+        catch (Exception e) when (FileError(e)) { App.Announce($"Couldn't compile: {e.Message}"); return null; }
+    }
+
+    /// <summary>Where one of the game's files is in its draft.</summary>
+    private string? DraftOf(SourceFile file) => _draft is null ? null : Path.Combine(Path.GetDirectoryName(_draft)!, file.Name);
+
+    private static void SweepDrafts(string drafts)
+    {
+        if (!Directory.Exists(drafts)) return;
+        foreach (var draft in Directory.GetDirectories(drafts))
+        {
+            try { if (DateTime.UtcNow - Directory.GetLastWriteTimeUtc(draft) > DraftAge) Directory.Delete(draft, recursive: true); }
+            catch (Exception e) when (FileError(e)) { /* The next sweep has it. */ }
+        }
+    }
+
+    /// <summary>Where a project's builds go: for a draft, in its own
+    /// folder, so that they are swept with it.</summary>
+    private string BuildFolder(string project) => project == _draft && !_language.IsFolder
+        ? Path.Combine(Path.GetDirectoryName(project)!, "Build") : _language.BuildFolder(project, _context.DataDirectory);
 
     // ── A game's files ──
 
@@ -673,11 +737,10 @@ internal sealed class GameEditor
     private void Run(bool replay)
     {
         if (_building is not null) { App.Announce("Still compiling."); return; }
-        void Start()
+        WithSource(project =>
         {
             App.Announce("Compiling");
-            var project = _project!;
-            var folder = _language.BuildFolder(project, _context.DataDirectory);
+            var folder = BuildFolder(project);
             Build(new BuildRequest(project, _build, folder), story =>
             {
                 // When it is done, not now: a build that fails leaves the
@@ -685,19 +748,16 @@ internal sealed class GameEditor
                 if (!InDialog) _console.Input.Focus();
                 _play(story, Path.Combine(folder, InformProject.NameOf(project) + Path.GetExtension(story)), replay);
             });
-        }
-        if (_dirty || _project is null) Save(Start);
-        else Start();
+        });
     }
 
     private void Export()
     {
         if (_building is not null) { App.Announce("Still compiling."); return; }
-        if (_dirty || _project is null) Save(AskExport);
-        else AskExport();
+        WithSource(AskExport);
     }
 
-    private void AskExport()
+    private void AskExport(string project)
     {
         var extension = _build.Extension;
         var title = _language.Details(Titled.Box.Text).Title;
@@ -708,16 +768,16 @@ internal sealed class GameEditor
             var target = path.EndsWith(extension, StringComparison.OrdinalIgnoreCase) ? path : path + extension;
             // The dialog asked about the name as typed.
             if (target != path && File.Exists(target))
-                Track(App.Confirm($"{Path.GetFileName(target)} already exists. Overwrite?", () => ExportTo(target)));
-            else ExportTo(target);
+                Track(App.Confirm($"{Path.GetFileName(target)} already exists. Overwrite?", () => ExportTo(project, target)));
+            else ExportTo(project, target);
         }));
     }
 
-    private void ExportTo(string target)
+    private void ExportTo(string project, string target)
     {
         _settings.ExportFolder = Path.GetDirectoryName(target) ?? "";
         App.Announce("Exporting");
-        Build(new BuildRequest(_project!, _build, _language.BuildFolder(_project!, _context.DataDirectory), target), _ =>
+        Build(new BuildRequest(project, _build, BuildFolder(project), target), _ =>
         {
             _index.ApplyCreate(target, isDirectory: false);
             App.Announce($"Exported {Path.GetFileName(target)}.");
@@ -753,8 +813,10 @@ internal sealed class GameEditor
         p.Line is { } line && BoxOf(p) is { } box && line <= box.LineCount ? box.LineTextAt(box.PositionAt(line - 1, 0)) : null))];
 
     /// <summary>The box a problem is in, or null when it is in a file
-    /// that is not listed.</summary>
-    private SourceBox? BoxOf(Problem problem) => problem.File is { } path ? FileAt(path)?.Box : _sources[0].Box;
+    /// that is not listed. A draft's problems are still found once the
+    /// game has been saved somewhere.</summary>
+    private SourceBox? BoxOf(Problem problem) => problem.File is not { } path ? _sources[0].Box
+        : (FileAt(path) ?? _sources.Find(s => path.Equals(DraftOf(s), StringComparison.OrdinalIgnoreCase)))?.Box;
 
     /// <summary>The errors, in a box to read through; closing it leaves
     /// the user on the first one's line.</summary>

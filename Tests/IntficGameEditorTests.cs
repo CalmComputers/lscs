@@ -282,7 +282,7 @@ public sealed class IntficGameEditorTests
     }
 
     [Fact]
-    public void ANewProjectIsNamedBeforeItRuns()
+    public void ANewProjectRunsBeforeItIsNamedAndIsTheSameGameAfter()
     {
         using var bench = new Bench();
         var ui = bench.Ui;
@@ -297,11 +297,57 @@ public sealed class IntficGameEditorTests
         Assert.Equal("Cave, Intfic", ui.Shell.Active!.Name);
         ui.Spawn("Intfic", "ide:inform7");
         ui.Press("escape");
+        ui.Press("ctrl+end"); ui.Type("The Pit is a room.");
+        ui.Press("f5"); ui.Expect("Compiling");
+        ui.Until(() => bench.Stories.Count == 1, "the game to start");
+        var draft = Assert.Single(bench.Compiler.Requests).Project;
+        Assert.Equal(InformProject.NewSource + "The Pit is a room.", File.ReadAllText(InformProject.SourceOf(draft)));
+        Assert.Contains("\\intfic\\drafts\\", draft);
+        // A draft is not a save.
+        Assert.Equal("*Untitled, Intfic", ui.Shell.Active!.Name);
         ui.Press("f5");
+        ui.Until(() => bench.Stories.Count == 2, "the game to start again");
+        Assert.Equal(draft, bench.Compiler.Requests[1].Project);
+
+        ui.Press("shift+tab"); ui.Press("ctrl+s");
         ui.Press("tab"); ui.Expect("File name edit selected Untitled");
         ui.Type("Third"); ui.Press("enter");
-        ui.Until(() => bench.Stories.Count == 1, "the game to start");
-        Assert.Equal(bench.Sandbox.Path("Third.inform"), Assert.Single(bench.Compiler.Requests).Project);
+        var project = bench.Sandbox.Path("Third.inform");
+        Assert.Equal("Third, Intfic", ui.Shell.Active!.Name);
+        Assert.Equal(File.ReadAllText(Path.Combine(draft, "uuid.txt")), File.ReadAllText(Path.Combine(project, "uuid.txt")));
+        ui.Press("f5");
+        ui.Until(() => bench.Stories.Count == 3, "the saved game to start");
+        Assert.Equal(project, bench.Compiler.Requests[2].Project);
+    }
+
+    [Fact]
+    public void AnUnsavedGameIsExportedAndOldDraftsAreSwept()
+    {
+        using var bench = new Bench();
+        var ui = bench.Ui;
+        // So the export dialog opens in the sandbox.
+        ui.Spawn("Intfic", Source6(bench, "Cave", Cave6));
+        string Draft()
+        {
+            ui.Spawn("Intfic", "ide:inform6");
+            ui.Press("escape");
+            var before = bench.Stories.Count;
+            ui.Press("f5");
+            ui.Until(() => bench.Stories.Count > before, "the game to start");
+            return Path.GetDirectoryName(bench.Compiler.Requests[^1].Project)!;
+        }
+        var old = Draft();
+        var recent = Draft();
+        Directory.SetLastWriteTimeUtc(old, DateTime.UtcNow.AddDays(-8));
+        ui.Spawn("Intfic", "ide:inform6");
+        ui.Press("escape");
+        ui.Press("f6");
+        ui.Press("tab"); ui.Expect("File name edit selected Untitled.z8");
+        ui.Press("enter");
+        ui.UntilHeard(s => s.StartsWith("Exported"), "the export");
+        Assert.True(File.Exists(bench.Sandbox.Path("Untitled.z8")));
+        Assert.False(Directory.Exists(old));
+        Assert.True(Directory.Exists(recent));
     }
 
     [Fact]
@@ -322,11 +368,12 @@ public sealed class IntficGameEditorTests
         Assert.Equal("\"Guess\" by Viv" + new Inform7Language().Templates[1].Source["\"Untitled\"".Length..], bench.Source.Text);
         Assert.Equal("Untitled, Intfic", ui.Shell.Active!.Name);
         ui.Press("f5");
-        ui.Press("tab"); ui.Type("Guess"); ui.Press("enter");
         ui.Until(() => bench.Stories.Count == 1, "the game to start");
         var project = bench.Sandbox.Path("Guess.inform");
         var basic = new GameSettings { Blorb = false, Basic = true };
         Assert.Equal(basic, Assert.Single(bench.Compiler.Requests).Settings);
+        ui.Press("shift+tab"); ui.Press("ctrl+s");
+        ui.Press("tab"); ui.Type("Guess"); ui.Press("enter");
         Assert.Equal(basic, InformProject.ReadSettings(project));
         // It is not a setting, and the settings keep it.
         ui.Press("f7"); ui.Press("tab"); ui.Press("tab"); ui.Press("up"); ui.Expect("Glulx with cover and details, .gblorb");

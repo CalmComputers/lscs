@@ -99,6 +99,10 @@ internal abstract class GameLanguage
     /// under another name.</summary>
     public virtual void Moved(string from, string to) { }
 
+    /// <summary>Bring along what makes a game the same one when it is
+    /// first saved, from the draft it was compiled in until then.</summary>
+    public virtual void Named(string draft, string project) { }
+
     /// <summary>Where its builds are written.</summary>
     public abstract string BuildFolder(string project, string data);
 
@@ -225,6 +229,7 @@ internal sealed class Inform7Language : GameLanguage
     public override string Read(string path) => File.ReadAllText(InformProject.IsProject(path) ? InformProject.SourceOf(path) : path);
     public override void Write(string project, string source) => InformProject.Write(project, source);
     public override void Moved(string from, string to) => InformProject.CopyMaterials(from, to);
+    public override void Named(string draft, string project) => InformProject.CopyId(draft, project);
     public override string BuildFolder(string project, string data) => Path.Combine(project, "Build");
 
     public override GameSettings Settings(string? project, string source) => project is null ? new() : InformProject.ReadSettings(project);

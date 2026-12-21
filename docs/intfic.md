@@ -281,6 +281,16 @@ errors, one after another; closing it lands on the first
 one's line, and F8 and Shift+F8 step through them. An error finds its line
 by that line's text, so editing above it does not lose it.
 
+A game that has not been saved is not asked for a name: Run and Export
+write it as a project called Untitled in a folder of its own under
+`data\intfic\drafts\`, with its builds in the same folder, and compile that.
+A draft is not a save. The game still counts as unsaved, closing still asks
+when something has been typed, and nothing of the draft goes in the recent
+files. The first save of an Inform 7 game takes the draft's `uuid.txt` with
+it, so what was exported and any local aliases stay the same game's. A
+draft goes when it has not been built for a week, swept as the next one is
+made.
+
 Shift+F5, Run and Replay, sends the new build everything the last session
 was sent, keys included, and speaks only the answer to the last. It stops,
 and says so, when the game wants a key where it had a command or the other

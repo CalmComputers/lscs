@@ -551,7 +551,7 @@ public static class IntficProgram
         public void AskForFile(FileAsk ask, Action<string?> answer)
         {
             _dialog = true;
-            var folder = FileDialogs.StartFolder(_saveFolder, Path.GetDirectoryName(_path), FileDialogs.Documents);
+            var folder = FileDialogs.StartFolder(_saveFolder, StoryFolder, _settings.LastFolder, FileDialogs.Documents);
             void Answer(string? path)
             {
                 _dialog = false;
@@ -931,8 +931,12 @@ public static class IntficProgram
 
         // ── Files ──
 
-        private string Folder() => FileDialogs.StartFolder(
-            Path.GetDirectoryName(_path), _settings.LastFolder, FileDialogs.Documents);
+        /// <summary>The folder of what is open: for a game being made,
+        /// its project's, never the one its builds are in. Null while it
+        /// has not been saved.</summary>
+        private string? StoryFolder => _editor is null ? Path.GetDirectoryName(_path) : _editor.Folder;
+
+        private string Folder() => FileDialogs.StartFolder(StoryFolder, _settings.LastFolder, FileDialogs.Documents);
 
         private void Open()
         {

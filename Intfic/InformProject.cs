@@ -95,6 +95,17 @@ internal static partial class InformProject
         if (!File.Exists(id)) File.WriteAllText(id, Guid.NewGuid().ToString("D").ToUpperInvariant());
     }
 
+    /// <summary>Give a project another's ID, unless it has its own. It
+    /// is the game's IFID, which an export carries, and which its aliases
+    /// and triggers are kept under.</summary>
+    public static void CopyId(string from, string to)
+    {
+        var (source, target) = (Path.Combine(from, "uuid.txt"), Path.Combine(to, "uuid.txt"));
+        if (!File.Exists(source) || File.Exists(target)) return;
+        Directory.CreateDirectory(to);
+        File.Copy(source, target);
+    }
+
     /// <summary>Whole or not at all: a source is never left half
     /// written.</summary>
     internal static void Replace(string path, string text, Encoding? encoding = null)
