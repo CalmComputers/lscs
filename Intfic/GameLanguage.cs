@@ -15,6 +15,11 @@ internal sealed record GameFormat(GameSettings Settings, string Name);
 /// the whole of the dialog that offers them.</param>
 internal sealed record GameTemplate(string Name, string Source)
 {
+    /// <summary>The source with "\n" line endings, as an edit box holds
+    /// text: the literal it comes from has whatever endings the checkout
+    /// gave the file.</summary>
+    public string Source { get; init; } = Source.ReplaceLineEndings("\n");
+
     /// <summary>Inform 7: Basic Inform alone, with no world and no parser.</summary>
     public bool Basic { get; init; }
 
