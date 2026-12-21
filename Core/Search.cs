@@ -15,7 +15,7 @@ public abstract record SearchAction
 
     /// <summary>Install a program the server publishes, where the user
     /// stands. The listing entry rides along: it is a Core type, so a
-    /// provider may carry it (see CLAUDE.md 4.7).</summary>
+    /// provider may carry it (see docs/architecture.md, section 4.7).</summary>
     public sealed record Install(FeedProgram Program) : SearchAction;
 }
 

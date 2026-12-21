@@ -48,7 +48,7 @@ Build the solution first: building the `Lightspeed` project alone fails on a fre
 
 ## 5. Writing a program
 
-`dotnet new install ./templates/lightspeed-program`, then `dotnet new lightspeed-program -n Timer --description "Countdowns and alarms"`. The project guide, `CLAUDE.md`, is the full description of the shell and the program contract; section 2 covers building and publishing.
+`dotnet new install ./templates/lightspeed-program`, then `dotnet new lightspeed-program -n Timer --description "Countdowns and alarms"`. The architecture guide, `docs/architecture.md`, is the full description of the shell and the program contract; section 2 covers building and publishing.
 
 ## 6. Licence and contributing
 

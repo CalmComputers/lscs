@@ -56,7 +56,7 @@ public abstract record TicketEvent(DriveTicket Ticket)
 }
 
 /// <summary>
-/// Remote files out with external programs (the repository CLAUDE.md,
+/// Remote files out with external programs (docs/architecture.md,
 /// section 5.9). An external program needs a real file, and gives no
 /// word when it saves one. So opening a remote file externally checks
 /// it out: a copy under the file's own name - it is what the program's

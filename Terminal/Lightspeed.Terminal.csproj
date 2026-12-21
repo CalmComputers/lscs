@@ -1,7 +1,7 @@
 <Project Sdk="Microsoft.NET.Sdk">
 
   <!-- A Lightspeed program that ships as a signed assembly (Lightspeed's
-       project guide, section 4). LightspeedRoot is where the Lightspeed
+       docs/architecture.md, section 4). LightspeedRoot is where the Lightspeed
        checkout is: the parent folder when this program lives inside
        that repository, and otherwise whatever Directory.Build.props
        resolved from the LIGHTSPEED_ROOT environment variable.
@@ -37,7 +37,7 @@
 
   <ItemGroup>
     <!-- Private=false: shared with the shell, never copied beside the
-         program (project guide, section 4.2). Add Files the same way
+         program (docs/architecture.md, section 4.2). Add Files the same way
          if the program browses the filesystem. -->
     <ProjectReference Include="$(LightspeedRoot)Core\Lightspeed.Core.csproj" Private="false" />
   </ItemGroup>

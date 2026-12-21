@@ -51,8 +51,8 @@ public sealed class IndexSubscriptions
 
     /// <summary>The current list, as a copy. There is no change event:
     /// the folders page polls this from its own ticker (the shell's
-    /// services expose state, not subscriptions - see the project
-    /// guide, section 4.7).</summary>
+    /// services expose state, not subscriptions - see
+    /// docs/architecture.md, section 4.7).</summary>
     public IReadOnlyList<string> Folders => _document.Folders.ToList();
 
     /// <summary>Queue the startup walks: the coverage-maximal folders

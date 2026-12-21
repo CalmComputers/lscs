@@ -1,6 +1,6 @@
 # Organizer
 
-Organizer is a Lightspeed program that works like a notebook, very fast and accessible: one store of items, ranked by what the user is thinking about rather than filed in a hierarchy. It is meant for anything from lecture notes to task management. The lscs CLAUDE.md, section 1, says how the code is put together; this file holds the design and its reasons.
+Organizer is a Lightspeed program that works like a notebook, very fast and accessible: one store of items, ranked by what the user is thinking about rather than filed in a hierarchy. It is meant for anything from lecture notes to task management. `architecture.md`, section 1, says how the code is put together; this file holds the design and its reasons.
 
 Section 1 is an overview. Section 2 lists the decisions. Sections 3 to 8 are the design those decisions add up to, with the reasoning. Section 9 is where the build settled something the design left loose, or departed from it.
 
@@ -62,7 +62,7 @@ An item is:
 - file links, any number;
 - whether it is archived, and when it was last touched, for the agenda order.
 
-The lock dictionary maps a system's full path to the instance holding it. It is the program's own object pointing at its own instances, so it is outside the push-nothing rule (lscs CLAUDE.md, section 4.7). An entry must still be removed in the instance's `Closed` handler, or the dictionary keeps a closed instance alive and the teardown test catches it. A reload happens only with no instance open, so the new generation's factory starting with an empty dictionary is correct.
+The lock dictionary maps a system's full path to the instance holding it. It is the program's own object pointing at its own instances, so it is outside the push-nothing rule (`architecture.md`, section 4.7). An entry must still be removed in the instance's `Closed` handler, or the dictionary keeps a closed instance alive and the teardown test catches it. A reload happens only with no instance open, so the new generation's factory starting with an empty dictionary is correct.
 
 The last system opened is remembered in the program's settings document, as a path. If the file is gone, the organizer opens an untitled system and says why.
 
@@ -149,7 +149,7 @@ The cap (default 200) applies after ranking. The scan still covers every concept
 
 ## 5. The embedding service
 
-A shell-owned service in Core, reached through `ProgramServices`, built on the same rules as `AudioService` (lscs CLAUDE.md, section 4.7): strings go in, float arrays come out, and nothing in its interface takes a delegate. This also settles the native-library question. onnxruntime is a native DLL, and native libraries do not unload with a collectible load context; in the shell it is loaded once for the process, rather than once per generation of a program.
+A shell-owned service in Core, reached through `ProgramServices`, built on the same rules as `AudioService` (`architecture.md`, section 4.7): strings go in, float arrays come out, and nothing in its interface takes a delegate. This also settles the native-library question. onnxruntime is a native DLL, and native libraries do not unload with a collectible load context; in the shell it is loaded once for the process, rather than once per generation of a program.
 
 - **Runtime.** Microsoft.ML.OnnxRuntime, with Microsoft.ML.Tokenizers for the BERT WordPiece tokenizer. The shell's publish gains a native DLL beside SRUI's four.
 - **Models.** Candidates are all-MiniLM-L6-v2 (384 dimensions, about 22M parameters, about 23 MB as int8, no query prefixes) and bge-small-en-v1.5 (the same size, better retrieval, with an instruction prefix on queries). Prefixes, if any, are the service's business, never the caller's. Not e5 (prefix rules) or nomic (about six times larger) at first.
@@ -158,7 +158,7 @@ A shell-owned service in Core, reached through `ProgramServices`, built on the s
       s' = max(0, (cos - b) / (1 - b))
 
   Ranking by fused rank (section 4.4) is unaffected; the power mean is not.
-- **Where models live.** A `models\` folder in the profile (lscs CLAUDE.md, section 4.13), fetched on first use rather than shipped in the shell, the way rclone is.
+- **Where models live.** A `models\` folder in the profile (`architecture.md`, section 4.13), fetched on first use rather than shipped in the shell, the way rclone is.
 - **Settings.** A global "Embedding model" descriptor is the default. A system's own model overrides it.
 - **Cost.** A short concept embeds in a few milliseconds on CPU, so embedding inline when a comma or Enter closes a concept is within budget. Loading a model takes much longer and happens on a worker when a system opens. Until it is loaded, ranking is lexical.
 - **Storage.** int8, quantized per vector, symmetric:
@@ -220,7 +220,7 @@ The tuning set is a test table of real misspellings, collected over time, each w
 
 ### 7.1 Reminders
 
-Reminders fire from a program-level tick (`Capability.Ticks`, lscs CLAUDE.md, section 4.7), as the shell's notifications (lscs CLAUDE.md, section 7). A tick runs whether or not an organizer instance is open, but cannot afford to open every system each time. So the program's settings document keeps a small index of each system's next reminder, updated whenever a system writes. The tick reads only that index. A reminder that fell due while Lightspeed was closed is sent at the next start.
+Reminders fire from a program-level tick (`Capability.Ticks`, `architecture.md`, section 4.7), as the shell's notifications (`architecture.md`, section 7). A tick runs whether or not an organizer instance is open, but cannot afford to open every system each time. So the program's settings document keeps a small index of each system's next reminder, updated whenever a system writes. The tick reads only that index. A reminder that fell due while Lightspeed was closed is sent at the next start.
 
 A reminder's title is the item's content, its text the item's recurrence and priority (`Reading.Extras`), and its time the item's own, so the shell says how far off the item is whenever it is read, which is all of the date and time it needs: "Organizer, in 10 minutes, physics lecture", "Organizer, in 5 minutes, standup, every weekday", and a missed one "Organizer, 2 pm, physics lecture". An all-day item's is date-only. Its id, which is also the argument handed back on opening, is the item's id and its system's path. After every write to an open system the reminders in the list are kept in step (`Reminders.Sync`): an edit updates its reminder without telling it again, and an item completed, deleted, or left without a date takes its reminder away. Opening one goes to the instance holding its system (`NotificationClaim`), or starts one on that system, and opens the item's view.
 

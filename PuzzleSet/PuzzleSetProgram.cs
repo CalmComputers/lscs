@@ -50,7 +50,7 @@ public static class PuzzleSetProgram
         Capabilities = new Capability[]
         {
             // Remote stays refused: a save is read and written with
-            // System.IO (the repository CLAUDE.md, section 5.2).
+            // System.IO (docs/architecture.md, section 5.2).
             new Capability.OpensFiles(SaveFile.Extension),
             new Capability.ContributesSearch(_ => new PuzzleSearchProvider()),
         },

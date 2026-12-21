@@ -18,7 +18,7 @@
 
   <ItemGroup>
     <!-- Private=false: shared with the shell, never copied beside the
-         program (project guide, section 4.2). -->
+         program (docs/architecture.md, section 4.2). -->
     <ProjectReference Include="..\Core\Lightspeed.Core.csproj" Private="false" />
     <ProjectReference Include="..\Files\Lightspeed.Files.csproj" Private="false" />
   </ItemGroup>

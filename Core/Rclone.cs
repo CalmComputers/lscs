@@ -53,7 +53,7 @@ public sealed record RcloneQuestion(string State, RcloneOption Option, bool Excl
 }
 
 /// <summary>
-/// The rclone child process (the repository CLAUDE.md, section 5.7):
+/// The rclone child process (docs/architecture.md, section 5.7):
 /// <c>rclone rcd --rc-serve</c> on a loopback port chosen at start,
 /// with a user and password for the session, started on the first
 /// remote operation and stopped at dispose. The config file lives in

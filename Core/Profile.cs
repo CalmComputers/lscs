@@ -8,7 +8,7 @@ namespace Lightspeed.Core;
 /// application-data folders it replaced (19 September 2026) split the
 /// same things by a distinction that only matters on a domain.
 ///
-/// Every path Lightspeed chooses for itself (the repository CLAUDE.md,
+/// Every path Lightspeed chooses for itself (docs/architecture.md,
 /// section 5.2) comes from here, so the layout is this file and nothing
 /// else. <see cref="MigrateFrom"/> moves the old folders' contents in,
 /// once, at startup.

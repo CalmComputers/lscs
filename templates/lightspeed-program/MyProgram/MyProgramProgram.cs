@@ -39,7 +39,8 @@ public static class MyProgramProgram
     /// <summary>One running instance: its widgets hang off the hosted
     /// app and die with it. It may hold the shell and its services
     /// directly; what it must never do is push a delegate of its own
-    /// into them (project guide, section 4.7).</summary>
+    /// into them (Lightspeed's docs/architecture.md, section 4.7).
+    /// </summary>
     private sealed class Instance
     {
         public Instance(ProgramContext context)

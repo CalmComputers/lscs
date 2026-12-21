@@ -32,8 +32,8 @@ public static class SearchPrecedence
 /// capabilities are data, fixed at registration.
 /// </summary>
 /// <summary>What a file-opening program does with a path on a remote
-/// drive; the shell fetches accordingly before it spawns (the
-/// repository CLAUDE.md, sections 5.3 and 5.4).</summary>
+/// drive; the shell fetches accordingly before it spawns
+/// (docs/architecture.md, sections 5.3 and 5.4).</summary>
 public enum RemoteFiles
 {
     /// <summary>Nothing: the program opens paths with System.IO, where

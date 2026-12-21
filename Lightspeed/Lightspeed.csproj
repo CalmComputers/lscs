@@ -51,7 +51,7 @@
   </PropertyGroup>
 
   <!-- What the executable carries. Programs that ship as assemblies
-       (section 4 of the project guide) are not referenced here: they
+       (docs/architecture.md, section 4) are not referenced here: they
        are found at startup in the programs layout, and listed below as
        ProgramProject so publishing the shell publishes them too. -->
   <ItemGroup>

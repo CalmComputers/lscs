@@ -14,8 +14,8 @@ namespace Lightspeed.Core;
 /// gets a progress dialog with Cancel and delivers later, from a
 /// ticker, with <see cref="Outcome{T}.Deferred"/> set. Presentation is
 /// owned here: a failure shows the common error dialog before the
-/// callback runs, a cancel shows nothing. See the repository
-/// CLAUDE.md, section 5.3.
+/// callback runs, a cancel shows nothing. See
+/// docs/architecture.md, section 5.3.
 /// </summary>
 public sealed class DriveTransfers
 {
@@ -72,7 +72,7 @@ public sealed class DriveTransfers
     /// <summary>A real file for a consumer that needs one - the audio
     /// decoders, an external program. A local path is returned as it
     /// is; a remote file is fetched into the cache, once per version,
-    /// and the cache path returned (the repository CLAUDE.md, section
+    /// and the cache path returned (docs/architecture.md, section
     /// 5.4).</summary>
     public void Materialize(string path, Action<Outcome<string>> onDone) =>
         Run("Downloading", path, new[] { path }, (progress, token) =>
@@ -84,8 +84,8 @@ public sealed class DriveTransfers
 
     /// <summary>A real file for an external program, which may save
     /// it: a local path as it is, a remote file checked out under its
-    /// own name with a ticket that sends the saves back (the
-    /// repository CLAUDE.md, section 5.9).</summary>
+    /// own name with a ticket that sends the saves back
+    /// (docs/architecture.md, section 5.9).</summary>
     public void CheckOut(string path, Action<Outcome<string>> onDone) =>
         Run("Downloading", path, new[] { path }, (progress, token) =>
             Drives.IsLocal(path) ? path : _drives.Tickets.CheckOut(path, progress, token), onDone);

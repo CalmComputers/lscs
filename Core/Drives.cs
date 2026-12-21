@@ -114,7 +114,7 @@ public interface IDrive
 
 /// <summary>
 /// The drive registry and the gate every user path goes through
-/// (the repository CLAUDE.md, section 5). Local drive letters are
+/// (docs/architecture.md, section 5). Local drive letters are
 /// listed from the machine; remotes are added from drive settings.
 /// The metadata calls here block - on the local drive directly, on a
 /// remote through a worker under the drive's timeout - and throw

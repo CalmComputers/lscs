@@ -47,7 +47,7 @@ public enum EmbeddingState
 /// Sentence embeddings, owned by the shell for the process: a model is
 /// downloaded once into the profile and loaded once, whichever program
 /// asks, and its native runtime is loaded once rather than once per
-/// generation of a program (the repository CLAUDE.md, section 4.7: a
+/// generation of a program (docs/architecture.md, section 4.7: a
 /// collectible load context cannot unload a native library).
 ///
 /// Like <see cref="IAudioService"/>, nothing here takes a delegate:

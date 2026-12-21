@@ -3,8 +3,8 @@ using Xunit;
 
 namespace Lightspeed.Tests;
 
-/// <summary>Remote files out with external programs (the repository
-/// CLAUDE.md, section 5.9): the checked-out copy under the file's own
+/// <summary>Remote files out with external programs
+/// (docs/architecture.md, section 5.9): the checked-out copy under the file's own
 /// name, and the ticket that sends its saves back.</summary>
 public sealed class DriveTicketsTests : IDisposable
 {

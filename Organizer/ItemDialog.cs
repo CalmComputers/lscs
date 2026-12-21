@@ -62,7 +62,7 @@ public sealed class FileList : ListBox<FileRow>
 /// is (date, time, recurrence, duration, and reminders, in the Add
 /// box's words and parsed the same way), its priority, and its files.
 /// The user opened it on purpose, so there is no title and the first box
-/// has no label of its own (the repository CLAUDE.md, section 6).
+/// has no label of its own (docs/architecture.md, section 6).
 /// Escape, or Enter outside the notes and the files, closes it and
 /// keeps what was changed; a When that does not parse, or an item left
 /// with no text, is refused and the dialog stays. Opened to reschedule

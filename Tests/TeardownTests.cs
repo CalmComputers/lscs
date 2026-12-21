@@ -13,7 +13,7 @@ using Xunit;
 namespace Lightspeed.Tests;
 
 /// <summary>
-/// The teardown rule of the project guide, section 4.7, as a test: a
+/// The teardown rule of docs/architecture.md, section 4.7, as a test: a
 /// closed instance is unreachable from anything that outlives it. The
 /// shell, the host, and the services hold nothing of an instance once
 /// it has closed - no delegate in a host event, no entry in a shell

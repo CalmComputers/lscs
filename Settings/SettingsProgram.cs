@@ -102,7 +102,7 @@ public static partial class SettingsProgram
     }
 
     /// <summary>How much of a remote drive's fetched files the shell
-    /// keeps on disk (the repository CLAUDE.md, section 5.4). The
+    /// keeps on disk (docs/architecture.md, section 5.4). The
     /// drives document is the one the registry reads, so a change
     /// applies to the next fetch.</summary>
     private static SettingDescriptor DriveCache(Shell shell) =>
@@ -242,8 +242,8 @@ public static partial class SettingsProgram
     /// <summary>Whether the shell says where an opened file went when
     /// a running program took it. Its own keywords, not the speech
     /// switches': it is a shell announcement, not verbosity.</summary>
-    /// <summary>The notifications' general options (the repository
-    /// CLAUDE.md, section 7.4); each program's own are on the
+    /// <summary>The notifications' general options
+    /// (docs/architecture.md, section 7.4); each program's own are on the
     /// Notifications page.</summary>
     private static SettingDescriptor QuickNotificationsSwitch(Shell shell) =>
         new SettingDescriptor.Toggle(
@@ -805,7 +805,7 @@ public static partial class SettingsProgram
 
     // The editors' widgets are nameless throughout: the user activated
     // the named line to open them, so the widget holding the value is
-    // the whole prompt (CLAUDE.md section 5).
+    // the whole prompt (docs/architecture.md, section 6).
     private static void PushChoice(SruiApp app, SettingDescriptor.Choice choice)
     {
         var dialog = app.OpenDialog();

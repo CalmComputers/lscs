@@ -4,8 +4,8 @@ using Srui;
 namespace Lightspeed.Files;
 
 /// <summary>
-/// Adding, editing, and removing remote drives (the repository
-/// CLAUDE.md, section 5.6). The add flow is two dialogs: the backend
+/// Adding, editing, and removing remote drives (docs/architecture.md,
+/// section 5.6). The add flow is two dialogs: the backend
 /// type, chosen from rclone's provider list, then a form generated
 /// from that backend's options with the rows every drive has - name,
 /// dialog budget, timeout. Results arrive through callbacks; Escape
@@ -225,8 +225,8 @@ public static class DriveDialogs
         return $"For example: {examples}.";
     }
 
-    /// <summary>Take rclone's questions until none is left (the
-    /// repository CLAUDE.md, section 5.7). The browser login is
+    /// <summary>Take rclone's questions until none is left
+    /// (docs/architecture.md, section 5.7). The browser login is
     /// answered for the user - yes, here - and waited for under a
     /// dialog whose Cancel gives up; a token rclone already holds is
     /// refreshed; anything else is a dialog of its own: Yes and No for

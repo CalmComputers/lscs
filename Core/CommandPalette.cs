@@ -226,7 +226,7 @@ public static partial class CommandPalette
     /// can coexist, so yes means both keep it. A global command's
     /// dialog carries a "System-wide" check: ticked, the captured
     /// combo is also registered with the OS and fires from any program
-    /// (CLAUDE.md section 4.10); the toggle that removes a binding
+    /// (docs/architecture.md, section 4.10); the toggle that removes a binding
     /// removes its registration with it. Buttons cover the rest:
     /// unbind everything, and reset to the code default. Changes land
     /// everywhere at once and persist immediately.

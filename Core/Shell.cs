@@ -75,8 +75,8 @@ public sealed class Shell
     /// headless shell does not.</summary>
     public StartMenuCatalogue StartMenu { get; }
 
-    /// <summary>The drive registry every user path goes through (the
-    /// repository CLAUDE.md, section 5). The same instance the index
+    /// <summary>The drive registry every user path goes through
+    /// (docs/architecture.md, section 5). The same instance the index
     /// carries, so a remote added here is listed everywhere.</summary>
     public Drives Drives { get; }
 
@@ -590,7 +590,8 @@ public sealed class Shell
     /// state is suspect, and the error goes in a message box on the
     /// app the user lands on: read at leisure, not heard once. Home is
     /// the shell root, so it stays and the box opens on it. Nothing
-    /// may take the shell down (CLAUDE.md 4.5).</summary>
+    /// may take the shell down (docs/architecture.md, section 4.5).
+    /// </summary>
     private void OnAppFailed(HostedApp hosted, Exception e)
     {
         var name = hosted.Name;
@@ -1230,8 +1231,8 @@ public sealed class Shell
                 // says it takes one, and the program spawned once it
                 // has landed: its own read or materialize then finishes
                 // inline, so the spawn's focus read is of the loaded
-                // document and nothing speaks in between (the
-                // repository CLAUDE.md, section 5.3). Only a program
+                // document and nothing speaks in between
+                // (docs/architecture.md, section 5.3). Only a program
                 // that needs a real file puts one in the cache.
                 var transfers = Drives.For(opener.App);
                 void SpawnIfLanded(Outcome<string> outcome)

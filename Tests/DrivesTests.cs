@@ -6,7 +6,7 @@ using Xunit;
 
 namespace Lightspeed.Tests;
 
-/// <summary>The drive layer (the repository CLAUDE.md, section 5):
+/// <summary>The drive layer (docs/architecture.md, section 5):
 /// path syntax, the blocking gate, and the transfers' continuation,
 /// dialog, cancel, and error conventions.</summary>
 public sealed class DrivesTests : IDisposable

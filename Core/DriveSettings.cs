@@ -3,8 +3,8 @@ using System.Text.Json.Serialization;
 namespace Lightspeed.Core;
 
 /// <summary>The drive layer's settings document: the cache limit and
-/// the Lightspeed side of every remote drive (the repository
-/// CLAUDE.md, section 5.6). Shell state, reserved like the speech
+/// the Lightspeed side of every remote drive (docs/architecture.md,
+/// section 5.6). Shell state, reserved like the speech
 /// document.</summary>
 public sealed class DriveSettings
 {

@@ -10,7 +10,7 @@ namespace Lightspeed.Core;
 /// first calls it, which for anything a key reaches is the app thread
 /// every program shares - and a program has no precompiled code to fall
 /// back on, since the runtime ignores ReadyToRun in a collectible
-/// context (the repository CLAUDE.md, section 4.6). So the first open of
+/// context (docs/architecture.md, section 4.6). So the first open of
 /// a large screen stalled the whole shell for as long as its methods
 /// took to compile. Started by the loader for every program it loads,
 /// at launch and on a reload alike.

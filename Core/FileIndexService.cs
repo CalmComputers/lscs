@@ -248,7 +248,7 @@ public sealed class FileIndexService : IDisposable
     /// <summary>The drive registry the browsing layer reaches through
     /// the index. Remote drives are never roots here - no watcher, no
     /// search - but <see cref="ListChildren"/> answers a remote
-    /// directory through them, uncached (the repository CLAUDE.md,
+    /// directory through them, uncached (docs/architecture.md,
     /// section 5.5).</summary>
     public Drives Drives { get; }
 
@@ -316,8 +316,8 @@ public sealed class FileIndexService : IDisposable
             TaskCreationOptions.RunContinuationsAsynchronously);
         if (!Drives.IsLocal(root))
         {
-            // Remote drives are never indexed (the repository
-            // CLAUDE.md, section 5.5).
+            // Remote drives are never indexed (docs/architecture.md,
+            // section 5.5).
             _log?.Invoke($"{root}: remote drives are not indexed");
             done.SetResult(IndexOutcome.Refused);
             return done.Task;
