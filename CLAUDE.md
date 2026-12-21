@@ -20,7 +20,10 @@ the known defects.
 ## Build and test
 
 - `dotnet build Lightspeed.slnx`; `dotnet test Lightspeed.slnx` runs
-  the whole suite headless in seconds, so run it.
+  the whole suite headless. It takes a while, so work on one program
+  runs only that program's tests (`dotnet test Tests --filter
+  "FullyQualifiedName~Organizer"`); a change across several programs,
+  or to Core, Files, or SRUI, runs the whole suite.
 - `SRUI_RECORD=1 dotnet test` re-records scenario files.
 - A Debug build of a program packs and signs itself; a running Debug
   shell picks it up. Needs the signing key (`dotnet run --project Tools/Pack -- keygen`).
