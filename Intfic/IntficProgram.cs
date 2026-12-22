@@ -46,6 +46,12 @@ public static class IntficProgram
                 Get: () => s.SpeakInBackground,
                 Set: on => { s.SpeakInBackground = on; return null; })
             { Keywords = ["intfic", "mud", "telnet", "background", "speech"] },
+            new SettingDescriptor.Toggle(
+                "Intfic indents new lines for you",
+                "When you write a game, Enter keeps the indentation of the line you were on, and adds to it where your language expects it. When off, Enter only starts a new line, and Control with the right and left brackets still adds or removes a tab.",
+                Get: () => s.AutoIndent,
+                Set: on => { s.AutoIndent = on; return null; })
+            { Keywords = ["intfic", "autoindent", "automatic", "indentation", "tabs", "inform", "tads", "editor"] },
         ];
     }
 

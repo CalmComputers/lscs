@@ -13,11 +13,15 @@ internal sealed class SourceBox : EditBox, ICommandOwner
     public CommandSet Commands { get; }
 
     private readonly char _opener;
+    private readonly Func<bool> _autoIndent;
 
     /// <param name="opener">What ends a line that the next belongs to.</param>
-    public SourceBox(IWidgetContainer parent, CommandBindings? bindings, char opener, string name = "Source") : base(parent, name, multiline: true)
+    /// <param name="autoIndent">Whether Enter indents, asked at each one,
+    /// so the Settings screen's toggle applies to a box already open.</param>
+    public SourceBox(IWidgetContainer parent, CommandBindings? bindings, char opener, Func<bool> autoIndent, string name = "Source") : base(parent, name, multiline: true)
     {
         _opener = opener;
+        _autoIndent = autoIndent;
         Commands = new CommandSet(bindings, "Game Creator");
     }
 
@@ -33,7 +37,7 @@ internal sealed class SourceBox : EditBox, ICommandOwner
     protected override bool OnInput(in InputEvent input)
     {
         if (Commands.TryHandle(input)) return true;
-        if (input.Kind != InputKind.Activate || Selection is not null) return base.OnInput(input);
+        if (input.Kind != InputKind.Activate || Selection is not null || !_autoIndent()) return base.OnInput(input);
         var line = LineTextAt(CursorPosition);
         var start = LineStartAt(CursorPosition);
         var before = line[..Math.Min(CursorPosition - start, line.Length)];
@@ -235,7 +239,7 @@ internal sealed class GameEditor
     private SourceFile Make(string name, string? path, string text, int at)
     {
         var tab = _list?.InsertTab(at, name);
-        var box = new SourceBox(tab?.Panel ?? (IWidgetContainer)App, _context.Shell.Bindings, _language.Opener, name)
+        var box = new SourceBox(tab?.Panel ?? (IWidgetContainer)App, _context.Shell.Bindings, _language.Opener, () => _settings.AutoIndent, name)
         {
             KeyHelp = "F5 saves the game, compiles it, and starts it in the console. A new game runs without being saved until you save it yourself. Shift+F5 does the same and then repeats the commands from your last session.\n"
                 + "F6 exports a finished game. F7 opens the project's settings.\n"

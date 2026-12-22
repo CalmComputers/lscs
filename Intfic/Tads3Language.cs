@@ -14,7 +14,7 @@ internal sealed partial class Tads3Language : GameLanguage
         "Write your own interactive fiction in TADS 3, a programming language made for text adventures with detailed worlds and characters. You get a list of your game's files with an editor for each one, and the console beside it plays the game each time you press F5. A new game starts from a template: the standard library adv3, the lighter adv3Lite, or no library at all.";
     public override string KeyHelp =>
         "Control+N adds a new file to the game. Control+Page Down and Control+Page Up move to the next and previous file, and Shift+Tab goes to the list of files.\n"
-        + "Enter keeps the current indentation, and adds to it after an opening brace. "
+        + "Enter keeps the current indentation, and adds to it after an opening brace, unless you turn that off in Settings. "
         + "Control with the right and left brackets adds or removes a tab.\nControl+H lists the objects, classes, and functions in this file.";
     public override string OpenDescription =>
         "Open another game in place of this one. Choose its project file, which ends in .t3m, or one of its source files, which end in .t. An Inform game opens in a new Intfic window.";

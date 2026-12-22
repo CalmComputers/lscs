@@ -142,7 +142,7 @@ internal sealed class Inform7Language : GameLanguage
     public override string CommandDescription =>
         "Write your own interactive fiction in Inform 7, which reads much like plain English. You get an editor for your game's source text, and the console beside it plays the game each time you press F5. A new game starts from a template: the Standard Rules, or Basic Inform alone.";
     public override string KeyHelp =>
-        "Inform uses tabs to show what belongs to a rule. Enter keeps the current indentation, and adds a tab after a colon. "
+        "Inform uses tabs to show what belongs to a rule. Enter keeps the current indentation, and adds a tab after a colon, unless you turn that off in Settings. "
         + "Control with the right and left brackets adds or removes a tab.\nControl+H lists the headings.";
     public override string OpenDescription =>
         "Open another project in place of this one. Choose the project's folder, which ends in .inform, or the story.ni file inside it. An Inform 6 or TADS game opens in a new Intfic window.";
@@ -284,7 +284,7 @@ internal sealed partial class Inform6Language : GameLanguage
     public override string CommandDescription =>
         "Write your own interactive fiction in Inform 6, a programming language made for text adventures. You get an editor for your game's source code, and the console beside it plays the game each time you press F5. A new game starts from a template: the standard library, PunyInform, or no library at all.";
     public override string KeyHelp =>
-        "Enter keeps the current indentation, and adds to it after an opening brace. "
+        "Enter keeps the current indentation, and adds to it after an opening brace, unless you turn that off in Settings. "
         + "Control with the right and left brackets adds or removes a tab.\nControl+H lists your objects and routines.";
     public override string OpenDescription =>
         "Open another game in place of this one. Choose its source file, which ends in .inf. An Inform 7 or TADS game opens in a new Intfic window.";

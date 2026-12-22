@@ -72,6 +72,10 @@ internal sealed class IntficSettings
     /// is in front.</summary>
     public bool SpeakInBackground { get; set; } = true;
 
+    /// <summary>Whether Enter in the game creator indents the line it
+    /// makes; off, it is a line break and nothing else.</summary>
+    public bool AutoIndent { get; set; } = true;
+
     /// <summary>The aliases and triggers for every world, under each
     /// world's own.</summary>
     public RuleSet Everywhere { get; set; } = new();

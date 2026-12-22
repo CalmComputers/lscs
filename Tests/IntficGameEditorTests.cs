@@ -459,6 +459,25 @@ public sealed class IntficGameEditorTests
     }
 
     [Fact]
+    public void EnterOnlyBreaksTheLineWhenIndentingIsOff()
+    {
+        using var bench = new Bench();
+        var ui = bench.Ui;
+        ui.Spawn("Intfic", bench.Project("Cave", "Instead of jumping:"));
+        // The box is already open: the setting is read at each Enter.
+        ui.Shell.Settings.Get("intfic", IntficJson.Default.IntficSettings).AutoIndent = false;
+        ui.Press("end");
+        ui.Press("enter"); ui.Expect("new line");
+        ui.Press("ctrl+]"); ui.Expect("1 tab");
+        ui.Type("stop.");
+        ui.Press("enter"); ui.Expect("new line");
+        ui.Press("ctrl+]"); ui.Expect("1 tab");
+        // A line of only a tab is left as it is.
+        ui.Press("enter"); ui.Expect("new line");
+        Assert.Equal("Instead of jumping:\n\tstop.\n\t\n", bench.Source.Text);
+    }
+
+    [Fact]
     public void FindGoToLineAndHeadingsMoveTheCursor()
     {
         using var bench = new Bench();
