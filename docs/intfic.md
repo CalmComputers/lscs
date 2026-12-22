@@ -111,9 +111,9 @@ Enter sends the input, including an empty line to a MUD. Up and Down recall prev
 commands. Tab moves between input and output. While reviewing output,
 typing, Backspace, and Enter operate the input without moving focus.
 Incoming lines are spoken through Lightspeed's ordinary speech handling,
-and are still spoken while another task is in front. "Intfic speaks in the
-background" on the Settings screen turns that off; it applies at once to
-worlds already running. Only a world's lines come through, never its focus
+and are still spoken while another task is in front. "Output window still
+speaks new text when in other tabs" on the Settings screen turns that off;
+it applies at once to worlds already running. Only a world's lines come through, never its focus
 or typing echo.
 
 Ctrl+Shift+Enter, Send Privately, sends the current input without keeping

@@ -41,7 +41,7 @@ public static class IntficProgram
         return
         [
             new SettingDescriptor.Toggle(
-                "Intfic speaks in the background",
+                "Output window still speaks new text when in other tabs",
                 "Keep reading new text from your stories and MUDs while you are using another program in Lightspeed.",
                 Get: () => s.SpeakInBackground,
                 Set: on => { s.SpeakInBackground = on; return null; })
