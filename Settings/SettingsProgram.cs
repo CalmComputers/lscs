@@ -548,14 +548,33 @@ public static partial class SettingsProgram
 
     /// <summary>The screen's list: a filter list whose Enter opens the
     /// selection - the same claim <c>SearchList</c> makes, which the
-    /// base deliberately does not.</summary>
-    private sealed class SettingsList : FilterListBox<ScreenItem>
+    /// base deliberately does not. Alt+Space says the description, which
+    /// the line leaves out, as it does in Home's programs list.</summary>
+    private sealed class SettingsList : FilterListBox<ScreenItem>, ICommandOwner
     {
+        public CommandSet Commands { get; }
+
         // Nameless: the task's name (Settings) carries the identity.
-        public SettingsList(IWidgetContainer parent, IReadOnlyList<ScreenItem> items)
+        public SettingsList(IWidgetContainer parent, IReadOnlyList<ScreenItem> items, CommandBindings bindings)
             : base(parent, "", items)
         {
             Score = static (item, query) => item.Score(query);
+            Commands = new CommandSet(bindings, "Settings");
+            Commands.Add(new Command
+            {
+                Name = "Describe Setting",
+                Category = "Navigation",
+                Description = "Says what the setting under the cursor does",
+                Binding = KeyCombo.WithAlt(Key.Space),
+                Execute = () =>
+                {
+                    if (SelectedItem is not { } item)
+                        Announce("No setting");
+                    else
+                        Announce(item.Identity.Description is { Length: > 0 } description
+                            ? description : "No description");
+                },
+            });
         }
 
         /// <summary>The bound source changed; read it at the tick end.</summary>
@@ -563,6 +582,8 @@ public static partial class SettingsProgram
 
         protected override bool OnInput(in InputEvent input)
         {
+            if (Commands.TryHandle(input))
+                return true;
             if (input.Kind == InputKind.Activate && SelectedItem is not null)
             {
                 PostActivated();
@@ -570,6 +591,9 @@ public static partial class SettingsProgram
             }
             return base.OnInput(input);
         }
+
+        public override bool ReservesKey(KeyCombo combo) =>
+            Commands.Reserves(combo) || base.ReservesKey(combo);
     }
 
     private static void Build(
@@ -636,7 +660,7 @@ public static partial class SettingsProgram
         // item (Adopt), so a program updating while the user is on
         // one of its settings changes nothing they hear.
         var current = Items();
-        var list = new SettingsList(app, Array.Empty<ScreenItem>());
+        var list = new SettingsList(app, Array.Empty<ScreenItem>(), shell.Bindings);
         list.BindItems(() => current);
         list.Activated += () => list.SelectedItem?.Open();
         var seenDefinitions = shell.DefinitionsVersion;

@@ -70,6 +70,28 @@ public sealed class SettingsProgramTests : IDisposable
     }
 
     [Fact]
+    public void AltSpaceSaysWhatTheLineUnderTheCursorDoes()
+    {
+        using var ui = Open();
+        ui.Spoken();
+        Assert.True(ui.Press("alt+space"));
+        ui.Expect("The folders filesystem search covers.");
+        ui.Press("down");
+        ui.Spoken();
+        Assert.True(ui.Press("alt+space"));
+        ui.Expect("The audio device's period. Smaller answers faster; larger resists dropouts.");
+        // A page as well as a setting, and with a filter typed.
+        ui.Type("indexing log");
+        ui.Spoken();
+        Assert.True(ui.Press("alt+space"));
+        ui.Expect("What the index did and why.");
+        ui.Type("zzzz");
+        ui.Spoken();
+        Assert.True(ui.Press("alt+space"));
+        ui.Expect("No setting");
+    }
+
+    [Fact]
     public void FoldersEditorAddsAndRemoves()
     {
         using var ui = Open();

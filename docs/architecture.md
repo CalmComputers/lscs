@@ -434,7 +434,8 @@ outcomes to speak, and an optional poll runs while its editor is open.
 Setters return an announcement beyond the widget's echo, or null.
 Search matches name, keywords, and description, name outranking the
 hidden fields. Value-bearing kinds render their current value in the
-line, read live. Pages that are not settings (the indexing log) ride
+line, read live; the description is not in it, and Alt+Space (Describe
+Setting) says it. Pages that are not settings (the indexing log) ride
 along as plain items the renderer adds locally.
 
 Keybindings stay out. The palette's bind dialog is contextual and better
