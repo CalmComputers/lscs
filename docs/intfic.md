@@ -271,10 +271,10 @@ Ctrl+F, F3, Ctrl+G; and Ctrl+H, a list of the headings. Tab goes round the
 source, the console's input, and its output. Inform's indentation is tabs,
 so Enter keeps the line's and adds one after a colon, Enter on a line of
 only tabs clears it, and Ctrl+] and Ctrl+[ add and remove one. The number
-of tabs is said when one of these changes it. "Intfic indents new lines
-for you" on the Settings screen, on by default, turns off what Enter does
-here, in every language and at once in a box already open: Enter is then
-a line break and nothing else, and Ctrl+] and Ctrl+[ stay.
+of tabs is said when one of these changes it. "Autoindent" on the
+Settings screen, on by default, turns off what Enter does here, in every
+language and at once in a box already open: Enter is then a line break and
+nothing else, and Ctrl+] and Ctrl+[ stay.
 
 F5, Run, saves, compiles, and when the build works moves to the console
 and plays the result in place of the build before. It works from the
