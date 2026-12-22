@@ -7,9 +7,9 @@ using Xunit;
 
 namespace Lightspeed.Tests;
 
-/// <summary>Settings' "Get programs": the server's listing against what
+/// <summary>Settings' "Get programs": the published listing against what
 /// is installed, Install downloading and installing through the same
-/// path a file takes, and the reasons spoken when the server cannot
+/// path a file takes, and the reasons spoken when GitHub cannot
 /// answer.</summary>
 public sealed class ProgramFeedPageTests : IDisposable
 {
@@ -72,8 +72,8 @@ public sealed class ProgramFeedPageTests : IDisposable
     }
 
     private static FeedProgram Program(string key, string name, string version) => new(
-        key, name, "", "CalmComputers", version, 3_984_589, "sha", DateTimeOffset.UnixEpoch,
-        $"https://rmichie.com/api/v1/programs/{key}/download");
+        key, name, "", "CalmComputers", version, 3_984_589, "sha",
+        $"{ProgramFeedClient.ReleaseUrl}{key}-{version}.lsi");
 
     private ShellTestUi Open()
     {
@@ -155,21 +155,21 @@ public sealed class ProgramFeedPageTests : IDisposable
         Assert.True(ui.Press("enter"));
         ui.Expect("Downloading 3.8 MB...");
         ui.UntilHeard(s => s.Contains("Could not"), "the download to fail");
-        ui.Expect("Could not download: nothing at https://rmichie.com/api/v1/programs/timer/download");
+        ui.Expect("Could not download: nothing at https://github.com/CalmComputers/lscs/releases/download/programs/timer-0.1.0.lsi");
         Assert.False(Directory.Exists(_root));
     }
 
     [Fact]
     public void AServerThatCannotAnswerGetsNoDialog()
     {
-        _feed.Failure = "rmichie.com refused the API key";
+        _feed.Failure = "GitHub did not answer in time";
         using var ui = Open();
         OpenPage(ui);
         ui.UntilHeard(s => s.Contains("Could not"), "the listing to fail");
-        ui.Expect("Could not list programs: rmichie.com refused the API key");
+        ui.Expect("Could not list programs: GitHub did not answer in time");
         // Still on the settings screen.
         ui.Input(InputKind.SpeakFocus);
-        ui.Expect("list Get programs 1 of 4 filter get programs");
+        ui.Expect("list Get programs 1 of 3 filter get programs");
     }
 
     [Fact]

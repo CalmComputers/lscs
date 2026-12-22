@@ -8,10 +8,10 @@ using Xunit;
 
 namespace Lightspeed.Tests;
 
-/// <summary>What the server publishes, in Home's search: only what the
-/// user does not have, fetched once and filtered per keystroke, silent
-/// without a key, a failure said once, and Enter installing where the
-/// user stands.</summary>
+/// <summary>What is published, in Home's search: only what the user
+/// does not have, fetched once and filtered per keystroke, silent when
+/// it cannot be fetched, and Enter installing where the user
+/// stands.</summary>
 public sealed class ProgramFeedSearchProviderTests : IDisposable
 {
     private readonly string _dir = Path.Combine(
@@ -74,21 +74,11 @@ public sealed class ProgramFeedSearchProviderTests : IDisposable
     }
 
     private static FeedProgram Program(string key, string name, string version) => new(
-        key, name, "", "CalmComputers", version, 3_984_589, "sha", DateTimeOffset.UnixEpoch,
-        $"https://rmichie.com/api/v1/programs/{key}/download");
+        key, name, "", "CalmComputers", version, 3_984_589, "sha",
+        $"{ProgramFeedClient.ReleaseUrl}{key}-{version}.lsi");
 
     private static List<SearchResult> Results(ProgramFeedSearchProvider provider, string query) =>
         provider.Search(query, CancellationToken.None).SelectMany(batch => batch).ToList();
-
-    [Fact]
-    public void WithoutAKeyNothingIsAskedOrListed()
-    {
-        _feed.Programs.Add(Program("wikipedia", "Wick", "1.2.3"));
-        var provider = new ProgramFeedSearchProvider(_feed, _report, enabled: () => false);
-
-        Assert.Empty(Results(provider, "wick"));
-        Assert.Equal(0, _feed.Listings);
-    }
 
     [Fact]
     public void OnlyWhatTheUserDoesNotHaveIsOffered()
@@ -100,7 +90,7 @@ public sealed class ProgramFeedSearchProviderTests : IDisposable
         _feed.Programs.Add(Program("editor", "Editor", "2.0.0"));
         _feed.Programs.Add(Program("media-player", "Media Player", "3.0.0"));
         _feed.Programs.Add(Program("timer", "Timer", "0.1.0"));
-        var provider = new ProgramFeedSearchProvider(_feed, _report, enabled: () => true);
+        var provider = new ProgramFeedSearchProvider(_feed, _report);
 
         var update = Assert.Single(Results(provider, "wick"));
         Assert.Equal("Wick 1.2.3", update.Title);
@@ -122,7 +112,7 @@ public sealed class ProgramFeedSearchProviderTests : IDisposable
     {
         _feed.Programs.Add(Program("timer", "Timer", "0.1.0"));
         var now = 0L;
-        var provider = new ProgramFeedSearchProvider(_feed, _report, () => true, () => now);
+        var provider = new ProgramFeedSearchProvider(_feed, _report, () => now);
 
         Assert.Single(Results(provider, "t"));
         Assert.Single(Results(provider, "ti"));
@@ -135,19 +125,20 @@ public sealed class ProgramFeedSearchProviderTests : IDisposable
     }
 
     [Fact]
-    public void AServerThatCannotAnswerIsSaidOnceThenRetriedQuietly()
+    public void AFailedFetchIsSilentAndTriedAgainLater()
     {
-        _feed.Failure = "rmichie.com refused the API key";
+        _feed.Programs.Add(Program("wikipedia", "Wick", "1.2.3"));
+        _feed.Failure = "GitHub did not answer in time";
         var now = 0L;
-        var provider = new ProgramFeedSearchProvider(_feed, _report, () => true, () => now);
+        var provider = new ProgramFeedSearchProvider(_feed, _report, () => now);
 
-        var thrown = Assert.Throws<ProgramFeedException>(() => Results(provider, "wick"));
-        Assert.Equal("rmichie.com refused the API key", thrown.Message);
+        Assert.Empty(Results(provider, "wick"));
         Assert.Empty(Results(provider, "wick"));
         Assert.Equal(1, _feed.Listings);
 
+        _feed.Failure = null;
         now += (long)ProgramFeedSearchProvider.RetryDelay.TotalMilliseconds + 1;
-        Assert.Throws<ProgramFeedException>(() => Results(provider, "wick"));
+        Assert.Single(Results(provider, "wick"));
         Assert.Equal(2, _feed.Listings);
     }
 
@@ -170,7 +161,6 @@ public sealed class ProgramFeedSearchProviderTests : IDisposable
             HomeProgram.Create(),
             SettingsProgram.Create(_subscriptions, _log, _report, _root, TestSigning.Trust, installer));
         ui.Shell.InstallRequested = p => installer.Install(ui.Shell, p);
-        ServerSettings.From(ui.Shell.Settings).ApiKey = "CCI-test";
         var home = ui.Spawn("Home")!;
 
         ui.Type("wick");

@@ -570,8 +570,8 @@ approved is its manifest's SHA-256 - those bytes, through the file
 table every file - and each new version asks again. Approvals are
 checked at every load like signatures are, so Settings' Trusted keys
 page, which lists them and removes one, takes effect at the next
-start. The server's installs never ask: a download that needs the
-user's word is refused, since the server only publishes ours.
+start. Installs from GitHub never ask: a download that needs the
+user's word is refused, since only ours are published there.
 `Tests/PackageTrustTests.cs` covers the model, `ProgramInstallDialogTests`
 the warning, `TrustedKeysPageTests` the page.
 
@@ -624,23 +624,29 @@ updated and running, installed, deferred until the program is
 closed, or why it did not load. A package that fails verification
 gets no dialog; the refusal is announced with its reason.
 
-Packages also come from the server. rmichie.com (its own repository,
-CalmComputers' private `website`) publishes programs behind an API
-keyed by the user's account (`Authorization: Bearer CCI-...`):
-`/api/v1/programs` lists every published program with its latest
-version, size, SHA-256, and download URL, and its `/download` route
-serves the file. Lightspeed itself is not offered from inside
-Lightspeed (Rory's call, 9 October 2026): the shell is got from the
-site, by a person, and the server code is not public.
-`Core/ProgramFeed.cs` is the client: `ServerSettings` (the shell's
-`server` document - the address, defaulting to the site, and the
-key), `IProgramFeed` (what tests fake), and `ProgramFeedClient`,
-which reads the document on every call, sends the key only to the
-configured host and only over https (plain http is refused except on
-loopback, for a server under test), streams a download through a `.part` file, and
-checks it against the listing's hash before it lands. Every failure
-is a `ProgramFeedException` in the words the user hears - no key, a
-refused key, an unreachable host, a checksum that did not match.
+Packages also come from GitHub, since 23 December 2026; before that
+rmichie.com served them behind an account and an API key, and now it
+only links. This repository has one standing release, tagged
+`programs`, holding the current `.lsi` of every published program,
+whichever repository it is built in, and `programs.json`, the index:
+key, name, description, publisher, version, size, SHA-256, and
+download URL. The index is a file in the release and not GitHub's API
+because the API allows an address sixty requests an hour without a
+token. `build\publish.ps1 -Programs <packages>` puts packages there: it
+fetches the index, has `Pack index` replace those programs' lines
+(refusing a package the shell would refuse, or one older than what is
+published), uploads the packages, then the index, then removes the
+packages it no longer lists. Lightspeed itself is a release of its own,
+`v0.4.0`, made by `build\publish.ps1 -Shell 0.4.0` with the zip under
+the same name each time, so `releases/latest/download/Lightspeed.zip`
+is always the newest. A contract bump (4.3) means publishing the shell
+and every program. Lightspeed is not offered from inside Lightspeed
+(Rory's call, 9 October 2026): the shell is got from its releases, by a
+person. `Core/ProgramFeed.cs` is the client: `IProgramFeed` (what tests
+fake) and `ProgramFeedClient`, which streams a download through a
+`.part` file and checks it against the index's hash before it lands.
+Every failure is a `ProgramFeedException` in the words the user hears -
+an unreachable host, a checksum that did not match.
 `Core/ProgramInstaller.cs` does the installing, from wherever it was
 asked: one per process on `ProgramServices.Installer`, one download
 at a time, "Downloading 3.8 MB..." then the outcome through
@@ -655,15 +661,14 @@ ticks. Two things ask it. Settings' "Get programs"
 then opens one line per program with its standing against what is
 installed - not installed, installed, an update from the running
 version, or older than it; Install is the primary. And `ProgramFeedSearchProvider`,
-which Settings contributes to Home's search: what the server publishes
+which Settings contributes to Home's search: what is published
 that the user does not have ("Wick 1.2.3, not installed", "Wick 1.2.3,
-update from 1.0.0"), fetched once and filtered per keystroke, silent
-without a key, a failed fetch said once and retried quietly. Enter on
+update from 1.0.0"), fetched once and filtered per keystroke. A failed
+fetch is silent there and retried a minute later: someone searching
+their own files offline did not ask for it. Enter on
 one is `SearchAction.Install`, which Home hands to
 `Shell.InstallRequested` - wired by the entry point like
-`PackageOpened` - so the install happens without leaving Home. The
-key and the address are the "API key" and "Server" descriptors on the
-Settings screen.
+`PackageOpened` - so the install happens without leaving Home.
 
 Loading is `ProgramLoader`: one collectible `AssemblyLoadContext` per
 program, whose resolver sends every shared name - `Lightspeed.Core`,

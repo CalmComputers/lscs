@@ -6,7 +6,7 @@ using Xunit;
 
 namespace Lightspeed.Tests;
 
-/// <summary>The server client over a fake handler: what it sends,
+/// <summary>The GitHub client over a fake handler: what it asks for,
 /// what it makes of the answers, and what it says when there is
 /// none.</summary>
 public sealed class ProgramFeedClientTests : IDisposable
@@ -36,7 +36,7 @@ public sealed class ProgramFeedClientTests : IDisposable
 
     private static HttpResponseMessage Json(string body) => new(HttpStatusCode.OK)
     {
-        Content = new StringContent(body, Encoding.UTF8, "application/json"),
+        Content = new StringContent(body, Encoding.UTF8, "application/octet-stream"),
     };
 
     private static HttpResponseMessage Bytes(byte[] body) => new(HttpStatusCode.OK)
@@ -44,23 +44,23 @@ public sealed class ProgramFeedClientTests : IDisposable
         Content = new ByteArrayContent(body),
     };
 
-    private const string Listing = """
+    private const string Package =
+        "https://github.com/CalmComputers/lscs/releases/download/programs/wikipedia-1.0.0.lsi";
+
+    private const string Listing = $$"""
         [{"key": "wikipedia", "name": "Wick", "description": "Wikipedia and Wiktionary reader",
           "publisher": "CalmComputers", "version": "1.0.0", "size": 28160,
-          "sha256": "abc", "uploaded": "2026-08-23T09:00:00Z",
-          "download_url": "https://rmichie.com/api/v1/programs/wikipedia/download"}]
+          "sha256": "abc", "download_url": "{{Package}}"}]
         """;
 
-    private static (ProgramFeedClient Client, Handler Handler) Make(
-        string key = "CCI-test", string url = ServerSettings.DefaultUrl)
+    private static (ProgramFeedClient Client, Handler Handler) Make()
     {
         var handler = new Handler();
-        var settings = new ServerSettings { ApiKey = key, Url = url };
-        return (new ProgramFeedClient(settings, handler), handler);
+        return (new ProgramFeedClient(handler), handler);
     }
 
     [Fact]
-    public async Task ListsProgramsWithTheBearerKey()
+    public async Task ListsProgramsFromTheReleaseWithNoAccount()
     {
         var (client, handler) = Make();
         handler.Respond = _ => Json(Listing);
@@ -68,56 +68,38 @@ public sealed class ProgramFeedClientTests : IDisposable
         var programs = await client.ProgramsAsync(CancellationToken.None);
 
         var request = Assert.Single(handler.Requests);
-        Assert.Equal("https://rmichie.com/api/v1/programs", request.RequestUri!.ToString());
-        Assert.Equal("Bearer", request.Headers.Authorization!.Scheme);
-        Assert.Equal("CCI-test", request.Headers.Authorization.Parameter);
-        var program = Assert.Single(programs);
-        Assert.Equal("wikipedia", program.Key);
-        Assert.Equal("Wick", program.Name);
-        Assert.Equal("1.0.0", program.Version);
-        Assert.Equal(28160, program.Size);
-        Assert.Equal("https://rmichie.com/api/v1/programs/wikipedia/download", program.DownloadUrl);
-        Assert.Equal(new DateTimeOffset(2026, 8, 23, 9, 0, 0, TimeSpan.Zero), program.Uploaded);
+        Assert.Equal(
+            "https://github.com/CalmComputers/lscs/releases/download/programs/programs.json",
+            request.RequestUri!.ToString());
+        Assert.Null(request.Headers.Authorization);
+        Assert.Equal(
+            new FeedProgram(
+                "wikipedia", "Wick", "Wikipedia and Wiktionary reader", "CalmComputers", "1.0.0",
+                28160, "abc", Package),
+            Assert.Single(programs));
     }
 
     [Fact]
-    public async Task AServerSettingWithATrailingSlashStillReachesTheApi()
-    {
-        var (client, handler) = Make(url: "http://localhost:8000/");
-        handler.Respond = _ => Json("[]");
-        await client.ProgramsAsync(CancellationToken.None);
-        Assert.Equal("http://localhost:8000/api/v1/programs",
-            handler.Requests[0].RequestUri!.ToString());
-    }
-
-    [Fact]
-    public async Task PlainHttpIsRefusedExceptOnThisMachine()
-    {
-        var (client, handler) = Make(url: "http://rmichie.com");
-        var e = await Assert.ThrowsAsync<ProgramFeedException>(
-            () => client.ProgramsAsync(CancellationToken.None));
-        Assert.Equal("http://rmichie.com is not secure; the address must start with https", e.Message);
-        Assert.Empty(handler.Requests);
-    }
-
-    [Fact]
-    public async Task WithoutAKeyNothingIsSent()
-    {
-        var (client, handler) = Make(key: "");
-        var e = await Assert.ThrowsAsync<ProgramFeedException>(
-            () => client.ProgramsAsync(CancellationToken.None));
-        Assert.Equal("No API key; set it in Settings", e.Message);
-        Assert.Empty(handler.Requests);
-    }
-
-    [Fact]
-    public async Task ARefusedKeyIsSaidInTheServersName()
+    public async Task AnErrorIsItsStatusAndNotGitHubsWebPage()
     {
         var (client, handler) = Make();
-        handler.Respond = _ => new HttpResponseMessage(HttpStatusCode.Unauthorized);
+        handler.Respond = _ => new HttpResponseMessage(HttpStatusCode.NotFound)
+        {
+            Content = new StringContent("<!DOCTYPE html><html>"),
+        };
         var e = await Assert.ThrowsAsync<ProgramFeedException>(
             () => client.ProgramsAsync(CancellationToken.None));
-        Assert.Equal("rmichie.com refused the API key", e.Message);
+        Assert.Equal("GitHub answered 404", e.Message);
+    }
+
+    [Fact]
+    public async Task SomethingThatIsNotAListingIsSaid()
+    {
+        var (client, handler) = Make();
+        handler.Respond = _ => Json("<!DOCTYPE html>");
+        var e = await Assert.ThrowsAsync<ProgramFeedException>(
+            () => client.ProgramsAsync(CancellationToken.None));
+        Assert.Equal("GitHub answered something that is not a listing", e.Message);
     }
 
     [Fact]
@@ -125,10 +107,10 @@ public sealed class ProgramFeedClientTests : IDisposable
     {
         var (client, handler) = Make();
         handler.Respond = _ => throw new HttpRequestException(
-            "No such host is known. (rmichie.com:443)");
+            "No such host is known. (github.com:443)");
         var e = await Assert.ThrowsAsync<ProgramFeedException>(
             () => client.ProgramsAsync(CancellationToken.None));
-        Assert.Equal("Could not reach rmichie.com: No such host is known.", e.Message);
+        Assert.Equal("Could not reach GitHub: No such host is known.", e.Message);
     }
 
     [Fact]
@@ -140,28 +122,12 @@ public sealed class ProgramFeedClientTests : IDisposable
         handler.Respond = _ => Bytes(body);
         var destination = Path.Combine(_dir, "sub", "wikipedia-1.0.0.lsi");
 
-        await client.DownloadAsync(
-            "https://rmichie.com/api/v1/programs/wikipedia/download", destination, sha,
-            CancellationToken.None);
+        await client.DownloadAsync(Package, destination, sha, CancellationToken.None);
         Assert.Equal(body, await File.ReadAllBytesAsync(destination));
-        Assert.Equal("CCI-test", handler.Requests[0].Headers.Authorization!.Parameter);
 
         var e = await Assert.ThrowsAsync<ProgramFeedException>(() => client.DownloadAsync(
-            "https://rmichie.com/api/v1/programs/wikipedia/download",
-            Path.Combine(_dir, "bad.lsi"), "0000", CancellationToken.None));
+            Package, Path.Combine(_dir, "bad.lsi"), "0000", CancellationToken.None));
         Assert.Equal("The download did not match its checksum", e.Message);
         Assert.Empty(Directory.GetFiles(_dir, "bad*"));
-    }
-
-    [Fact]
-    public async Task TheKeyNeverLeavesTheConfiguredServer()
-    {
-        var (client, handler) = Make();
-        handler.Respond = _ => Bytes(Array.Empty<byte>());
-        var sha = Convert.ToHexStringLower(SHA256.HashData(Array.Empty<byte>()));
-        await client.DownloadAsync(
-            "https://elsewhere.example/file", Path.Combine(_dir, "x.bin"), sha,
-            CancellationToken.None);
-        Assert.Null(handler.Requests[0].Headers.Authorization);
     }
 }

@@ -37,7 +37,7 @@ public sealed class ProgramServices
 
     private ProgramInstaller? _installer;
 
-    /// <summary>The server and installing from it: one feed client,
+    /// <summary>Installing what is published on GitHub: one feed client,
     /// one download at a time, shared by Settings' page and Home's
     /// search. Shell-owned because installing is the shell's contract
     /// with the user, not a program's. Tests put a fake feed behind
@@ -45,7 +45,7 @@ public sealed class ProgramServices
     public ProgramInstaller Installer
     {
         get => _installer ??= new ProgramInstaller(
-            new ProgramFeedClient(ServerSettings.From(Settings)), Programs, ProgramsRoot, Trust,
+            new ProgramFeedClient(), Programs, ProgramsRoot, Trust,
             ProgramInstaller.DefaultDownloads(ProgramsRoot));
         init => _installer = value;
     }
@@ -105,8 +105,10 @@ public sealed class ProgramAssemblyAttribute : Attribute
     /// parameters, and <c>FileEntry</c>'s takes the id; a drive built
     /// against the four-argument <c>DriveEntry</c> fails to load.
     /// 12: SRUI's <c>TabControl</c> is a <c>ListBox&lt;Tab&gt;</c>, its
-    /// <c>ActiveTab</c> a <c>Tab</c> and <c>Tabs</c> a list of them.</summary>
-    public const int CurrentContractVersion = 12;
+    /// <c>ActiveTab</c> a <c>Tab</c> and <c>Tabs</c> a list of them.
+    /// 13: programs come from GitHub, so <c>ServerSettings</c> lost its
+    /// address and key, and the feed's constructors take less.</summary>
+    public const int CurrentContractVersion = 13;
 
     public ProgramAssemblyAttribute(Type entry) => Entry = entry;
 

@@ -43,26 +43,21 @@ public static partial class SettingsProgram
         var report = programs ?? new ProgramReport();
         var root = programsRoot ?? ProgramPackage.DefaultRoot;
         var trusted = trust ?? PackageTrust.Default;
-        // The real server, reading the shell's server document on
-        // every call; built on first use, since the shell is what
-        // carries the document.
-        ProgramInstaller Installer(Shell shell) => installer ??= new ProgramInstaller(
-            new ProgramFeedClient(ServerSettings.From(shell.Settings)), report, root, trusted,
-            ProgramInstaller.DefaultDownloads(root));
+        var installs = installer ?? new ProgramInstaller(
+            new ProgramFeedClient(), report, root, trusted, ProgramInstaller.DefaultDownloads(root));
         return new()
         {
             Name = "Settings",
             SingleInstance = true,
             Capabilities = new Capability[]
             {
-                // What the server publishes, in Home's search; and the
+                // What is published on GitHub, in Home's search; and the
                 // pulse that lands a download wherever it was asked for.
-                new Capability.ContributesStreamingSearch(shell => new ProgramFeedSearchProvider(
-                    Installer(shell).Feed, report,
-                    enabled: () => ServerSettings.From(shell.Settings).ApiKey.Length > 0)),
+                new Capability.ContributesStreamingSearch(
+                    _ => new ProgramFeedSearchProvider(installs.Feed, report)),
                 new Capability.Ticks(shell =>
                 {
-                    Installer(shell).Pump(shell);
+                    installs.Pump(shell);
                     watch?.Poll(shell);
                 }),
                 new Capability.DeclaresSettings(shell => new SettingDescriptor[]
@@ -88,8 +83,6 @@ public static partial class SettingsProgram
                     DoNotDisturbSwitch(shell),
                     SnoozeLength(shell),
                     DriveCache(shell),
-                    ApiKey(shell),
-                    Server(shell),
                     InstallFolder(shell),
                     EmbeddingModelChoice(shell),
                 }),
@@ -97,7 +90,7 @@ public static partial class SettingsProgram
             Build = context => Build(
                 context,
                 new FileDialogs(context.App, subscriptions.Index, context.Shell.Bindings),
-                log, report, root, trusted, Installer(context.Shell)),
+                log, report, root, trusted, installs),
         };
     }
 
@@ -139,41 +132,6 @@ public static partial class SettingsProgram
             })
         {
             Keywords = new[] { "embeddings", "meaning", "organizer", "bge", "minilm", "search" },
-        };
-
-    /// <summary>The account's key on the server. Blank until the user
-    /// pastes it from the site's Account section.</summary>
-    private static SettingDescriptor ApiKey(Shell shell) =>
-        new SettingDescriptor.Text(
-            "API key",
-            "Your key from the Account section of rmichie.com; needed to get programs.",
-            Get: () => ServerSettings.From(shell.Settings).ApiKey,
-            Set: value =>
-            {
-                ServerSettings.From(shell.Settings).ApiKey = value.Trim();
-                return null;
-            })
-        {
-            Keywords = new[] { "account", "server", "rmichie", "CCI", "sign in" },
-        };
-
-    /// <summary>Where programs come from. The default is the real
-    /// site; a local server for development is the reason it is a
-    /// setting at all.</summary>
-    private static SettingDescriptor Server(Shell shell) =>
-        new SettingDescriptor.Text(
-            "Server",
-            "The address programs are listed and downloaded from.",
-            Get: () => ServerSettings.From(shell.Settings).Url,
-            Set: value =>
-            {
-                var trimmed = value.Trim();
-                ServerSettings.From(shell.Settings).Url =
-                    trimmed.Length > 0 ? trimmed : ServerSettings.DefaultUrl;
-                return null;
-            })
-        {
-            Keywords = new[] { "rmichie", "url", "address", "download" },
         };
 
     /// <summary>The folder programs install from by themselves
@@ -626,7 +584,7 @@ public static partial class SettingsProgram
                 "Trusted keys", "Programs not from CalmComputers that you chose to install.",
                 () => PushTrust(app, trust)));
             items.Add(new ScreenItem(
-                "Get programs", "Install and update programs from the server.",
+                "Get programs", "Install and update programs from GitHub.",
                 page.Open));
             items.Add(new ScreenItem(
                 "Install a program", $"Pick an {ProgramPackage.Extension} package to install.",

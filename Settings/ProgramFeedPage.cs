@@ -4,7 +4,7 @@ using Srui;
 namespace Lightspeed.Settings;
 
 /// <summary>
-/// "Get programs": what the server publishes, one line per program with
+/// "Get programs": what is published on GitHub, one line per program with
 /// its state against what is installed, Install as the dialog's
 /// primary. Install hands the line to the shell's
 /// <see cref="ProgramInstaller"/>, which says the size, not the name -

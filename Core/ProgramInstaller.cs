@@ -1,7 +1,7 @@
 namespace Lightspeed.Core;
 
 /// <summary>
-/// Installing from the server, wherever it was asked for. Settings'
+/// Installing from GitHub, wherever it was asked for. Settings'
 /// "Get programs" and Home's search share this one, so there is one
 /// feed client and one download at a time. A download runs to
 /// completion - the page it was asked from may be gone by the time it

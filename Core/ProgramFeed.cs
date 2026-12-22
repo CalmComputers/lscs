@@ -1,27 +1,19 @@
 using System.Net;
-using System.Net.Http.Headers;
 using System.Security.Cryptography;
 using System.Text.Json;
 using System.Text.Json.Serialization;
 
 namespace Lightspeed.Core;
 
-/// <summary>Where programs come from and who is asking: the server
-/// Lightspeed lists and downloads programs from, and the account's API
-/// key. Shell state, edited from Settings, reserved like the other
-/// shell-owned documents.</summary>
+/// <summary>Where programs install from besides GitHub. Shell state,
+/// edited from Settings, reserved like the other shell-owned documents.
+/// The name is from when it also held a server's address and an API
+/// key; it is kept so the folder a user already set is still
+/// read.</summary>
 public sealed class ServerSettings
 {
     /// <summary>Its name in the settings store.</summary>
     public const string Key = "server";
-
-    public const string DefaultUrl = "https://rmichie.com";
-
-    public string Url { get; set; } = DefaultUrl;
-
-    /// <summary>The account's key, <c>CCI-...</c>, from the Account
-    /// section of any page on the site. Blank means not signed in.</summary>
-    public string ApiKey { get; set; } = "";
 
     /// <summary>A folder whose packages install by themselves
     /// (<see cref="ProgramWatch"/>), for a developer working on a
@@ -39,24 +31,25 @@ public sealed partial class ServerJsonContext : JsonSerializerContext
 {
 }
 
-/// <summary>One published program with its latest release, as the
-/// server lists it.</summary>
+/// <summary>One published program at its latest version, as the index
+/// lists it.</summary>
 public sealed record FeedProgram(
     string Key, string Name, string Description, string Publisher, string Version,
-    long Size, string Sha256, DateTimeOffset Uploaded, string DownloadUrl);
+    long Size, string Sha256, string DownloadUrl);
 
-
-/// <summary>The server's wire shapes: snake_case, as Django Ninja
-/// writes them.</summary>
-[JsonSourceGenerationOptions(PropertyNamingPolicy = JsonKnownNamingPolicy.SnakeCaseLower)]
+/// <summary>The index's shape on GitHub, <c>programs.json</c>: a list
+/// in snake_case. Tools/Pack writes it and the client reads it, both
+/// through this.</summary>
+[JsonSourceGenerationOptions(
+    WriteIndented = true, PropertyNamingPolicy = JsonKnownNamingPolicy.SnakeCaseLower)]
 [JsonSerializable(typeof(List<FeedProgram>))]
 public sealed partial class FeedJsonContext : JsonSerializerContext
 {
 }
 
-/// <summary>Why the server could not answer, in the words the user
-/// hears: the key is missing or refused, the host is unreachable, the
-/// download did not match its checksum.</summary>
+/// <summary>Why programs could not be listed or downloaded, in the
+/// words the user hears: the host is unreachable, the download did not
+/// match its checksum.</summary>
 public sealed class ProgramFeedException : Exception
 {
     public ProgramFeedException(string message) : base(message)
@@ -68,16 +61,15 @@ public sealed class ProgramFeedException : Exception
     }
 }
 
-/// <summary>The server boundary: what is published, and the bytes of
+/// <summary>The network boundary: what is published, and the bytes of
 /// one package. The HTTP implementation is below; tests substitute
 /// their own. Every call throws <see cref="ProgramFeedException"/>
 /// for anything the user should hear, and
 /// <see cref="OperationCanceledException"/> when cancelled.</summary>
 public interface IProgramFeed
 {
-    /// <summary>Every published program with its latest release.</summary>
+    /// <summary>Every published program at its latest version.</summary>
     Task<IReadOnlyList<FeedProgram>> ProgramsAsync(CancellationToken cancellation);
-
 
     /// <summary>Fetch one file to <paramref name="destination"/>,
     /// verified against <paramref name="sha256"/> on the way down. A
@@ -87,26 +79,27 @@ public interface IProgramFeed
 }
 
 /// <summary>
-/// rmichie.com's API over HTTPS: <c>/api/v1/programs</c> and the
-/// downloads it links to, every request
-/// carrying <c>Authorization: Bearer CCI-...</c>. Reads the server and
-/// key from the shared <see cref="ServerSettings"/> document on each
-/// call, so a key pasted into Settings works on the next request with
-/// nothing rebuilt. Parsed with the source-generated context - no
-/// reflection.
+/// Programs from GitHub: the standing release tagged <c>programs</c>
+/// on Lightspeed's repository, which holds every package and the index
+/// that lists them (<c>build/publish.ps1</c> puts them there). The
+/// index is a file in the release rather than GitHub's API because the
+/// API allows an address sixty requests an hour without a token. No
+/// account, no key; what makes a package trusted is its signature,
+/// checked at install.
 /// </summary>
 public sealed class ProgramFeedClient : IProgramFeed
 {
-    private const string ApiPrefix = "/api/v1";
+    /// <summary>Where the release's files are; a file's name follows.</summary>
+    public const string ReleaseUrl = "https://github.com/CalmComputers/lscs/releases/download/programs/";
 
-    private readonly ServerSettings _settings;
+    public const string IndexUrl = ReleaseUrl + "programs.json";
+
     private readonly HttpClient _client;
 
     /// <summary>Over the real network, or over a handler a test
     /// supplies.</summary>
-    public ProgramFeedClient(ServerSettings settings, HttpMessageHandler? handler = null)
+    public ProgramFeedClient(HttpMessageHandler? handler = null)
     {
-        _settings = settings;
         _client = handler is null ? new HttpClient() : new HttpClient(handler);
         // Listings answer at once; downloads are bounded per read, not
         // per request, so a slow link never trips a whole-request clock.
@@ -114,41 +107,9 @@ public sealed class ProgramFeedClient : IProgramFeed
         _client.DefaultRequestHeaders.UserAgent.ParseAdd("Lightspeed/1.0 (screen-reader shell)");
     }
 
-    private Uri BaseUri
-    {
-        get
-        {
-            var text = _settings.Url.Trim();
-            if (text.Length == 0)
-                text = ServerSettings.DefaultUrl;
-            if (!Uri.TryCreate(text, UriKind.Absolute, out var uri)
-                || (uri.Scheme != Uri.UriSchemeHttps && uri.Scheme != Uri.UriSchemeHttp))
-                throw new ProgramFeedException($"{text} is not a server address");
-            // The key goes in every request, so plain http would send
-            // it in the clear. Loopback is the one exception: a server
-            // under test on this machine, where there is no wire.
-            if (uri.Scheme == Uri.UriSchemeHttp && !uri.IsLoopback)
-                throw new ProgramFeedException($"{text} is not secure; the address must start with https");
-            return uri;
-        }
-    }
-
-    private string Host => BaseUri.Host;
-
-    /// <summary>Where the shell sends the key: the configured server
-    /// only, so a listing pointing elsewhere never carries it away.</summary>
-    private HttpRequestMessage Request(Uri uri)
-    {
-        var key = _settings.ApiKey.Trim();
-        if (key.Length == 0)
-            throw new ProgramFeedException("No API key; set it in Settings");
-        var request = new HttpRequestMessage(HttpMethod.Get, uri);
-        if (string.Equals(uri.Host, BaseUri.Host, StringComparison.OrdinalIgnoreCase))
-            request.Headers.Authorization = new AuthenticationHeaderValue("Bearer", key);
-        return request;
-    }
-
-    private Uri Endpoint(string path) => new(BaseUri, ApiPrefix + path);
+    /// <summary>What failures call the other end. Downloads redirect to
+    /// a storage host nobody would recognise.</summary>
+    private const string Host = "GitHub";
 
     /// <summary>Send, turning the failures a user can act on into
     /// their spoken reasons. The caller owns the response.</summary>
@@ -157,11 +118,11 @@ public sealed class ProgramFeedClient : IProgramFeed
     {
         using var clock = CancellationTokenSource.CreateLinkedTokenSource(cancellation);
         clock.CancelAfter(timeout);
-        HttpResponseMessage response;
         try
         {
-            response = await _client.SendAsync(
-                Request(uri), HttpCompletionOption.ResponseHeadersRead, clock.Token);
+            return await _client.SendAsync(
+                new HttpRequestMessage(HttpMethod.Get, uri),
+                HttpCompletionOption.ResponseHeadersRead, clock.Token);
         }
         catch (OperationCanceledException) when (!cancellation.IsCancellationRequested)
         {
@@ -171,17 +132,10 @@ public sealed class ProgramFeedClient : IProgramFeed
         {
             throw new ProgramFeedException($"Could not reach {Host}: {Reason(e)}", e);
         }
-        if (response.StatusCode == HttpStatusCode.Unauthorized)
-        {
-            response.Dispose();
-            throw new ProgramFeedException($"{Host} refused the API key");
-        }
-        return response;
     }
 
     /// <summary>The socket-level message without the parenthesised
-    /// host the runtime appends - the host is already in the
-    /// sentence.</summary>
+    /// host the runtime appends.</summary>
     private static string Reason(HttpRequestException e)
     {
         var message = e.InnerException?.Message ?? e.Message;
@@ -193,29 +147,22 @@ public sealed class ProgramFeedClient : IProgramFeed
 
     public async Task<IReadOnlyList<FeedProgram>> ProgramsAsync(CancellationToken cancellation)
     {
-        using var response = await SendAsync(Endpoint("/programs"), cancellation, ListingTimeout);
-        await Expect(response, HttpStatusCode.OK);
+        using var response = await SendAsync(new Uri(IndexUrl), cancellation, ListingTimeout);
+        Expect(response, HttpStatusCode.OK);
         await using var stream = await response.Content.ReadAsStreamAsync(cancellation);
         return await Parse(stream, FeedJsonContext.Default.ListFeedProgram, cancellation)
             ?? new List<FeedProgram>();
     }
 
-    private async Task Expect(HttpResponseMessage response, HttpStatusCode expected)
+    /// <summary>The status alone: GitHub's error bodies are web
+    /// pages.</summary>
+    private static void Expect(HttpResponseMessage response, HttpStatusCode expected)
     {
-        if (response.StatusCode == expected)
-            return;
-        var body = await response.Content.ReadAsStringAsync();
-        throw new ProgramFeedException(
-            $"{Host} answered {(int)response.StatusCode}{(body.Length > 0 ? ": " + Trim(body) : "")}");
+        if (response.StatusCode != expected)
+            throw new ProgramFeedException($"{Host} answered {(int)response.StatusCode}");
     }
 
-    private static string Trim(string body)
-    {
-        body = body.Trim();
-        return body.Length > 120 ? body[..120] + "..." : body;
-    }
-
-    private async Task<T?> Parse<T>(
+    private static async Task<T?> Parse<T>(
         Stream stream, System.Text.Json.Serialization.Metadata.JsonTypeInfo<T> type,
         CancellationToken cancellation)
     {
@@ -239,7 +186,7 @@ public sealed class ProgramFeedClient : IProgramFeed
         if (!Uri.TryCreate(url, UriKind.Absolute, out var uri))
             throw new ProgramFeedException($"{url} is not a download address");
         using var response = await SendAsync(uri, cancellation, ReadTimeout);
-        await Expect(response, HttpStatusCode.OK);
+        Expect(response, HttpStatusCode.OK);
 
         Directory.CreateDirectory(Path.GetDirectoryName(Path.GetFullPath(destination))!);
         var part = destination + ".part";
