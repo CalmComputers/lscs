@@ -197,7 +197,7 @@ internal sealed partial class CalmAdventureLanguage : GameLanguage
     [GeneratedRegex("""^story author (?:is|starts as) "(?<text>[^"\n]*)"[ \t]*$""", RegexOptions.IgnoreCase | RegexOptions.Multiline)]
     private static partial Regex AuthorLine();
 
-    [GeneratedRegex(@"^(?<text>(?:replace[ \t]+)?def[ \t].+?)[ \t]*(?:[ \t]=(?:[ \t].*)?|\{.*)?$", RegexOptions.IgnoreCase)]
+    [GeneratedRegex(@"^(?<text>(?:replace[ \t]+)?(?:def|match)[ \t].+?)[ \t]*(?:[ \t]=(?:[ \t].*)?|\{.*)?$", RegexOptions.IgnoreCase)]
     private static partial Regex DefinitionLine();
 
     /// <summary>A rule, up to what it does.</summary>

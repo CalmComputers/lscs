@@ -44,7 +44,7 @@ public sealed class IntficCalmAdventureTests
     [Fact]
     public void ThingsRulesAndDefinitionsAreListed() => Assert.Equal(
         [(0, "The lab is a room"), (2, "The cup is an item in the lab"), (4, "when trying to take the cup"), (5, "when taking the cup"),
-            (8, "when typing \"hop, or skip\""), (9, "def in root: #status"), (10, "replace def status line"), (11, "def twice (n)"), (14, "each turn")],
+            (8, "when typing \"hop, or skip\""), (9, "match in root: #status"), (10, "replace def status line"), (11, "def twice (n)"), (14, "each turn")],
         Calm.Outline("""
             The lab is a room
             description "This is a room, and a = b"
@@ -55,7 +55,7 @@ public sealed class IntficCalmAdventureTests
             	the cup is a trap
             }
             when typing "hop, or skip", say "Hop."
-            def in root: #status = say "x"
+            match in root: #status = say "x"
             replace def status line = "x"
             def twice (n) {
               n * 2
