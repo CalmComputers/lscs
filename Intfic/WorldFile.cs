@@ -76,6 +76,13 @@ internal sealed class IntficSettings
     /// makes; off, it is a line break and nothing else.</summary>
     public bool AutoIndent { get; set; } = true;
 
+    // Where to find each interpreter in place of ours: its folder, or
+    // the program itself. Blank is ours. Interpreters.Locate reads them.
+    public string Bocfel { get; set; } = "";
+    public string Glulxe { get; set; } = "";
+    public string Tadsr { get; set; } = "";
+    public string CalmAdventure { get; set; } = "";
+
     /// <summary>The aliases and triggers for every world, under each
     /// world's own.</summary>
     public RuleSet Everywhere { get; set; } = new();

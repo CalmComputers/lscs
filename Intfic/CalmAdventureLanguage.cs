@@ -106,11 +106,11 @@ internal sealed partial class CalmAdventureLanguage : GameLanguage
         InformProject.Replace(project, source, new UTF8Encoding(encoderShouldEmitUTF8Identifier: false));
     public override string BuildFolder(string project, string data) => Inform6Language.BuildsOf(project, data);
 
-    public override string? Library(string data)
+    public override string? Library(string data, IntficSettings settings)
     {
         // Written every time, since a new version has a new library.
         var folder = Path.Combine(data, "calmadventure", "library");
-        var (exit, said) = GameCompiler.Run(Interpreters.CalmAdventure, ["library", folder], Interpreters.Folder, default);
+        var (exit, said) = GameCompiler.Run(Interpreters.Locate(Interpreters.CalmAdventure, settings), ["library", folder], Interpreters.Folder, default);
         return exit == 0 ? folder : throw new IOException(said.Trim());
     }
 

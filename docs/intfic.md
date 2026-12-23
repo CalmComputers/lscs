@@ -44,6 +44,13 @@ release `Lightspeed.Intfic.csproj` names from
 github.com/RoryMichie/calmadventure into `obj\`, once for each version,
 and checks its hash, so the first build needs the network.
 
+The Settings screen has a path for each of the four, blank for ours: the
+folder the interpreter is in, which Browse picks, or a program by any name,
+typed. It is read each time one is started, so a change applies to the next
+story or compile, and CalmAdventure's is used to compile as well as to play.
+Pointing it at the CalmAdventure checkout's `target\release` runs the latest
+build. A path with nothing at it is an error rather than a return to ours.
+
 The story's text is read as lines into the transcript and spoken. The
 last line of each turn is said too, unless it is a bare `>`: a prompt
 that asks something ("What is your name?") is heard, the bare one is

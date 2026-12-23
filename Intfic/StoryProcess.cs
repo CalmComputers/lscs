@@ -36,11 +36,38 @@ internal static class Interpreters
     public static string Folder => Path.Combine(Path.GetDirectoryName(typeof(Interpreters).Assembly.Location)!, "interpreters");
 
     /// <summary>The CalmAdventure program, which compiles as well.</summary>
-    public static string CalmAdventure => Path.Combine(Folder, "ca.exe");
+    public const string CalmAdventure = "ca.exe";
+
+    /// <summary>The full path of an interpreter, by its file name: where
+    /// the settings say, else ours. One that is not where they say is an
+    /// error, since playing on ours instead would hide it.</summary>
+    public static string Locate(string name, IntficSettings settings)
+    {
+        var custom = name switch
+        {
+            "bocfel.exe" => settings.Bocfel,
+            "glulxe.exe" => settings.Glulxe,
+            "tadsr.exe" => settings.Tadsr,
+            CalmAdventure => settings.CalmAdventure,
+            _ => "",
+        };
+        if (string.IsNullOrWhiteSpace(custom)) return Path.Combine(Folder, name);
+        return Find(name, custom) ?? throw new FileNotFoundException($"{name} is not at {custom}. Its path is in Settings.");
+    }
+
+    /// <summary>An interpreter at a path that is its folder or the
+    /// program itself, whatever that is called; null when it is not
+    /// there.</summary>
+    public static string? Find(string name, string path)
+    {
+        if (!Path.IsPathFullyQualified(path)) return null;
+        var program = Directory.Exists(path) ? Path.Combine(path, name) : path;
+        return File.Exists(program) ? program : null;
+    }
 
     /// <summary>What the story's interpreter is run with: the story,
     /// after the word that has ca play over RemGlk's protocol.</summary>
-    public static string[] Arguments(string story) => For(story) == "ca.exe" ? ["glk", story] : [story];
+    public static string[] Arguments(string story) => For(story) == CalmAdventure ? ["glk", story] : [story];
 
     public static bool IsStory(string path) =>
         StoryExtensions.Contains(Path.GetExtension(path).TrimStart('.'), StringComparer.OrdinalIgnoreCase);
@@ -53,7 +80,7 @@ internal static class Interpreters
         if (extension is ['z', >= '1' and <= '8'] or "zblorb" or "zlb") return "bocfel.exe";
         if (extension is "ulx" or "gblorb" or "glb") return "glulxe.exe";
         if (extension is "gam" or "t3") return "tadsr.exe";
-        if (extension is "cax") return "ca.exe";
+        if (extension is "cax") return CalmAdventure;
         if (extension is "blorb" or "blb")
         {
             return BlorbExecutable(path) switch

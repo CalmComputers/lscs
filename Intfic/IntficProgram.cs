@@ -16,12 +16,12 @@ public static class IntficProgram
 {
     public const string ProgramName = "Intfic";
     public static ProgramDefinition Create(FileIndexService index) =>
-        Create(index, (h, p) => new MudSession(h, p), Launch);
+        Create(index, (h, p) => new MudSession(h, p));
 
-    /// <summary>The story's interpreter, from the folder beside the
-    /// assembly.</summary>
-    private static IStoryProcess Launch(string story) =>
-        new StoryProcess(Path.Combine(Interpreters.Folder, Interpreters.For(story)!), story);
+    /// <summary>What starts a story's interpreter, from where the
+    /// settings say it is at the time.</summary>
+    private static Func<string, IStoryProcess> Launcher(IntficSettings settings) =>
+        story => new StoryProcess(Interpreters.Locate(Interpreters.For(story)!, settings), story);
 
     internal static ProgramDefinition Create(FileIndexService index, Func<string, int, IMudSession> connect,
         Func<string, IStoryProcess>? launch = null, Func<ProgramContext, IGameCompiler>? compiler = null) => new()
@@ -31,11 +31,28 @@ public static class IntficProgram
         SettingsKey = "intfic",
         Capabilities = [new Capability.OpensFiles(["mud", "ni", "inf", "t3m", "t", "cas", ..Interpreters.StoryExtensions]),
             new Capability.OpensFolderTypes(["inform"]), new Capability.DeclaresSettings(DeclareSettings)],
-        Build = context => _ = new Instance(context, index, connect, launch ?? Launch,
-            compiler ?? (c => new GameCompiler(c.DataDirectory))),
+        Build = context => _ = new Instance(context, index, connect,
+            launch ?? Launcher(context.Settings(IntficJson.Default.IntficSettings)),
+            compiler ?? (c => new GameCompiler(c.DataDirectory, c.Settings(IntficJson.Default.IntficSettings)))),
     };
 
-    private static IReadOnlyList<SettingDescriptor> DeclareSettings(Shell shell)
+    /// <summary>Where an interpreter is, when it is not to be ours. A
+    /// path with nothing at it is kept, and said: it may be a build that
+    /// has not been made yet.</summary>
+    private static SettingDescriptor InterpreterPath(string title, string name, string plays, Func<string> get, Action<string> set) =>
+        new SettingDescriptor.Path(
+            $"{title} path",
+            $"The folder to run {name} from, or the full path of a program to run in its place. It {plays}. Leave this blank to use the one that comes with Intfic.",
+            Get: get,
+            Set: value =>
+            {
+                var path = value.Trim().Trim('"');
+                set(path);
+                return path.Length == 0 || Interpreters.Find(name, path) is not null ? null : $"Saved, but {name} is not there.";
+            })
+        { Keywords = ["intfic", "interpreter", "folder", "custom", name] };
+
+    internal static IReadOnlyList<SettingDescriptor> DeclareSettings(Shell shell)
     {
         var s = shell.Settings.Get("intfic", IntficJson.Default.IntficSettings);
         return
@@ -52,6 +69,10 @@ public static class IntficProgram
                 Get: () => s.AutoIndent,
                 Set: on => { s.AutoIndent = on; return null; })
             { Keywords = ["intfic", "autoindent", "automatic", "indentation", "tabs", "inform", "tads", "editor"] },
+            InterpreterPath("CalmAdventure", Interpreters.CalmAdventure, "compiles and plays CalmAdventure games", () => s.CalmAdventure, p => s.CalmAdventure = p),
+            InterpreterPath("Bocfel", "bocfel.exe", "plays Z-code stories", () => s.Bocfel, p => s.Bocfel = p),
+            InterpreterPath("Glulxe", "glulxe.exe", "plays Glulx stories", () => s.Glulxe, p => s.Glulxe = p),
+            InterpreterPath("Tadsr", "tadsr.exe", "plays TADS stories", () => s.Tadsr, p => s.Tadsr = p),
         ];
     }
 

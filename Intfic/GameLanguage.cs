@@ -109,7 +109,7 @@ internal abstract class GameLanguage
     /// <summary>A folder of the language's standard library to read,
     /// made in the data folder, or null for one that offers none.
     /// Throws when it could not be made.</summary>
-    public virtual string? Library(string data) => null;
+    public virtual string? Library(string data, IntficSettings settings) => null;
 
     // ── Settings ──
 

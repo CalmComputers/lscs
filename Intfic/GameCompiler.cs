@@ -41,11 +41,13 @@ internal interface IGameCompiler
 /// (native\build-inform.ps1 brings them here), or Inform 6 alone on a
 /// source in it, with its library (native\get-inform6lib.ps1), or the
 /// TADS 3 compiler (<see cref="TadsCompiler"/>), or CalmAdventure, which
-/// is also what plays it. The index is never made:
-/// nothing here shows it, and it is a third of the time on a small
-/// project.</summary>
-internal sealed partial class GameCompiler(string data) : IGameCompiler
+/// is also what plays it, and so is found where the settings say. The
+/// index is never made: nothing here shows it, and it is a third of the
+/// time on a small project.</summary>
+internal sealed partial class GameCompiler(string data, IntficSettings? settings = null) : IGameCompiler
 {
+    private readonly IntficSettings _settings = settings ?? new();
+
     private static readonly object Unpacking = new();
 
     internal static string Beside => Path.GetDirectoryName(typeof(GameCompiler).Assembly.Location)!;
@@ -154,7 +156,7 @@ internal sealed partial class GameCompiler(string data) : IGameCompiler
 
     /// <summary>A CalmAdventure source, exported without what is only for
     /// testing.</summary>
-    private static BuildResult CompileCalm(BuildRequest request, CancellationToken cancel)
+    private BuildResult CompileCalm(BuildRequest request, CancellationToken cancel)
     {
         var (source, _, build, export) = request;
         Directory.CreateDirectory(build);
@@ -162,7 +164,7 @@ internal sealed partial class GameCompiler(string data) : IGameCompiler
         File.Delete(story);
         List<string> arguments = ["build", source, story];
         if (export is not null) arguments.Add("--release");
-        var (exit, said) = Run(Interpreters.CalmAdventure, arguments, Path.GetDirectoryName(source)!, cancel);
+        var (exit, said) = Run(Interpreters.Locate(Interpreters.CalmAdventure, _settings), arguments, Path.GetDirectoryName(source)!, cancel);
         if (exit != 0 || !File.Exists(story))
         {
             var problems = ProblemsCalm(said, Path.GetFileName(source));

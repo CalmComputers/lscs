@@ -1,3 +1,4 @@
+using Lightspeed.Core;
 using Lightspeed.Intfic;
 using Lightspeed.Testing;
 using Xunit;
@@ -133,7 +134,52 @@ public sealed class IntficCalmAdventureTests
     public void ItsLibraryIsThereToRead()
     {
         using var sandbox = new IndexSandbox();
-        var folder = Calm.Library(sandbox.Path("data"))!;
+        var folder = Calm.Library(sandbox.Path("data"), new())!;
         Assert.Contains("use kernel.cai", File.ReadAllText(Path.Combine(folder, "stdlib.cai")));
+    }
+
+    /// <summary>The path in the settings, changed while a game is open:
+    /// a folder with nothing in it stops the compiler and the player and
+    /// is said, and one with ca.exe in it, or a program by another name,
+    /// is what both run.</summary>
+    [Fact]
+    public void ItRunsFromWhereTheSettingsSay()
+    {
+        using var sandbox = new IndexSandbox();
+        using var ui = new ShellTestUi(IntficProgram.Create(sandbox.Index));
+        var path = (SettingDescriptor.Path)IntficProgram.DeclareSettings(ui.Shell).Single(d => d.Name == "CalmAdventure path");
+        var settings = ui.Shell.Settings.Get("intfic", IntficJson.Default.IntficSettings);
+        var ours = Interpreters.Locate(Interpreters.CalmAdventure, settings);
+        Assert.Equal(Path.Combine(Interpreters.Folder, "ca.exe"), ours);
+
+        var folder = sandbox.Path("release");
+        Directory.CreateDirectory(folder);
+        Assert.Equal("Saved, but ca.exe is not there.", path.Set(folder));
+        var source = sandbox.Path("Cave.cas");
+        var story = sandbox.Path("Cave.cax");
+        Calm.Write(source, Cave);
+        BuildResult Compile() => new GameCompiler(sandbox.Path("data"), settings).Build(
+            new BuildRequest(source, Calm.Settings(source, Cave), Calm.BuildFolder(source, sandbox.Path("data")), story), default);
+        Assert.Equal($"ca.exe is not at {folder}. Its path is in Settings.", Compile().Failure);
+
+        File.Copy(ours, Path.Combine(folder, "ca.exe"));
+        Assert.Null(path.Set($"\"{folder}\""));
+        Assert.Equal(folder, path.Get());
+        Assert.Equal(Path.Combine(folder, "ca.exe"), Interpreters.Locate(Interpreters.CalmAdventure, settings));
+        Assert.Equal(story, Compile().Story);
+
+        var other = Path.Combine(folder, "other.exe");
+        File.Move(Path.Combine(folder, "ca.exe"), other);
+        Assert.Null(path.Set(other));
+        ui.Spawn("Intfic", story);
+        ui.UntilHeard(s => s == "Plain.", "the game to start", timeoutMs: 30000);
+        ui.Type("quit"); ui.Press("enter");
+        ui.UntilHeard(s => s == "The story has ended.", "the end");
+
+        path.Set(folder);
+        ui.Spawn("Intfic", story);
+        ui.UntilHeard(s => s == $"Couldn't start the story: ca.exe is not at {folder}. Its path is in Settings.", "the missing interpreter");
+        Assert.Null(path.Set(""));
+        Assert.Equal(ours, Interpreters.Locate(Interpreters.CalmAdventure, settings));
     }
 }

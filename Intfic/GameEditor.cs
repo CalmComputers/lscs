@@ -313,7 +313,7 @@ internal sealed class GameEditor
     {
         try
         {
-            if (_language.Library(_context.DataDirectory) is { } folder) _context.Shell.OpenPath(folder, isDirectory: true);
+            if (_language.Library(_context.DataDirectory, _settings) is { } folder) _context.Shell.OpenPath(folder, isDirectory: true);
         }
         catch (Exception e) when (e is IOException or UnauthorizedAccessException or System.ComponentModel.Win32Exception)
         {
