@@ -329,6 +329,9 @@ public sealed class IntficStoryTests
         Assert.Equal("glulxe.exe", Interpreters.For("a.ulx"));
         Assert.Equal("tadsr.exe", Interpreters.For("a.gam"));
         Assert.Equal("tadsr.exe", Interpreters.For("a.T3"));
+        Assert.Equal("ca.exe", Interpreters.For("a.cax"));
+        Assert.Equal(["glk", "a.cax"], Interpreters.Arguments("a.cax"));
+        Assert.Equal(["a.z5"], Interpreters.Arguments("a.z5"));
         Assert.Null(Interpreters.For("a.z9"));
         Assert.Null(Interpreters.For("a.mud"));
         using var sandbox = new IndexSandbox();

@@ -301,6 +301,24 @@ internal sealed class GameEditor
             "Go to the line with the next error or warning from the last compile, and read what is wrong with it");
         Project("Previous Error", () => ErrorStep(-1), KeyCombo.WithShift(Key.F(8)),
             "Go to the line with the previous error or warning from the last compile, and read what is wrong with it");
+        if (_language is CalmAdventureLanguage)
+            _context.AppCommands.Add(new Command
+            {
+                Name = "Open Standard Library", Category = "Game Creator", Execute = OpenLibrary, Enabled = () => !InDialog,
+                Description = "Open a folder with a copy of the files that define CalmAdventure's rooms, things, actions, and phrases, to read how they work. Changing the copy changes nothing in your game.",
+            });
+    }
+
+    private void OpenLibrary()
+    {
+        try
+        {
+            if (_language.Library(_context.DataDirectory) is { } folder) _context.Shell.OpenPath(folder, isDirectory: true);
+        }
+        catch (Exception e) when (e is IOException or UnauthorizedAccessException or System.ComponentModel.Win32Exception)
+        {
+            App.Announce($"Couldn't open the library: {e.Message}");
+        }
     }
 
     private Dialog Track(Dialog dialog)

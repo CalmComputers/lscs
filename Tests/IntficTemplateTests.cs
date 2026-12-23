@@ -20,7 +20,7 @@ public sealed class IntficTemplateTests
 
     /// <summary>Run the game at a path, and play guess the number far
     /// enough to know it reads a line: nothing is below 1, or above 100.</summary>
-    private static void Guess(IndexSandbox sandbox, GameCompiler compiler, string path)
+    internal static void Guess(IndexSandbox sandbox, GameCompiler compiler, string path)
     {
         using var ui = new ShellTestUi(IntficProgram.Create(sandbox.Index, (_, _) => throw new Exception("No MUD here"), null, _ => compiler));
         ui.Spawn("Intfic", path);

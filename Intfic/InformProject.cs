@@ -37,7 +37,11 @@ internal sealed record GameSettings
     /// about.</summary>
     public bool Tads { get; init; }
 
-    public string Extension => Tads ? ".t3" : (Glulx, Blorb) switch
+    /// <summary>CalmAdventure, likewise, but for
+    /// <see cref="FixedRandom"/>.</summary>
+    public bool Calm { get; init; }
+
+    public string Extension => Tads ? ".t3" : Calm ? ".cax" : (Glulx, Blorb) switch
     {
         (true, true) => ".gblorb",
         (true, false) => ".ulx",

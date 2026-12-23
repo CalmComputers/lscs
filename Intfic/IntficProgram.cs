@@ -29,7 +29,7 @@ public static class IntficProgram
         Name = ProgramName,
         Tagline = "Text adventure creation and interpreter kit with MUD support",
         SettingsKey = "intfic",
-        Capabilities = [new Capability.OpensFiles(["mud", "ni", "inf", "t3m", "t", .. Interpreters.StoryExtensions]),
+        Capabilities = [new Capability.OpensFiles(["mud", "ni", "inf", "t3m", "t", "cas", ..Interpreters.StoryExtensions]),
             new Capability.OpensFolderTypes(["inform"]), new Capability.DeclaresSettings(DeclareSettings)],
         Build = context => _ = new Instance(context, index, connect, launch ?? Launch,
             compiler ?? (c => new GameCompiler(c.DataDirectory))),

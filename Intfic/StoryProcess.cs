@@ -22,17 +22,25 @@ internal interface IStoryProcess : IDisposable
 }
 
 /// <summary>Which interpreter plays a story file, by what the file
-/// is: Bocfel for Z-code, Glulxe for Glulx, tadsr for TADS 2 and 3. A blorb says which in its
-/// executable chunk, so its extension does not have to.</summary>
+/// is: Bocfel for Z-code, Glulxe for Glulx, tadsr for TADS 2 and 3, ca
+/// for CalmAdventure. A blorb says which in its executable chunk, so its
+/// extension does not have to.</summary>
 internal static class Interpreters
 {
     /// <summary>The extensions Intfic opens as stories.</summary>
     public static readonly string[] StoryExtensions =
-        ["z1", "z2", "z3", "z4", "z5", "z6", "z7", "z8", "zblorb", "zlb", "ulx", "gblorb", "glb", "blorb", "blb", "gam", "t3"];
+        ["z1", "z2", "z3", "z4", "z5", "z6", "z7", "z8", "zblorb", "zlb", "ulx", "gblorb", "glb", "blorb", "blb", "gam", "t3", "cax"];
 
     /// <summary>The interpreters' folder: beside the assembly, as the
     /// build and the package lay it out.</summary>
     public static string Folder => Path.Combine(Path.GetDirectoryName(typeof(Interpreters).Assembly.Location)!, "interpreters");
+
+    /// <summary>The CalmAdventure program, which compiles as well.</summary>
+    public static string CalmAdventure => Path.Combine(Folder, "ca.exe");
+
+    /// <summary>What the story's interpreter is run with: the story,
+    /// after the word that has ca play over RemGlk's protocol.</summary>
+    public static string[] Arguments(string story) => For(story) == "ca.exe" ? ["glk", story] : [story];
 
     public static bool IsStory(string path) =>
         StoryExtensions.Contains(Path.GetExtension(path).TrimStart('.'), StringComparer.OrdinalIgnoreCase);
@@ -45,6 +53,7 @@ internal static class Interpreters
         if (extension is ['z', >= '1' and <= '8'] or "zblorb" or "zlb") return "bocfel.exe";
         if (extension is "ulx" or "gblorb" or "glb") return "glulxe.exe";
         if (extension is "gam" or "t3") return "tadsr.exe";
+        if (extension is "cax") return "ca.exe";
         if (extension is "blorb" or "blb")
         {
             return BlorbExecutable(path) switch
@@ -111,7 +120,7 @@ internal sealed class StoryProcess : IStoryProcess
             StandardInputEncoding = new UTF8Encoding(false),
             WorkingDirectory = Path.GetDirectoryName(story) ?? "",
         };
-        start.ArgumentList.Add(story);
+        foreach (var argument in Interpreters.Arguments(story)) start.ArgumentList.Add(argument);
         _process = Process.Start(start) ?? throw new IOException("The interpreter did not start.");
         _process.ErrorDataReceived += (_, e) =>
         {

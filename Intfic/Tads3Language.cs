@@ -17,7 +17,7 @@ internal sealed partial class Tads3Language : GameLanguage
         + "Enter keeps the current indentation, and adds to it after an opening brace, unless you turn that off in Settings. "
         + "Control with the right and left brackets adds or removes a tab.\nControl+H lists the objects, classes, and functions in this file.";
     public override string OpenDescription =>
-        "Open another game in place of this one. Choose its project file, which ends in .t3m, or one of its source files, which end in .t. An Inform game opens in a new Intfic window.";
+        "Open another game in place of this one. Choose its project file, which ends in .t3m, or one of its source files, which end in .t. A game in another language opens in a new Intfic window.";
     public override string SaveAsDescription =>
         "Copy this game's project file and source files to a new folder with the name you give, and work on the copy from now on. Any pictures and sounds have to be copied over separately.";
     public override string ReplayDescription =>

@@ -1,0 +1,139 @@
+using Lightspeed.Intfic;
+using Lightspeed.Testing;
+using Xunit;
+
+namespace Lightspeed.Tests;
+
+/// <summary>The game creator on CalmAdventure: what it reads and changes
+/// in a source, then the real ca.exe compiling, playing, and saving.</summary>
+[Collection(IntficTemplateTests.Compilers)]
+public sealed class IntficCalmAdventureTests
+{
+    private static readonly CalmAdventureLanguage Calm = new();
+
+    private const string Cave = "use stdlib.cai\n\nstory title is \"Cave\"\nstory author is \"Viv\"\n\nThe lab is a room\nplay begins here\ndescription \"Plain.\"\n";
+
+    private static ShellTestUi Ui(IndexSandbox sandbox) =>
+        new(IntficProgram.Create(sandbox.Index, (_, _) => throw new Exception("No MUD here"), null, _ => new GameCompiler(sandbox.Path("data"))));
+
+    private static BuildResult Build(IndexSandbox sandbox, string path, string source, string? export = null)
+    {
+        Calm.Write(path, source);
+        return new GameCompiler(sandbox.Path("data")).Build(
+            new BuildRequest(path, Calm.Settings(path, source), Calm.BuildFolder(path, sandbox.Path("data")), export), default);
+    }
+
+    [Fact]
+    public void ItsSettingsAreLinesOfTheSource()
+    {
+        Assert.Equal(("Cave", "Viv"), Calm.Details(Cave));
+        Assert.Equal(Cave.Replace("Cave", "The 'Cave' (2)").Replace("Viv", "V"), Calm.ChangeDetails(Cave, "The \"Cave\" [2]", "V"));
+        Assert.Equal("use a.cai\nuse b.cai\nstory title is \"A\"\nstory author is \"B\"\nx", Calm.ChangeDetails("use a.cai\nuse b.cai\nx", "A", "B"));
+        // One that another library does without says it another way.
+        Assert.Equal(("Untitled", "Anonymous"), Calm.Details(Calm.Templates[1].Source));
+
+        var now = Calm.Settings(null, Cave);
+        Assert.Equal((".cax", false), (now.Extension, now.FixedRandom));
+        var dice = Calm.Change(null, Cave, now with { FixedRandom = true });
+        Assert.Equal(Cave.Replace("use stdlib.cai\n", "use stdlib.cai\nthe dice are fixed\n"), dice);
+        Assert.True(Calm.Settings(null, dice).FixedRandom);
+        Assert.Equal(Cave, Calm.Change(null, dice, now));
+    }
+
+    [Fact]
+    public void ThingsRulesAndDefinitionsAreListed() => Assert.Equal(
+        [(0, "The lab is a room"), (2, "The cup is an item in the lab"), (4, "when trying to take the cup"), (5, "when taking the cup"),
+            (8, "when typing \"hop, or skip\""), (9, "def in root: #meta-status"), (10, "replace def status line"), (11, "def twice (n)"), (14, "each turn")],
+        Calm.Outline("""
+            The lab is a room
+            description "This is a room, and a = b"
+            The cup is an item in the lab // it is a cup
+            // The cup is a lie
+            when trying to take the cup, refuse "It is a trap."
+            when taking the cup {
+            	the cup is a trap
+            }
+            when typing "hop, or skip", say "Hop."
+            def in root: #meta-status = say "x"
+            replace def status line = "x"
+            def twice (n) {
+              n * 2
+            }
+            each turn, say "Tick."
+            """.ReplaceLineEndings("\n")));
+
+    [Fact]
+    public void TheProblemsItSaysAreRead()
+    {
+        var problems = GameCompiler.ProblemsCalm("Cave.cas:3: I can't read this.\n  The den\nmine.cai:7: No.\nCave.cas: and perhaps more; I stopped after 20\n", "cave.cas");
+        Assert.Equal([new Problem(3, "I can't read this.\nThe den"), new Problem(null, "mine.cai, line 7: No."), new Problem(null, "and perhaps more; I stopped after 20")], problems);
+    }
+
+    [Fact]
+    public void TheRealCompilerFindsErrorsAndExports()
+    {
+        using var sandbox = new IndexSandbox();
+        Directory.CreateDirectory(sandbox.Path("\u0141\u00f3d\u017a (2)"));
+        var path = sandbox.Path("\u0141\u00f3d\u017a (2)\\Cave.cas");
+        File.WriteAllText(sandbox.Path("\u0141\u00f3d\u017a (2)\\mine.cai"), "\nfoo bar\n");
+        var bad = Build(sandbox, path, Cave + "The cup is a wibble\nuse mine.cai\n");
+        Assert.Null(bad.Story);
+        Assert.Contains(bad.Problems, p => p.Line == 9);
+        Assert.Contains(bad.Problems, p => p.Line is null && p.Text.StartsWith("mine.cai, line 2: "));
+
+        var target = sandbox.Path("Out.cax");
+        var exported = Build(sandbox, path, Cave, target);
+        Assert.Equal((target, (string?)null), (exported.Story, exported.Failure));
+        Assert.Empty(exported.Problems);
+        Assert.Matches("^CALM-[0-9A-F]{32}$", StoryId.Of(target));
+    }
+
+    [Fact]
+    public void ANewGamePlaysAndSaves()
+    {
+        using var sandbox = new IndexSandbox();
+        using var ui = Ui(sandbox);
+        var path = sandbox.Path("New.cas");
+        Calm.Write(path, Calm.NewSource + "The cup is an item in the example location\n");
+        ui.Spawn("Intfic", path);
+        ui.Expect("New, Intfic", "Source edit multi line use stdlib.cai with help");
+        ui.Press("f5");
+        ui.UntilHeard(s => s == "An empty room.", "the game to start", timeoutMs: 30000);
+        ui.Type("take cup"); ui.Press("enter");
+        ui.UntilHeard(s => s == "Taken.", "the cup to be taken");
+        ui.Press("ctrl+i"); ui.Expect("Example location, Turns: 1");
+        var save = sandbox.Path("s\u00e4v\u00e9 \u0436");
+        void Ask(string command)
+        {
+            ui.Type(command); ui.Press("enter");
+            ui.Until(() => ui.Shell.Active!.App.FocusedWidget is Lightspeed.Files.DirectoryPane, "the file dialog");
+        }
+        Ask("save");
+        ui.Press("tab"); ui.Type(save); ui.Press("enter");
+        ui.UntilHeard(s => s == "Saved.", "the save");
+        // As it was named, where RemGlk's own players add an extension.
+        Assert.True(File.Exists(save));
+        Ask("restore");
+        ui.Press("escape");
+        ui.UntilHeard(s => s == "Never mind.", "the restore to be cancelled");
+        ui.Type("quit"); ui.Press("enter");
+        ui.UntilHeard(s => s == "The story has ended.", "the end");
+    }
+
+    [Fact]
+    public void ItPlaysOnNoLibrary()
+    {
+        using var sandbox = new IndexSandbox();
+        var path = sandbox.Path("Guess.cas");
+        Calm.Write(path, Calm.Templates[1].Source);
+        IntficTemplateTests.Guess(sandbox, new GameCompiler(sandbox.Path("data")), path);
+    }
+
+    [Fact]
+    public void ItsLibraryIsThereToRead()
+    {
+        using var sandbox = new IndexSandbox();
+        var folder = Calm.Library(sandbox.Path("data"))!;
+        Assert.Contains("use kernel.cai", File.ReadAllText(Path.Combine(folder, "stdlib.cai")));
+    }
+}

@@ -40,7 +40,8 @@ internal interface IGameCompiler
 /// <summary>Our Inform 7, Inform 6, and inblorb, run one after another
 /// (native\build-inform.ps1 brings them here), or Inform 6 alone on a
 /// source in it, with its library (native\get-inform6lib.ps1), or the
-/// TADS 3 compiler (<see cref="TadsCompiler"/>). The index is never made:
+/// TADS 3 compiler (<see cref="TadsCompiler"/>), or CalmAdventure, which
+/// is also what plays it. The index is never made:
 /// nothing here shows it, and it is a third of the time on a small
 /// project.</summary>
 internal sealed partial class GameCompiler(string data) : IGameCompiler
@@ -63,6 +64,7 @@ internal sealed partial class GameCompiler(string data) : IGameCompiler
         try
         {
             return TadsProject.IsProject(request.Project) ? TadsCompiler.Compile(request, cancel)
+                : CalmAdventureLanguage.IsSource(request.Project) ? CompileCalm(request, cancel)
                 : Inform6Language.IsSource(request.Project) ? Compile6(request, cancel) : Compile(request, cancel);
         }
         catch (Exception e) when (e is IOException or UnauthorizedAccessException or InvalidDataException
@@ -149,6 +151,49 @@ internal sealed partial class GameCompiler(string data) : IGameCompiler
         if (export is not null) File.Copy(story, export, overwrite: true);
         return new BuildResult(export ?? story, [.. problems.Select(p => p.Problem)]);
     }
+
+    /// <summary>A CalmAdventure source, exported without what is only for
+    /// testing.</summary>
+    private static BuildResult CompileCalm(BuildRequest request, CancellationToken cancel)
+    {
+        var (source, _, build, export) = request;
+        Directory.CreateDirectory(build);
+        var story = export is null ? request.Built : Path.Combine(build, "output.cax");
+        File.Delete(story);
+        List<string> arguments = ["build", source, story];
+        if (export is not null) arguments.Add("--release");
+        var (exit, said) = Run(Interpreters.CalmAdventure, arguments, Path.GetDirectoryName(source)!, cancel);
+        if (exit != 0 || !File.Exists(story))
+        {
+            var problems = ProblemsCalm(said, Path.GetFileName(source));
+            return new BuildResult(null, problems, problems.Count > 0 ? null : Said("CalmAdventure", exit, said));
+        }
+        if (export is not null) File.Copy(story, export, overwrite: true);
+        return new BuildResult(export ?? story, []);
+    }
+
+    /// <summary>What CalmAdventure found, "file:line: text", with any
+    /// lines under it that are indented.</summary>
+    internal static List<Problem> ProblemsCalm(string output, string source)
+    {
+        var problems = new List<Problem>();
+        foreach (var line in output.ReplaceLineEndings("\n").Split('\n'))
+        {
+            if (ProblemLineCalm().Match(line) is { Success: true } match)
+            {
+                var (file, text) = (match.Groups["file"].Value, match.Groups["text"].Value);
+                int? at = int.TryParse(match.Groups["line"].Value, out var number) ? number : null;
+                if (at is not null && !file.Equals(source, StringComparison.OrdinalIgnoreCase)) (text, at) = ($"{file}, line {at}: {text}", null);
+                problems.Add(new Problem(at, text));
+            }
+            else if (problems.Count > 0 && line.StartsWith(' ') && !string.IsNullOrWhiteSpace(line))
+                problems[^1] = problems[^1] with { Text = problems[^1].Text + "\n" + line.Trim() };
+        }
+        return problems;
+    }
+
+    [GeneratedRegex(@"^(?<file>[^\s:][^:]*):(?:(?<line>\d+):)? (?<text>.+)$")]
+    private static partial Regex ProblemLineCalm();
 
     /// <summary>What Inform 6 found, "file(line): Error: text", with the
     /// source it was reading quoted under it. Among an object's

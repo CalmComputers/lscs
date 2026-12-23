@@ -10,8 +10,9 @@ namespace Lightspeed.Intfic;
 /// "UUID://...//" into the story itself - and otherwise the release,
 /// serial number, and checksum from the story's header, in the shape
 /// the Treaty of Babel gives them; for TADS, the IFID in its game
-/// information, or the treaty's checksum of the file. A .z5 and the .zblorb wrapping it
-/// are the same story.</summary>
+/// information, or the treaty's checksum of the file; for CalmAdventure,
+/// a checksum of the file. A .z5 and the .zblorb wrapping it are the same
+/// story.</summary>
 internal static partial class StoryId
 {
     /// <summary>The key, or null when the file is not a story we can
@@ -25,6 +26,7 @@ internal static partial class StoryId
             if (ifid is not null) return Safe(ifid);
             if (story is null || story.Length < 64) return null;
             if (Tads(story) is { } tads) return tads;
+            if (story.AsSpan().StartsWith("CalmAdventure "u8)) return $"CALM-{Convert.ToHexString(MD5.HashData(story))}";
             if (Uuid().Match(Encoding.ASCII.GetString(story)) is { Success: true } uuid) return Safe(uuid.Groups[1].Value);
             if (Encoding.ASCII.GetString(story, 0, 4) == "Glul")
             {

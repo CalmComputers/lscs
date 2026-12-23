@@ -35,7 +35,7 @@ internal sealed record GameTemplate(string Name, string Source)
 /// for each.</summary>
 internal abstract class GameLanguage
 {
-    public static readonly IReadOnlyList<GameLanguage> All = [new Inform7Language(), new Inform6Language(), new Tads3Language()];
+    public static readonly IReadOnlyList<GameLanguage> All = [new Inform7Language(), new Inform6Language(), new Tads3Language(), new CalmAdventureLanguage()];
 
     /// <summary>The language of a project or a source file, or null.</summary>
     public static GameLanguage? Of(string path) => All.FirstOrDefault(l => l.Opens(path));
@@ -106,6 +106,11 @@ internal abstract class GameLanguage
     /// <summary>Where its builds are written.</summary>
     public abstract string BuildFolder(string project, string data);
 
+    /// <summary>A folder of the language's standard library to read,
+    /// made in the data folder, or null for one that offers none.
+    /// Throws when it could not be made.</summary>
+    public virtual string? Library(string data) => null;
+
     // ── Settings ──
 
     public abstract GameSettings Settings(string? project, string source);
@@ -145,7 +150,7 @@ internal sealed class Inform7Language : GameLanguage
         "Inform uses tabs to show what belongs to a rule. Enter keeps the current indentation, and adds a tab after a colon, unless you turn that off in Settings. "
         + "Control with the right and left brackets adds or removes a tab.\nControl+H lists the headings.";
     public override string OpenDescription =>
-        "Open another project in place of this one. Choose the project's folder, which ends in .inform, or the story.ni file inside it. An Inform 6 or TADS game opens in a new Intfic window.";
+        "Open another project in place of this one. Choose the project's folder, which ends in .inform, or the story.ni file inside it. A game in another language opens in a new Intfic window.";
     public override string SaveAsDescription =>
         "Save a copy of this project under another name, with its pictures, sounds, and extensions, and work on the copy from now on";
     public override string ReplayDescription =>
@@ -287,7 +292,7 @@ internal sealed partial class Inform6Language : GameLanguage
         "Enter keeps the current indentation, and adds to it after an opening brace, unless you turn that off in Settings. "
         + "Control with the right and left brackets adds or removes a tab.\nControl+H lists your objects and routines.";
     public override string OpenDescription =>
-        "Open another game in place of this one. Choose its source file, which ends in .inf. An Inform 7 or TADS game opens in a new Intfic window.";
+        "Open another game in place of this one. Choose its source file, which ends in .inf. A game in another language opens in a new Intfic window.";
     public override string SaveAsDescription =>
         "Save your source code under another name, and work on the new file from now on. If you save it to another folder, copy over any files of your own that the game includes.";
     public override string ReplayDescription =>
@@ -432,7 +437,10 @@ internal sealed partial class Inform6Language : GameLanguage
 
     /// <summary>In the data folder, not beside the source, where a story
     /// of the same name may be one the author keeps.</summary>
-    public override string BuildFolder(string project, string data) => Path.Combine(data, "builds",
+    public override string BuildFolder(string project, string data) => BuildsOf(project, data);
+
+    /// <summary>The builds of a game that is one source file.</summary>
+    public static string BuildsOf(string project, string data) => Path.Combine(data, "builds",
         Convert.ToHexString(SHA256.HashData(Encoding.UTF8.GetBytes(Path.GetFullPath(project).ToUpperInvariant())))[..16]);
 
     // ── Settings ──

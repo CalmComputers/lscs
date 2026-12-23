@@ -192,8 +192,10 @@ CalmComputers' private `guidelines\licensing.md` says why.
   are vendored and patched in `Intfic\native`, built by its
   `build-native.ps1` with MSYS2's clang64, and committed in
   `native\out`, so only a change to them needs a C compiler; they ship
-  beside the assembly in `interpreters\`. Its game creator
-  (`GameEditor.cs`) is an Inform 7, Inform 6, or TADS 3 source box beside that
+  beside the assembly in `interpreters\`. With them goes `ca.exe`, which
+  compiles and plays CalmAdventure, our own language: the build downloads
+  it from that repository's releases. Its game creator
+  (`GameEditor.cs`) is an Inform 7, Inform 6, TADS 3, or CalmAdventure source box beside that
   console, told apart by `GameLanguage.cs`; a TADS game is several files,
   and has a list of them with a box for each. The Inform compiler is our fork's (`..\inform7`), copied into `native\inform` by
   `build-inform.ps1` and committed, as `native\inform6lib`, the Inform 6

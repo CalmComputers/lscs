@@ -1,16 +1,17 @@
 # Intfic
 
 Intfic plays text worlds, and makes them: section 9 is the game
-creator, for Inform 7 and Inform 6. The worlds are of two kinds: a story file, played by an
+creator, for Inform 7, Inform 6, TADS 3, and CalmAdventure. The worlds are of two kinds: a story file, played by an
 interpreter on this machine, and a MUD, reached over Telnet. Each
 instance is one world with its own transcript and input, and we switch
 between worlds through Lightspeed's task switcher. Opening a story file
 (`.z1` to `.z8`, `.zblorb`, `.zlb`, `.ulx`, `.gblorb`, `.glb`,
-`.blorb`, `.blb`, and TADS's `.gam` and `.t3`) plays it; opening a `.mud` world file connects to it;
-opening an Inform 7 project or an Inform 6 source (`.inf`) opens it in
-the game creator. Launching Intfic
-by name opens an empty console, where the palette's Connect, Open,
-"IDE: Inform 7", and "IDE: Inform 6" are the ways on.
+`.blorb`, `.blb`, TADS's `.gam` and `.t3`, and CalmAdventure's `.cax`)
+plays it; opening a `.mud` world file connects to it; opening an Inform 7
+project, an Inform 6 source (`.inf`), a TADS 3 project or source (`.t3m`,
+`.t`), or a CalmAdventure source (`.cas`) opens it in the game creator.
+Launching Intfic by name opens an empty console, where the palette's
+Connect, Open, and the "IDE:" command for each language are the ways on.
 
 ## 1. Worlds
 
@@ -35,6 +36,13 @@ It is the one that is not MIT-licensed: it is GPL 2, and a program of its
 own. They are built from source in `Intfic\native` and ship
 beside the assembly in `interpreters\`; `native\PATCHES.md` says what
 was changed and why.
+
+CalmAdventure's `ca.exe` is the exception: a program of our own that
+speaks the protocol itself when it is run as `ca glk <story>`, and
+compiles games too. It is not in this repository. The build downloads the
+release `Lightspeed.Intfic.csproj` names from
+github.com/RoryMichie/calmadventure into `obj\`, once for each version,
+and checks its hash, so the first build needs the network.
 
 The story's text is read as lines into the transcript and spoken. The
 last line of each turn is said too, unless it is a bare `>`: a prompt
@@ -237,11 +245,11 @@ metadata, or the `UUID://...//` Inform writes into the story - and
 otherwise the release, serial number, and checksum from its header, in
 the Treaty of Babel's shape, so a `.z5` and the `.zblorb` that wraps it
 share a set. A TADS story's is the IFID in its game information, or the
-checksum of the file. Rules cannot be reordered yet: a new one goes last.
+checksum of the file; a CalmAdventure story's is the checksum of the file. Rules cannot be reordered yet: a new one goes last.
 
 ## 9. The game creator
 
-"IDE: Inform 7", "IDE: Inform 6", and "IDE: TADS 3", in the palette, put a source
+"IDE: Inform 7", "IDE: Inform 6", "IDE: TADS 3", and "IDE: CalmAdventure", in the palette, put a source
 box beside the console (`GameEditor.cs`). It opens in the instance it was
 asked for in when that has nothing in it, and in one of its own otherwise.
 Opening a `.inform` folder or the `story.ni` inside one opens the project
@@ -251,8 +259,8 @@ the text of a new one.
 What differs between the languages is a `GameLanguage`
 (`GameLanguage.cs`): where a source is kept, its settings, its outline,
 its templates, and the words that describe them. The rest of this section
-is Inform 7 where it names one; 9.2 is what Inform 6 does otherwise, and
-9.3 TADS 3.
+is Inform 7 where it names one; 9.2 is what Inform 6 does otherwise,
+9.3 TADS 3, and 9.4 CalmAdventure.
 
 A new game starts from a template (`GameTemplate`): a dialog with no title
 opens over the empty box, the list of the language's templates first and
@@ -445,6 +453,30 @@ source with no project gets one on the library it includes.
 The no-library template defines a `GameID` class of its own, so that the
 title and byline have the `versionInfo` F7 edits.
 
+### 9.4 CalmAdventure
+
+Our own language, in very early pre-alpha, which the command's description
+says. A game is one `.cas` file, and any files of its own that it uses are
+beside it. `ca.exe` (section 2) compiles it to a `.cax`, and the standard
+library is inside `ca.exe`. A `.cax` plays only on the version of
+CalmAdventure that made it, or one with the same format; any other says so.
+
+The settings are lines of the source, and F7 edits them: `story title is`,
+`story author is`, and `the dice are fixed`, which makes chance the same at
+every run. A line that is not there yet goes in after the last `use`. An
+export is built with `--release`, which leaves the fixed dice out. There
+are no testing commands, and one format. The other template uses the kernel
+alone.
+
+Ctrl+H lists the lines at the margin that make a thing, a rule, or a
+definition. Everything in the language is a pattern, so a game may make
+things in ways of its own that this does not know. Open Standard Library, in
+the palette, writes the library's files to `data\intfic\calmadventure\library\`
+and opens that folder, to read.
+
+Builds go where Inform 6's do, and a local alias or trigger made while
+testing likewise lasts until the source next changes.
+
 ## 10. Verification
 
 `dotnet test Lightspeed.slnx` includes Intfic protocol, transcript, persistence,
@@ -478,7 +510,9 @@ by an error in the running game.
 `IntficTemplateTests` compiles and plays every template that is not the
 usual one with the real compilers and interpreters: Basic Inform on both
 machines, PunyInform with version 3, adv3Lite, and each guess the number as
-far as a word refused and a number read. The three classes that run real
+far as a word refused and a number read. `IntficCalmAdventureTests` does
+the same for CalmAdventure, with its settings, its outline, its errors, and
+a save. The four classes that run real
 compilers share an xUnit collection, so they run one at a time: together
 they starved the suite's real-time tests.
 
