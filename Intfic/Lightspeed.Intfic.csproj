@@ -48,8 +48,8 @@
        github.com/RoryMichie/calmadventure, once for each version, and
        checks its hash. To move to another, change both of these. -->
   <PropertyGroup>
-    <CalmAdventureVersion>0.1.2</CalmAdventureVersion>
-    <CalmAdventureHash>4367bb4f41f87e472d0d772e9c41c0fb63b226f39e73a66a5ae6521833a44a88</CalmAdventureHash>
+    <CalmAdventureVersion>0.1.3</CalmAdventureVersion>
+    <CalmAdventureHash>9c9605d2459711ff83d79fc5969328eb7bfda257c1c284af98aa756c0844bb45</CalmAdventureHash>
     <CalmAdventureFolder>$(MSBuildProjectDirectory)\obj\calmadventure\$(CalmAdventureVersion)\</CalmAdventureFolder>
   </PropertyGroup>
   <ItemGroup>
