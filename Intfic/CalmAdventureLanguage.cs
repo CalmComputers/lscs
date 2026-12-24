@@ -58,11 +58,13 @@ internal sealed partial class CalmAdventureLanguage : GameLanguage
         // Numbers as they are typed, in digits or in words.
         use numbers.cai
 
-        story title starts as "Untitled"
-        story author starts as "Anonymous"
+        story title is a text
+        story title is "Untitled"
+        story author is a text
+        story author is "Anonymous"
 
-        secret starts at 0
-        guesses starts at 0
+        secret is a number
+        guesses is a number
 
         match in root: #play-start {
         	say story title
