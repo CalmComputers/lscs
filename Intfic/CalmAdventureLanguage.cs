@@ -12,7 +12,7 @@ internal sealed partial class CalmAdventureLanguage : GameLanguage
     public override string Name => "CalmAdventure";
     public override string Argument => "ide:calmadventure";
     public override string CommandDescription =>
-        "Write your own interactive fiction in CalmAdventure, a new language where rooms, things, and rules are written much like English, and you can add phrases of your own. It is in very early pre-alpha: it changes often, and a new version may not run games written for an older one. You get an editor for your game's source code, and the console beside it plays the game each time you press F5.";
+        "Write your own interactive fiction in CalmAdventure, a new language where rooms, things, and rules are written much like English, and you can add patterns of your own. It is in very early pre-alpha: it changes often, and a new version may not run games written for an older one. You get an editor for your game's source code, and the console beside it plays the game each time you press F5.";
     public override string KeyHelp =>
         "Enter keeps the current indentation, and adds to it after an opening brace, unless you turn that off in Settings. "
         + "Control with the right and left brackets adds or removes a tab.\nControl+H lists your rooms, things, rules, and definitions.\n"

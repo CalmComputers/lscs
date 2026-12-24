@@ -56,7 +56,7 @@ public sealed class IntficDebugToolsTests
             Ui.UntilHeard(s => s == "You can see a box and a lamp here.", "the game to start", timeoutMs: 30000);
             Go(whole ? [] : ["ctrl+d"]);
             Hear("tab", "output You can see a box and a lamp here.");
-            Hear("tab", $"{Changer}variables (21){(whole ? " with help" : Incomplete)}");
+            Hear("tab", $"{Changer}variable pile (21){(whole ? " with help" : Incomplete)}");
         }
 
         /// <summary>Press a key, or type what is after a colon, and hear
@@ -173,8 +173,8 @@ public sealed class IntficDebugToolsTests
         bench.Hear(":pattern", "pattern pile (82)");
         bench.Go("right");
         bench.Hear(":command", "command (23)");
-        bench.Hear("right", "take/get/remove (item: each removable) from/off (holder: reachable), verbs.cai line 123 (4)");
-        bench.Hear("right", "item, each removable (3)");
+        bench.Hear("right", "take/get/remove (item: each removable) from/off (holder: reachable), match, verbs.cai line 123 (4)");
+        bench.Hear("right", "item, hole, each removable (3)");
         bench.Go("left");
         bench.Hear("left", "command (23)");
     }
@@ -197,7 +197,12 @@ public sealed class IntficDebugToolsTests
         bench.Hear("enter", "Taken.");
         bench.Go("tab", "tab", "tab");
         bench.Hear("down", "doing it (1)");
-        bench.Hear("right", "#command-start take lamp #command-end, gives true, commands.cai line 43 (1)");
+        bench.Hear("right", "take lamp, answer true, commands.cai line 43 (2)");
+        bench.Hear("right", "holes (1)");
+        bench.Hear("right", "line: take lamp");
+        bench.Go("left");
+        bench.Hear("down", "deployed (1)");
+        bench.Hear("right", "obey take lamp, answer true, parser.cai line 9 (3)");
     }
 
     [Fact]

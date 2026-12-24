@@ -309,7 +309,7 @@ internal sealed class GameEditor
             _context.AppCommands.Add(new Command
             {
                 Name = "Open Standard Library", Category = "Game Creator", Execute = OpenLibrary, Enabled = () => !InDialog,
-                Description = "Open a folder with a copy of the files that define CalmAdventure's rooms, things, actions, and phrases, to read how they work. Changing the copy changes nothing in your game.",
+                Description = "Open a folder with a copy of the files that define CalmAdventure's rooms, things, actions, and patterns, to read how they work. Changing the copy changes nothing in your game.",
             });
     }
 

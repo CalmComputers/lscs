@@ -172,14 +172,15 @@ internal sealed class DebugTools
         _group = new Group(app, null) { Hidden = true };
         _changer = new DebugTree(_group, "Information Changer", Ask)
         {
-            KeyHelp = "This is everything in your game: its variables, its things, each inside the class it belongs to, and the Pattern Pile, which is every phrase and command it understands.\n"
+            KeyHelp = "This is everything in your game: the Variable Pile, which is every variable, all of them global; its things, each inside the class it belongs to; and the Pattern Pile, which is every pattern that a match or a def has made.\n"
                 + "Right Arrow goes into something, and Left Arrow comes back out. A thing or a pattern is also inside whatever refers to it, so you can keep going for as long as you like.\n"
                 + "Enter changes a value. A change counts as a turn, so you can type undo to take it back.",
         };
         _changer.Activated += Edit;
         _log = new DebugTree(_group, "Opcode Log", Ask)
         {
-            KeyHelp = "This is what your last turn did: each phrase that was used, what it was given, and what it gave back. Right Arrow goes into one to find what it used itself, down to the opcodes, and Left Arrow comes back out.",
+            KeyHelp = "This is what your last turn did. Each line is a pattern that was deployed, and its answer.\n"
+                + "Right Arrow goes into one. Holes is what its holes were filled with, and deployed is the patterns it deployed itself. Opcodes is every step it took, for when you need to know exactly what the machine did. Left Arrow comes back out.",
         };
         var line = new TryBox(_group, "Try a line")
         { Description = "Find out how the game would read a command, without playing it" };

@@ -507,13 +507,15 @@ Ctrl+D pops up the debug tools for a CalmAdventure game, or packs them away
 (`DebugTools.cs`). They are after the console in the tab order, and before
 the source. They work on any `.cax`, not only one being written.
 
-- **Information Changer**, a tree. At the root are the variables, the two
-  kinds of thing, with each class inside the one it is a kind of and each
-  thing inside its class, and the Pattern Pile. A line is a name, a type, and a value: "health, number, 20".
+- **Information Changer**, a tree. At the root are the Variable Pile (they
+  are all global), the two kinds of thing, with each class inside the one it
+  is a kind of and each thing inside its class, and the Pattern Pile. A line
+  is a name, a type, and a value: "health, number, 20".
   Whatever a line refers to is inside it, so a lamp is in the contents of
   the desk that is the location of the lamp, for ever.
-- **Opcode Log**, a tree of the last turn: each pattern used, what it was
-  given and what it gave, down to the opcodes.
+- **Opcode Log**, a tree of the last turn: each pattern that was deployed,
+  and its answer. Inside one are its holes, what it deployed itself, and its
+  opcodes. The words are defined at the top of `ca`'s `docs\design.md`.
 - **Try a line**, an edit box: Enter says how the game would read the line,
   and Readings, a tree after it, has the details, with what else fitted and
   why it lost, and what nearly fitted.
