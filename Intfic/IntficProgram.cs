@@ -69,7 +69,13 @@ public static class IntficProgram
                 Get: () => s.AutoIndent,
                 Set: on => { s.AutoIndent = on; return null; })
             { Keywords = ["intfic", "autoindent", "automatic", "indentation", "tabs", "inform", "tads", "editor"] },
-            InterpreterPath("CalmAdventure", Interpreters.CalmAdventure, "compiles and plays CalmAdventure games", () => s.CalmAdventure, p => s.CalmAdventure = p),
+            new SettingDescriptor.Toggle(
+                "Start games quietly",
+                "When you run a game you are writing, the first thing you hear is the game itself. You still move to the console, but Intfic doesn't say that it is compiling or that you have moved. Errors and warnings are always read.",
+                Get: () => s.QuietRun,
+                Set: on => { s.QuietRun = on; return null; })
+            { Keywords = ["intfic", "compiling", "run", "f5", "console", "quiet", "silent", "speech", "editor"] },
+            InterpreterPath("CalmAdventure",Interpreters.CalmAdventure, "compiles and plays CalmAdventure games", () => s.CalmAdventure, p => s.CalmAdventure = p),
             InterpreterPath("Bocfel", "bocfel.exe", "plays Z-code stories", () => s.Bocfel, p => s.Bocfel = p),
             InterpreterPath("Glulxe", "glulxe.exe", "plays Glulx stories", () => s.Glulxe, p => s.Glulxe = p),
             InterpreterPath("Tadsr", "tadsr.exe", "plays TADS stories", () => s.Tadsr, p => s.Tadsr = p),

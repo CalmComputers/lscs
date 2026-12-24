@@ -76,6 +76,10 @@ internal sealed class IntficSettings
     /// makes; off, it is a line break and nothing else.</summary>
     public bool AutoIndent { get; set; } = true;
 
+    /// <summary>Whether running a game that compiles without a warning
+    /// says nothing before the game does.</summary>
+    public bool QuietRun { get; set; }
+
     // Where to find each interpreter in place of ours: its folder, or
     // the program itself. Blank is ours. Interpreters.Locate reads them.
     public string Bocfel { get; set; } = "";

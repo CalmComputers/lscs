@@ -182,6 +182,47 @@ public sealed class IntficGameEditorTests
     }
 
     [Fact]
+    public void AQuietRunSaysNothingBeforeTheGameUnlessSomethingIsWrong()
+    {
+        using var bench = new Bench();
+        var ui = bench.Ui;
+        var project = bench.Project("Cave", Cave);
+        var quiet = (SettingDescriptor.Toggle)IntficProgram.DeclareSettings(ui.Shell).Single(d => d.Name == "Start games quietly");
+        Assert.False(quiet.Get());
+        quiet.Set(true);
+        ui.Spawn("Intfic", project);
+        void Built(int games)
+        {
+            var heard = new List<string>();
+            ui.Until(() => { heard.AddRange(ui.Pending()); return bench.Stories.Count == games; }, "the game");
+            ui.Wait(10);
+            heard.AddRange(ui.Pending());
+            Assert.Empty(heard);
+        }
+        ui.Press("f5"); ui.ExpectNoSpeech();
+        Built(1);
+        bench.Stories[0].Turn(1, "Welcome.");
+        ui.Wait(10); ui.Expect("Welcome.");
+        // It is the console all the same.
+        ui.Type("look"); ui.Press("enter");
+        Assert.Equal(["look"], bench.Stories[0].Commands);
+        ui.Press("f5"); ui.ExpectNoSpeech();
+        Built(2);
+
+        ui.Press("tab"); ui.Press("tab"); ui.Drain();
+        var story = Path.Combine(project, "Build", "next.ulx");
+        File.WriteAllText(story, "story");
+        bench.Compiler.Results.Enqueue(new BuildResult(story, [new Problem(5, "Warning: odd.")]));
+        ui.Press("f5"); ui.ExpectNoSpeech();
+        ui.UntilHeard(s => s == "1 warning.", "the warning");
+
+        ui.Press("tab"); ui.Press("tab"); ui.Drain();
+        bench.Compiler.Results.Enqueue(Errors(new Problem(5, "That did not make sense.")));
+        ui.Press("f5"); ui.ExpectNoSpeech();
+        ui.UntilHeard(s => s.Contains("That did not make sense."), "the error");
+    }
+
+    [Fact]
     public void RunSavesCompilesAndPlaysAndAFailureKeepsTheOldGame()
     {
         using var bench = new Bench();

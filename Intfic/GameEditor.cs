@@ -765,13 +765,19 @@ internal sealed class GameEditor
         if (_building is not null) { App.Announce("Still compiling."); return; }
         WithSource(project =>
         {
-            App.Announce("Compiling");
+            var quiet = _settings.QuietRun;
+            if (!quiet) App.Announce("Compiling");
             var folder = BuildFolder(project);
             Build(new BuildRequest(project, _build, folder) { Debug = Debugging() }, story =>
             {
                 // When it is done, not now: a build that fails leaves the
                 // user in the source, under its errors.
-                if (!InDialog) _console.Input.Focus();
+                if (!InDialog)
+                {
+                    _console.Input.Focus();
+                    // The game's own first line says where this is.
+                    if (quiet && _errors.Count == 0) App.Quiet();
+                }
                 _play(story, Path.Combine(folder, InformProject.NameOf(project) + Path.GetExtension(story)), replay);
             });
         });

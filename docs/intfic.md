@@ -300,6 +300,11 @@ errors, one after another; closing it lands on the first
 one's line, and F8 and Shift+F8 step through them. An error finds its line
 by that line's text, so editing above it does not lose it.
 
+"Start games quietly" on the Settings screen, off by default, leaves out
+"Compiling" and the console's own announcement, so that the first thing
+heard is the game. The focus moves as before, and a build with errors or
+warnings still says them.
+
 A game that has not been saved is not asked for a name: Run and Export
 write it as a project called Untitled in a folder of its own under
 `data\intfic\drafts\`, with its builds in the same folder, and compile that.
