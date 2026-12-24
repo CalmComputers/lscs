@@ -30,8 +30,7 @@ public sealed class IntficCalmAdventureTests
         Assert.Equal(("Cave", "Viv"), Calm.Details(Cave));
         Assert.Equal(Cave.Replace("Cave", "The 'Cave' (2)").Replace("Viv", "V"), Calm.ChangeDetails(Cave, "The \"Cave\" [2]", "V"));
         Assert.Equal("use a.cai\nuse b.cai\nstory title is \"A\"\nstory author is \"B\"\nx", Calm.ChangeDetails("use a.cai\nuse b.cai\nx", "A", "B"));
-        // One that another library does without says it another way.
-        Assert.Equal(("Untitled", "Anonymous"), Calm.Details(Calm.Templates[1].Source));
+        Assert.All(Calm.Templates, t => Assert.Equal(("Untitled", "Anonymous"), Calm.Details(t.Source)));
 
         var now = Calm.Settings(null, Cave);
         Assert.Equal((".cax", false), (now.Extension, now.FixedRandom));
@@ -122,12 +121,33 @@ public sealed class IntficCalmAdventureTests
     }
 
     [Fact]
-    public void ItPlaysOnNoLibrary()
+    public void ItPlaysOnTheMiniLibrary()
     {
         using var sandbox = new IndexSandbox();
         var path = sandbox.Path("Guess.cas");
         Calm.Write(path, Calm.Templates[1].Source);
         IntficTemplateTests.Guess(sandbox, new GameCompiler(sandbox.Path("data")), path);
+    }
+
+    /// <summary>The game that makes its own language, with every setting
+    /// changed, since each is a line that it has to understand.</summary>
+    [Fact]
+    public void ItPlaysOnNoLibrary()
+    {
+        using var sandbox = new IndexSandbox();
+        using var ui = Ui(sandbox);
+        var path = sandbox.Path("Roll.cas");
+        var source = Calm.ChangeDetails(Calm.Templates[2].Source, "Dice", "Viv");
+        Calm.Write(path, Calm.Change(null, source, Calm.Settings(null, source) with { FixedRandom = true }));
+        ui.Spawn("Intfic", path);
+        ui.Press("f5");
+        ui.UntilHeard(s => s == "Dice", "the game to start", timeoutMs: 30000);
+        ui.Type("lots"); ui.Press("enter");
+        ui.UntilHeard(s => s == "Type roll or quit.", "the game to refuse a word");
+        ui.Type("roll"); ui.Press("enter");
+        ui.UntilHeard(s => int.TryParse(s, out var n) && n is >= 1 and <= 100, "a number");
+        ui.Type("quit"); ui.Press("enter");
+        ui.UntilHeard(s => s == "The story has ended.", "the end");
     }
 
     [Fact]

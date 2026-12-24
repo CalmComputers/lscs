@@ -276,7 +276,8 @@ leaves the first template, which is in the box already. The library is the
 template's, not a setting, because a game written for one does not compile
 on another. Each language has the usual one, and one with no library at
 all - guess the number, which reads a line for itself and so shows how
-that is done in a language with nothing above it. A template's name says
+that is done in a language with nothing above it, or in CalmAdventure a
+random number (section 9.4). A template's name says
 what it is in a few words, since the list is the whole of the dialog: a
 description would be read out on every opening. The formats follow the
 template under the cursor, since PunyInform makes no Glulx.
@@ -472,8 +473,13 @@ The settings are lines of the source, and F7 edits them: `story title is`,
 `story author is`, and `the dice are fixed`, which makes chance the same at
 every run. A line that is not there yet goes in after the last `use`. An
 export is built with `--release`, which leaves the fixed dice out. There
-are no testing commands, and one format. The other template uses the kernel
-alone.
+are no testing commands, and one format.
+
+There are three templates: the standard library; the mini standard library,
+which has commands, undo, and the like but no rooms, as guess the number;
+and no library, not even the kernel, a game that defines the few words it
+needs and prints a random number. That one defines the settings' lines too,
+so that F7 works on it.
 
 Ctrl+H lists the lines at the margin that make a thing, a rule, or a
 definition. Everything in the language is a pattern, so a game may make

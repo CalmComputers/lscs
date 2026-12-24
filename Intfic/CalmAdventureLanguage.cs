@@ -34,7 +34,8 @@ internal sealed partial class CalmAdventureLanguage : GameLanguage
     public override IReadOnlyList<GameTemplate> Templates { get; } =
     [
         new("Standard library", Standard),
-        new("No library, guess the number", GuessTheNumber),
+        new("Mini standard library, guess the number", GuessTheNumber),
+        new("No library, random number", RandomNumber),
     ];
 
     private const string Standard = """
@@ -50,50 +51,70 @@ internal sealed partial class CalmAdventureLanguage : GameLanguage
         """;
 
     private const string GuessTheNumber = """
-        // Kernel.cai has numbers, lists, say, and if, but no rooms, things, or
-        // commands. What the player types is matched by the patterns in root, so
-        // the game is what those say.
+        // Ministdlib.cai has commands, turns, undo, save, and the like, but no
+        // rooms or things. The routines replaced here are in its commands.cai.
 
-        use kernel.cai
-        // Numbers as they are typed, in digits or in words.
-        use numbers.cai
+        use ministdlib.cai
 
-        story title is a text
         story title is "Untitled"
-        story author is a text
         story author is "Anonymous"
 
-        secret is a number
-        guesses is a number
+        secret is 0
 
-        match in root: #play-start {
-        	say story title
-        	say "by [story author]"
+        // What happens as the game begins, after its title.
+        replace def introduction {
         	secret is a random number from 1 to 100
         	say "I'm thinking of a number from 1 to 100. What is it?"
         }
 
-        match in root: #command-start (guess: number) #command-end {
-        	@begin-turn()
-        	guesses += 1
+        when typing "[guess: number]" {
         	if guess < secret {
         		say "Higher."
         	} else if guess > secret {
         		say "Lower."
         	} else {
-        		say "That's it! Guesses: [guesses]."
-        		@quit()
+        		say "That's it! Guesses: [turns]."
+        		game over is true
         	}
         }
 
-        match in root: #command-start undo #command-end = @undo()
+        // The answer to anything else the player types.
+        replace def complaint about (report) = "That isn't a number."
+
+        replace def status line = "Guesses: [turns]"
+
+        """;
+
+    private const string RandomNumber = """
+        // This game uses no library, not even kernel.cai, so all it starts with is
+        // match, comments, and names after @, which are the virtual machine's own
+        // operations. The rest of its language is made here, a line at a time.
+
+        // Quotes, numbers, and saying one thing, or one and then another.
+        match "(text: raw except ")" = text
+        match (number: digits) = @parse-number(number)
+        match say (value) = @print-line(value)
+        match say (value) then (next: closure) = @and(@print-line(value), next)
+
+        // Variables. The first of these makes one before the game is read, and the
+        // second gives it its value.
+        match in declaration: (name: fresh) is (value: rest) = @declare-if-set(name)
+        match (name: closure) is (value) = @poke(@address-of(name), value)
+
+        // Chance. Project Settings uses the second of these.
+        match a random number from (low) to (high) = @random(low, high)
+        match the dice are fixed = @fix-random-seed()
+
+        story title is "Untitled"
+        story author is "Anonymous"
+
+        match roll = say a random number from 1 to 100
+
+        // What happens as the game begins, and for each line the player types.
+        match in root: #play-start = say story title then say story author then roll
+        match in root: #command-start roll #command-end = roll
         match in root: #command-start quit #command-end = @quit()
-
-        // Anything else the player types.
-        match in root: #misunderstood (report: symbol) = say "That isn't a number."
-
-        // What the status line says.
-        match in root: #status = say "Guesses: [guesses]" without a new line
+        match in root: #misunderstood (report: symbol) = say "Type roll or quit."
 
         """;
 
