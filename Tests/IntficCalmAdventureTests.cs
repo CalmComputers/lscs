@@ -155,7 +155,7 @@ public sealed class IntficCalmAdventureTests
     {
         using var sandbox = new IndexSandbox();
         var folder = Calm.Library(sandbox.Path("data"), new())!;
-        Assert.Contains("use kernel.cai", File.ReadAllText(Path.Combine(folder, "stdlib.cai")));
+        Assert.Contains("use world.cai", File.ReadAllText(Path.Combine(folder, "stdlib.cai")));
     }
 
     /// <summary>The path in the settings, changed while a game is open:

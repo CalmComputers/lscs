@@ -103,6 +103,7 @@ internal sealed partial class StoryWorld(IWorldHost host, string story, Func<str
         _timerAt = null;
         _asking = _awaiting = false;
         _heldLine = _heldKey = null;
+        _asked.Clear();
         host.Input(InputMode.None);
     }
 
@@ -134,7 +135,38 @@ internal sealed partial class StoryWorld(IWorldHost host, string story, Func<str
         });
     }
 
+    // What ca has been asked for the debug tools, by the number each
+    // answer will carry. An interpreter that stops first never answers.
+    private readonly Dictionary<long, Action<JsonElement>> _asked = new();
+    private long _asks;
+
+    /// <summary>The story has said something, or been changed.</summary>
+    public event Action? Updated;
+
+    /// <summary>Ask ca something about the game it is playing, or to
+    /// change it, which is not an input and so waits for no update. False
+    /// when nothing is running.</summary>
+    public bool Debug(Action<Utf8JsonWriter> body, Action<JsonElement> answer)
+    {
+        if (_process is null) return false;
+        var id = ++_asks;
+        _asked[id] = answer;
+        Write(w =>
+        {
+            w.WriteString("type", "debug");
+            w.WriteNumber("id", id);
+            body(w);
+        });
+        return true;
+    }
+
     private void Send(Action<Utf8JsonWriter> body)
+    {
+        Write(body);
+        _awaiting = _process is not null;
+    }
+
+    private void Write(Action<Utf8JsonWriter> body)
     {
         if (_process is null) return;
         var buffer = new MemoryStream();
@@ -145,7 +177,6 @@ internal sealed partial class StoryWorld(IWorldHost host, string story, Func<str
             w.WriteEndObject();
         }
         _process.Send(Encoding.UTF8.GetString(buffer.ToArray()));
-        _awaiting = true;
     }
 
     public void Tick()
@@ -186,6 +217,11 @@ internal sealed partial class StoryWorld(IWorldHost host, string story, Func<str
         if (type == "error")
         {
             host.Notice($"Interpreter error: {(root.TryGetProperty("message", out var m) ? m.GetString() : "unknown")}");
+            return;
+        }
+        if (type == "debug")
+        {
+            if (root.TryGetProperty("id", out var about) && about.TryGetInt64(out var number) && _asked.Remove(number, out var answer)) answer(root);
             return;
         }
         if (type != "update") return;
@@ -243,6 +279,7 @@ internal sealed partial class StoryWorld(IWorldHost host, string story, Func<str
         _heldLine = _heldKey = null;
         if (heldLine is not null) Submit(heldLine);
         else if (heldKey is not null) Key(heldKey);
+        Updated?.Invoke();
     }
 
     private void Windows(JsonElement windows)

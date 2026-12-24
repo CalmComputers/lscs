@@ -490,6 +490,53 @@ and opens that folder, to read.
 Builds go where Inform 6's do, and a local alias or trigger made while
 testing likewise lasts until the source next changes.
 
+Compile Image, in the palette, asks for a library of the user's own
+(`.cai`) and runs `ca image` on it, which puts an image beside it that a
+game beginning with that library starts from. `ca` brings the image up to
+date itself when the library changes. What is wrong with a library goes in
+the console, where it can be read back.
+
+### 9.5 Debug tools
+
+Ctrl+D pops up the debug tools for a CalmAdventure game, or packs them away
+(`DebugTools.cs`). They are after the console in the tab order, and before
+the source. They work on any `.cax`, not only one being written.
+
+- **Information Changer**, a tree. At the root are the variables, the two
+  kinds of thing, with each class inside the one it is a kind of and each
+  thing inside its class, and the Pattern Pile. A line is a name, a type, and a value: "health, number, 20".
+  Whatever a line refers to is inside it, so a lamp is in the contents of
+  the desk that is the location of the lamp, for ever.
+- **Opcode Log**, a tree of the last turn: each pattern used, what it was
+  given and what it gave, down to the opcodes.
+- **Try a line**, an edit box: Enter says how the game would read the line,
+  and Readings, a tree after it, has the details, with what else fitted and
+  why it lost, and what nearly fitted.
+
+Enter in the Information Changer opens a dialog with the value and its type.
+The type is Automatic until it is changed, and then `ca` works it out from
+what is typed. A thing is chosen from a list; a list has a line for each
+item. A change goes through the story's own setters, so rules about it
+run, and it is a turn that `undo` takes back.
+
+A build made with the tools up has `--debug`, which keeps every pattern. In
+any other, the Information Changer's description says that the Pattern Pile
+might be incomplete.
+
+All of the answers are `ca`'s, in messages of our own beside RemGlk's: a
+`debug` with an ID, answered by one with the same ID (its `docs\design.md`
+and `src\debug.rs`). They are not inputs, so `StoryWorld.Debug` neither waits
+for an update nor sends a generation. `ca` answers only between turns, and
+gives an error in the middle of one, when the game has asked the player
+something.
+
+`DebugTree` never holds more than the way to the cursor. A node comes with
+how many are inside it, and has that many blank ones until the cursor
+reaches it, when they are asked for; so the count is heard, and Right works
+at once. After each turn the nodes on the way to the cursor are asked for
+again and matched by key, so that the cursor stays where it was. If its node has gone, it
+goes to the next one along.
+
 ## 10. Verification
 
 `dotnet test Lightspeed.slnx` includes Intfic protocol, transcript, persistence,
@@ -525,7 +572,9 @@ usual one with the real compilers and interpreters: Basic Inform on both
 machines, PunyInform with version 3, adv3Lite, and each guess the number as
 far as a word refused and a number read. `IntficCalmAdventureTests` does
 the same for CalmAdventure, with its settings, its outline, its errors, and
-a save. The four classes that run real
+a save. `IntficDebugToolsTests` plays a small game on the real `ca.exe` and
+goes round its trees, changes values and things, tries lines, and compiles an
+image. The five classes that run real
 compilers share an xUnit collection, so they run one at a time: together
 they starved the suite's real-time tests.
 

@@ -188,6 +188,10 @@ internal sealed class GameEditor
 
     public GameLanguage Language => _language;
 
+    /// <summary>Whether the debug tools are up, and so what they can show
+    /// is to be kept in a build.</summary>
+    public Func<bool> Debugging { get; init; } = () => false;
+
     /// <summary>The folder the game being made is kept in.</summary>
     public string? Folder => Path.GetDirectoryName(_project);
 
@@ -763,7 +767,7 @@ internal sealed class GameEditor
         {
             App.Announce("Compiling");
             var folder = BuildFolder(project);
-            Build(new BuildRequest(project, _build, folder), story =>
+            Build(new BuildRequest(project, _build, folder) { Debug = Debugging() }, story =>
             {
                 // When it is done, not now: a build that fails leaves the
                 // user in the source, under its errors.

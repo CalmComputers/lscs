@@ -1,0 +1,332 @@
+using System.Text.Json;
+using Srui;
+
+namespace Lightspeed.Intfic;
+
+/// <summary>A line of one of the debug tools' trees. What is inside is
+/// asked for when the cursor gets here; until then there are as many
+/// blank nodes in it as ca says there will be, so that the count is
+/// heard and Right goes in. A blank one has no key.</summary>
+internal sealed class DebugNode() : TreeNode<DebugNode>("")
+{
+    public string? Key { get; private set; }
+
+    /// <summary>Whether its value can be changed.</summary>
+    public bool Edits { get; private set; }
+
+    /// <summary>Whether its children are what is inside it.</summary>
+    public bool Opened { get; set; }
+
+    public void Show(JsonElement node)
+    {
+        Key = node.GetProperty("key").GetString();
+        Value = node.GetProperty("text").GetString();
+        Edits = node.TryGetProperty("edits", out var edits) && edits.ValueKind == JsonValueKind.True;
+        var count = node.TryGetProperty("count", out var c) && c.TryGetInt32(out var n) ? n : 0;
+        // Those of an open one are about to be asked for again.
+        if (Opened && Children.Count > 0) return;
+        Opened = false;
+        while (Children.Count > count) Children.RemoveAt(Children.Count - 1);
+        while (Children.Count < count) Children.Add(new DebugNode());
+    }
+
+    /// <summary>Forget what is inside, to ask again next time.</summary>
+    public void Close()
+    {
+        if (!Opened) return;
+        Opened = Expanded = false;
+        var count = Children.Count;
+        Children.Clear();
+        for (var i = 0; i < count; i++) Children.Add(new DebugNode());
+    }
+}
+
+/// <summary>A tree that ca has the nodes of. A thing is inside whatever
+/// refers to it, so it can go round for ever, and only the way to the
+/// cursor is kept.</summary>
+internal sealed class DebugTree : TreeView<DebugNode>
+{
+    private readonly Func<string, string, Action<JsonElement>, bool> _ask;
+    private List<DebugNode> _nodes = [];
+
+    /// <param name="ask">Ask ca something, by its name, about a key.</param>
+    public DebugTree(IWidgetContainer parent, string name, Func<string, string, Action<JsonElement>, bool> ask)
+        : base(parent, name, [], activateItems: true, showsExpansion: false)
+    {
+        _ask = ask;
+        BindRoots(() => _nodes);
+        // The room the cursor is in: elsewhere, what is hidden may not
+        // have been asked for, and may be the same things again.
+        TypeaheadScope = cursor => cursor.Parent?.Children ?? _nodes;
+        Changed += () => { if (SelectedNode is { Opened: false } node) Open(node); };
+    }
+
+    /// <summary>Put these at the root, in place of all there was.</summary>
+    public void Start(JsonElement nodes)
+    {
+        _nodes = [];
+        Fill(null, nodes);
+        if (SelectedNode is { } node) Open(node);
+    }
+
+    /// <summary>Ask again for the root, and for everything on the way to
+    /// the cursor, which stays on its node if there still is one.</summary>
+    public void Renew(string root, Action<JsonElement>? got = null) => _ask("open", root, reply =>
+    {
+        if (!reply.TryGetProperty("nodes", out var nodes)) return;
+        got?.Invoke(reply);
+        Fill(null, nodes);
+        Follow(_nodes);
+    });
+
+    private void Open(DebugNode node)
+    {
+        if (node.Key is not { } key || node.Children.Count == 0) return;
+        _ask("open", key, reply =>
+        {
+            // The cursor may have left, and the node with it, or the
+            // node may be another one's now.
+            if (node.Key != key || !Holds(node)) return;
+            if (reply.TryGetProperty("nodes", out var nodes))
+            {
+                Fill(node, nodes);
+                Follow(node.Children);
+                return;
+            }
+            if (Way().Contains(node) && SelectedNode != node) SelectNode(node);
+            node.Children.Clear();
+            Refresh();
+            if (IsFocused && DebugTools.Error(reply) is { } error) App.Announce(error);
+        });
+    }
+
+    /// <summary>Go on down the way to the cursor, from the nodes just
+    /// filled in.</summary>
+    private void Follow(List<DebugNode> nodes)
+    {
+        if (Way().FirstOrDefault(nodes.Contains) is { } next) Open(next);
+    }
+
+    private bool Holds(DebugNode node)
+    {
+        for (; node.Parent is { } parent; node = parent) if (!parent.Children.Contains(node)) return false;
+        return _nodes.Contains(node);
+    }
+
+    /// <summary>The cursor's node and each one it is inside, from the
+    /// root down.</summary>
+    private List<DebugNode> Way()
+    {
+        var way = new List<DebugNode>();
+        for (var node = SelectedNode; node is not null; node = node.Parent) way.Insert(0, node);
+        return way;
+    }
+
+    private void Fill(DebugNode? parent, JsonElement given)
+    {
+        var way = Way();
+        var nodes = parent?.Children ?? _nodes;
+        var at = nodes.FindIndex(way.Contains);
+        var old = new Dictionary<string, DebugNode>();
+        foreach (var node in nodes) if (node.Key is { } key) old.TryAdd(key, node);
+        var next = new List<DebugNode>();
+        foreach (var each in given.EnumerateArray())
+        {
+            if (!old.Remove(each.GetProperty("key").GetString()!, out var node))
+                node = next.Count < nodes.Count && nodes[next.Count].Key is null ? nodes[next.Count] : new DebugNode();
+            if (!way.Contains(node)) node.Close();
+            node.Show(each);
+            next.Add(node);
+        }
+        // What the cursor was on or inside has gone: the next one along.
+        var lost = at >= 0 && !next.Contains(nodes[at]);
+        nodes.Clear();
+        nodes.AddRange(next);
+        if (parent is not null) parent.Opened = true;
+        Refresh();
+        if (!lost) return;
+        if (next.Count > 0) SelectNode(next[Math.Min(at, next.Count - 1)]);
+        else if (parent is not null) SelectNode(parent);
+    }
+}
+
+/// <summary>The debug tools of CalmAdventure, after the console, popped
+/// up and packed away with Ctrl+D: the Information Changer, a tree of
+/// everything in the game and every pattern, whose values can be changed;
+/// the Opcode Log, a tree of what the last turn did; and a box to try a
+/// line in. ca has all of the answers (its src/debug.rs), and is asked
+/// between turns.</summary>
+internal sealed class DebugTools
+{
+    private readonly SruiApp _app;
+    private readonly Func<StoryWorld?> _story;
+    private readonly Func<bool> _busy;
+    private readonly Group _group;
+    private readonly DebugTree _changer, _log, _readings;
+    private bool _editing;
+
+    /// <param name="busy">Whether a dialog of someone else's is open.</param>
+    public DebugTools(SruiApp app, Func<StoryWorld?> story, Func<bool> busy)
+    {
+        (_app, _story, _busy) = (app, story, busy);
+        _group = new Group(app, null) { Hidden = true };
+        _changer = new DebugTree(_group, "Information Changer", Ask)
+        {
+            KeyHelp = "This is everything in your game: its variables, its things, each inside the class it belongs to, and the Pattern Pile, which is every phrase and command it understands.\n"
+                + "Right Arrow goes into something, and Left Arrow comes back out. A thing or a pattern is also inside whatever refers to it, so you can keep going for as long as you like.\n"
+                + "Enter changes a value. A change counts as a turn, so you can type undo to take it back.",
+        };
+        _changer.Activated += Edit;
+        _log = new DebugTree(_group, "Opcode Log", Ask)
+        {
+            KeyHelp = "This is what your last turn did: each phrase that was used, what it was given, and what it gave back. Right Arrow goes into one to find what it used itself, down to the opcodes, and Left Arrow comes back out.",
+        };
+        var line = new TryBox(_group, "Try a line")
+        { Description = "Find out how the game would read a command, without playing it" };
+        _readings = new DebugTree(_group, "Readings", Ask) { Hidden = true };
+        line.Activated += () => Try(line.Text);
+    }
+
+    public bool Shown => !_group.Hidden;
+
+    /// <summary>Whether the dialog that changes a value is open.</summary>
+    public bool InDialog => _editing;
+
+    public void PopUp()
+    {
+        _group.Hidden = false;
+        Renew();
+    }
+
+    public void PackAway() => _group.Hidden = true;
+
+    /// <summary>The story has moved on, or been changed.</summary>
+    public void Renew()
+    {
+        if (!Shown) return;
+        _changer.Renew("root", reply => _changer.Description = Is(reply, "whole") ? ""
+            : "The Pattern Pile might be incomplete, because this game wasn't compiled with the debug tools open");
+        Ask("open", "turn", reply =>
+        {
+            if (!reply.TryGetProperty("nodes", out var nodes)) return;
+            _log.Description = Is(reply, "full") ? "The turn was too long to log all of it" : "";
+            _log.Start(nodes);
+        });
+    }
+
+    internal static string? Error(JsonElement reply) => reply.TryGetProperty("error", out var error) ? error.GetString() : null;
+
+    private static bool Is(JsonElement reply, string name) => reply.TryGetProperty(name, out var value) && value.ValueKind == JsonValueKind.True;
+
+    private bool Ask(string what, string about, Action<JsonElement> done) =>
+        _story()?.Debug(w => w.WriteString(what, about), done) == true;
+
+    private void Try(string line)
+    {
+        if (line.Trim().Length == 0) return;
+        var asked = Ask("read", line, reply =>
+        {
+            if (Error(reply) is { } error) { _app.Announce(error); return; }
+            var nodes = reply.GetProperty("nodes");
+            _readings.Hidden = nodes.GetArrayLength() == 0;
+            _readings.Start(nodes);
+            foreach (var node in nodes.EnumerateArray()) _app.Announce(node.GetProperty("text").GetString()!);
+        });
+        if (!asked) _app.Announce("No game is running.");
+    }
+
+    // ── Changing a value ──
+
+    private void Edit()
+    {
+        if (_changer.SelectedNode is not { Key: { } key } node) return;
+        if (!node.Edits) { _app.Announce("This can't be changed."); return; }
+        var asked = Ask("edit", key, reply =>
+        {
+            if (_editing || _busy()) return;
+            if (Error(reply) is { } error) _app.Announce(error);
+            else EditDialog(node, key, reply);
+        });
+        if (!asked) _app.Announce("No game is running.");
+    }
+
+    private void EditDialog(DebugNode node, string key, JsonElement value)
+    {
+        var text = value.GetProperty("text").GetString() ?? "";
+        var type = value.GetProperty("is").GetString();
+        List<string> types = [.. value.GetProperty("types").EnumerateArray().Select(t => t.GetString()!)];
+        List<(long Id, string Name)> things = [.. value.GetProperty("things").EnumerateArray()
+            .Select(t => (t.GetProperty("id").GetInt64(), t.GetProperty("name").GetString()!))];
+        long? thing = value.TryGetProperty("thing", out var now) && now.ValueKind == JsonValueKind.Number && now.TryGetInt64(out var id) ? id : null;
+        // One that can only be a thing, or nothing, is chosen and never typed.
+        var chosen = type == "thing" || !types.Contains("text") && !types.Contains("list");
+
+        _editing = true;
+        var dialog = _app.OpenDialog();
+        dialog.Closed += () => _editing = false;
+        var line = new EditBox(dialog, "Value", text.Contains('\n') ? "" : text) { SelectAllOnFocus = true };
+        var lines = new EditBox(dialog, "Value", text, multiline: true);
+        var list = new ListBox(dialog, "Value", [.. things.Select(t => t.Name)]);
+        list.SelectedIndex = things.FindIndex(t => t.Id == thing) is >= 0 and var at ? at : things.Count > 0 ? 0 : -1;
+        var kinds = new ListBox(dialog, "Type", [.. types.Select(t => string.Concat(t[..1].ToUpperInvariant(), t.AsSpan(1)))])
+        { Description = "Automatic works out the type from the value" };
+        var save = new Button(dialog, "Save");
+        var cancel = new Button(dialog, "Cancel");
+
+        // Which of the three the value is in, as the type is changed.
+        var several = text.Contains('\n') || type == "list";
+        string Kind() => types[Math.Clamp(kinds.SelectedIndex, 0, types.Count - 1)];
+        void Arrange()
+        {
+            var kind = Kind();
+            var picks = kind == "thing" || kind == "automatic" && chosen;
+            var wide = !picks && (several || kind == "list");
+            if (wide && lines.Hidden && !line.Hidden) lines.Text = line.Text;
+            list.Hidden = !picks || kind == "nothing";
+            lines.Hidden = !wide || kind == "nothing";
+            line.Hidden = picks || wide || kind == "nothing";
+        }
+        lines.Hidden = !several;
+        Arrange();
+        kinds.Changed += Arrange;
+
+        save.Activated += () =>
+        {
+            var kind = Kind();
+            var picked = !list.Hidden && list.SelectedIndex >= 0 && list.SelectedIndex < things.Count ? things[list.SelectedIndex] : default((long Id, string Name)?);
+            var typed = (lines.Hidden ? line.Text : lines.Text).ReplaceLineEndings("\n");
+            var sent = _story()?.Debug(w =>
+            {
+                w.WriteString("set", key);
+                w.WriteString("as", picked is null ? kind : "thing");
+                if (picked is { } to) w.WriteNumber("thing", to.Id);
+                else w.WriteString("value", typed);
+            }, reply =>
+            {
+                if (Error(reply) is { } error) { _app.Announce(error); return; }
+                // Read as the dialog closes, before the tree is asked for.
+                if (node.Key == key) node.Value = reply.GetProperty("text").GetString();
+                dialog.Close();
+            });
+            if (sent != true) _app.Announce("No game is running.");
+        };
+        cancel.Activated += dialog.Close;
+        _app.SetPrimary(save);
+        _app.SetCancel(cancel);
+        (!list.Hidden ? list : !lines.Hidden ? lines : (Widget)line).Focus();
+        dialog.AnnounceOpened();
+    }
+
+    /// <summary>A box whose Enter is what it is for.</summary>
+    private sealed class TryBox(IWidgetContainer parent, string name) : EditBox(parent, name)
+    {
+        public override bool ReservesKey(KeyCombo combo) => combo == KeyCombo.Plain(Key.Enter) || base.ReservesKey(combo);
+
+        protected override bool OnInput(in InputEvent input)
+        {
+            if (input.Kind != InputKind.Activate) return base.OnInput(input);
+            PostActivated();
+            return true;
+        }
+    }
+}

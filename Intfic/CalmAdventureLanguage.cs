@@ -16,6 +16,7 @@ internal sealed partial class CalmAdventureLanguage : GameLanguage
     public override string KeyHelp =>
         "Enter keeps the current indentation, and adds to it after an opening brace, unless you turn that off in Settings. "
         + "Control with the right and left brackets adds or removes a tab.\nControl+H lists your rooms, things, rules, and definitions.\n"
+        + "Control+D shows or hides the debug tools, which come after the console. Show them before you press F5 to see every pattern in your game.\n"
         + "Open Standard Library, in the command palette, shows the files that define the language.";
     public override string OpenDescription =>
         "Open another game in place of this one. Choose its source file, which ends in .cas. A game in another language opens in a new Intfic window.";

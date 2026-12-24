@@ -100,6 +100,7 @@ public static class IntficProgram
         private readonly Func<string, IStoryProcess> _launch;
         private readonly Func<ProgramContext, IGameCompiler> _compiler;
         private readonly ConsolePane _pane;
+        private readonly DebugTools _tools;
         private readonly FileDialogs _files;
         private readonly IntficSettings _settings;
         // The MUD's details, from its file or the connect dialog, and
@@ -139,6 +140,7 @@ public static class IntficProgram
         private bool _newSession;
         private readonly Queue<(bool Key, string Text)> _replay = new();
         private bool _replaying;
+        private readonly CancellationTokenSource _closing = new();
         private SruiApp App => _context.App;
         private MudWorld? Mud => _world as MudWorld;
         private StoryWorld? Story => _world as StoryWorld;
@@ -152,11 +154,14 @@ public static class IntficProgram
             _connect = connect;
             _launch = launch;
             _pane = new ConsolePane(App) { HostClaims = context.Shell.HostClaims, StripAnsi = false };
+            // Made now, so that they come after the console whatever else
+            // is opened later.
+            _tools = new DebugTools(App, () => Story, () => _dialog || _editor is { InDialog: true });
             _files = new FileDialogs(App, index, context.Shell.Bindings);
             _settings = context.Settings(IntficJson.Default.IntficSettings);
             _pane.Submitted += Submit;
             _pane.RawInput += RawKey;
-            context.Hosted.Closed += () => { _world?.Dispose(); _music?.Dispose(); };
+            context.Hosted.Closed += () => { _closing.Cancel(); _world?.Dispose(); _music?.Dispose(); };
             Commands();
             App.StartTicker(10).Tick += Tick;
             // By name, an empty console: the palette says what to put in it.
@@ -189,7 +194,7 @@ public static class IntficProgram
         {
             void Add(string name, Action execute, Func<bool> enabled, KeyCombo? binding = null, string category = "Connection", string? description = null) =>
                 _context.AppCommands.Add(new Command { Name = name, Category = category, Execute = execute,
-                    Enabled = () => !_dialog && _editor is not { InDialog: true } && enabled(), Binding = binding, Description = description });
+                    Enabled = () => !_dialog && !_tools.InDialog && _editor is not { InDialog: true } && enabled(),Binding = binding, Description = description });
             Add("Connect", () => WorldDialog(connect: true), () => true,
                 description: "Enter a MUD's address, port, and name, and any commands to send when you log in, then connect to it. If you already have something open here, it keeps running, and the MUD opens in a new Intfic window.");
             Add("Disconnect", () => Mud!.Disconnect(true), () => Mud is { Active: true },
@@ -217,6 +222,10 @@ public static class IntficProgram
                 "Read the line a story keeps at the top of its screen. It usually gives your location, and often your score and the number of turns you have taken.");
             foreach (var language in GameLanguage.All)
                 Add(language.CommandName, () => ShowEditor(language), () => true, category: "Game Creator", description: language.CommandDescription);
+            Add("Debug Tools", ToggleTools, () => true, KeyCombo.WithCtrl(Key.Char('d')), "Game Creator",
+                "Show or hide the debug tools for a CalmAdventure game, after the console. The Information Changer lists everything in the game and lets you change it, the Opcode Log says what your last turn did, and you can try a line to find out how the game reads it.");
+            Add("Compile Image", CompileImage, () => true, category: "Game Creator",
+                description: "Compile a CalmAdventure library of your own to an image, which is kept beside it. Games that begin by using the library then compile faster. If you change the library later, the image is brought up to date the next time you compile a game with it.");
             Add("Local Aliases", () => AliasesDialog(everywhere: false), HasWorld, category: "World",
                 description: "Create short commands that send longer ones, for this story or MUD only. For example, k could send kill, or one word could send several commands in a row. If a global alias matches the same command, the local one is used.");
             Add("Global Aliases", () => AliasesDialog(everywhere: true), () => true, category: "World",
@@ -320,7 +329,8 @@ public static class IntficProgram
 
         private void OpenEditor(GameLanguage language, string? path)
         {
-            _editor = new GameEditor(_context, _index, _files, _settings, _compiler(_context), language, _pane, PlayBuild);
+            _editor = new GameEditor(_context, _index, _files, _settings, _compiler(_context), language, _pane, PlayBuild)
+            { Debugging = () => _tools.Shown };
             var failure = path is null ? null : _editor.Open(path);
             _editor.Source.Focus();
             if (failure is not null) App.Announce(failure);
@@ -351,6 +361,45 @@ public static class IntficProgram
             if (replay) foreach (var sent in _session) _replay.Enqueue(sent);
             _replaying = _replay.Count > 0;
             Story!.Start();
+        }
+
+        private void ToggleTools()
+        {
+            if (_tools.Shown)
+            {
+                _tools.PackAway();
+                App.Announce("Debug tools packed away");
+                return;
+            }
+            if (Story is { } story ? Interpreters.For(story.Story) != Interpreters.CalmAdventure : _editor?.Language is not CalmAdventureLanguage)
+            {
+                App.Announce("The debug tools only work with CalmAdventure games.");
+                return;
+            }
+            _tools.PopUp();
+            App.Announce("Debug tools popped up");
+        }
+
+        /// <summary>Ask for a library and compile it on a worker. What came
+        /// of it goes in the console, where a list of mistakes can be read.</summary>
+        private void CompileImage()
+        {
+            _dialog = true;
+            _files.PushOpenFile(Folder(), path =>
+            {
+                _dialog = false;
+                if (path is null) return;
+                if (!path.EndsWith(".cai", StringComparison.OrdinalIgnoreCase)) { App.Announce("Choose a library, which ends in .cai."); return; }
+                App.Announce("Compiling");
+                var work = Task.Run(() => GameCompiler.CompileImage(path, _settings, _closing.Token), CancellationToken.None);
+                var ticker = App.StartTicker(50);
+                ticker.Tick += () =>
+                {
+                    if (!work.IsCompleted) return;
+                    ticker.Stop();
+                    if (work.IsCompletedSuccessfully) _pane.Append(work.Result);
+                };
+            });
         }
 
         /// <summary>Everything the reader, an alias, or a trigger sends,
@@ -1011,7 +1060,9 @@ public static class IntficProgram
         /// the aliases and triggers kept for it.</summary>
         private void AdoptStory()
         {
-            _world = new StoryWorld(this, _path!, _launch);
+            var world = new StoryWorld(this, _path!, _launch);
+            world.Updated += _tools.Renew;
+            _world = world;
             _storyRules = new();
             _storyRulesPath = null;
             if (StoryId.Of(_path!) is { } id)

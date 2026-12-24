@@ -23,6 +23,10 @@ internal sealed record BuildRequest(string Project, GameSettings Settings, strin
     /// <summary>The file a test build writes. The game being played is
     /// another, so a build that fails leaves it alone.</summary>
     public string Built => Path.Combine(Folder, "next" + (Settings with { Blorb = false }).Extension);
+
+    /// <summary>Whether a CalmAdventure game being tested keeps what play
+    /// can't reach, for the debug tools to show.</summary>
+    public bool Debug { get; init; }
 }
 
 /// <summary>How a build went: the story made, with any warnings; or the
@@ -164,6 +168,7 @@ internal sealed partial class GameCompiler(string data, IntficSettings? settings
         File.Delete(story);
         List<string> arguments = ["build", source, story];
         if (export is not null) arguments.Add("--release");
+        else if (request.Debug) arguments.Add("--debug");
         var (exit, said) = Run(Interpreters.Locate(Interpreters.CalmAdventure, _settings), arguments, Path.GetDirectoryName(source)!, cancel);
         if (exit != 0 || !File.Exists(story))
         {
@@ -172,6 +177,24 @@ internal sealed partial class GameCompiler(string data, IntficSettings? settings
         }
         if (export is not null) File.Copy(story, export, overwrite: true);
         return new BuildResult(export ?? story, []);
+    }
+
+    /// <summary>Compile a CalmAdventure library to an image beside it,
+    /// which a game that begins with the library starts from. What there
+    /// is to say about it: the file made, or what is wrong.</summary>
+    public static string CompileImage(string library, IntficSettings settings, CancellationToken cancel)
+    {
+        try
+        {
+            var (exit, said) = Run(Interpreters.Locate(Interpreters.CalmAdventure, settings), ["image", library], Path.GetDirectoryName(library)!, cancel);
+            if (exit == 0) return $"Compiled {Path.GetFileNameWithoutExtension(library)}.image.";
+            var problems = ProblemsCalm(said, Path.GetFileName(library));
+            return problems.Count > 0 ? string.Join("\n", problems) : Said("CalmAdventure", exit, said);
+        }
+        catch (Exception e) when (e is IOException or UnauthorizedAccessException or System.ComponentModel.Win32Exception or InvalidOperationException)
+        {
+            return $"Couldn't compile the image: {e.Message}";
+        }
     }
 
     /// <summary>What CalmAdventure found, "file:line: text", with any

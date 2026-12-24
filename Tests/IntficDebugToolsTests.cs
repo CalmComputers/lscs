@@ -1,0 +1,250 @@
+using System.Diagnostics;
+using Lightspeed.Core;
+using Lightspeed.Files;
+using Lightspeed.Intfic;
+using Lightspeed.Testing;
+using Xunit;
+
+namespace Lightspeed.Tests;
+
+/// <summary>The debug tools, on the real ca.exe: what they say about a
+/// game, and what changing it does.</summary>
+[Collection(IntficTemplateTests.Compilers)]
+public sealed class IntficDebugToolsTests
+{
+    private const string Cave = """
+        use stdlib.cai
+        story title is "Cave"
+        gold is 2
+        names is ["Ann", 3]
+        who is a text
+
+        The lab is a room
+        play begins here
+        The box is a container in the lab
+        The lamp is an item in the lab
+        when gold becomes 0, say "You're broke."
+        when typing "ask" {
+          who is @input()
+          say "Hello, [who]."
+        }
+
+        """;
+
+    private const string Changer = "Information Changer tree view ";
+    private const string Incomplete = " with help The Pattern Pile might be incomplete, because this game wasn't compiled with the debug tools open";
+
+    /// <summary>The game above, open in the editor.</summary>
+    private sealed class Bench : IDisposable
+    {
+        public IndexSandbox Sandbox { get; } = new();
+        public ShellTestUi Ui { get; }
+
+        public Bench()
+        {
+            Ui = new ShellTestUi(IntficProgram.Create(Sandbox.Index, (_, _) => throw new Exception("No MUD here"), null, _ => new GameCompiler(Sandbox.Path("data"))));
+            File.WriteAllText(Sandbox.Path("Cave.cas"), Cave.ReplaceLineEndings("\n"));
+            Ui.Spawn("Intfic", Sandbox.Path("Cave.cas"));
+        }
+
+        /// <summary>Compile it and play it, with the debug tools up
+        /// before then or only after, and go to the Information Changer.</summary>
+        public void Start(bool whole)
+        {
+            if (whole) Hear("ctrl+d", "Debug tools popped up");
+            Ui.Press("f5");
+            Ui.UntilHeard(s => s == "You can see a box and a lamp here.", "the game to start", timeoutMs: 30000);
+            Go(whole ? [] : ["ctrl+d"]);
+            Hear("tab", "output You can see a box and a lamp here.");
+            Hear("tab", $"{Changer}variables (21){(whole ? " with help" : Incomplete)}");
+        }
+
+        /// <summary>Press a key, or type what is after a colon, and hear
+        /// exactly this, though some of it waits for ca.</summary>
+        public void Hear(string key, params string[] expected)
+        {
+            Do(key);
+            var heard = Ui.Spoken();
+            var time = Stopwatch.StartNew();
+            for (var quiet = 0; quiet < 5 || heard.Count < expected.Length && time.ElapsedMilliseconds < 10000; quiet++)
+            {
+                Thread.Sleep(5);
+                Ui.Wait(10);
+                heard.AddRange(Ui.Spoken());
+            }
+            Assert.Equal(expected, heard);
+        }
+
+        /// <summary>The same, whatever is said.</summary>
+        public void Go(params string[] keys)
+        {
+            foreach (var key in keys)
+            {
+                Do(key);
+                for (var i = 0; i < 10; i++) { Thread.Sleep(5); Ui.Wait(10); }
+                Ui.Drain();
+            }
+        }
+
+        private void Do(string key)
+        {
+            if (key.StartsWith(':')) Ui.Type(key[1..]); else Ui.Press(key);
+        }
+
+        public void Dispose() { Ui.Dispose(); Sandbox.Dispose(); }
+    }
+
+    [Fact]
+    public void TheyAreAfterTheConsoleUntilPackedAway()
+    {
+        using var bench = new Bench();
+        bench.Start(whole: true);
+        bench.Hear("tab", "Opcode Log tree view working out what it means with help");
+        bench.Hear("tab", "Try a line edit blank Find out how the game would read a command, without playing it");
+        bench.Hear("tab", "Source edit multi line use stdlib.cai with help");
+        bench.Go("shift+tab");
+        bench.Hear("ctrl+d", "Debug tools packed away", "console input blank");
+        bench.Go("tab");
+        bench.Hear("tab", "Source edit multi line use stdlib.cai with help");
+    }
+
+    [Fact]
+    public void AValueCanBeChangedAndTheChangeUndone()
+    {
+        using var bench = new Bench();
+        bench.Start(whole: false);
+        bench.Hear("right", "actor, nothing");
+        bench.Hear(":g", "game over, bool, false");
+        bench.Hear(":g", "gold, number, 2");
+        bench.Hear("enter", "Value edit selected 2");
+        bench.Hear("tab", "Type list Automatic Automatic works out the type from the value");
+        bench.Hear("down", "Number");
+        bench.Go("shift+tab");
+        bench.Go(":x");
+        bench.Hear("enter", "x isn't a whole number.");
+        bench.Go("backspace", ":0");
+        bench.Hear("enter", "You're broke.", $"{Changer}gold, number, 0{Incomplete}");
+        // It stays where it is while the game goes on.
+        bench.Go("shift+tab", "shift+tab", ":undo");
+        bench.Hear("enter", "Undone.");
+        bench.Go("tab");
+        bench.Hear("tab", $"{Changer}gold, number, 2{Incomplete}");
+        // Several lines are a list.
+        bench.Hear(":names", "names, list, Ann, 3 (2)");
+        bench.Hear("enter", "Value edit multi line Ann");
+        bench.Go("down", ":4", "tab");
+        bench.Hear("enter", $"{Changer}names, list, Ann, 43 (2){Incomplete}");
+        bench.Go("left");
+        bench.Go("down");
+        bench.Hear("enter", "This can't be changed.");
+    }
+
+    [Fact]
+    public void AThingIsInsideWhateverHasItAndCanBeMoved()
+    {
+        using var bench = new Bench();
+        bench.Start(whole: true);
+        bench.Hear("down", "entity (6)");
+        bench.Go("right", ":item", "right");
+        bench.Hear(":lamp", "lamp (5)");
+        bench.Go("right");
+        bench.Hear(":location", "location, thing, lab (6)");
+        bench.Hear("enter", "Value list lab");
+        bench.Hear(":box", "box");
+        bench.Hear("enter", $"{Changer}location, thing, box (6) with help");
+        bench.Go("right");
+        bench.Hear(":contents", "contents, list, lamp (1)");
+        bench.Hear("right", "lamp (5)");
+        bench.Go("right");
+        bench.Hear(":location", "location, thing, box (6)");
+        // Taken, the lamp is not in the box, whose contents were the way
+        // here: the cursor is on what comes next in the box.
+        bench.Go("shift+tab", "shift+tab", ":take lamp");
+        bench.Hear("enter", "Taken.");
+        bench.Go("tab");
+        bench.Hear("tab", $"{Changer}location, thing, lab (6) with help");
+    }
+
+    [Fact]
+    public void ThePatternPileIsPartOfIt()
+    {
+        using var bench = new Bench();
+        bench.Start(whole: true);
+        bench.Hear(":pattern", "pattern pile (82)");
+        bench.Go("right");
+        bench.Hear(":command", "command (23)");
+        bench.Hear("right", "take/get/remove (item: each removable) from/off (holder: reachable), verbs.cai line 123 (4)");
+        bench.Hear("right", "item, each removable (3)");
+        bench.Go("left");
+        bench.Hear("left", "command (23)");
+    }
+
+    [Fact]
+    public void TheLastTurnIsLoggedAndALineCanBeTried()
+    {
+        using var bench = new Bench();
+        bench.Start(whole: true);
+        bench.Go("tab", "tab", ":put lamp");
+        bench.Hear("enter", "Nothing reads this", "Nearly fits");
+        bench.Go("tab");
+        bench.Hear("down", "Nearly fits (3)");
+        bench.Go("shift+tab", ":take lamp");
+        bench.Hear("enter", "Read as take lamp", "Nearly fits");
+        bench.Hear("tab", "Readings tree view Read as take lamp (2)");
+        bench.Hear("right", "pattern, take/get (item: each ground)");
+        // None of that was a turn: this is.
+        bench.Go("shift+tab", "shift+tab", "shift+tab", "shift+tab", "shift+tab", ":take lamp");
+        bench.Hear("enter", "Taken.");
+        bench.Go("tab", "tab", "tab");
+        bench.Hear("down", "doing it (1)");
+        bench.Hear("right", "#command-start take lamp #command-end, gives true, commands.cai line 43 (1)");
+    }
+
+    [Fact]
+    public void NothingCanBeAskedInTheMiddleOfATurn()
+    {
+        using var bench = new Bench();
+        bench.Start(whole: true);
+        bench.Go("shift+tab", "shift+tab", ":ask", "enter", "tab", "tab");
+        bench.Hear("down", "entity (6)", "The game is in the middle of a turn. Answer it first.");
+        bench.Go("shift+tab", "shift+tab", ":Viv");
+        bench.Hear("enter", "Hello, Viv.");
+        bench.Go("tab");
+        bench.Hear("tab", $"{Changer}entity (6) with help");
+    }
+
+    [Fact]
+    public void TheyAreOnlyForCalmAdventure()
+    {
+        using var sandbox = new IndexSandbox();
+        using var ui = new ShellTestUi(IntficProgram.Create(sandbox.Index));
+        ui.Spawn("Intfic");
+        ui.Press("ctrl+d");
+        ui.Expect("The debug tools only work with CalmAdventure games.");
+    }
+
+    [Fact]
+    public void ALibraryIsCompiledToAnImageOrItsMistakesAreSaid()
+    {
+        using var sandbox = new IndexSandbox();
+        var library = sandbox.Path("mine.cai");
+        File.WriteAllText(library, "use stdlib.cai\ndef twice (n) = n * 2\n");
+        Assert.Equal("Compiled mine.image.", GameCompiler.CompileImage(library, new(), default));
+        Assert.True(File.Exists(sandbox.Path("mine.image")));
+        File.WriteAllText(library, "use stdlib.cai\nwibble wobble\n");
+        Assert.StartsWith("Line 2: ", GameCompiler.CompileImage(library, new(), default));
+    }
+
+    [Fact]
+    public void CompileImageAsksForTheLibrary()
+    {
+        using var bench = new Bench();
+        File.WriteAllText(bench.Sandbox.Path("mine.cai"), "use stdlib.cai\n");
+        bench.Ui.Shell.AppCommandsOf(bench.Ui.Shell.Active!)!.Commands.Single(c => c.Name == "Compile Image").Execute();
+        bench.Ui.Until(() => bench.Ui.Shell.Active!.App.FocusedWidget is DirectoryPane, "the file dialog");
+        ((DirectoryPane)bench.Ui.Shell.Active!.App.FocusedWidget!).NavigateTo(bench.Sandbox.Root);
+        bench.Go(":mine.cai");
+        bench.Ui.Press("enter");
+        bench.Ui.UntilHeard(s => s == "Compiled mine.image.", "the image", timeoutMs: 30000);
+    }
+}
