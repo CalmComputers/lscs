@@ -55,6 +55,8 @@ internal sealed partial class CalmAdventureLanguage : GameLanguage
         // the game is what those say.
 
         use kernel.cai
+        // Numbers as they are typed, in digits or in words.
+        use numbers.cai
 
         story title starts as "Untitled"
         story author starts as "Anonymous"
@@ -69,13 +71,12 @@ internal sealed partial class CalmAdventureLanguage : GameLanguage
         	say "I'm thinking of a number from 1 to 100. What is it?"
         }
 
-        match in root: #command-start (guess: digits) #command-end {
+        match in root: #command-start (guess: number) #command-end {
         	@begin-turn()
         	guesses += 1
-        	let n be @number(guess)
-        	if n < secret {
+        	if guess < secret {
         		say "Higher."
-        	} else if n > secret {
+        	} else if guess > secret {
         		say "Lower."
         	} else {
         		say "That's it! Guesses: [guesses]."
