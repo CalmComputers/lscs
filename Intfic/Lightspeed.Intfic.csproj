@@ -6,7 +6,7 @@
     <LightspeedRoot Condition="'$(LightspeedRoot)' == ''">..\</LightspeedRoot>
     <ProgramKey>intfic</ProgramKey>
     <ProgramDisplayName>Intfic</ProgramDisplayName>
-    <Version>1.0.0</Version>
+    <Version>1.1.0</Version>
     <Description>Text adventure creation and interpreter kit with MUD support</Description>
     <ProgramPublisher>CalmComputers</ProgramPublisher>
   </PropertyGroup>
@@ -48,8 +48,8 @@
        github.com/RoryMichie/calmadventure, once for each version, and
        checks its hash. To move to another, change both of these. -->
   <PropertyGroup>
-    <CalmAdventureVersion>0.1.6</CalmAdventureVersion>
-    <CalmAdventureHash>7655c26a87c6641f0a544a3e1fad95e6ed5a139aab430fa26353e67d5052c331</CalmAdventureHash>
+    <CalmAdventureVersion>0.1.7</CalmAdventureVersion>
+    <CalmAdventureHash>39874dd85bcf73f1375b9b5f767e6eaeabe557ded8a837d317373b92a4a92608</CalmAdventureHash>
     <CalmAdventureFolder>$(MSBuildProjectDirectory)\obj\calmadventure\$(CalmAdventureVersion)\</CalmAdventureFolder>
   </PropertyGroup>
   <ItemGroup>
