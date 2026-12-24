@@ -520,6 +520,11 @@ the source. They work on any `.cax`, not only one being written.
   and Readings, a tree after it, has the details, with what else fitted and
   why it lost, and what nearly fitted.
 
+Typing in any of the trees goes to the closest line that begins that way,
+opened or not, as in CalmSynth: beside the cursor, then inside, then further
+out. `ca` does the looking (`find`), since most of the tree isn't here. In
+the middle of a turn, when it can't, only the lines beside the cursor count.
+
 Enter in the Information Changer opens a dialog with the value and its type.
 The type is Automatic until it is changed, and then `ca` works it out from
 what is typed. A thing is chosen from a list; a list has a line for each

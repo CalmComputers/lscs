@@ -46,24 +46,129 @@ internal sealed class DebugNode() : TreeNode<DebugNode>("")
 /// cursor is kept.</summary>
 internal sealed class DebugTree : TreeView<DebugNode>
 {
-    private readonly Func<string, string, Action<JsonElement>, bool> _ask;
-    private List<DebugNode> _nodes = [];
+    /// <summary>As long as SRUI's own.</summary>
+    private const ulong TypingTimeoutMs = 400;
 
-    /// <param name="ask">Ask ca something, by its name, about a key.</param>
-    public DebugTree(IWidgetContainer parent, string name, Func<string, string, Action<JsonElement>, bool> ask)
+    private readonly Func<Action<Utf8JsonWriter>, Action<JsonElement>, bool> _send;
+    private List<DebugNode> _nodes = [];
+    // What has been typed, when, and where the cursor was before it: the
+    // search is always from there, however far each letter has gone.
+    private string _typed = "";
+    private ulong _typedAt;
+    private List<string> _from = [];
+    private int _nth, _search;
+
+    /// <param name="send">Ask ca something, and get its answer.</param>
+    public DebugTree(IWidgetContainer parent, string name, Func<Action<Utf8JsonWriter>, Action<JsonElement>, bool> send)
         : base(parent, name, [], activateItems: true, showsExpansion: false)
     {
-        _ask = ask;
+        _send = send;
         BindRoots(() => _nodes);
-        // The room the cursor is in: elsewhere, what is hidden may not
-        // have been asked for, and may be the same things again.
+        // For when ca can't be asked, as in the middle of a turn: only the
+        // room the cursor is in is sure to be here.
         TypeaheadScope = cursor => cursor.Parent?.Children ?? _nodes;
         Changed += () => { if (SelectedNode is { Opened: false } node) Open(node); };
+    }
+
+    private bool Ask(string what, string about, Action<JsonElement> done) => _send(w => w.WriteString(what, about), done);
+
+    // ── Typing ──
+
+    protected override bool OnInput(in InputEvent input)
+    {
+        if (input.Kind == InputKind.TypeChar && System.Text.Rune.IsValid((int)input.Ch) && SelectedNode is not null)
+        {
+            Find(input);
+            return true;
+        }
+        ForgetTyping();
+        return base.OnInput(input);
+    }
+
+    /// <summary>Start afresh from wherever the cursor is, and go nowhere
+    /// for what was typed before.</summary>
+    private void ForgetTyping()
+    {
+        _typed = "";
+        _search++;
+    }
+
+    /// <summary>Go to the closest line that begins with what has been
+    /// typed. ca looks, since most of the tree isn't here: beside where the
+    /// cursor was, then inside, then further and further out. The same
+    /// letter again goes on to the next.</summary>
+    private void Find(InputEvent input)
+    {
+        var letter = char.ConvertFromUtf32((int)input.Ch).ToLowerInvariant();
+        var cycling = _typed == letter;
+        if (cycling) _nth++;
+        else
+        {
+            if (_typed == "" || NowMs - Math.Min(NowMs, _typedAt) > TypingTimeoutMs)
+            {
+                _typed = "";
+                _from = [.. Way().Select(node => node.Key ?? "")];
+            }
+            _typed += letter;
+            _nth = 0;
+        }
+        _typedAt = NowMs;
+        var search = ++_search;
+        var text = _typed;
+        if (text != letter && Fits(text)) { RereadItem(); return; }
+        var asked = _send(w =>
+        {
+            w.WriteString("find", text);
+            w.WriteNumber("nth", _nth);
+            Keys(w, "among", _nodes.Select(node => node.Key ?? ""));
+            Keys(w, "way", _from);
+        }, reply =>
+        {
+            if (search != _search) return;
+            if (reply.TryGetProperty("way", out var way)) Land([.. way.EnumerateArray().Select(key => key.GetString()!)], reply.GetProperty("levels"), text);
+            else base.OnInput(input);
+        });
+        if (!asked) base.OnInput(input);
+    }
+
+    private static void Keys(Utf8JsonWriter w, string name, IEnumerable<string> keys)
+    {
+        w.WriteStartArray(name);
+        foreach (var key in keys) w.WriteStringValue(key);
+        w.WriteEndArray();
+    }
+
+    private bool Fits(string text) => SelectedNode?.Value?.StartsWith(text, StringComparison.OrdinalIgnoreCase) == true;
+
+    /// <summary>Make the way to what was found, and go there.</summary>
+    private void Land(List<string> way, JsonElement levels, string text)
+    {
+        DebugNode? node = null;
+        for (var i = 0; i < way.Count; i++)
+        {
+            node = (node?.Children ?? _nodes).Find(n => n.Key == way[i]);
+            if (node is null) return;
+            if (i < way.Count - 1) Fill(node, levels[i]);
+        }
+        // Found nowhere else: said again, so that the key isn't dead.
+        if (node is null || node == SelectedNode)
+        {
+            if (Fits(text)) RereadItem();
+            return;
+        }
+        SelectNode(node);
+        // Forget what the search has left behind.
+        var kept = Way();
+        foreach (var level in kept.Select(n => n.Parent?.Children ?? _nodes).ToList())
+            foreach (var other in level) if (!kept.Contains(other)) other.Close();
+        Refresh();
+        if (!node.Opened) Open(node);
     }
 
     /// <summary>Put these at the root, in place of all there was.</summary>
     public void Start(JsonElement nodes)
     {
+        ForgetTyping();
         _nodes = [];
         Fill(null, nodes);
         if (SelectedNode is { } node) Open(node);
@@ -71,10 +176,11 @@ internal sealed class DebugTree : TreeView<DebugNode>
 
     /// <summary>Ask again for the root, and for everything on the way to
     /// the cursor, which stays on its node if there still is one.</summary>
-    public void Renew(string root, Action<JsonElement>? got = null) => _ask("open", root, reply =>
+    public void Renew(string root, Action<JsonElement>? got = null) => Ask("open",root, reply =>
     {
         if (!reply.TryGetProperty("nodes", out var nodes)) return;
         got?.Invoke(reply);
+        ForgetTyping();
         Fill(null, nodes);
         Follow(_nodes);
     });
@@ -82,7 +188,7 @@ internal sealed class DebugTree : TreeView<DebugNode>
     private void Open(DebugNode node)
     {
         if (node.Key is not { } key || node.Children.Count == 0) return;
-        _ask("open", key, reply =>
+        Ask("open",key, reply =>
         {
             // The cursor may have left, and the node with it, or the
             // node may be another one's now.
@@ -170,21 +276,22 @@ internal sealed class DebugTools
     {
         (_app, _story, _busy) = (app, story, busy);
         _group = new Group(app, null) { Hidden = true };
-        _changer = new DebugTree(_group, "Information Changer", Ask)
+        _changer = new DebugTree(_group, "Information Changer", Send)
         {
             KeyHelp = "This is everything in your game: the Variable Pile, which is every variable, all of them global; its things, each inside the class it belongs to; and the Pattern Pile, which is every pattern that a match or a def has made.\n"
                 + "Right Arrow goes into something, and Left Arrow comes back out. A thing or a pattern is also inside whatever refers to it, so you can keep going for as long as you like.\n"
+                + "Type the start of a name to go to the closest one, wherever it is. The same letter again goes on to the next.\n"
                 + "Enter changes a value. A change counts as a turn, so you can type undo to take it back.",
         };
         _changer.Activated += Edit;
-        _log = new DebugTree(_group, "Opcode Log", Ask)
+        _log = new DebugTree(_group, "Opcode Log", Send)
         {
             KeyHelp = "This is what your last turn did. Each line is a pattern that was deployed, and its answer.\n"
                 + "Right Arrow goes into one. Holes is what its holes were filled with, and deployed is the patterns it deployed itself. Opcodes is every step it took, for when you need to know exactly what the machine did. Left Arrow comes back out.",
         };
         var line = new TryBox(_group, "Try a line")
         { Description = "Find out how the game would read a command, without playing it" };
-        _readings = new DebugTree(_group, "Readings", Ask) { Hidden = true };
+        _readings = new DebugTree(_group, "Readings", Send) { Hidden = true };
         line.Activated += () => Try(line.Text);
     }
 
@@ -219,8 +326,9 @@ internal sealed class DebugTools
 
     private static bool Is(JsonElement reply, string name) => reply.TryGetProperty(name, out var value) && value.ValueKind == JsonValueKind.True;
 
-    private bool Ask(string what, string about, Action<JsonElement> done) =>
-        _story()?.Debug(w => w.WriteString(what, about), done) == true;
+    private bool Send(Action<Utf8JsonWriter> body, Action<JsonElement> done) => _story()?.Debug(body, done) == true;
+
+    private bool Ask(string what, string about, Action<JsonElement> done) => Send(w => w.WriteString(what, about), done);
 
     private void Try(string line)
     {

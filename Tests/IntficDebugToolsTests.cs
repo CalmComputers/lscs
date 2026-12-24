@@ -166,6 +166,27 @@ public sealed class IntficDebugToolsTests
     }
 
     [Fact]
+    public void TypingGoesToTheClosestWhereverItIs()
+    {
+        using var bench = new Bench();
+        bench.Start(whole: true);
+        // Nothing here has been opened.
+        bench.Hear(":lamp", "lamp (5)");
+        // Inside it before anywhere else, and then out again. Without a
+        // wait it would all be one word.
+        bench.Ui.Wait(500);
+        bench.Hear(":location", "location, thing, lab (6)");
+        bench.Hear("left", "lamp (5)");
+        bench.Hear(":gold", "gold, number, 2");
+        bench.Hear("left", "variable pile (21)");
+        bench.Go(":wibble");
+        // It works in the log as well.
+        bench.Go("shift+tab", "shift+tab", ":take lamp", "enter", "tab", "tab", "tab", "down");
+        bench.Hear(":obey", "obey take lamp, answer true, parser.cai line 9 (3)");
+        bench.Hear("left", "deployed (1)");
+    }
+
+    [Fact]
     public void ThePatternPileIsPartOfIt()
     {
         using var bench = new Bench();
