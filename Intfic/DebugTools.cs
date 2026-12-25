@@ -362,13 +362,15 @@ internal sealed class DebugTools
     private void EditDialog(DebugNode node, string key, JsonElement value)
     {
         var text = value.GetProperty("text").GetString() ?? "";
+        // Up to 0.1.12, ca calls an object a thing.
+        var noun = value.TryGetProperty("objects", out _) ? "object" : "thing";
         var type = value.GetProperty("is").GetString();
         List<string> types = [.. value.GetProperty("types").EnumerateArray().Select(t => t.GetString()!)];
-        List<(long Id, string Name)> things = [.. value.GetProperty("things").EnumerateArray()
+        List<(long Id, string Name)> things = [.. value.GetProperty(noun + "s").EnumerateArray()
             .Select(t => (t.GetProperty("id").GetInt64(), t.GetProperty("name").GetString()!))];
-        long? thing = value.TryGetProperty("thing", out var now) && now.ValueKind == JsonValueKind.Number && now.TryGetInt64(out var id) ? id : null;
+        long? thing = value.TryGetProperty(noun, out var now) && now.ValueKind == JsonValueKind.Number && now.TryGetInt64(out var id) ? id : null;
         // One that can only be a thing, or nothing, is chosen and never typed.
-        var chosen = type == "thing" || !types.Contains("text") && !types.Contains("list");
+        var chosen = type == noun || !types.Contains("text") && !types.Contains("list");
 
         _editing = true;
         var dialog = _app.OpenDialog();
@@ -388,7 +390,7 @@ internal sealed class DebugTools
         void Arrange()
         {
             var kind = Kind();
-            var picks = kind == "thing" || kind == "automatic" && chosen;
+            var picks = kind == noun || kind == "automatic" && chosen;
             var wide = !picks && (several || kind == "list");
             if (wide && lines.Hidden && !line.Hidden) lines.Text = line.Text;
             list.Hidden = !picks || kind == "nothing";
@@ -407,8 +409,8 @@ internal sealed class DebugTools
             var sent = _story()?.Debug(w =>
             {
                 w.WriteString("set", key);
-                w.WriteString("as", picked is null ? kind : "thing");
-                if (picked is { } to) w.WriteNumber("thing", to.Id);
+                w.WriteString("as", picked is null ? kind : noun);
+                if (picked is { } to) w.WriteNumber(noun, to.Id);
                 else w.WriteString("value", typed);
             }, reply =>
             {

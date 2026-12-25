@@ -221,7 +221,16 @@ internal sealed partial class StoryWorld(IWorldHost host, string story, Func<str
         }
         if (type == "debug")
         {
-            if (root.TryGetProperty("id", out var about) && about.TryGetInt64(out var number) && _asked.Remove(number, out var answer)) answer(root);
+            if (root.TryGetProperty("id", out var about) && about.TryGetInt64(out var number) && _asked.Remove(number, out var answer))
+            {
+                // The settings can name any ca.exe, whose answers may not
+                // be laid out as ours are.
+                try { answer(root); }
+                catch (Exception e) when (e is KeyNotFoundException or InvalidOperationException)
+                {
+                    host.Notice($"The debug tools can't read what this version of ca.exe answered: {e.Message}");
+                }
+            }
             return;
         }
         if (type != "update") return;
