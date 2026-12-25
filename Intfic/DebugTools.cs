@@ -259,8 +259,8 @@ internal sealed class DebugTree : TreeView<DebugNode>
 /// <summary>The debug tools of CalmAdventure, after the console, popped
 /// up and packed away with Ctrl+D: the Information Changer, a tree of
 /// everything in the game and every pattern, whose values can be changed;
-/// the Opcode Log, a tree of what the last turn did; and a box to try a
-/// line in. ca has all of the answers (its src/debug.rs), and is asked
+/// the Opcode Log, a tree of what the last turn did; a box to try a
+/// line in; and the Executor, which runs one in any group. ca has all of the answers (its src/debug.rs), and is asked
 /// between turns.</summary>
 internal sealed class DebugTools
 {
@@ -269,7 +269,17 @@ internal sealed class DebugTools
     private readonly Func<bool> _busy;
     private readonly Group _group;
     private readonly DebugTree _changer, _log, _readings;
+    private readonly TryBox _code;
+    private readonly ListBox _groups;
+    private readonly EditBox _returned;
     private bool _editing;
+
+    /// <summary>The group of ordinary code.</summary>
+    private const string Phrase = "phrase";
+    // The groups in the list, and the one last chosen, which another game
+    // or build may not have.
+    private List<string> _names = [];
+    private string _wanted = Phrase;
 
     /// <param name="busy">Whether a dialog of someone else's is open.</param>
     public DebugTools(SruiApp app, Func<StoryWorld?> story, Func<bool> busy)
@@ -293,6 +303,15 @@ internal sealed class DebugTools
         { Description = "Find out how the game would read a command, without playing it" };
         _readings = new DebugTree(_group, "Readings", Send) { Hidden = true };
         line.Activated += () => Try(line.Text);
+        _code = new TryBox(_group, "Executor")
+        {
+            KeyHelp = "Enter runs this line in the game that is being played. If it changes anything, that counts as a turn, so you can type undo to take it back.\n"
+                + "The line is read with the patterns of the group that you choose in the list after this. Phrase is ordinary code, as you would write it in your source, and command is what a player could type.",
+        };
+        _groups = new ListBox(_group, "Group", _names);
+        _groups.Changed += () => _wanted = _names.ElementAtOrDefault(_groups.SelectedIndex) ?? Phrase;
+        _returned = new EditBox(_group, "Returned") { ReadOnly = true, Hidden = true };
+        _code.Activated += () => Execute(_code.Text);
     }
 
     public bool Shown => !_group.Hidden;
@@ -320,6 +339,16 @@ internal sealed class DebugTools
             _log.Description = Is(reply, "full") ? "The turn was too long to log all of it" : "";
             _log.Start(nodes);
         });
+        Send(w => w.WriteBoolean("groups", true), reply =>
+        {
+            if (!reply.TryGetProperty("groups", out var groups)) return;
+            _code.Description = Is(reply, "whole") ? "" : "This can't run ordinary code, because this game wasn't compiled with the debug tools open";
+            List<string> names = [.. groups.EnumerateArray().Select(name => name.GetString()!)];
+            if (names.SequenceEqual(_names)) return;
+            _names = names;
+            _groups.SetItems(names);
+            _groups.SelectedIndex = Math.Max(0, names.IndexOf(_wanted));
+        });
     }
 
     internal static string? Error(JsonElement reply) => reply.TryGetProperty("error", out var error) ? error.GetString() : null;
@@ -340,6 +369,27 @@ internal sealed class DebugTools
             _readings.Hidden = nodes.GetArrayLength() == 0;
             _readings.Start(nodes);
             foreach (var node in nodes.EnumerateArray()) _app.Announce(node.GetProperty("text").GetString()!);
+        });
+        if (!asked) _app.Announce("No game is running.");
+    }
+
+    /// <summary>Run a line in the chosen group. What it prints goes to
+    /// the console, which says it, so what it returned is only said when
+    /// it printed nothing.</summary>
+    private void Execute(string line)
+    {
+        if (line.Trim().Length == 0) return;
+        var asked = Send(w =>
+        {
+            w.WriteString("execute", line);
+            w.WriteString("group", _names.ElementAtOrDefault(_groups.SelectedIndex) ?? Phrase);
+        }, reply =>
+        {
+            if (Error(reply) is { } error) { _app.Announce(error); return; }
+            var returned = reply.GetProperty("text").GetString() ?? "";
+            _returned.Text = returned;
+            _returned.Hidden = returned.Length == 0;
+            if (!Is(reply, "said")) _app.Announce(returned.Length == 0 ? "Done." : returned);
         });
         if (!asked) _app.Announce("No game is running.");
     }

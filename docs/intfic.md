@@ -519,6 +519,14 @@ the source. They work on any `.cax`, not only one being written.
 - **Try a line**, an edit box: Enter says how the game would read the line,
   and Readings, a tree after it, has the details, with what else fitted and
   why it lost, and what nearly fitted.
+- **Executor**, an edit box: Enter runs the line in the game. Group, a list
+  after it, has every group there is, and the line is read with the patterns
+  of the one chosen: `phrase`, ordinary code, until it is changed. What the
+  line prints goes to the console. What it returned is in Returned, a
+  read-only box after the list that is there only when there is something in
+  it, and is announced if nothing was printed. A line that changes something
+  is a turn that `undo` takes back, and one that goes wrong changes nothing.
+  It is not in the Opcode Log, which is only for what the player typed.
 
 Typing in any of the trees goes to the closest line that begins that way,
 opened or not, as in CalmSynth: beside the cursor, then inside, then further
@@ -533,7 +541,8 @@ run, and it is a turn that `undo` takes back.
 
 A build made with the tools up has `--debug`, which keeps every pattern. In
 any other, the Information Changer's description says that the Pattern Pile
-might be incomplete.
+might be incomplete, and the Executor's that it can't run ordinary code:
+`phrase` is left out of such a build, and so out of the list.
 
 All of the answers are `ca`'s, in messages of our own beside RemGlk's: a
 `debug` with an ID, answered by one with the same ID (its `docs\design.md`

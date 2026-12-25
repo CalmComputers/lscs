@@ -101,6 +101,8 @@ public sealed class IntficDebugToolsTests
         bench.Start(whole: true);
         bench.Hear("tab", "Opcode Log tree view working out what it means with help");
         bench.Hear("tab", "Try a line edit blank Find out how the game would read a command, without playing it");
+        bench.Hear("tab", "Executor edit blank with help");
+        bench.Hear("tab", "Group list phrase");
         bench.Hear("tab", "Source edit multi line use stdlib.cai with help");
         bench.Go("shift+tab");
         bench.Hear("ctrl+d", "Debug tools packed away", "console input blank");
@@ -224,6 +226,40 @@ public sealed class IntficDebugToolsTests
         bench.Go("left");
         bench.Hear("down", "deployed (1)");
         bench.Hear("right", "obey take lamp, returned true, parser.cai line 9 (3)");
+    }
+
+    [Fact]
+    public void ALineCanBeRunInAnyGroup()
+    {
+        using var bench = new Bench();
+        bench.Start(whole: true);
+        bench.Go("tab", "tab", "tab", ":gold * 21");
+        bench.Hear("enter", "number, 42");
+        bench.Go("tab");
+        bench.Hear("tab", "Returned edit read only selected number, 42");
+        // What is printed is said by the console, and nothing is Done.
+        bench.Go("shift+tab", "shift+tab", ":gold is 0");
+        bench.Hear("enter", "You're broke.");
+        bench.Go("ctrl+a", ":gold is 7");
+        bench.Hear("enter", "Done.");
+        bench.Go("ctrl+a", ":wibble");
+        bench.Hear("enter", "I can't read this from \"wibble\".");
+        // Another group, which stays chosen.
+        bench.Go("tab");
+        bench.Hear(":command", "command");
+        bench.Go("shift+tab", "ctrl+a", ":take lamp");
+        bench.Hear("enter", "Taken.");
+        bench.Hear("tab", "Group list command");
+    }
+
+    [Fact]
+    public void OrdinaryCodeNeedsTheToolsUpWhenItIsCompiled()
+    {
+        using var bench = new Bench();
+        bench.Start(whole: false);
+        bench.Go("tab", "tab");
+        bench.Hear("tab", "Executor edit blank with help This can't run ordinary code, because this game wasn't compiled with the debug tools open");
+        bench.Hear("tab", "Group list always");
     }
 
     [Fact]

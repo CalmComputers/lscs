@@ -229,7 +229,7 @@ public static class IntficProgram
             foreach (var language in GameLanguage.All)
                 Add(language.CommandName, () => ShowEditor(language), () => true, category: "Game Creator", description: language.CommandDescription);
             Add("Debug Tools", ToggleTools, () => true, KeyCombo.WithCtrl(Key.Char('d')), "Game Creator",
-                "Show or hide the debug tools for a CalmAdventure game, after the console. The Information Changer lists everything in the game and lets you change it, the Opcode Log says what your last turn did, and you can try a line to find out how the game reads it.");
+                "Show or hide the debug tools for a CalmAdventure game, after the console. The Information Changer lists everything in the game and lets you change it, the Opcode Log says what your last turn did, you can try a line to find out how the game reads it, and the Executor runs a line of code.");
             Add("Compile Image", CompileImage, () => true, category: "Game Creator",
                 description: "Compile a CalmAdventure library of your own to an image, which is kept beside it. Games that begin by using the library then compile faster. If you change the library later, the image is brought up to date the next time you compile a game with it.");
             Add("Local Aliases", () => AliasesDialog(everywhere: false), HasWorld, category: "World",
