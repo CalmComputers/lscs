@@ -374,7 +374,7 @@ public static class IntficProgram
             if (_tools.Shown)
             {
                 _tools.PackAway();
-                App.Announce("Debug tools packed away");
+                App.Announce("Packed away debug tools");
                 return;
             }
             if (Story is { } story ? Interpreters.For(story.Story) != Interpreters.CalmAdventure : _editor?.Language is not CalmAdventureLanguage)
@@ -383,7 +383,7 @@ public static class IntficProgram
                 return;
             }
             _tools.PopUp();
-            App.Announce("Debug tools popped up");
+            App.Announce("Popped up debug tools");
         }
 
         /// <summary>Ask for a library and compile it on a worker. What came

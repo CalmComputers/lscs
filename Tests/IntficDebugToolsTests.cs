@@ -51,7 +51,7 @@ public sealed class IntficDebugToolsTests
         /// before then or only after, and go to the Information Changer.</summary>
         public void Start(bool whole)
         {
-            if (whole) Hear("ctrl+d", "Debug tools popped up");
+            if (whole) Hear("ctrl+d", "Popped up debug tools");
             Ui.Press("f5");
             Ui.UntilHeard(s => s == "You can see a box and a lamp here.", "the game to start", timeoutMs: 30000);
             Go(whole ? [] : ["ctrl+d"]);
@@ -105,7 +105,7 @@ public sealed class IntficDebugToolsTests
         bench.Hear("tab", "Group list phrase");
         bench.Hear("tab", "Source edit multi line use stdlib.cai with help");
         bench.Go("shift+tab");
-        bench.Hear("ctrl+d", "Debug tools packed away", "console input blank");
+        bench.Hear("ctrl+d", "Packed away debug tools", "console input blank");
         bench.Go("tab");
         bench.Hear("tab", "Source edit multi line use stdlib.cai with help");
     }
