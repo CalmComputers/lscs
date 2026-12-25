@@ -486,9 +486,9 @@ and no library, not even the kernel, a game that defines the few words it
 needs and prints a random number. That one defines the settings' lines too,
 so that F7 works on it.
 
-Ctrl+H lists the lines at the margin that make a thing, a rule, or a
+Ctrl+H lists the lines at the margin that make an object, a rule, or a
 definition. Everything in the language is a pattern, so a game may make
-things in ways of its own that this does not know. Open Standard Library, in
+objects in ways of its own that this does not know. Open Standard Library, in
 the palette, writes the library's files to `data\intfic\calmadventure\library\`
 and opens that folder, to read.
 
@@ -508,13 +508,13 @@ Ctrl+D pops up the debug tools for a CalmAdventure game, or packs them away
 the source. They work on any `.cax`, not only one being written.
 
 - **Information Changer**, a tree. At the root are the Variable Pile (they
-  are all global), the two kinds of thing, with each class inside the one it
-  is a kind of and each thing inside its class, and the Pattern Pile. A line
+  are all global), the classes, with each inside the one it is a subclass
+  of and each object inside its class, and the Pattern Pile. A line
   is a name, a type, and a value: "health, number, 20".
   Whatever a line refers to is inside it, so a lamp is in the contents of
   the desk that is the location of the lamp, for ever.
 - **Opcode Log**, a tree of the last turn: each pattern that was deployed,
-  and its answer. Inside one are its holes, what it deployed itself, and its
+  and what it returned. Inside one are its holes, what it deployed itself, and its
   opcodes. The words are defined at the top of `ca`'s `docs\design.md`.
 - **Try a line**, an edit box: Enter says how the game would read the line,
   and Readings, a tree after it, has the details, with what else fitted and
@@ -527,7 +527,7 @@ the middle of a turn, when it can't, only the lines beside the cursor count.
 
 Enter in the Information Changer opens a dialog with the value and its type.
 The type is Automatic until it is changed, and then `ca` works it out from
-what is typed. A thing is chosen from a list; a list has a line for each
+what is typed. An object is chosen from a list; a list has a line for each
 item. A change goes through the story's own setters, so rules about it
 run, and it is a turn that `undo` takes back.
 
@@ -540,7 +540,8 @@ All of the answers are `ca`'s, in messages of our own beside RemGlk's: a
 and `src\debug.rs`). They are not inputs, so `StoryWorld.Debug` neither waits
 for an update nor sends a generation. `ca` answers only between turns, and
 gives an error in the middle of one, when the game has asked the player
-something.
+something. The settings can name a `ca.exe` whose answers are laid out
+differently: one that can't be read is said, and nothing else comes of it.
 
 `DebugTree` never holds more than the way to the cursor. A node comes with
 how many are inside it, and has that many blank ones until the cursor

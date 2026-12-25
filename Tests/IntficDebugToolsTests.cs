@@ -144,25 +144,25 @@ public sealed class IntficDebugToolsTests
     {
         using var bench = new Bench();
         bench.Start(whole: true);
-        bench.Hear("down", "entity (6)");
+        bench.Hear("down", "entity (7)");
         bench.Go("right", ":item", "right");
-        bench.Hear(":lamp", "lamp (5)");
+        bench.Hear(":lamp", "lamp (6)");
         bench.Go("right");
-        bench.Hear(":location", "location, thing, lab (6)");
+        bench.Hear(":location", "location, object, lab (7)");
         bench.Hear("enter", "Value list lab");
         bench.Hear(":box", "box");
-        bench.Hear("enter", $"{Changer}location, thing, box (6) with help");
+        bench.Hear("enter", $"{Changer}location, object, box (7) with help");
         bench.Go("right");
         bench.Hear(":contents", "contents, list, lamp (1)");
-        bench.Hear("right", "lamp (5)");
+        bench.Hear("right", "lamp (6)");
         bench.Go("right");
-        bench.Hear(":location", "location, thing, box (6)");
+        bench.Hear(":location", "location, object, box (7)");
         // Taken, the lamp is not in the box, whose contents were the way
         // here: the cursor is on what comes next in the box.
         bench.Go("shift+tab", "shift+tab", ":take lamp");
         bench.Hear("enter", "Taken.");
         bench.Go("tab");
-        bench.Hear("tab", $"{Changer}location, thing, lab (6) with help");
+        bench.Hear("tab", $"{Changer}location, object, lab (7) with help");
     }
 
     [Fact]
@@ -171,18 +171,18 @@ public sealed class IntficDebugToolsTests
         using var bench = new Bench();
         bench.Start(whole: true);
         // Nothing here has been opened.
-        bench.Hear(":lamp", "lamp (5)");
+        bench.Hear(":lamp", "lamp (6)");
         // Inside it before anywhere else, and then out again. Without a
         // wait it would all be one word.
         bench.Ui.Wait(500);
-        bench.Hear(":location", "location, thing, lab (6)");
-        bench.Hear("left", "lamp (5)");
+        bench.Hear(":location", "location, object, lab (7)");
+        bench.Hear("left", "lamp (6)");
         bench.Hear(":gold", "gold, number, 2");
         bench.Hear("left", "variable pile (21)");
         bench.Go(":wibble");
         // It works in the log as well.
         bench.Go("shift+tab", "shift+tab", ":take lamp", "enter", "tab", "tab", "tab", "down");
-        bench.Hear(":obey", "obey take lamp, answer true, parser.cai line 9 (3)");
+        bench.Hear(":obey", "obey take lamp, returned true, parser.cai line 9 (3)");
         bench.Hear("left", "deployed (1)");
     }
 
@@ -191,10 +191,10 @@ public sealed class IntficDebugToolsTests
     {
         using var bench = new Bench();
         bench.Start(whole: true);
-        bench.Hear(":pattern", "pattern pile (82)");
+        bench.Hear(":pattern", "pattern pile (79)");
         bench.Go("right");
         bench.Hear(":command", "command (23)");
-        bench.Hear("right", "take/get/remove (item: each removable) from/off (holder: reachable), match, verbs.cai line 123 (4)");
+        bench.Hear("right", "take/get/remove (item: each removable) from/off (holder: reachable), verbs.cai line 123 (4)");
         bench.Hear("right", "item, hole, each removable (3)");
         bench.Go("left");
         bench.Hear("left", "command (23)");
@@ -218,12 +218,12 @@ public sealed class IntficDebugToolsTests
         bench.Hear("enter", "Taken.");
         bench.Go("tab", "tab", "tab");
         bench.Hear("down", "doing it (1)");
-        bench.Hear("right", "take lamp, answer true, commands.cai line 43 (2)");
+        bench.Hear("right", "take lamp, returned true, commands.cai line 43 (2)");
         bench.Hear("right", "holes (1)");
         bench.Hear("right", "line: take lamp");
         bench.Go("left");
         bench.Hear("down", "deployed (1)");
-        bench.Hear("right", "obey take lamp, answer true, parser.cai line 9 (3)");
+        bench.Hear("right", "obey take lamp, returned true, parser.cai line 9 (3)");
     }
 
     [Fact]
@@ -232,11 +232,11 @@ public sealed class IntficDebugToolsTests
         using var bench = new Bench();
         bench.Start(whole: true);
         bench.Go("shift+tab", "shift+tab", ":ask", "enter", "tab", "tab");
-        bench.Hear("down", "entity (6)", "The game is in the middle of a turn. Answer it first.");
+        bench.Hear("down", "entity (7)", "The game is in the middle of a turn. Answer it first.");
         bench.Go("shift+tab", "shift+tab", ":Viv");
         bench.Hear("enter", "Hello, Viv.");
         bench.Go("tab");
-        bench.Hear("tab", $"{Changer}entity (6) with help");
+        bench.Hear("tab", $"{Changer}entity (7) with help");
     }
 
     [Fact]

@@ -278,15 +278,15 @@ internal sealed class DebugTools
         _group = new Group(app, null) { Hidden = true };
         _changer = new DebugTree(_group, "Information Changer", Send)
         {
-            KeyHelp = "This is everything in your game: the Variable Pile, which is every variable, all of them global; its things, each inside the class it belongs to; and the Pattern Pile, which is every pattern that a match or a def has made.\n"
-                + "Right Arrow goes into something, and Left Arrow comes back out. A thing or a pattern is also inside whatever refers to it, so you can keep going for as long as you like.\n"
+            KeyHelp = "This is everything in your game: the Variable Pile, which is every variable, all of them global; its objects, each inside the class it belongs to; and the Pattern Pile, which is every pattern that a def has made.\n"
+                + "Right Arrow goes into something, and Left Arrow comes back out. An object or a pattern is also inside whatever refers to it, so you can keep going for as long as you like.\n"
                 + "Type the start of a name to go to the closest one, wherever it is. The same letter again goes on to the next.\n"
                 + "Enter changes a value. A change counts as a turn, so you can type undo to take it back.",
         };
         _changer.Activated += Edit;
         _log = new DebugTree(_group, "Opcode Log", Send)
         {
-            KeyHelp = "This is what your last turn did. Each line is a pattern that was deployed, and its answer.\n"
+            KeyHelp = "This is what your last turn did. Each line is a pattern that was deployed, and what it returned.\n"
                 + "Right Arrow goes into one. Holes is what its holes were filled with, and deployed is the patterns it deployed itself. Opcodes is every step it took, for when you need to know exactly what the machine did. Left Arrow comes back out.",
         };
         var line = new TryBox(_group, "Try a line")
@@ -362,23 +362,21 @@ internal sealed class DebugTools
     private void EditDialog(DebugNode node, string key, JsonElement value)
     {
         var text = value.GetProperty("text").GetString() ?? "";
-        // Up to 0.1.12, ca calls an object a thing.
-        var noun = value.TryGetProperty("objects", out _) ? "object" : "thing";
         var type = value.GetProperty("is").GetString();
         List<string> types = [.. value.GetProperty("types").EnumerateArray().Select(t => t.GetString()!)];
-        List<(long Id, string Name)> things = [.. value.GetProperty(noun + "s").EnumerateArray()
+        List<(long Id, string Name)> objects = [.. value.GetProperty("objects").EnumerateArray()
             .Select(t => (t.GetProperty("id").GetInt64(), t.GetProperty("name").GetString()!))];
-        long? thing = value.TryGetProperty(noun, out var now) && now.ValueKind == JsonValueKind.Number && now.TryGetInt64(out var id) ? id : null;
-        // One that can only be a thing, or nothing, is chosen and never typed.
-        var chosen = type == noun || !types.Contains("text") && !types.Contains("list");
+        long? held = value.TryGetProperty("object", out var now) && now.ValueKind == JsonValueKind.Number && now.TryGetInt64(out var id) ? id : null;
+        // One that can only be an object, or nothing, is chosen and never typed.
+        var chosen = type == "object" || !types.Contains("text") && !types.Contains("list");
 
         _editing = true;
         var dialog = _app.OpenDialog();
         dialog.Closed += () => _editing = false;
         var line = new EditBox(dialog, "Value", text.Contains('\n') ? "" : text) { SelectAllOnFocus = true };
         var lines = new EditBox(dialog, "Value", text, multiline: true);
-        var list = new ListBox(dialog, "Value", [.. things.Select(t => t.Name)]);
-        list.SelectedIndex = things.FindIndex(t => t.Id == thing) is >= 0 and var at ? at : things.Count > 0 ? 0 : -1;
+        var list = new ListBox(dialog, "Value", [.. objects.Select(o => o.Name)]);
+        list.SelectedIndex = objects.FindIndex(o => o.Id == held) is >= 0 and var at ? at : objects.Count > 0 ? 0 : -1;
         var kinds = new ListBox(dialog, "Type", [.. types.Select(t => string.Concat(t[..1].ToUpperInvariant(), t.AsSpan(1)))])
         { Description = "Automatic works out the type from the value" };
         var save = new Button(dialog, "Save");
@@ -390,7 +388,7 @@ internal sealed class DebugTools
         void Arrange()
         {
             var kind = Kind();
-            var picks = kind == noun || kind == "automatic" && chosen;
+            var picks = kind == "object" || kind == "automatic" && chosen;
             var wide = !picks && (several || kind == "list");
             if (wide && lines.Hidden && !line.Hidden) lines.Text = line.Text;
             list.Hidden = !picks || kind == "nothing";
@@ -404,13 +402,13 @@ internal sealed class DebugTools
         save.Activated += () =>
         {
             var kind = Kind();
-            var picked = !list.Hidden && list.SelectedIndex >= 0 && list.SelectedIndex < things.Count ? things[list.SelectedIndex] : default((long Id, string Name)?);
+            var picked = !list.Hidden && list.SelectedIndex >= 0 && list.SelectedIndex < objects.Count ? objects[list.SelectedIndex] : default((long Id, string Name)?);
             var typed = (lines.Hidden ? line.Text : lines.Text).ReplaceLineEndings("\n");
             var sent = _story()?.Debug(w =>
             {
                 w.WriteString("set", key);
-                w.WriteString("as", picked is null ? kind : noun);
-                if (picked is { } to) w.WriteNumber(noun, to.Id);
+                w.WriteString("as", picked is null ? kind : "object");
+                if (picked is { } to) w.WriteNumber("object", to.Id);
                 else w.WriteString("value", typed);
             }, reply =>
             {

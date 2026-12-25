@@ -12,10 +12,10 @@ internal sealed partial class CalmAdventureLanguage : GameLanguage
     public override string Name => "CalmAdventure";
     public override string Argument => "ide:calmadventure";
     public override string CommandDescription =>
-        "Write your own interactive fiction in CalmAdventure, a new language where rooms, things, and rules are written much like English, and you can add patterns of your own. It is in very early pre-alpha: it changes often, and a new version may not run games written for an older one. You get an editor for your game's source code, and the console beside it plays the game each time you press F5.";
+        "Write your own interactive fiction in CalmAdventure, a new language where rooms, objects, and rules are written much like English, and you can add patterns of your own. It is in very early pre-alpha: it changes often, and a new version may not run games written for an older one. You get an editor for your game's source code, and the console beside it plays the game each time you press F5.";
     public override string KeyHelp =>
         "Enter keeps the current indentation, and adds to it after an opening brace, unless you turn that off in Settings. "
-        + "Control with the right and left brackets adds or removes a tab.\nControl+H lists your rooms, things, rules, and definitions.\n"
+        + "Control with the right and left brackets adds or removes a tab.\nControl+H lists your rooms, objects, rules, and definitions.\n"
         + "Control+D shows or hides the debug tools, which come after the console. Show them before you press F5 to see every pattern in your game.\n"
         + "Open Standard Library, in the command palette, shows the files that define the language.";
     public override string OpenDescription =>
@@ -27,8 +27,8 @@ internal sealed partial class CalmAdventureLanguage : GameLanguage
         + "If your game uses chance, turn on fixed random numbers in Project Settings so that it plays out the same way.";
     public override string SettingsDescription =>
         "Change the title and author, and choose whether chance is the same each time you test. These are all kept in your source code.";
-    public override string OutlineName => "Things and Rules";
-    public override string OutlineDescription => "List the rooms, things, rules, and definitions in your source code, and go to the one you choose";
+    public override string OutlineName => "Objects and Rules";
+    public override string OutlineDescription => "List the rooms, objects, rules, and definitions in your source code, and go to the one you choose";
     public override string IndentDescription => "Add a tab to the start of this line, or of every selected line";
     public override char Opener => '{';
 
@@ -53,7 +53,7 @@ internal sealed partial class CalmAdventureLanguage : GameLanguage
 
     private const string GuessTheNumber = """
         // Ministdlib.cai has commands, turns, undo, save, and the like, but no
-        // rooms or things. The routines replaced here are in its commands.cai.
+        // rooms or items. The routines replaced here are in its commands.cai.
 
         use ministdlib.cai
 
@@ -88,34 +88,34 @@ internal sealed partial class CalmAdventureLanguage : GameLanguage
 
     private const string RandomNumber = """
         // This game uses no library, not even kernel.cai, so all it starts with is
-        // match, comments, and names after @, which are the virtual machine's own
+        // def, comments, and names after @, which are the virtual machine's own
         // operations. The rest of its language is made here, a line at a time.
 
         // Quotes, numbers, and saying one thing, or one and then another.
-        match "(text: raw except ")" = text
-        match (number: digits) = @parse-number(number)
-        match say (value) = @print-line(value)
-        match say (value) then (next: closure) = @and(@print-line(value), next)
+        def "(text: raw except ")" = text
+        def (number: digits) = @parse-number(number)
+        def say (value) = @print-line(value)
+        def say (value) then (next: closure) = @and(@print-line(value), next)
 
         // Variables. The first of these makes one before the game is read, and the
         // second gives it its value.
-        match in declaration: (name: fresh) is (value: rest) = @declare-if-set(name)
-        match (name: closure) is (value) = @poke(@address-of(name), value)
+        def in declaration: (name: fresh) is (value: rest) = @declare-if-set(name)
+        def (name: closure) is (value) = @poke(@address-of(name), value)
 
         // Chance. Project Settings uses the second of these.
-        match a random number from (low) to (high) = @random(low, high)
-        match the dice are fixed = @fix-random-seed()
+        def a random number from (low) to (high) = @random(low, high)
+        def the dice are fixed = @fix-random-seed()
 
         story title is "Untitled"
         story author is "Anonymous"
 
-        match roll = say a random number from 1 to 100
+        def roll = say a random number from 1 to 100
 
         // What happens as the game begins, and for each line the player types.
-        match in root: #play-start = say story title then say story author then roll
-        match in root: #command-start roll #command-end = roll
-        match in root: #command-start quit #command-end = @quit()
-        match in root: #misunderstood (report: symbol) = say "Type roll or quit."
+        def in root: #play-start = say story title then say story author then roll
+        def in root: #command-start roll #command-end = roll
+        def in root: #command-start quit #command-end = @quit()
+        def in root: #misunderstood (report: symbol) = say "Type roll or quit."
 
         """;
 
@@ -222,7 +222,7 @@ internal sealed partial class CalmAdventureLanguage : GameLanguage
     [GeneratedRegex("""^story author (?:is|starts as) "(?<text>[^"\n]*)"[ \t]*$""", RegexOptions.IgnoreCase | RegexOptions.Multiline)]
     private static partial Regex AuthorLine();
 
-    [GeneratedRegex(@"^(?<text>(?:replace[ \t]+)?(?:def|match)[ \t].+?)[ \t]*(?:[ \t]=(?:[ \t].*)?|\{.*)?$", RegexOptions.IgnoreCase)]
+    [GeneratedRegex(@"^(?<text>(?:replace[ \t]+)?def[ \t].+?)[ \t]*(?:[ \t]=(?:[ \t].*)?|\{.*)?$", RegexOptions.IgnoreCase)]
     private static partial Regex DefinitionLine();
 
     /// <summary>A rule, up to what it does.</summary>
