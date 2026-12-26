@@ -277,9 +277,10 @@ internal sealed class DebugTools
     /// <summary>The group of ordinary code.</summary>
     private const string Phrase = "phrase";
     // The groups in the list, and the one last chosen, which another game
-    // or build may not have.
+    // or build may not have. Until one is, it is the first: ca puts what is
+    // most often wanted there.
     private List<string> _names = [];
-    private string _wanted = Phrase;
+    private string _wanted = "";
 
     /// <param name="busy">Whether a dialog of someone else's is open.</param>
     public DebugTools(SruiApp app, Func<StoryWorld?> story, Func<bool> busy)
@@ -306,10 +307,10 @@ internal sealed class DebugTools
         _code = new TryBox(_group, "Executor")
         {
             KeyHelp = "Enter runs this line in the game that is being played. If it changes anything, that counts as a turn, so you can type undo to take it back.\n"
-                + "The line is read with the patterns of the group that you choose in the list after this. Phrase is ordinary code, as you would write it in your source, and command is what a player could type.",
+                + "The line is read with the patterns of the group that you choose in the list after this. Phrase + declaration is anything you could write in your source, so you can add an object or a def as well as run ordinary code. Phrase is ordinary code alone, and command is what a player could type.",
         };
         _groups = new ListBox(_group, "Group", _names);
-        _groups.Changed += () => _wanted = _names.ElementAtOrDefault(_groups.SelectedIndex) ?? Phrase;
+        _groups.Changed += () => _wanted = _names.ElementAtOrDefault(_groups.SelectedIndex) ?? "";
         _returned = new EditBox(_group, "Returned") { ReadOnly = true, Hidden = true };
         _code.Activated += () => Execute(_code.Text);
     }

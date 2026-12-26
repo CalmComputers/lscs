@@ -524,7 +524,9 @@ the source. They work on any `.cax`, not only one being written.
   why it lost, and what nearly fitted.
 - **Executor**, an edit box: Enter runs the line in the game. Group, a list
   after it, has every group there is, and the line is read with the patterns
-  of the one chosen: `phrase`, ordinary code, until it is changed. What the
+  of the one chosen. Until it is changed that is the first, which `ca`
+  makes `phrase + declaration`: anything source can have in it, so a new
+  object or a `def` as well as ordinary code (`phrase`). What the
   line prints goes to the console. What it returned is in Returned, a
   read-only box after the list that is there only when there is something in
   it, and is announced if nothing was printed. A line that changes something
@@ -545,7 +547,7 @@ run, and it is a turn that `undo` takes back.
 A build made with the tools up has `--debug`, which keeps every pattern. In
 any other, the Information Changer's description says that the Pattern Pile
 might be incomplete, and the Executor's that it can't run ordinary code:
-`phrase` is left out of such a build, and so out of the list.
+`phrase` is left out of such a build, and so both are out of the list.
 
 All of the answers are `ca`'s, in messages of our own beside RemGlk's: a
 `debug` with an ID, answered by one with the same ID (its `docs\design.md`
