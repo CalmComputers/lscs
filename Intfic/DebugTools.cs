@@ -274,12 +274,12 @@ internal sealed class DebugTools
     private readonly EditBox _returned;
     private bool _editing;
 
-    /// <summary>The group of ordinary code.</summary>
-    private const string Phrase = "phrase";
+    /// <summary>All that source can have in it. It isn't a group, and is
+    /// always first in the list, whatever groups a game has.</summary>
+    private const string Source = "phrase + declaration";
     // The groups in the list, and the one last chosen, which another game
-    // or build may not have. Until one is, it is the first: ca puts what is
-    // most often wanted there.
-    private List<string> _names = [];
+    // or build may not have. Until one is, it is the first.
+    private List<string> _names = [Source];
     private string _wanted = "";
 
     /// <param name="busy">Whether a dialog of someone else's is open.</param>
@@ -344,7 +344,7 @@ internal sealed class DebugTools
         {
             if (!reply.TryGetProperty("groups", out var groups)) return;
             _code.Description = Is(reply, "whole") ? "" : "This can't run ordinary code, because this game wasn't compiled with the debug tools open";
-            List<string> names = [.. groups.EnumerateArray().Select(name => name.GetString()!)];
+            List<string> names = [Source, .. groups.EnumerateArray().Select(name => name.GetString()!).Where(name => name != Source)];
             if (names.SequenceEqual(_names)) return;
             _names = names;
             _groups.SetItems(names);
@@ -383,7 +383,7 @@ internal sealed class DebugTools
         var asked = Send(w =>
         {
             w.WriteString("execute", line);
-            w.WriteString("group", _names.ElementAtOrDefault(_groups.SelectedIndex) ?? Phrase);
+            w.WriteString("group", _names.ElementAtOrDefault(_groups.SelectedIndex) ?? Source);
         }, reply =>
         {
             if (Error(reply) is { } error) { _app.Announce(error); return; }

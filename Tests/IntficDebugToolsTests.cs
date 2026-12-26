@@ -102,7 +102,7 @@ public sealed class IntficDebugToolsTests
         bench.Hear("tab", "Opcode Log tree view working out what it means with help");
         bench.Hear("tab", "Try a line edit blank Find out how the game would read a command, without playing it");
         bench.Hear("tab", "Executor edit blank with help");
-        bench.Hear("tab", "Group list phrase");
+        bench.Hear("tab", "Group list phrase + declaration");
         bench.Hear("tab", "Source edit multi line use stdlib.cai with help");
         bench.Go("shift+tab");
         bench.Hear("ctrl+d", "Packed away debug tools", "console input blank");
@@ -193,7 +193,7 @@ public sealed class IntficDebugToolsTests
     {
         using var bench = new Bench();
         bench.Start(whole: true);
-        bench.Hear(":pattern", "pattern pile (80)");
+        bench.Hear(":pattern", "pattern pile (86)");
         bench.Go("right");
         bench.Hear(":command", "command (23)");
         bench.Hear("right", "take/get/remove (item: each removable) from/off (holder: reachable), verbs.cai line 123 (4)");
@@ -259,7 +259,24 @@ public sealed class IntficDebugToolsTests
         bench.Start(whole: false);
         bench.Go("tab", "tab");
         bench.Hear("tab", "Executor edit blank with help This can't run ordinary code, because this game wasn't compiled with the debug tools open");
-        bench.Hear("tab", "Group list always");
+        // The first choice is there all the same, and says why it can't.
+        bench.Hear("tab", "Group list phrase + declaration");
+        bench.Hear("down", "always");
+        bench.Go("up", "shift+tab", ":gold is 5");
+        bench.Hear("enter", "This story was compiled without debug tools, so it can't read any code.");
+    }
+
+    [Fact]
+    public void ALineOfSourceCanBeRunWithoutChoosingAGroup()
+    {
+        using var bench = new Bench();
+        bench.Start(whole: true);
+        bench.Go("tab", "tab", "tab", ":The brick is an item in the lab");
+        bench.Hear("enter", "object, brick");
+        bench.Go("ctrl+a", ":def doubled (x) = x * 2");
+        bench.Hear("enter", "Done.");
+        bench.Go("ctrl+a", ":doubled 21");
+        bench.Hear("enter", "number, 42");
     }
 
     [Fact]
