@@ -6,7 +6,7 @@
     <LightspeedRoot Condition="'$(LightspeedRoot)' == ''">..\</LightspeedRoot>
     <ProgramKey>intfic</ProgramKey>
     <ProgramDisplayName>Intfic</ProgramDisplayName>
-    <Version>1.3.1</Version>
+    <Version>1.3.2</Version>
     <Description>Text adventure creation and interpreter kit with MUD support</Description>
     <ProgramPublisher>CalmComputers</ProgramPublisher>
   </PropertyGroup>
