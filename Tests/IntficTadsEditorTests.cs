@@ -131,6 +131,35 @@ public sealed class IntficTadsEditorTests
     }
 
     [Fact]
+    public void ShiftSpaceListsNamesAndPutsOneIn()
+    {
+        using var bench = new Bench();
+        var ui = bench.Ui;
+        bench.Cave();
+        ui.Spawn("Intfic", bench.Sandbox.Path("Cave\\rooms.t"));
+        ui.Press("ctrl+end"); ui.Press("up"); ui.Press("enter"); ui.Press("up");
+        ui.Type("\troomDark");
+        ui.Press("shift+space");
+        ui.Expect("list roomDarkDesc, inherited method of Thing in thing.t 1 of 3 filter roomdark");
+        ui.Press("down"); ui.Expect("roomDarkName, inherited property of Thing in thing.t 2 of 3");
+        ui.Press("escape");
+        Assert.Equal(Rooms.Replace("\n;", "\n\troomDark\n;"), bench.Source.Text);
+        ui.Press("shift+space"); ui.Press("down"); ui.Press("enter");
+        ui.Expect("rooms.t edit multi line \troomDarkName with help");
+        Assert.Equal(Rooms.Replace("\n;", "\n\troomDarkName\n;"), bench.Source.Text);
+        Assert.Equal("*Cave, Intfic", ui.Shell.Active!.Name);
+        // One undo takes it back, and typing goes on after it.
+        ui.Press("ctrl+z");
+        Assert.Equal(Rooms.Replace("\n;", "\n\troomDark\n;"), bench.Source.Text);
+        ui.Press("ctrl+y");
+        ui.Type(" = 'A'");
+        Assert.Contains("\troomDarkName = 'A'\n", bench.Source.Text);
+        ui.Press("left"); ui.Press("shift+space");
+        Assert.Contains("\troomDarkName = 'A '\n", bench.Source.Text);
+        ui.Press("end"); ui.Type(" zzqqx"); ui.Press("shift+space"); ui.Expect("No names match zzqqx");
+    }
+
+    [Fact]
     public void EachFileKeepsItsOwnTextAndOnlyWhatChangedIsWritten()
     {
         using var bench = new Bench();

@@ -579,6 +579,25 @@ public sealed class IntficGameEditorTests
     }
 
     [Fact]
+    public void ShiftSpaceCompletesInform6AndIsASpaceInInform7()
+    {
+        using var bench = new Bench();
+        var ui = bench.Ui;
+        var source = bench.Sandbox.Path("cave.inf");
+        File.WriteAllText(source, "Include \"Parser\";\n[ Main;\nlocat\n];\n");
+        ui.Spawn("Intfic", source);
+        ui.Press("down"); ui.Press("down"); ui.Press("end");
+        ui.Press("shift+space");
+        ui.Expect("list location, global variable in parser.h 1 of 5 filter locat");
+        ui.Press("enter"); ui.Expect("Source edit multi line location with help");
+        Assert.Equal("Include \"Parser\";\n[ Main;\nlocation\n];\n", bench.Source.Text);
+
+        ui.Spawn("Intfic", bench.Project("Cave", Cave));
+        ui.Press("shift+space");
+        Assert.Equal(" " + Cave, bench.Source.Text);
+    }
+
+    [Fact]
     public void Inform6IsACommandOfItsOwnAndRunsFromItsFile()
     {
         using var bench = new Bench();

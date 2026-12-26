@@ -559,6 +559,40 @@ at once. After each turn the nodes on the way to the cursor are asked for
 again and matched by key, so that the cursor stays where it was. If its node has gone, it
 goes to the next one along.
 
+### 9.6 Completion
+
+Shift+Space, in Inform 6 and TADS 3, lists the names that can go at the
+cursor, each with what it is and where it is from: "location, global variable
+in parser.h", "contType, inherited property of Container in extras.t". A name
+from the file in view has no file. The list is filtered by what has been
+typed of the name, which Backspace takes back, and matches names only, not
+descriptions. Enter puts the name in, in place of the word at the cursor.
+
+In a string or a comment Shift+Space is a space, since Shift is often still
+down between two capitals. The code in a TADS string's `<<...>>` is code. The
+TADS project file has no completion.
+
+Everything is offered nearly everywhere, and what fits the place comes first
+(`Completer.Context`): an object's own and inherited properties in its body,
+attributes after `has` and `give`, classes after `lamp:`, actions in
+`dobjFor(` and at the start of a rule in `before`, local variables in a
+routine. Only after a full stop is the rest left out, and there the object's
+own properties are first when it is `self` or an object we know. A property that several
+classes define is said to be of the one the others are made from.
+
+`Completion.cs` has what the languages share, and `Inform6Completer.cs` and
+`TadsCompleter.cs` a parser each, which wants only names. They ignore
+conditional compilation, expand no macros but adv3's `Define...` ones, and
+take a definition at the margin as a new start, so that a brace left open
+costs one object and not the rest of the file. The libraries are the ones the
+game would be compiled with: what an Inform 6 source includes, and what a
+TADS project file lists. They are read when the editor opens, on a worker,
+and once for each change on disk; the game's own files are read from their
+boxes at each press. With adv3 that is about 5,000 names in 20 milliseconds.
+
+Inform 7 and CalmAdventure have none: `GameLanguage.Completer` is null, and
+the command is not there.
+
 ## 10. Verification
 
 `dotnet test Lightspeed.slnx` includes Intfic protocol, transcript, persistence,
@@ -594,10 +628,12 @@ usual one with the real compilers and interpreters: Basic Inform on both
 machines, PunyInform with version 3, adv3Lite, and each guess the number as
 far as a word refused and a number read. `IntficCalmAdventureTests` does
 the same for CalmAdventure, with its settings, its outline, its errors, and
-a save. `IntficDebugToolsTests` plays a small game on the real `ca.exe` and
+a save. `IntficCompletionTests` completes on the real libraries, and checks
+that no definition a plain search finds in them is missing.
+`IntficDebugToolsTests` plays a small game on the real `ca.exe` and
 goes round its trees, changes values and things, tries lines, and compiles an
 image. The five classes that run real
-compilers share an xUnit collection, so they run one at a time: together
+compilers, and the completion tests, share an xUnit collection, so they run one at a time: together
 they starved the suite's real-time tests.
 
 `IntficRulesTests` covers patterns and their captures, the world's

@@ -18,6 +18,11 @@ internal static partial class TadsCompiler
     /// (native\get-adv3lite.ps1).</summary>
     private static string Libraries => Path.Combine(GameCompiler.Beside, "tadslib");
 
+    /// <summary>Where the sources of the libraries are, for completion.</summary>
+    internal static string LibraryFolder => Path.Combine(Home, "lib");
+    internal static string UserLibraryFolder => Libraries;
+    internal static string IncludeFolder => Path.Combine(Home, "include");
+
     /// <summary>What the game's start-up code writes when the compiler
     /// runs it: its title and the rest, from versionInfo.</summary>
     private const string GameInfo = "GameInfo.txt";

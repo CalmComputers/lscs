@@ -15,7 +15,9 @@ internal sealed partial class Tads3Language : GameLanguage
     public override string KeyHelp =>
         "Control+N adds a new file to the game. Control+Page Down and Control+Page Up move to the next and previous file, and Shift+Tab goes to the list of files.\n"
         + "Enter keeps the current indentation, and adds to it after an opening brace, unless you turn that off in Settings. "
-        + "Control with the right and left brackets adds or removes a tab.\nControl+H lists the objects, classes, and functions in this file.";
+        + "Control with the right and left brackets adds or removes a tab.\nControl+H lists the objects, classes, and functions in this file. "
+        + "Shift+Space lists the names you can use where the cursor is, starting from what you have typed of one.";
+    public override Completer Completer { get; } = new TadsCompleter();
     public override string OpenDescription =>
         "Open another game in place of this one. Choose its project file, which ends in .t3m, or one of its source files, which end in .t. A game in another language opens in a new Intfic window.";
     public override string SaveAsDescription =>

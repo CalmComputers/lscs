@@ -57,6 +57,10 @@ internal abstract class GameLanguage
     public abstract string OutlineDescription { get; }
     public abstract string IndentDescription { get; }
 
+    /// <summary>What finds the names to offer while typing, or null for
+    /// a language whose names cannot be had by a quick reading.</summary>
+    public virtual Completer? Completer => null;
+
     /// <summary>What a line ends with when the next belongs to it.</summary>
     public abstract char Opener { get; }
 
@@ -290,7 +294,9 @@ internal sealed partial class Inform6Language : GameLanguage
         "Write your own interactive fiction in Inform 6, a programming language made for text adventures. You get an editor for your game's source code, and the console beside it plays the game each time you press F5. A new game starts from a template: the standard library, PunyInform, or no library at all.";
     public override string KeyHelp =>
         "Enter keeps the current indentation, and adds to it after an opening brace, unless you turn that off in Settings. "
-        + "Control with the right and left brackets adds or removes a tab.\nControl+H lists your objects and routines.";
+        + "Control with the right and left brackets adds or removes a tab.\nControl+H lists your objects and routines. "
+        + "Shift+Space lists the names you can use where the cursor is, starting from what you have typed of one.";
+    public override Completer Completer { get; } = new Inform6Completer();
     public override string OpenDescription =>
         "Open another game in place of this one. Choose its source file, which ends in .inf. A game in another language opens in a new Intfic window.";
     public override string SaveAsDescription =>

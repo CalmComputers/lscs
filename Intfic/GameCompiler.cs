@@ -65,6 +65,9 @@ internal sealed partial class GameCompiler(string data, IntficSettings? settings
     /// <summary>PunyInform (native\get-punyinform.ps1).</summary>
     private static string Puny => Path.Combine(Beside, "punyinform");
 
+    /// <summary>The library an Inform 6 source is compiled with.</summary>
+    internal static string Library6For(string source) => Inform6Language.IsPuny(source) ? Puny : Library6;
+
     public BuildResult Build(BuildRequest request, CancellationToken cancel)
     {
         try
@@ -146,7 +149,7 @@ internal sealed partial class GameCompiler(string data, IntficSettings? settings
         if (Inform6Language.IsUtf8(bytes)) arguments.Add("-Cu");
         var text = Inform6Language.Text(bytes);
         // The blank path is the folder it runs in: the source's.
-        arguments.AddRange([$"+include_path=,{(Inform6Language.IsPuny(text) ? Puny : Library6)}", @".\" + Path.GetFileName(source), story]);
+        arguments.AddRange([$"+include_path=,{Library6For(text)}", @".\" + Path.GetFileName(source), story]);
         var (exit, said) = Run("inform6.exe", arguments, Path.GetDirectoryName(source)!, cancel);
         var problems = Problems6(said, Path.GetFileName(source), text.ReplaceLineEndings("\n").Split('\n'));
         if (exit != 0 || !File.Exists(story))

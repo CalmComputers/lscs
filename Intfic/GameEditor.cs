@@ -237,6 +237,7 @@ internal sealed class GameEditor
                 ("Untitled" + _language.Extension, null, TadsProject.New("Untitled", template.File[..^2], template.Tads))]);
         else Load([("Source", null, source)]);
         _build = build;
+        WarmCompletion();
     }
 
     /// <summary>A file's box, and its line in the list.</summary>
@@ -282,6 +283,12 @@ internal sealed class GameEditor
         Edit("Find Previous", () => FindStep(-1), KeyCombo.WithShift(Key.F(3)), "Go to the previous place your last search was found", () => _find.Length > 0);
         Edit("Go To Line", GoToLine, KeyCombo.WithCtrl(Key.Char('g')), "Go to a line by its number");
         Edit(_language.OutlineName, OutlineDialog, KeyCombo.WithCtrl(Key.Char('h')), _language.OutlineDescription);
+        // In a string or a comment it is a space: Shift is often still
+        // down between two capitals.
+        if (_language.Completer is { } completer)
+            Edit("Complete", () => CompleteDialog(completer), KeyCombo.WithShift(Key.Space),
+                "List the names you can use where the cursor is, from your game and its library, and put in the one you choose. Type to narrow the list.",
+                () => (_list is null || Current != Makefile) && !completer.InText(Source.Text, Source.CursorPosition));
         Edit("Indent", () => Source.Indent(1), KeyCombo.WithCtrl(Key.Char(']')), _language.IndentDescription);
         Edit("Outdent", () => Source.Indent(-1), KeyCombo.WithCtrl(Key.Char('[')),
             "Remove a tab from the start of this line, or of every selected line");
@@ -379,6 +386,7 @@ internal sealed class GameEditor
             _draft = null;
             _build = _language.Settings(project, Source.Text);
             _dirty = project is null || _sources.Any(s => s.Dirty);
+            WarmCompletion();
             NameTask();
             if (project is not null) Remember(project);
             return null;
@@ -1088,6 +1096,44 @@ internal sealed class GameEditor
         else if (line > count) App.Announce(count == 1 ? "Only 1 line" : $"Only {count} lines");
         else Source.CursorPosition = Source.PositionAt(line - 1, 0);
     });
+
+    // ── Completion ──
+
+    private CompletionRequest Completing()
+    {
+        var files = (_list is null ? _sources : _sources.SkipLast(1)).ToList();
+        return new CompletionRequest([.. files.Select(f => new GameText(f.Name, f.Path ?? (_list is null ? _project : null), f.Box.Text))],
+            Math.Max(0, files.IndexOf(Current)), Source.CursorPosition, Folder, _list is null ? null : Makefile.Box.Text);
+    }
+
+    /// <summary>Read the libraries while nobody waits for them. A
+    /// failure is left for the list to meet.</summary>
+    private void WarmCompletion()
+    {
+        if (_language.Completer is not { } completer) return;
+        var request = Completing();
+        _ = Task.Run(() => { try { completer.Warm(request); } catch (Exception e) when (FileError(e)) { } });
+    }
+
+    private void CompleteDialog(Completer completer)
+    {
+        var file = Current;
+        var (start, end) = Completer.WordAt(file.Box.Text, file.Box.CursorPosition);
+        var typed = file.Box.Text[start..Math.Min(end, file.Box.CursorPosition)];
+        var items = completer.Complete(Completing());
+        if (!items.Any(i => i.Score(typed) is not null)) { App.Announce(typed.Length == 0 ? "No names" : $"No names match {typed}"); return; }
+        var dialog = Track(App.OpenDialog());
+        var list = new CompletionList(dialog, items, typed);
+        list.Activated += () =>
+        {
+            if (list.SelectedItem is not { } chosen) return;
+            file.Box.ReplaceRange(start, end, chosen.Name);
+            file.Box.CursorPosition = start + chosen.Name.Length;
+            SetDirty(file);
+            dialog.Close();
+        };
+        dialog.AnnounceOpened();
+    }
 
     private void OutlineDialog()
     {
