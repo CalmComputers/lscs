@@ -476,15 +476,18 @@ CalmAdventure that made it, or one with the same format; any other says so.
 
 The settings are lines of the source, and F7 edits them: `story title is`,
 `story author is`, and `the dice are fixed`, which makes chance the same at
-every run. A line that is not there yet goes in after the last `use`. An
+every run. A line that is not there yet goes in after the last `use`, or
+at the end of a game with none, which has to define what the line needs. An
 export is built with `--release`, which leaves the fixed dice out. There
 are no testing commands, and one format.
 
 There are three templates: the standard library; the mini standard library,
 which has commands, undo, and the like but no rooms, as guess the number;
 and no library, not even the kernel, a game that defines the few words it
-needs and prints a random number. That one defines the settings' lines too,
-so that F7 works on it.
+needs and prints a random number. That one defines what the settings' lines
+need too, so that F7 works on it, though it never prints a title. None of
+them has a title or an author until F7 or the user gives it one, and none
+has comments.
 
 Ctrl+H lists the lines at the margin that make an object, a rule, or a
 definition. Everything in the language is a pattern, so a game may make

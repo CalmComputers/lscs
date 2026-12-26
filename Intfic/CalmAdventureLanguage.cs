@@ -42,9 +42,6 @@ internal sealed partial class CalmAdventureLanguage : GameLanguage
     private const string Standard = """
         use stdlib.cai
 
-        story title is "Untitled"
-        story author is "Anonymous"
-
         The example location is a room
         play begins here
         description "An empty room."
@@ -52,17 +49,10 @@ internal sealed partial class CalmAdventureLanguage : GameLanguage
         """;
 
     private const string GuessTheNumber = """
-        // Ministdlib.cai has commands, turns, undo, save, and the like, but no
-        // rooms or items. The routines replaced here are in its commands.cai.
-
         use ministdlib.cai
-
-        story title is "Untitled"
-        story author is "Anonymous"
 
         secret is 0
 
-        // What happens as the game begins, after its title.
         replace def introduction {
         	secret is a random number from 1 to 100
         	say "I'm thinking of a number from 1 to 100. What is it?"
@@ -79,40 +69,28 @@ internal sealed partial class CalmAdventureLanguage : GameLanguage
         	}
         }
 
-        // The answer to anything else the player types.
         replace def complaint about (report) = "That isn't a number."
 
         replace def status line = "Guesses: [turns]"
 
         """;
 
+    // It has no use for variables or fixed dice itself: they are for the
+    // lines that Project Settings adds.
     private const string RandomNumber = """
-        // This game uses no library, not even kernel.cai, so all it starts with is
-        // def, comments, and names after @, which are the virtual machine's own
-        // operations. The rest of its language is made here, a line at a time.
-
-        // Quotes, numbers, and saying one thing, or one and then another.
         def "(text: raw except ")" = text
         def (number: digits) = @parse-number(number)
         def say (value) = @print-line(value)
-        def say (value) then (next: closure) = @and(@print-line(value), next)
 
-        // Variables. The first of these makes one before the game is read, and the
-        // second gives it its value.
         def in declaration: (name: fresh) is (value: rest) = @declare-if-set(name)
         def (name: closure) is (value) = @poke(@address-of(name), value)
 
-        // Chance. Project Settings uses the second of these.
         def a random number from (low) to (high) = @random(low, high)
         def the dice are fixed = @fix-random-seed()
 
-        story title is "Untitled"
-        story author is "Anonymous"
-
         def roll = say a random number from 1 to 100
 
-        // What happens as the game begins, and for each line the player types.
-        def in root: #play-start = say story title then say story author then roll
+        def in root: #play-start = roll
         def in root: #command-start roll #command-end = roll
         def in root: #command-start quit #command-end = @quit()
         def in root: #misunderstood (report: symbol) = say "Type roll or quit."
@@ -152,10 +130,12 @@ internal sealed partial class CalmAdventureLanguage : GameLanguage
     }
 
     /// <summary>The source with lines added after the last file it uses,
-    /// where whatever they need is defined.</summary>
+    /// where whatever they need is defined. If it uses none, it defines
+    /// that itself, so they go at the end.</summary>
     private static string Insert(string source, string lines)
     {
-        if (UseLine().Matches(source).LastOrDefault() is not { } use) return lines + source;
+        if (UseLine().Matches(source).LastOrDefault() is not { } use)
+            return source + (source.Length == 0 || source.EndsWith('\n') ? "" : "\n") + lines;
         var at = use.Index + use.Length;
         return source[..at] + (use.Value.EndsWith('\n') ? "" : "\n") + lines + source[at..];
     }

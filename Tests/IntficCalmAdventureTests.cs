@@ -30,7 +30,13 @@ public sealed class IntficCalmAdventureTests
         Assert.Equal(("Cave", "Viv"), Calm.Details(Cave));
         Assert.Equal(Cave.Replace("Cave", "The 'Cave' (2)").Replace("Viv", "V"), Calm.ChangeDetails(Cave, "The \"Cave\" [2]", "V"));
         Assert.Equal("use a.cai\nuse b.cai\nstory title is \"A\"\nstory author is \"B\"\nx", Calm.ChangeDetails("use a.cai\nuse b.cai\nx", "A", "B"));
-        Assert.All(Calm.Templates, t => Assert.Equal(("Untitled", "Anonymous"), Calm.Details(t.Source)));
+        Assert.Equal("x\nstory title is \"A\"\n", Calm.ChangeDetails("x", "A", ""));
+        Assert.All(Calm.Templates, t =>
+        {
+            Assert.Equal(("", ""), Calm.Details(t.Source));
+            Assert.Equal(("A", "B"), Calm.Details(Calm.ChangeDetails(t.Source, "A", "B")));
+            Assert.DoesNotContain("//", t.Source);
+        });
 
         var now = Calm.Settings(null, Cave);
         Assert.Equal((".cax", false), (now.Extension, now.FixedRandom));
@@ -141,11 +147,12 @@ public sealed class IntficCalmAdventureTests
         Calm.Write(path, Calm.Change(null, source, Calm.Settings(null, source) with { FixedRandom = true }));
         ui.Spawn("Intfic", path);
         ui.Press("f5");
-        ui.UntilHeard(s => s == "Dice", "the game to start", timeoutMs: 30000);
+        static bool IsRoll(string s) => int.TryParse(s, out var n) && n is >= 1 and <= 100;
+        ui.UntilHeard(IsRoll, "the game to start", timeoutMs: 30000);
         ui.Type("lots"); ui.Press("enter");
         ui.UntilHeard(s => s == "Type roll or quit.", "the game to refuse a word");
         ui.Type("roll"); ui.Press("enter");
-        ui.UntilHeard(s => int.TryParse(s, out var n) && n is >= 1 and <= 100, "a number");
+        ui.UntilHeard(IsRoll, "a number");
         ui.Type("quit"); ui.Press("enter");
         ui.UntilHeard(s => s == "The story has ended.", "the end");
     }
