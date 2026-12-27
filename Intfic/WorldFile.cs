@@ -18,6 +18,10 @@ internal sealed record WorldFile
     /// of full volume. F9 and F10 turn it down and up.</summary>
     public int MusicVolume { get; init; } = 50;
 
+    /// <summary>The same for every other sound. Shift+F9 and Shift+F10
+    /// turn it down and up.</summary>
+    public int EffectsVolume { get; init; } = 100;
+
     /// <summary>Lines sent as soon as the world connects, one command
     /// a line, blank for none. Kept as typed, so a password in them is
     /// in the file as plain text.</summary>
@@ -83,6 +87,15 @@ internal sealed class IntficSettings
     /// <summary>Whether Enter on an empty console input sends the last
     /// command again, and the Executor keeps its line once it has run.</summary>
     public bool AutoRetype { get; set; }
+
+    /// <summary>How loud everything plays, 0 to 100, over the volumes
+    /// below and over a MUD's own, which are in its file.</summary>
+    public int MasterVolume { get; set; } = 100;
+
+    /// <summary>How loud the music of stories plays, and their other
+    /// sounds.</summary>
+    public int MusicVolume { get; set; } = 50;
+    public int EffectsVolume { get; set; } = 100;
 
     // Where to find each interpreter in place of ours: its folder, or
     // the program itself. Blank is ours. Interpreters.Locate reads them.

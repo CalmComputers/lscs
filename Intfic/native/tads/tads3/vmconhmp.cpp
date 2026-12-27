@@ -29,6 +29,7 @@ Modified
 #include "wchar.h"
 
 #include "os.h"
+#include "ossound.h"
 #include "t3std.h"
 #include "utf8.h"
 #include "vmuni.h"
@@ -783,6 +784,15 @@ void CVmFormatter::expand_pending_tab(VMG_ int allow_anon)
     pending_tab_align_ = VMFMT_TAB_NONE;
 }
 
+/* Lightspeed: part of a SOUND tag in UTF-8. */
+static void html_to_utf8(char *buf, size_t len, const wchar_t *src)
+{
+    char *end = buf + len - 4;
+    for ( ; *src != L'\0' && buf < end ; ++src)
+        buf += utf8_ptr::s_putch(buf, *src);
+    *buf = '\0';
+}
+
 /* ------------------------------------------------------------------------ */
 /*
  *   Resume text-only HTML mini-parser.  This is called when we start writing
@@ -936,6 +946,9 @@ wchar_t CVmFormatter::resume_html_parsing(VMG_ wchar_t c,
                     html_in_body_ = FALSE;
                     html_in_tab_ = FALSE;
                     html_in_wrap_ = FALSE;
+                    if (html_in_sound_)
+                        os_sound_end();
+                    html_in_sound_ = FALSE;
 
                     /* done */
                     break;
@@ -1117,8 +1130,17 @@ wchar_t CVmFormatter::resume_html_parsing(VMG_ wchar_t c,
             process_attr_val:
                 /* 
                  *   We have our tag and value, so see if we recognize it,
-                 *   and it's meaningful in the context of the current tag.  
+                 *   and it's meaningful in the context of the current tag.
                  */
+                if (html_in_sound_)
+                {
+                    char name[CVFMT_MAX_ATTR_NAME * 3 + 1];
+                    char value[CVFMT_MAX_ATTR_VAL * 3 + 1];
+                    html_to_utf8(name, sizeof(name), attrname_);
+                    html_to_utf8(value, sizeof(value), attrval_);
+                    os_sound_attr(name, value);
+                }
+
                 if (html_defer_br_ != HTML_DEFER_BR_NONE
                     && CVmCaseFoldStr::wstreq(attrname_, L"height"))
                 {
@@ -1538,6 +1560,14 @@ wchar_t CVmFormatter::parse_html_markup(VMG_ wchar_t c,
         {
             /* IMG and SOUND - allow ALT attributes */
             html_allow_alt_ = TRUE;
+
+            /* Lightspeed: a sound is played as well */
+            if (!is_end_tag && !html_in_ignore_ && plays_sounds()
+                && CVmCaseFoldStr::wstreq(tagbuf, L"sound"))
+            {
+                html_in_sound_ = TRUE;
+                os_sound_begin();
+            }
         }
         else if (CVmCaseFoldStr::wstreq(tagbuf, L"font"))
         {

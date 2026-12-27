@@ -100,8 +100,12 @@ glui32 glk_gestalt_ext(glui32 id, glui32 val, glui32 *arr, glui32 arrlen)
             
         case gestalt_Sound:
         case gestalt_SoundVolume:
-        case gestalt_SoundNotify: 
+        case gestalt_SoundNotify:
+        case gestalt_Sound2:
+            return gli_supportcaps.sound;
+
         case gestalt_SoundMusic:
+            /* This means MOD and SONG, which the display can't play. */
             return FALSE;
 
         case gestalt_Hyperlinks: 

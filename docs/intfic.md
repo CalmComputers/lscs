@@ -83,6 +83,26 @@ file is named in Lightspeed's file dialogs, in the story's folder until
 a save has been made somewhere else. A story with a timer gets its
 ticks.
 
+A story's sounds and music are played by us, not by its interpreter, which
+only reports them (`StorySounds.cs`; section 7 has the volumes):
+
+- Z-code and Glulx have the sounds of their blorb, by number, on Glk's
+  channels. A story that isn't a blorb has the `.blb` or `.blorb` of its name
+  beside it, if it is Z-code. A sound that loops, or is 30 seconds or longer,
+  is music, unless it is an AIFF, which Blorb keeps for effects.
+- TADS has SOUND tags, with HTML TADS's four layers, each playing one sound at
+  a time and queueing the rest. BACKGROUND is music and the others are
+  effects. A sound is a resource in the game or its `.3r0` or `.rs0` files, or
+  else a file in the story's folder.
+- CalmAdventure has `play sound` and `play music`, of files in the story's
+  folder, or beside its source when it is played from the game creator.
+
+They can be MP3, WAV, FLAC, Ogg, or Opus, and an uncompressed AIFF, which is
+turned into a WAV first (`SoundFiles.cs`). MIDI and MOD are not played. What is
+inside a story is written to a temporary folder as it is needed, and deleted
+with the instance. A game's last sound effect is heard out after it ends, and
+everything else stops.
+
 When the story ends, or its interpreter stops, it is said; Restart
 Story, in the palette, starts it again from the beginning. Closing the
 instance ends the interpreter.
@@ -166,7 +186,7 @@ the `.mud` extension.
 Opening a world file connects immediately. Ctrl+O opens a world file, a
 story, or a project: in the same instance when that has nothing in it, and
 otherwise in one of its own, leaving the current world running. World
-files contain only the name, host, port, sound folder, music volume, login commands, the
+files contain only the name, host, port, sound folder, music and effects volumes, login commands, the
 reconnection choice, the world's aliases and triggers, and format version;
 they do not contain command history or transcripts.
 Saving a world does not save game state.
@@ -208,9 +228,15 @@ in place of the one before. The track already playing is left to play on,
 so a world may send it again freely, as WolfMOO2 does on each connect; an
 empty name, `<<music<<`, is silence, and so is a track the pack lacks. The
 music outlives a dropped connection that is being made again, and stops
-when the world is disconnected. F9 and F10, Music Quieter and Music Louder,
-turn it down and up by a tenth; the volume is part of the world file,
-written at once as the sound folder is, and starts at half.
+when the world is disconnected.
+
+There are three volumes, and each key moves one by a tenth: F7 and F8 the
+master, over everything; F9 and F10 the music; Shift+F9 and Shift+F10 the
+effects, which are all other sounds. The music starts at half and the others
+at full. The master is one setting for all of Intfic. A MUD's other two are
+part of its world file, written at once as the sound folder is, and stories
+share two of their own. In the source of a game being written, F7 and F8 are
+the game creator's (section 9). A story that wants a key never gets these.
 
 `<<buffer<<name<<text` files a line under a named buffer: a channel files
 what is said on it under its own name. Ctrl+B, Buffers, opens them as tabs,
@@ -310,7 +336,15 @@ console too, and while the game wants a key. A build that fails leaves
 the user where they were and the old game loaded, and opens a box of its
 errors, one after another; closing it lands on the first
 one's line, and F8 and Shift+F8 step through them. An error finds its line
-by that line's text, so editing above it does not lose it.
+by that line's text, so editing above it does not lose it. F8, and F7 below,
+do this in the source and in TADS's list of files; anywhere else they are
+the volume, and these commands are in the palette. So after a run that had
+warnings, which leaves the user in the console, it is Alt+S and then F8.
+
+A run of an Inform 7 game for Glulx has the project's sounds, though it is not
+a release: we make a blorb of the story and the sounds in `manifest.plist`,
+which the compiler writes at every build. Inform 7 plays none on the
+Z-machine. Nothing here puts sounds in an Inform 6 game.
 
 "Start games quietly" on the Settings screen, off by default, leaves out
 "Compiling" and the console's own announcement, so that the first thing
@@ -635,6 +669,12 @@ Another plays the real tadsr on both versions of Ditch Day, with a save and
 TADS 3's hint menu: `ditch.gam` and `ditch3.t3`, from the folder
 `INTFIC_TADS` names, else the knowledge base's `fileshare\tads`. Both are in
 the `tests` folder of github.com/tads-intfic/tads-runner.
+
+`IntficSoundTests` covers Glk's channels, TADS's layers, CalmAdventure's
+sounds, the files they come from, and the volumes, with a fake interpreter;
+then the real ones on small stories made with the real compilers. The audio
+is a fake throughout. TADS 2 has no compiler here, so only its resource files
+are covered, and not a SOUND tag in a real game.
 
 `IntficGameEditorTests` drives the game creator with a fake compiler and
 interpreter, and once for each language with the real ones: errors, a

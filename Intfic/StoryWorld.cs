@@ -42,6 +42,7 @@ internal sealed partial class StoryWorld(IWorldHost host, string story, Func<str
     // The buffer's last line, still open: a paragraph that follows may
     // append to it. It is usually the prompt.
     private OpenLine? _open;
+    private StorySounds? _sounds;
 
     /// <summary>A window as RemGlk describes it. One with no height is
     /// hidden behind another.</summary>
@@ -75,6 +76,8 @@ internal sealed partial class StoryWorld(IWorldHost host, string story, Func<str
         _panes.Clear();
         _heard.Clear();
         _open = null;
+        _sounds?.Dispose();
+        _sounds = new StorySounds(host.Sounds, new SoundFiles(story, host.StoryFolder), () => host.Now);
         try { _process = launch(story); }
         catch (Exception e) when (e is IOException or System.ComponentModel.Win32Exception or InvalidOperationException)
         {
@@ -91,6 +94,7 @@ internal sealed partial class StoryWorld(IWorldHost host, string story, Func<str
             w.WriteEndObject();
             w.WriteStartArray("support");
             w.WriteStringValue("timer");
+            w.WriteStringValue("sound");
             w.WriteEndArray();
         });
     }
@@ -196,6 +200,7 @@ internal sealed partial class StoryWorld(IWorldHost host, string story, Func<str
                 case StoryEvent.Exited exited:
                     FinishOpen();
                     Stop();
+                    _sounds?.End();
                     host.Notice(exited.Error is null ? "The story has ended." : $"The interpreter stopped: {exited.Error}");
                     return;
             }
@@ -207,6 +212,18 @@ internal sealed partial class StoryWorld(IWorldHost host, string story, Func<str
             {
                 w.WriteString("type", "timer");
                 w.WriteNumber("gen", _gen);
+            });
+        }
+        _sounds?.Tick();
+        // One at a time, as each is an input and has an update of its own.
+        if (_process is not null && !_asking && !_awaiting && _sounds?.Next() is { } notice)
+        {
+            Send(w =>
+            {
+                w.WriteString("type", notice.Type);
+                w.WriteNumber("gen", _gen);
+                if (notice.Type == "sound") w.WriteNumber("snd", notice.Sound);
+                w.WriteNumber("notify", notice.Number);
             });
         }
     }
@@ -238,6 +255,7 @@ internal sealed partial class StoryWorld(IWorldHost host, string story, Func<str
         if (root.TryGetProperty("gen", out var gen) && gen.TryGetInt64(out var g)) _gen = g;
         if (root.TryGetProperty("windows", out var windows) && windows.ValueKind == JsonValueKind.Array)
             Windows(windows);
+        _sounds?.Receive(root);
         Main(root);
         var grids = false;
         var drawn = new List<long>();
@@ -529,5 +547,10 @@ internal sealed partial class StoryWorld(IWorldHost host, string story, Func<str
         });
     }
 
-    public void Dispose() => _process?.Dispose();
+    public void Dispose()
+    {
+        _process?.Dispose();
+        _sounds?.Dispose();
+        _sounds = null;
+    }
 }

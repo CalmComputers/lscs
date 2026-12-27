@@ -40,6 +40,13 @@ internal interface IWorldHost
 {
     ulong Now { get; }
 
+    /// <summary>What plays the world's sounds.</summary>
+    SoundPlayer Sounds { get; }
+
+    /// <summary>Where a story's sound files are, when they are not in the
+    /// story: beside it, or beside its source. Null for nowhere yet.</summary>
+    string? StoryFolder { get; }
+
     /// <summary>A line of the world's own text: triggers see it, then
     /// the transcript and speech.</summary>
     void Line(string text);

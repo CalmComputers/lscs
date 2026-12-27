@@ -271,6 +271,10 @@ public sealed class IntficGameEditorTests
         ui.Press("f8"); ui.Expect("Line 5: Two.", "Instead of jumping:");
         ui.Press("f8"); ui.Expect("Line 3: One.", "The Lab is a room.");
         ui.Press("shift+f8"); ui.Expect("Line 5: Two.", "Instead of jumping:");
+        // Out of the source, the same keys are the volume.
+        ui.Press("tab"); ui.Expect("console input blank");
+        ui.Press("f7"); ui.Expect("Master 90%");
+        ui.Press("f8"); ui.Expect("Master 100%");
     }
 
     [Fact]
@@ -634,7 +638,8 @@ public sealed class IntficGameEditorTests
         ui.Press("f5");
         ui.UntilHeard(s => s == "1 warning.", "the warnings");
         Assert.Single(bench.Stories);
-        ui.Press("f8"); ui.Expect("Line 8: Warning: Odd.", "Source edit multi line Object Lab \"Lab\" with help");
+        // The game has the focus now, where F8 is the volume.
+        ui.Press("alt+s"); ui.Press("f8"); ui.Expect("Line 8: Warning: Odd.", "Object Lab \"Lab\"");
     }
 
     [Fact]

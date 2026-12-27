@@ -28,6 +28,8 @@ typedef enum DTag_enum {
     dtag_SpecialResponse = 9,
     dtag_DebugInput = 10,
     dtag_Mouse = 11,
+    dtag_Sound = 12,
+    dtag_Volume = 13,
 } DTag;
 
 /* gen_list_t: A boring little structure which holds a dynamic list of
@@ -86,6 +88,8 @@ struct data_event_struct {
     glui32 linkvalue;
     glui32 mousex;
     glui32 mousey;
+    glui32 soundvalue;
+    glui32 notify;
     data_metrics_t *metrics;
     data_supportcaps_t *supportcaps;
 };

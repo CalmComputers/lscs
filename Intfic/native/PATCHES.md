@@ -52,7 +52,40 @@ the start of a full path, and every TADS 3 save fails. It also passes
 compiler, part of which is in the interpreter, calls a method on null and
 asks whether `this` is, a test clang otherwise removes.
 
-## 4. New files
+## 4. RemGlk: sound
+
+Upstream has no sound. `rgschan.c` is ours: channels that only report what is
+done to them, for the display to play. An update has `schannels` when there is
+anything to say, a list in order of `{"id", "op"}`, where the op is `play`
+(with `snd`, a number in the story's blorb, `repeats`, -1 for ever, and
+`notify`), `volume` (`vol`, of 65536, `dur` in milliseconds, `notify`), `stop`,
+`pause`, `unpause`, or `destroy`. There are two new inputs, which become Glk's
+events: `{"type":"sound","gen","snd","notify"}` when a sound with a `notify`
+ends, and `{"type":"volume","gen","notify"}`. All of it is off, and
+`gestalt_Sound` 0, unless `support` in `init` has `"sound"`. MOD is not
+supported, and `gestalt_SoundMusic` says so.
+
+The rest of it is in `rgdata.c`/`.h` (printing, and reading the inputs),
+`rgevent.c` (the events), `rggestal.c`, `rgmisc.c` (channels in the
+dispatch layer), and `remglk.h`. `remglk_sound_tag` puts an object in a
+second list, `soundtags`, for TADS.
+
+Bocfel is built with `ZTERP_GLK_BLORB` for this, and with
+`ZTERP_NO_ARCTURUS` and `ZTERP_NO_V6`, since the pictures that come with it
+are of no use here.
+
+## 5. TADS: SOUND tags
+
+The text-only HTML parsers took only `ALT` from a `<SOUND>` tag. Each tag now
+also goes out in `soundtags`, whole, as an object of its attributes, and the
+display does the layers and finds the files. `glk/ossound.c` and `.h` are
+ours, and in `glk/CMakeLists.txt`. They are called from `tads2/output.c`, for
+`G_std_disp` alone, and `tads3/vmconhmp.cpp` and `vmconsol.h`, for the main
+window alone: the log has a copy of every tag. In `glk/osglk.c`, `oscls`
+cancels every sound, as HTML TADS does, and `os_get_sysinfo` says that WAV,
+MPEG, and Ogg can be played, and MIDI can't.
+
+## 6. New files
 
 - `winshim.h`, forced into every C file: POSIX names (`random`,
   `bzero`, `timegm`, the `_r` time functions) mapped onto the Windows

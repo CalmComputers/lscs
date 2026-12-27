@@ -248,7 +248,7 @@ internal sealed class GameEditor
         {
             KeyHelp = "F5 saves the game, compiles it, and starts it in the console. A new game runs without being saved until you save it yourself. Shift+F5 does the same and then repeats the commands from your last session.\n"
                 + "F6 exports a finished game. F7 opens the project's settings.\n"
-                + "F8 and Shift+F8 move through the errors or warnings from the last compile.\n"
+                + "F8 and Shift+F8 move through the errors or warnings from the last compile. In the console, F7 and F8 change the volume.\n"
                 + "Tab moves to the console, and Tab or Shift+Tab brings you back.\n"
                 + _language.KeyHelp,
         };
@@ -293,6 +293,10 @@ internal sealed class GameEditor
         Edit("Outdent", () => Source.Indent(-1), KeyCombo.WithCtrl(Key.Char('[')),
             "Remove a tab from the start of this line, or of every selected line");
     }
+
+    /// <summary>Whether the focus is in a source or the list of them,
+    /// where F7 and F8 are for the game being written.</summary>
+    public bool InSource => App.FocusedWidget is SourceBox or FileList;
 
     private void AddCommands()
     {

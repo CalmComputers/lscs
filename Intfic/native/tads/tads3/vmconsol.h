@@ -1197,6 +1197,7 @@ public:
         html_in_body_ = FALSE;
         html_in_tab_ = FALSE;
         html_in_wrap_ = FALSE;
+        html_in_sound_ = FALSE;
 
         /* assume we're a normal display stream */
         is_disp_stream_ = TRUE;
@@ -1546,6 +1547,13 @@ protected:
             ++html_in_ignore_;
     }
 
+    /*
+     *   Lightspeed: whether a <SOUND> tag here is played.  Only the main
+     *   window's are: the log file has a copy of each, and HTML TADS
+     *   ignores those in banners.
+     */
+    virtual int plays_sounds() { return FALSE; }
+
     /* -------------------------------------------------------------------- */
     /*
      *   Member variables 
@@ -1734,6 +1742,9 @@ protected:
     /* parsing a WRAP tag's attributes */
     unsigned int html_in_wrap_ : 1;
 
+    /* Lightspeed: parsing the attributes of a SOUND tag to be played */
+    unsigned int html_in_sound_ : 1;
+
     /* hash table of <TAB> objects */
     class CVmHashTable *tabs_;
 
@@ -1833,6 +1844,9 @@ public:
         /* remember the OS line wrap setting from the console */
         os_line_wrap_ = get_os_line_wrap();
     }
+
+    /* Lightspeed: sounds are the main window's */
+    virtual int plays_sounds() { return TRUE; }
 
     /* set the window title in the OS layer */
     virtual void set_title_in_os(const char *txt)

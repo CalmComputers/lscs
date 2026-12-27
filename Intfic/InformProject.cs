@@ -142,6 +142,18 @@ internal static partial class InformProject
     private static string Materials(string project) =>
         Path.Combine(Path.GetDirectoryName(project) ?? "", NameOf(project) + ".materials");
 
+    /// <summary>The project's sounds and the numbers the compiler gave
+    /// them, which it writes for the Inform apps at every build.</summary>
+    public static List<(uint Number, string Path)> Sounds(string project)
+    {
+        var found = new List<(uint, string)>();
+        if (ReadPlist(Path.Combine(project, "manifest.plist"))?.Root?.Element("dict") is not { } manifest || Value(manifest, "Sounds") is not { } sounds) return found;
+        foreach (var key in sounds.Elements("key"))
+            if (uint.TryParse(key.Value.Trim(), out var number) && key.ElementsAfterSelf().FirstOrDefault() is { } file)
+                found.Add((number, Path.Combine(Materials(project), file.Value.Trim())));
+        return found;
+    }
+
     // ── Settings.plist ──
 
     private static string Plist(string project) => Path.Combine(project, "Settings.plist");
@@ -187,11 +199,13 @@ internal static partial class InformProject
         Replace(Plist(project), "<?xml version=\"1.0\" encoding=\"UTF-8\"?>\n" + whole);
     }
 
-    private static XDocument? Read(string project)
+    private static XDocument? Read(string project) => ReadPlist(Plist(project));
+
+    private static XDocument? ReadPlist(string path)
     {
         try
         {
-            using var reader = XmlReader.Create(Plist(project), new XmlReaderSettings { DtdProcessing = DtdProcessing.Ignore, XmlResolver = null });
+            using var reader = XmlReader.Create(path, new XmlReaderSettings { DtdProcessing = DtdProcessing.Ignore, XmlResolver = null });
             var document = XDocument.Load(reader);
             return document.Root?.Element("dict") is null ? null : document;
         }

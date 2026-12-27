@@ -118,7 +118,14 @@ internal sealed partial class GameCompiler(string data, IntficSettings? settings
             var errors = said.Split('\n').Where(l => l.Contains("error", StringComparison.OrdinalIgnoreCase)).ToList();
             return new BuildResult(null, [], errors.Count > 0 ? string.Join("\n", errors) : Said("Inform 6", exit, said));
         }
-        if (export is null) return new BuildResult(story, []);
+        if (export is null)
+        {
+            // Only a blorb has sounds, and a test should have them too. It
+            // keeps the name it was given: the interpreters look inside.
+            if (InformProject.Sounds(project) is { Count: > 0 } sounds)
+                File.WriteAllBytes(story, SoundFiles.MakeBlorb(File.ReadAllBytes(story), settings.Glulx, sounds));
+            return new BuildResult(story, []);
+        }
         if (!settings.Blorb) File.Copy(story, export, overwrite: true);
         else
         {

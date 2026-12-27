@@ -1241,6 +1241,8 @@ data_event_t *data_event_read()
     input->linkvalue = 0;
     input->mousex = 0;
     input->mousey = 0;
+    input->soundvalue = 0;
+    input->notify = 0;
     input->metrics = NULL;
     input->supportcaps = NULL;
 
@@ -1385,6 +1387,23 @@ data_event_t *data_event_read()
         if (!dat)
             gli_fatal_error("data: Timer input struct has no gen");
         input->gen = data_raw_int_value(dat);
+    }
+    else if (data_raw_string_is(dat, "sound") || data_raw_string_is(dat, "volume")) {
+        input->dtag = data_raw_string_is(dat, "sound") ? dtag_Sound : dtag_Volume;
+
+        dat = data_raw_struct_field(rawdata, "gen");
+        if (!dat)
+            gli_fatal_error("data: Sound input struct has no gen");
+        input->gen = data_raw_int_value(dat);
+
+        dat = data_raw_struct_field(rawdata, "snd");
+        if (dat)
+            input->soundvalue = data_raw_int_value(dat);
+
+        dat = data_raw_struct_field(rawdata, "notify");
+        if (!dat)
+            gli_fatal_error("data: Sound input struct has no notify");
+        input->notify = data_raw_int_value(dat);
     }
     else if (data_raw_string_is(dat, "specialresponse")) {
         input->dtag = dtag_SpecialResponse;
@@ -1557,6 +1576,8 @@ void data_update_print(data_update_t *dat)
         else
             printf("%d", dat->timer);
     }
+
+    gli_sounds_print(stdout);
 
     if (dat->disable) {
         printf(",\n \"disable\":true");

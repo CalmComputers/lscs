@@ -65,7 +65,9 @@ Run clang ($common + @('-DOS_UNIX', "-I$remglk") + $sources + $link + @('-o', (J
 
 # Bocfel.
 $bocfel = Get-ChildItem (Join-Path $native 'bocfel') -Filter *.cpp | ForEach-Object FullName
-Run clang++ (@('-std=c++17', '-O2', '-w', '-DZTERP_GLK', '-DZTERP_GLK_UNIX', '-DZTERP_OS_WIN32', "-I$remglk") +
+# Blorb is for its sounds; the pictures that come with it are left out.
+Run clang++ (@('-std=c++17', '-O2', '-w', '-DZTERP_GLK', '-DZTERP_GLK_UNIX', '-DZTERP_OS_WIN32',
+    '-DZTERP_GLK_BLORB', '-DZTERP_NO_ARCTURUS', '-DZTERP_NO_V6', "-I$remglk") +
     $bocfel + $link + @('-o', (Join-Path $out 'bocfel.exe')))
 
 # TADS. The sources are the port's own list, upstream's glk\CMakeLists.txt.

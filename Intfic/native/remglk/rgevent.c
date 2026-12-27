@@ -145,6 +145,15 @@ void glk_select(event_t *event)
                 gli_event_store(evtype_Timer, NULL, 0, 0);
                 break;
 
+            /* Lightspeed: a sound or a change of volume has ended. */
+            case dtag_Sound:
+                gli_event_store(evtype_SoundNotify, NULL, data->soundvalue, data->notify);
+                break;
+
+            case dtag_Volume:
+                gli_event_store(evtype_VolumeNotify, NULL, 0, data->notify);
+                break;
+
             case dtag_DebugInput:
                 if (gli_debugger) {
                     /* If debug support is compiled in *and* turned on:

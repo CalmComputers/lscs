@@ -95,8 +95,10 @@ public static class IntficProgram
     /// instance with something in it already.</summary>
     internal const string ConnectTo = "connect:";
 
-    /// <summary>How far F9 and F10 move the music's volume, in percent.</summary>
-    internal const int MusicStep = 10;
+    /// <summary>How far a key moves a volume, in percent.</summary>
+    internal const int VolumeStep = 10;
+
+    private enum Volume { Master, Music, Effects }
 
     private sealed class Instance : IWorldHost
     {
@@ -124,10 +126,10 @@ public static class IntficProgram
         private TabControl? _bufferTabs;
         private readonly List<ListBox> _bufferLists = new();
         private bool _soundHint;
-        // The world's music (ClientMessage.Music): one track looping on
-        // a channel of its own, and the name the world last asked for,
-        // blank for silence.
-        private IAudioChannel? _music;
+        public SoundPlayer Sounds { get; }
+        // A MUD's music (ClientMessage.Music): one track looping, and the
+        // name the world last asked for, blank for silence.
+        private SoundPlayer.Voice? _music;
         private string _musicName = "";
         private string? _saveFolder;
         // Aliases and triggers: the story's own (a MUD's are in its
@@ -163,11 +165,13 @@ public static class IntficProgram
             // Made now, so that they come after the console whatever else
             // is opened later.
             _settings = context.Settings(IntficJson.Default.IntficSettings);
+            Sounds = new SoundPlayer(context.OpenAudioChannel, () => App.Now,
+                () => (_settings.MasterVolume, VolumeOf(Volume.Music), VolumeOf(Volume.Effects)));
             _tools = new DebugTools(App, () => Story, () => _dialog || _editor is { InDialog: true }, () => _settings.AutoRetype);
             _files = new FileDialogs(App, index, context.Shell.Bindings);
             _pane.Submitted += Submit;
             _pane.RawInput += RawKey;
-            context.Hosted.Closed += () => { _closing.Cancel(); _world?.Dispose(); _music?.Dispose(); };
+            context.Hosted.Closed += () => { _closing.Cancel(); _world?.Dispose(); Sounds.Dispose(); };
             Commands();
             App.StartTicker(10).Tick += Tick;
             // By name, an empty console: the palette says what to put in it.
@@ -256,10 +260,21 @@ public static class IntficProgram
                 description: "Create short commands that send longer ones, for every story and MUD you play. For example, i could send inventory wherever you are.");
             Add("Triggers", () => TriggersDialog(), HasWorld, category: "World",
                 description: "Choose what happens when a certain line of text arrives. A trigger can hide the line, stop it from being spoken, or replace it with your own text. It can also play a sound, copy the line to a buffer, or send commands for you.");
-            Add("Music Quieter", () => MusicVolume(-MusicStep), () => _mudFile is not null, KeyCombo.Plain(Key.F(9)), "World",
-                "Turn this MUD's music down by 10%. Other sounds stay at the same volume, and the setting is saved with the world.");
-            Add("Music Louder", () => MusicVolume(MusicStep), () => _mudFile is not null, KeyCombo.Plain(Key.F(10)), "World",
-                "Turn this MUD's music up by 10%. Other sounds stay at the same volume, and the setting is saved with the world.");
+            // Not from a game's source, where these keys are the creator's:
+            // a command that isn't enabled leaves its key to the next.
+            bool Outside() => _editor is not { InSource: true };
+            Add("Quieter", () => Turn(Volume.Master, -VolumeStep), Outside, KeyCombo.Plain(Key.F(7)), "World",
+                "Turn all sound and music in Intfic down by 10%, for every story and MUD. While you are in the source of a game you are writing, F7 opens the project's settings instead.");
+            Add("Louder", () => Turn(Volume.Master, VolumeStep), Outside, KeyCombo.Plain(Key.F(8)), "World",
+                "Turn all sound and music in Intfic up by 10%, for every story and MUD. While you are in the source of a game you are writing, F8 goes to the next error instead.");
+            Add("Music Quieter", () => Turn(Volume.Music, -VolumeStep), () => true, KeyCombo.Plain(Key.F(9)), "World",
+                "Turn music down by 10%. Other sounds stay at the same volume. A MUD has a music volume of its own, saved with the world, and all your stories share one.");
+            Add("Music Louder", () => Turn(Volume.Music, VolumeStep), () => true, KeyCombo.Plain(Key.F(10)), "World",
+                "Turn music up by 10%. Other sounds stay at the same volume. A MUD has a music volume of its own, saved with the world, and all your stories share one.");
+            Add("Effects Quieter", () => Turn(Volume.Effects, -VolumeStep), () => true, KeyCombo.WithShift(Key.F(9)), "World",
+                "Turn sound effects down by 10%. Music stays at the same volume. A MUD has an effects volume of its own, saved with the world, and all your stories share one.");
+            Add("Effects Louder", () => Turn(Volume.Effects, VolumeStep), () => true, KeyCombo.WithShift(Key.F(10)), "World",
+                "Turn sound effects up by 10%. Music stays at the same volume. A MUD has an effects volume of its own, saved with the world, and all your stories share one.");
             Add("Buffers", BuffersDialog, () => true, KeyCombo.WithCtrl(Key.Char('b')), "World",
                 "Read back messages sorted by where they came from, with a tab for each chat channel or other group. The MUD sorts some of these itself, and your triggers can add more.");
         }
@@ -593,7 +608,7 @@ public static class IntficProgram
             var folder = _mudFile?.Sounds is { Length: > 0 } sounds ? sounds : Path.GetDirectoryName(_path) ?? "";
             var path = Path.IsPathFullyQualified(name) ? (File.Exists(name) ? name : null) : ClientMessage.Resolve(folder, name);
             if (path is null) return;
-            try { _context.PlayOneShot(path); }
+            try { _context.PlayOneShot(path, 1f, Sounds.Share(music: false)); }
             catch (Exception) { /* No device, or a file it will not open. */ }
         }
 
@@ -697,7 +712,7 @@ public static class IntficProgram
             }
             // A sound the pack lacks is skipped: packs are often partial.
             if (ClientMessage.Resolve(folder, play.Name) is not { } path) return;
-            try { _context.PlayOneShot(path, 1f, play.Volume / 100f, play.Pan / 100f); }
+            try { _context.PlayOneShot(path, 1f, play.Volume / 100f * Sounds.Share(music: false), play.Pan / 100f); }
             catch (Exception) { /* No device, or a file it will not open. */ }
         }
 
@@ -710,6 +725,7 @@ public static class IntficProgram
             if (name == _musicName) return;
             _musicName = name;
             _music?.Stop();
+            _music = null;
             if (name.Length == 0) return;
             if (_mudFile?.Sounds is not { Length: > 0 } folder)
             {
@@ -718,28 +734,33 @@ public static class IntficProgram
                 return;
             }
             // A track the pack lacks is silence, not the last one carrying on.
-            if (ClientMessage.Resolve(folder, name) is not { } path) return;
-            try
-            {
-                _music ??= _context.OpenAudioChannel();
-                _music.Looping = true;
-                _music.Volume = _mudFile.MusicVolume / 100f;
-                _music.Load(path);
-                _music.Play();
-            }
-            catch (Exception) { /* No device, or a file it will not open. */ }
+            if (ClientMessage.Resolve(folder, name) is { } path) _music = Sounds.Play(path, music: true, times: -1);
         }
 
-        /// <summary>F9 and F10: the music's volume, kept in the world
-        /// file as the sound folder is.</summary>
-        private void MusicVolume(int by)
+        /// <summary>A volume as it is now. The master is one for
+        /// everything; a MUD's others are in its file, as its sound folder
+        /// is, and those of every story are in the settings.</summary>
+        private int VolumeOf(Volume which) => which switch
         {
-            var volume = Math.Clamp(_mudFile!.MusicVolume + by, 0, 100);
-            _mudFile = _mudFile with { MusicVolume = volume };
-            if (Mud is { } mud) mud.File = _mudFile;
-            if (_music is not null) _music.Volume = volume / 100f;
-            App.Announce($"Music {volume}%");
-            if (_path is not null) SaveTo(_path, announce: false);
+            Volume.Master => _settings.MasterVolume,
+            Volume.Music => _mudFile?.MusicVolume ?? _settings.MusicVolume,
+            _ => _mudFile?.EffectsVolume ?? _settings.EffectsVolume,
+        };
+
+        private void Turn(Volume which, int by)
+        {
+            var volume = Math.Clamp(VolumeOf(which) + by, 0, 100);
+            if (which == Volume.Master) _settings.MasterVolume = volume;
+            else if (_mudFile is not null)
+            {
+                _mudFile = which == Volume.Music ? _mudFile with { MusicVolume = volume } : _mudFile with { EffectsVolume = volume };
+                if (Mud is { } mud) mud.File = _mudFile;
+            }
+            else if (which == Volume.Music) _settings.MusicVolume = volume;
+            else _settings.EffectsVolume = volume;
+            Sounds.Apply();
+            App.Announce($"{which} {volume}%");
+            if (which != Volume.Master && _mudFile is not null && _path is not null) SaveTo(_path, announce: false);
         }
 
         private void FileLine(ClientMessage.Buffer buffer)
@@ -808,6 +829,9 @@ public static class IntficProgram
             // Read live, so the Settings screen's toggle applies to a
             // world already running. Announcements only: the lines.
             _context.Hosted.AnnouncesInBackground = _settings.SpeakInBackground;
+            Sounds.Quiet = _replaying;
+            // First, so that what follows a sound does so in this tick.
+            Sounds.Tick();
             _world?.Tick();
             // The music outlives a drop that is being reconnected, and
             // stops with the world: a disconnect, or a story.
@@ -1051,7 +1075,7 @@ public static class IntficProgram
         /// <summary>The folder of what is open: for a game being made,
         /// its project's, never the one its builds are in. Null while it
         /// has not been saved.</summary>
-        private string? StoryFolder => _editor is null ? Path.GetDirectoryName(_path) : _editor.Folder;
+        public string? StoryFolder => _editor is null ? Path.GetDirectoryName(_path) : _editor.Folder;
 
         private string Folder() => FileDialogs.StartFolder(StoryFolder, _settings.LastFolder, FileDialogs.Documents);
 

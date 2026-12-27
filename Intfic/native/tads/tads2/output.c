@@ -48,6 +48,7 @@ Modified
 #include <stdarg.h>
 
 #include "os.h"
+#include "ossound.h"
 #include "std.h"
 #include "run.h"
 #include "voc.h"
@@ -384,6 +385,9 @@ struct out_stream_info
      *   insert the ALT text if we encounter it during parsing.  
      */
     int html_allow_alt;
+
+    /* Lightspeed: parsing the attributes of a SOUND tag to be played */
+    int html_in_sound;
 };
 
 /*
@@ -504,6 +508,7 @@ static void out_state_init(out_stream_info *stream)
 
     /* not in an ALT tag yet */
     stream->html_allow_alt = FALSE;
+    stream->html_in_sound = FALSE;
 }
 
 
@@ -2032,6 +2037,11 @@ static int outformatlen_stream(out_stream_info *stream,
 
                     /* no more ALT attribute allowed */
                     stream->html_allow_alt = FALSE;
+
+                    /* Lightspeed: a SOUND tag is whole now */
+                    if (stream->html_in_sound)
+                        os_sound_end();
+                    stream->html_in_sound = FALSE;
                     break;
 
                 case '"':
@@ -2160,8 +2170,11 @@ static int outformatlen_stream(out_stream_info *stream,
 
                         /* 
                          *   see if we recognize it, and it's meaningful
-                         *   in the context of the current tag 
+                         *   in the context of the current tag
                          */
+                        if (stream->html_in_sound)
+                            os_sound_attr(attrname, attrval);
+
                         if (!stricmp(attrname, "height")
                             && stream->html_defer_br != HTML_DEFER_BR_NONE)
                         {
@@ -2536,6 +2549,17 @@ static int outformatlen_stream(out_stream_info *stream,
                 {
                     /* IMG and SOUND - allow ALT attributes */
                     stream->html_allow_alt = TRUE;
+
+                    /*
+                     *   Lightspeed: a sound is played as well, if this is
+                     *   the display and not the log file
+                     */
+                    if (!stream->html_in_ignore && stream == &G_std_disp
+                        && !stricmp(tagbuf, "sound"))
+                    {
+                        stream->html_in_sound = TRUE;
+                        os_sound_begin();
+                    }
                 }
                 else if (!stricmp(tagbuf, "hr"))
                 {

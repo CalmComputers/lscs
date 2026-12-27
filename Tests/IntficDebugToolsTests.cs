@@ -238,7 +238,7 @@ public sealed class IntficDebugToolsTests
     {
         using var bench = new Bench();
         bench.Start(whole: true);
-        bench.Hear(":pattern", "pattern pile (86)");
+        bench.Hear(":pattern", "pattern pile (88)");
         bench.Go("right");
         bench.Hear(":command", "command (23)");
         bench.Hear("right", "take/get/remove (item: each removable) from/off (holder: reachable), verbs.cai line 123 (4)");

@@ -111,6 +111,12 @@ void gidispatch_set_object_registry(
             fref = glk_fileref_iterate(fref, NULL)) {
             fref->disprock = (*gli_register_obj)(fref, gidisp_Class_Fileref);
         }
+        schanid_t chan;
+        for (chan = glk_schannel_iterate(NULL, NULL);
+            chan;
+            chan = glk_schannel_iterate(chan, NULL)) {
+            gli_schannel_set_disprock(chan, (*gli_register_obj)(chan, gidisp_Class_Schannel));
+        }
     }
 }
 
@@ -132,6 +138,8 @@ gidispatch_rock_t gidispatch_get_objrock(void *obj, glui32 objclass)
             return ((stream_t *)obj)->disprock;
         case gidisp_Class_Fileref:
             return ((fileref_t *)obj)->disprock;
+        case gidisp_Class_Schannel:
+            return gli_schannel_get_disprock((schanid_t)obj);
         default: {
             gidispatch_rock_t dummy;
             dummy.num = 0;

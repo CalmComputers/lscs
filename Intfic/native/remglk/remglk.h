@@ -189,6 +189,11 @@ extern void (*gli_unregister_arr)(void *array, glui32 len, char *typecode, gidis
 extern long (*gli_dispatch_locate_arr)(void *array, glui32 len, char *typecode, gidispatch_rock_t objrock, int *elemsizeref);
 extern gidispatch_rock_t (*gli_dispatch_restore_arr)(long bufkey, glui32 len, char *typecode, void **arrayref);
 
+/* Lightspeed: sound (rgschan.c). */
+extern gidispatch_rock_t gli_schannel_get_disprock(schanid_t chan);
+extern void gli_schannel_set_disprock(schanid_t chan, gidispatch_rock_t rock);
+extern void gli_sounds_print(FILE *fl);
+
 extern int pref_stderr;
 extern int pref_singleturn;
 extern int pref_gamefiledir;

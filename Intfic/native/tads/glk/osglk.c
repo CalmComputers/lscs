@@ -27,6 +27,7 @@
 
 #include "os.h"
 #include "glk.h"
+#include "ossound.h"
 
 /* for version strings */
 #include "trd.h"
@@ -101,20 +102,25 @@ int os_get_sysinfo(int code, void *param, long *result)
             return TRUE;
 #endif
 
-        case SYSINFO_JPEG:
-        case SYSINFO_PNG:
+        /* Lightspeed: sounds, which the display plays (ossound.c). */
         case SYSINFO_WAV:
-        case SYSINFO_MIDI:
-        case SYSINFO_WAV_MIDI_OVL:
         case SYSINFO_WAV_OVL:
-        case SYSINFO_PREF_IMAGES:
         case SYSINFO_PREF_SOUNDS:
         case SYSINFO_PREF_MUSIC:
-        case SYSINFO_PREF_LINKS:
         case SYSINFO_MPEG:
+        case SYSINFO_MPEG3:
+        case SYSINFO_OGG:
+            *result = os_sound_supported();
+            return TRUE;
+
+        case SYSINFO_JPEG:
+        case SYSINFO_PNG:
+        case SYSINFO_MIDI:
+        case SYSINFO_WAV_MIDI_OVL:
+        case SYSINFO_PREF_IMAGES:
+        case SYSINFO_PREF_LINKS:
         case SYSINFO_MPEG1:
         case SYSINFO_MPEG2:
-        case SYSINFO_MPEG3:
         case SYSINFO_LINKS_HTTP:
         case SYSINFO_LINKS_FTP:
         case SYSINFO_LINKS_NEWS:
@@ -122,7 +128,6 @@ int os_get_sysinfo(int code, void *param, long *result)
         case SYSINFO_LINKS_TELNET:
         case SYSINFO_PNG_TRANS:
         case SYSINFO_PNG_ALPHA:
-        case SYSINFO_OGG:
             *result = 0;
             return TRUE;
 
@@ -439,6 +444,7 @@ static void redraw_windows(void)
 void oscls(void)
 {
     glk_window_clear(mainwin);
+    os_sound_cancel();
 }
 
 // mapping of text attributes to Glk styles
