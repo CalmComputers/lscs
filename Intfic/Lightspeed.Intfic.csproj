@@ -6,7 +6,7 @@
     <LightspeedRoot Condition="'$(LightspeedRoot)' == ''">..\</LightspeedRoot>
     <ProgramKey>intfic</ProgramKey>
     <ProgramDisplayName>Intfic</ProgramDisplayName>
-    <Version>1.4.0</Version>
+    <Version>1.4.1</Version>
     <Description>Text adventure creation and interpreter kit with MUD support</Description>
     <ProgramPublisher>CalmComputers</ProgramPublisher>
   </PropertyGroup>
@@ -46,23 +46,21 @@
              CopyToOutputDirectory="PreserveNewest" CopyToPublishDirectory="PreserveNewest" />
   </ItemGroup>
   <!-- CalmAdventure, our own language: one program that compiles and
-       plays it. It is not committed: the build downloads a release of
-       github.com/RoryMichie/calmadventure, once for each version, and
-       checks its hash. To move to another, change both of these. -->
+       plays it. It is developed with this, as SRUI is, so each build
+       makes it from the checkout beside this one, whatever is in it.
+       Cargo does nothing when nothing there has changed. It has to run
+       in that folder, whose settings leave out the C++ runtime. -->
   <PropertyGroup>
-    <CalmAdventureVersion>0.1.17</CalmAdventureVersion>
-    <CalmAdventureHash>6eca6a9c6d452494fc2953921f4616bb650dc9652d8c0642f5fd682ab9505abe</CalmAdventureHash>
-    <CalmAdventureFolder>$(MSBuildProjectDirectory)\obj\calmadventure\$(CalmAdventureVersion)\</CalmAdventureFolder>
+    <CalmAdventureFolder>$(LightspeedRoot)..\calmadventure\</CalmAdventureFolder>
   </PropertyGroup>
   <ItemGroup>
-    <Content Include="$(CalmAdventureFolder)ca.exe" Link="interpreters\ca.exe"
+    <Content Include="$(CalmAdventureFolder)target\release\ca.exe" Link="interpreters\ca.exe"
              CopyToOutputDirectory="PreserveNewest" CopyToPublishDirectory="PreserveNewest" />
   </ItemGroup>
-  <Target Name="GetCalmAdventure" BeforeTargets="AssignTargetPaths">
-    <DownloadFile Condition="!Exists('$(CalmAdventureFolder)ca.exe')" Retries="2"
-                  SourceUrl="https://github.com/RoryMichie/calmadventure/releases/download/v$(CalmAdventureVersion)/ca.exe"
-                  DestinationFolder="$(CalmAdventureFolder)" />
-    <VerifyFileHash File="$(CalmAdventureFolder)ca.exe" Hash="$(CalmAdventureHash)" />
+  <Target Name="BuildCalmAdventure" BeforeTargets="AssignTargetPaths" Condition="'$(DesignTimeBuild)' != 'true'">
+    <Error Condition="!Exists('$(CalmAdventureFolder)Cargo.toml')"
+           Text="Intfic needs CalmAdventure in a folder named calmadventure beside this repository: git clone https://github.com/RoryMichie/calmadventure" />
+    <Exec Command="cargo build --release --bin ca --locked" WorkingDirectory="$(CalmAdventureFolder)" />
   </Target>
   <Import Project="$(LightspeedRoot)build\Program.targets" />
 </Project>

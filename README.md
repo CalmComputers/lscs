@@ -8,15 +8,17 @@ It is built on [SRUI](https://github.com/CalmComputers/SRUI), which provides the
 
 * Windows on x64. Lightspeed does not run on other platforms yet.
 * The .NET 10 SDK.
+* [Rust](https://rustup.rs), with the Visual C++ toolchain, to build CalmAdventure for Intfic.
 * A screen reader. Speech goes to whichever is running, or to Windows' own voices.
 * To build SRUI's native libraries: Visual Studio 2022 Build Tools with the C++ tools and clang-cl, a Windows 10 or 11 SDK, and cmake and ninja. The script looks for cmake and ninja in an MSYS2 clang64 installation (`C:\msys64\clang64\bin`); the comment at the top of `native/build-native.ps1` lists the environment variables that point it elsewhere.
 
 ## 2. Building
 
-SRUI must be in a folder named `srui` beside this one:
+SRUI and CalmAdventure must be in folders named `srui` and `calmadventure` beside this one. CalmAdventure is built along with Intfic:
 
 ```
 git clone https://github.com/CalmComputers/SRUI srui
+git clone https://github.com/RoryMichie/calmadventure calmadventure
 git clone https://github.com/CalmComputers/lscs lscs
 cd srui
 .\native\build-native.ps1

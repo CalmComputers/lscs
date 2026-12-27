@@ -39,17 +39,16 @@ was changed and why.
 
 CalmAdventure's `ca.exe` is the exception: a program of our own that
 speaks the protocol itself when it is run as `ca glk <story>`, and
-compiles games too. It is not in this repository. The build downloads the
-release `Lightspeed.Intfic.csproj` names from
-github.com/RoryMichie/calmadventure into `obj\`, once for each version,
-and checks its hash, so the first build needs the network.
+compiles games too. It is not in this repository. Building Intfic builds it
+with cargo from the checkout beside this one, `..\calmadventure`, so what
+ships is whatever is in that checkout. It has no releases of its own.
 
 The Settings screen has a path for each of the four, blank for ours: the
 folder the interpreter is in, which Browse picks, or a program by any name,
 typed. It is read each time one is started, so a change applies to the next
 story or compile, and CalmAdventure's is used to compile as well as to play.
-Pointing it at the CalmAdventure checkout's `target\release` runs the latest
-build. A path with nothing at it is an error rather than a return to ours.
+Pointing it at the CalmAdventure checkout's `target\release` runs what cargo
+last built there, without building Intfic again. A path with nothing at it is an error rather than a return to ours.
 
 The story's text is read as lines into the transcript and spoken. The
 last line of each turn is said too, unless it is a bare `>`: a prompt
