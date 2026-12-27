@@ -26,7 +26,7 @@ the known defects.
   or to Core, Files, or SRUI, runs the whole suite.
 - `SRUI_RECORD=1 dotnet test` re-records scenario files.
 - A Debug build of a program packs and signs itself; a running Debug
-  shell picks it up. Needs the signing key (`dotnet run --project Tools/Pack -- keygen`).
+  shell picks it up autoamtically. Needs the signing key (`dotnet run --project Tools/Pack -- keygen`). Viv has hers already so don't worry about it.
 
 ## Rules that break things quietly
 
