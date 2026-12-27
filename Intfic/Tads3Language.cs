@@ -145,6 +145,9 @@ internal sealed partial class Tads3Language : GameLanguage
         """;
 
     public override bool HasFiles => true;
+    public override bool HasProjectFile => true;
+    public override IReadOnlyList<string> FileExtensions => [".t", ".h"];
+    public override GameContents Survey(string project, string text, Func<string, string?> open, Func<string?> library) => TadsProject.Survey(project, text, open);
     public override string Extension => TadsProject.Extension;
     public override bool IsFolder => false;
     public override bool Opens(string path) => TadsProject.IsProject(path) || TadsProject.IsSource(path);

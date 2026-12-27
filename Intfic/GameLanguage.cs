@@ -80,10 +80,26 @@ internal abstract class GameLanguage
 
     public abstract bool Opens(string path);
 
-    /// <summary>Whether a game may be several files, which its project
-    /// names (<see cref="TadsProject"/>). Then <see cref="Read"/> and
-    /// <see cref="Write"/> are of one file.</summary>
+    /// <summary>Whether a game may be several files. Then
+    /// <see cref="Read"/> and <see cref="Write"/> are of one file.</summary>
     public virtual bool HasFiles => false;
+
+    /// <summary>Whether the project is a file that names the sources
+    /// (<see cref="TadsProject"/>), and not the main one of them
+    /// (<see cref="IncludingLanguage"/>).</summary>
+    public virtual bool HasProjectFile => false;
+
+    /// <summary>What a game's own files may end in, the usual for a new
+    /// one first.</summary>
+    public virtual IReadOnlyList<string> FileExtensions => [];
+
+    /// <summary>The files of a game that may have several.</summary>
+    /// <param name="text">The project's, whichever file that is.</param>
+    /// <param name="open">The text of a file as it is in the editor, or
+    /// null for one to be read from disk.</param>
+    /// <param name="library">Fetches <see cref="Library"/>'s folder, or
+    /// null.</param>
+    public virtual GameContents Survey(string project, string text, Func<string, string?> open, Func<string?> library) => new([project], []);
 
     /// <summary>Where a project saved by this name goes.</summary>
     public virtual string Place(string path) => path;
@@ -285,21 +301,69 @@ internal sealed class Inform7Language : GameLanguage
 /// own that it includes beside it, and its settings are in its text.
 /// The compiler reads "!%" lines at the top as switches, over any it
 /// was run with, so a source compiles the same here as anywhere.</summary>
-internal sealed partial class Inform6Language : GameLanguage
+internal sealed partial class Inform6Language : IncludingLanguage
 {
+    // ── Files ──
+
+    public override IReadOnlyList<string> FileExtensions => [".h", ".inf"];
+
+    /// <summary>Every name is from the main file's folder, wherever the
+    /// file with the line is, and "&gt;" before one says only that. Without
+    /// an extension that one is an ".inf", and any other an ".h".</summary>
+    protected override string From(string project, string file) => Path.GetDirectoryName(project)!;
+
+    protected override IEnumerable<Inclusion> Inclusions(string text)
+    {
+        foreach (Match match in IncludeDirective().Matches(text))
+        {
+            if (match.Groups["name"] is not { Success: true, Value: var name }) continue;
+            var here = name.StartsWith('>');
+            if (here) name = name[1..];
+            if (name.Equals("language__", StringComparison.OrdinalIgnoreCase)) name = "english";
+            if (name.Length > 0) yield return new(Path.HasExtension(name) ? name : name + (here ? ".inf" : ".h"), match.Index, match.Index + match.Length);
+        }
+    }
+
+    protected override string LibraryOf(string main, Func<string?> library) => GameCompiler.Library6For(main);
+
+    /// <summary>After the library and the rest, but before its grammar,
+    /// which has to come last; and in no part of the source that is only
+    /// compiled on a condition.</summary>
+    public override string With(string main, string name)
+    {
+        var line = $"Include \"{(name.EndsWith(".h", StringComparison.OrdinalIgnoreCase) ? name[..^2] : name)}\";\n";
+        bool IsGrammar(Inclusion i) => Path.GetFileNameWithoutExtension(i.Name).Equals("grammar", StringComparison.OrdinalIgnoreCase);
+        bool IsAlways(Inclusion i) => Condition().Matches(main[..i.Start]).Sum(m => m.Value.Contains("end", StringComparison.OrdinalIgnoreCase) ? -1 : 1) <= 0;
+        var all = Inclusions(main).Where(IsAlways).ToList();
+        int at;
+        if (all.LastOrDefault(i => !IsGrammar(i)) is { } last) at = main.IndexOf('\n', last.End) is >= 0 and var end ? end + 1 : main.Length;
+        else if (all.FirstOrDefault() is { } grammar) at = main.LastIndexOf('\n', Math.Max(0, grammar.Start - 1)) + 1;
+        else at = main.Length;
+        return $"{main[..at]}{(at > 0 && main[at - 1] != '\n' ? "\n" : "")}{line}{main[at..]}";
+    }
+
+    /// <summary>An Include, or what might have one in it that is not one:
+    /// a comment, a string, or a character.</summary>
+    [GeneratedRegex("""![^\n]*|'''|'[^'\n]+'|(?<![\w$#])(?:#[ \t]*)?Include\s*"(?<name>[^"\n]*)"(?:\s*;)?|"[^"]*["]""", RegexOptions.IgnoreCase)]
+    private static partial Regex IncludeDirective();
+
+    [GeneratedRegex(@"^[ \t]*#?[ \t]*(?:If(?:def|ndef|true|false|v3|v5)|Endif)\b", RegexOptions.IgnoreCase | RegexOptions.Multiline)]
+    private static partial Regex Condition();
+
     public override string Name => "Inform 6";
     public override string Argument => "ide:inform6";
     public override string CommandDescription =>
         "Write your own interactive fiction in Inform 6, a programming language made for text adventures. You get an editor for your game's source code, and the console beside it plays the game each time you press F5. A new game starts from a template: the standard library, PunyInform, or no library at all.";
     public override string KeyHelp =>
-        "Enter keeps the current indentation, and adds to it after an opening brace, unless you turn that off in Settings. "
-        + "Control with the right and left brackets adds or removes a tab.\nControl+H lists your objects and routines. "
+        "Control+N adds a new file to the game. You can also write an Include line, and the file is made when you save. Control+Page Down and Control+Page Up move to the next and previous file, and Shift+Tab goes to the list of files.\n"
+        + "Enter keeps the current indentation, and adds to it after an opening brace, unless you turn that off in Settings. "
+        + "Control with the right and left brackets adds or removes a tab.\nControl+H lists the objects and routines in this file. "
         + "Shift+Space lists the names you can use where the cursor is, starting from what you have typed of one.";
     public override Completer Completer { get; } = new Inform6Completer();
     public override string OpenDescription =>
         "Open another game in place of this one. Choose its source file, which ends in .inf. A game in another language opens in a new Intfic window.";
     public override string SaveAsDescription =>
-        "Save your source code under another name, and work on the new file from now on. If you save it to another folder, copy over any files of your own that the game includes.";
+        "Save your source code under another name, and work on the new file from now on. If you save it to another folder, the files it includes are copied there too.";
     public override string ReplayDescription =>
         "Save, compile, and start your game, then repeat every command from your last session to bring you back to where you were. "
         + "If your game uses chance, type random as your first command so that it plays out the same way.";
@@ -430,6 +494,7 @@ internal sealed partial class Inform6Language : GameLanguage
     public override void Write(string project, string source)
     {
         var latin1 = File.Exists(project) && !IsUtf8(File.ReadAllBytes(project)) && source.All(c => c <= '\u00FF');
+        Directory.CreateDirectory(Path.GetDirectoryName(project)!);
         InformProject.Replace(project, source, latin1 ? Encoding.Latin1 : Utf8);
     }
 

@@ -442,7 +442,7 @@ public sealed class IntficGameEditorTests
         ui.Wait(60);
         ui.Press("tab"); ui.Press("tab"); ui.Press("tab"); ui.Expect($"Export as list Z-machine, .z5 {about}");
         ui.Press("end"); ui.Expect("Z-machine, .z3");
-        ui.Press("enter"); ui.Expect("Source edit multi line !% $OMIT_UNUSED_ROUTINES=1 with help");
+        ui.Press("enter"); ui.Expect("Untitled.inf edit multi line !% $OMIT_UNUSED_ROUTINES=1 with help");
         Assert.Equal(new Inform6Language().Templates[1].Source.Replace("!% -v5\n", "") .Replace("!% $ZCODE_LESS_DICT_DATA=1\n", "!% $ZCODE_LESS_DICT_DATA=1\n!% -v3\n"),
             bench.Source.Text);
         Assert.True(Inform6Language.IsPuny(bench.Source.Text));
@@ -593,7 +593,7 @@ public sealed class IntficGameEditorTests
         ui.Press("down"); ui.Press("down"); ui.Press("end");
         ui.Press("shift+space");
         ui.Expect("list location, global variable in parser.h 1 of 5 filter locat");
-        ui.Press("enter"); ui.Expect("Source edit multi line location with help");
+        ui.Press("enter"); ui.Expect("cave.inf edit multi line location with help");
         Assert.Equal("Include \"Parser\";\n[ Main;\nlocation\n];\n", bench.Source.Text);
 
         ui.Spawn("Intfic", bench.Project("Cave", Cave));
@@ -613,12 +613,12 @@ public sealed class IntficGameEditorTests
         Assert.Equal(new Inform6Language().NewSource, bench.Source.Text);
         var path = Source6(bench, "Cave", Cave6);
         ui.Spawn("Intfic", path);
-        ui.Expect("Cave, Intfic", "Source edit multi line !% -v8 with help");
+        ui.Expect("Cave, Intfic", "Cave.inf edit multi line !% -v8 with help");
         Assert.Empty(bench.Compiler.Requests);
         bench.Compiler.Results.Enqueue(Errors(new Problem(8, "No.")));
         ui.Press("f5");
         ui.UntilHeard(s => s.Contains("error"), "the errors");
-        ui.Press("escape"); ui.Expect("Source edit multi line Object Lab \"Lab\" with help");
+        ui.Press("escape"); ui.Expect("Cave.inf edit multi line Object Lab \"Lab\" with help");
         ui.Press("f5");
         ui.Until(() => bench.Stories.Count == 1, "the game to start");
         Assert.Equal("Cave.z8", Path.GetFileName(bench.Stories[0].Path));
@@ -729,7 +729,7 @@ public sealed class IntficGameEditorTests
         var bad = Build(Cave6.Replace("has light", "has lihgt") + "Include \"mine\";\nInclude \"nowhere\";\n");
         Assert.Null(bad.Story);
         Assert.Equal(10, bad.Problems[0].Line);
-        Assert.Contains(bad.Problems, p => p.Line is null && p.Text.StartsWith("mine.h, line 1: "));
+        Assert.Contains(bad.Problems, p => p.Line == 1 && p.File == Path.Combine(Path.GetDirectoryName(path)!, "mine.h"));
         Assert.Equal("Couldn't find the file nowhere.h.", bad.Problems[^1].Text);
         Assert.Equal(18, bad.Problems[^1].Line);
 

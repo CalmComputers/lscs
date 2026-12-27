@@ -139,10 +139,6 @@ internal static partial class TadsProject
         return null;
     }
 
-    /// <summary>A game's own files, and the ones it names that are not
-    /// there yet and are its own to make.</summary>
-    internal sealed record Contents(List<string> Files, List<string> Missing);
-
     public static List<string> Files(string project, string text) => Survey(project, text, _ => null).Files;
 
     /// <summary>The game's own sources in the order they are linked,
@@ -150,18 +146,18 @@ internal static partial class TadsProject
     /// ones, and any beside the project.</summary>
     /// <param name="open">The text of a file as it is in the editor, or
     /// null for one to be read from disk.</param>
-    public static Contents Survey(string project, string text, Func<string, string?> open)
+    public static GameContents Survey(string project, string text, Func<string, string?> open)
     {
         var same = StringComparer.OrdinalIgnoreCase;
         var folder = Path.GetDirectoryName(project)!;
         var parts = Read(text);
         List<string> files = [], missing = [];
         IEnumerable<string> Folders(string option) => parts.Options.Where(o => o.Option == option).Select(o => o.Word).OfType<string>();
-        string? Look(IEnumerable<string> places, string name) => places.Select(p => Placed(folder, p, name)).OfType<string>()
+        string? Look(IEnumerable<string> places, string name) => places.Select(p => GameFiles.Placed(Path.Combine(folder, p), name)).OfType<string>()
             .FirstOrDefault(p => missing.Contains(p, same) || open(p) is not null || File.Exists(p));
         void Want(string place, string name)
         {
-            if (Placed(folder, place, name) is { } path && IsInside(folder, path)) missing.Add(path);
+            if (GameFiles.Placed(Path.Combine(folder, place), name) is { } path && GameFiles.IsInside(folder, path)) missing.Add(path);
         }
 
         foreach (var module in parts.Modules.Where(m => !m.Library))
@@ -196,21 +192,7 @@ internal static partial class TadsProject
                     Want(beside, name);
             }
         }
-        return new Contents([.. files.Concat(headers.Order(same)).Distinct(same).Except(missing, same)], missing);
-    }
-
-    private static string? Placed(string folder, string place, string name)
-    {
-        try { return Path.GetFullPath(Path.Combine(folder, place, name)); }
-        catch (Exception e) when (e is ArgumentException or NotSupportedException or IOException) { return null; }
-    }
-
-    /// <summary>Whether a path is one we would make a file at: in the
-    /// game's folder, and with a name a file can have.</summary>
-    private static bool IsInside(string folder, string path)
-    {
-        var name = Path.GetRelativePath(folder, path);
-        return !Path.IsPathRooted(name) && name.Split('\\', '/').All(part => part.Length > 0 && part != ".." && part.IndexOfAny(Path.GetInvalidFileNameChars()) < 0);
+        return new GameContents([.. files.Concat(headers.Order(same)).Distinct(same).Except(missing, same)], missing);
     }
 
     private static string TextOf(string path)
@@ -320,14 +302,7 @@ internal static partial class TadsProject
 
     public static string Remove(string project, string text, string path)
     {
-        if (ModuleOf(project, Read(text), path) is not { } module) return text;
-        var (start, end) = (module.Start, module.End);
-        // The line with it, when nothing else is on it.
-        var line = text.LastIndexOf('\n', Math.Max(0, start - 1)) + 1;
-        var next = text.IndexOf('\n', end);
-        if (string.IsNullOrWhiteSpace(text[line..start]) && string.IsNullOrWhiteSpace(text[end..(next < 0 ? text.Length : next)]))
-            (start, end) = (line, next < 0 ? text.Length : next + 1);
-        return text[..start] + text[end..];
+        return ModuleOf(project, Read(text), path) is { } module ? GameFiles.Cut(text, module.Start, module.End) : text;
     }
 
     /// <summary>Exchange the places of two of the game's sources.</summary>

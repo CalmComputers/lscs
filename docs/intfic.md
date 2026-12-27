@@ -339,7 +339,7 @@ the user where they were and the old game loaded, and opens a box of its
 errors, one after another; closing it lands on the first
 one's line, and F8 and Shift+F8 step through them. An error finds its line
 by that line's text, so editing above it does not lose it. F8, and F7 below,
-do this in the source and in TADS's list of files; anywhere else they are
+do this in the source and in the list of files; anywhere else they are
 the volume, and these commands are in the palette. So after a run that had
 warnings, which leaves the user in the console, it is Alt+S and then F8.
 
@@ -347,6 +347,37 @@ A run of an Inform 7 game for Glulx has the project's sounds, though it is not
 a release: we make a blorb of the story and the sounds in `manifest.plist`,
 which the compiler writes at every build. Inform 7 plays none on the
 Z-machine. Nothing here puts sounds in an Inform 6 game.
+
+In every language but Inform 7 a game may be several files, and before the
+source box comes a list of them (`GameLanguage.HasFiles`): an SRUI tab
+control under another role, with a box per file, and the box of the file
+under the cursor is the one that shows. Enter or Tab goes to it;
+Ctrl+Page Down and Ctrl+Page Up go to the next file's and the last's from
+anywhere. Find, Go To Line, and Ctrl+H are of the file in view. An error
+names its file, and F8 goes there. Ctrl+N makes a file and puts it in the
+game, Add Existing File, in the palette, does the same for one that is there,
+and Delete on the list takes one out and leaves it on disk.
+
+The list is worked out from the sources at each save (`GameLanguage.Survey`),
+from the text in the boxes. A file that is named and is nowhere is created
+at a save, and at F5 or F6 when that saves or writes a draft, and it is
+said: "Created maze.h." It has to be in the game's folder or one inside it,
+end as that language's files do, and not have the name of one in the
+library. Nor is one created for a file in a subfolder that names one from the
+main folder without the `../` it needs, since an empty file would hide that
+mistake. Conditional compilation is not looked at. When a game is first
+saved, a file made this way that nobody has typed in gives way to one of
+its name that is already there.
+
+TADS has a project file (9.3). In Inform 6 and CalmAdventure the main source
+is the project (`IncludingLanguage`, `GameFiles.cs`). It is first in the
+list, and the others are what it includes and what those do, in the order
+they are read. Ctrl+N and Add Existing File put a line in the main source,
+after the last file it includes, and Delete takes out every line that
+includes the file. A new game may share its folder with others, so files
+that nothing includes are not listed, and a Save As or first save that
+would write over another game's file asks first. Save As in the same folder
+leaves both games using the same files; to another folder, it copies them.
 
 "Start games quietly" on the Settings screen, off by default, leaves out
 "Compiling" and the console's own announcement, so that the first thing
@@ -408,8 +439,11 @@ outside the system's code page, and says so; `.ulx` and `.z8` do not.
 
 ### 9.2 Inform 6
 
-A game is one `.inf` file, and any files of its own that it includes are
-beside it. The compiler is the Inform 6 that Inform 7 uses. The standard
+A game is an `.inf` file and any of its own that it includes. The compiler
+looks for them all from the main file's folder, whichever file has the line:
+`Include "x"` is `x.h`, and `Include ">x"` is `x.inf`. A new one goes in
+before the `Include` of the library's grammar, which has to be last, and not
+inside an `#Ifdef`. The compiler is the Inform 6 that Inform 7 uses. The standard
 library, 6.12.8, is in `Intfic\native\inform6lib`, fetched by
 `native\get-inform6lib.ps1`, which names the release; the compiler only
 reads it, so it is used where it is installed.
@@ -455,19 +489,13 @@ the game; a `.t` that nothing lists gets a project of its own name beside it
 when it is first saved. TADS 2 plays but cannot be written: its `.t` files
 would go to the wrong compiler.
 
-Before the source box comes a list of the game's files: its sources in the
-order they are linked, any that these include, the headers it includes or has
-in its folder, and the project file last.
-It is an SRUI tab control under another role, with a box per file, and the
-box of the file under the cursor is the one that shows. Enter or Tab goes to
-it; Ctrl+Page Down and Ctrl+Page Up go to the next file's and the last's from
-anywhere. Find, Go To Line, and Ctrl+H are of the file in view. An error
-names its file, and F8 goes there.
+The list has the game's sources in the order they are linked, any that these
+include, the headers it includes or has in its folder, and the project file
+last.
 
 Ctrl+N makes a file, opening with the `#include` lines of the first. Add
-Existing File, in the palette, takes a source or a `.tl` library. On the
-list, Delete takes a file out of the game and leaves it on disk, and Alt+Up
-and Alt+Down move one, which matters when it modifies what another defines.
+Existing File takes a source or a `.tl` library. On the list, Alt+Up and
+Alt+Down move a file, which matters when it modifies what another defines.
 All of these are edits of the project file's text, saved with the rest. It
 can be edited by hand too, which is how to change the library or the
 compiler's options, and the list follows it at each save. Headers are not in
@@ -475,13 +503,8 @@ a project file, so the ones in the folder are all listed.
 
 `TadsProject.Survey` works the list out, following `#include` from file to
 file as t3make does: beside the file that has the line, then in the `-I`
-folders. At each save, and at F5 or F6 when that saves or writes a draft, a
-file that is named and is nowhere is created and said, "Created maze.t.":
-an `#include` in quotes of a `.t` or `.h`, or a `-source` in the project file.
-It has to be in the game's folder or one inside it. Nothing is created for
-a name the library has, for one in angle brackets, or for a file in a
-subfolder that includes one from the main folder without the `../`, since an
-empty file would hide that mistake. `#if` is not looked at.
+folders. What it creates is an `#include` in quotes of a `.t` or `.h`, or a
+`-source` in the project file, and nothing for a name in angle brackets.
 
 The first save makes a folder of the name given, with `<name>.t3m` and the
 first source in it: `main.t`, or `start.t` on adv3Lite, which has a
@@ -528,8 +551,12 @@ title and byline have the `versionInfo` F7 edits.
 ### 9.4 CalmAdventure
 
 Our own language, in very early pre-alpha, which the command's description
-says. A game is one `.cas` file, and any files of its own that it uses are
-beside it. `ca.exe` (section 2) compiles it to a `.cax`, and the standard
+says. A game is a `.cas` file and any of its own that it uses, `.cai` by
+custom, each looked for from the folder of the file with the `use`. The
+library's names, which are not files to create, come from `ca.exe library`,
+run once for each window at the first save; if `ca.exe` can't be run, nothing is
+created. An error names a file without its folder, so when two have the same
+name it is only told, and F8 has nowhere to go. `ca.exe` (section 2) compiles it to a `.cax`, and the standard
 library is inside `ca.exe`. A `.cax` plays only on the version of
 CalmAdventure that made it, or one with the same format; any other says so.
 
@@ -696,6 +723,10 @@ game played, and exports.
 `IntficTadsEditorTests` is the same for TADS 3: the project file, the list
 and the files in it, and the real t3make and library, down to the line given
 by an error in the running game.
+
+`IntficGameFilesTests` is games of several files in Inform 6 and
+CalmAdventure: what is found, created, put in, taken out, and copied, then
+the real compilers on a file that was created.
 
 `IntficTemplateTests` compiles and plays every template that is not the
 usual one with the real compilers and interpreters: Basic Inform on both

@@ -7,21 +7,34 @@ namespace Lightspeed.Intfic;
 /// a game is one .cas file, with any files of its own that it uses beside
 /// it, and its settings are lines of it. One program, ca.exe, compiles
 /// games, plays them, and holds the standard library.</summary>
-internal sealed partial class CalmAdventureLanguage : GameLanguage
+internal sealed partial class CalmAdventureLanguage : IncludingLanguage
 {
+    // ── Files ──
+
+    public override IReadOnlyList<string> FileExtensions => [".cai", ".cas"];
+    protected override string From(string project, string file) => Path.GetDirectoryName(file)!;
+    protected override IEnumerable<Inclusion> Inclusions(string text) =>
+        UsedFile().Matches(text).Select(m => new Inclusion(m.Groups["name"].Value, m.Index, m.Index + m.Length));
+    protected override string? LibraryOf(string main, Func<string?> library) => library();
+    public override string With(string main, string name) => Insert(main, $"use {name}\n");
+
+    [GeneratedRegex(@"^[ \t]*use[ \t]+(?<name>[^\s/][^\r\n]*?)[ \t]*(?://[^\r\n]*)?(?=\r?$)", RegexOptions.IgnoreCase | RegexOptions.Multiline)]
+    private static partial Regex UsedFile();
+
     public override string Name => "CalmAdventure";
     public override string Argument => "ide:calmadventure";
     public override string CommandDescription =>
         "Write your own interactive fiction in CalmAdventure, a new language where rooms, objects, and rules are written much like English, and you can add patterns of your own. It is in very early pre-alpha: it changes often, and a new version may not run games written for an older one. You get an editor for your game's source code, and the console beside it plays the game each time you press F5.";
     public override string KeyHelp =>
-        "Enter keeps the current indentation, and adds to it after an opening brace, unless you turn that off in Settings. "
-        + "Control with the right and left brackets adds or removes a tab.\nControl+H lists your rooms, objects, rules, and definitions.\n"
+        "Control+N adds a new file to the game. You can also write a line such as use maze.cai, and the file is made when you save. Control+Page Down and Control+Page Up move to the next and previous file, and Shift+Tab goes to the list of files.\n"
+        + "Enter keeps the current indentation, and adds to it after an opening brace, unless you turn that off in Settings. "
+        + "Control with the right and left brackets adds or removes a tab.\nControl+H lists the rooms, objects, rules, and definitions in this file.\n"
         + "Control+D shows or hides the debug tools, which come after the console. Show them before you press F5 to see every pattern in your game.\n"
         + "Open Standard Library, in the command palette, shows the files that define the language.";
     public override string OpenDescription =>
         "Open another game in place of this one. Choose its source file, which ends in .cas. A game in another language opens in a new Intfic window.";
     public override string SaveAsDescription =>
-        "Save your source code under another name, and work on the new file from now on. If you save it to another folder, copy over any files of your own that the game uses.";
+        "Save your source code under another name, and work on the new file from now on. If you save it to another folder, the source files it uses are copied there too. Any sounds have to be copied over separately.";
     public override string ReplayDescription =>
         "Save, compile, and start your game, then repeat every command from your last session to bring you back to where you were. "
         + "If your game uses chance, turn on fixed random numbers in Project Settings so that it plays out the same way.";
@@ -105,8 +118,11 @@ internal sealed partial class CalmAdventureLanguage : GameLanguage
     public static bool IsSource(string path) => Path.GetExtension(path).Equals(".cas", StringComparison.OrdinalIgnoreCase);
     public override string? Locate(string path) => Path.GetFullPath(path);
     public override string Read(string path) => File.ReadAllText(path);
-    public override void Write(string project, string source) =>
+    public override void Write(string project, string source)
+    {
+        Directory.CreateDirectory(Path.GetDirectoryName(project)!);
         InformProject.Replace(project, source, new UTF8Encoding(encoderShouldEmitUTF8Identifier: false));
+    }
     public override string BuildFolder(string project, string data) => Inform6Language.BuildsOf(project, data);
 
     public override string? Library(string data, IntficSettings settings)

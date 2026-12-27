@@ -196,7 +196,7 @@ CalmComputers' private `guidelines\licensing.md` says why.
   compiles and plays CalmAdventure, our own language: the build makes
   it with cargo from the checkout beside this one (`..\calmadventure`). Its game creator
   (`GameEditor.cs`) is an Inform 7, Inform 6, TADS 3, or CalmAdventure source box beside that
-  console, told apart by `GameLanguage.cs`; a TADS game is several files,
+  console, told apart by `GameLanguage.cs`; in all but Inform 7 a game may be several files,
   and has a list of them with a box for each. The Inform compiler is our fork's (`..\inform7`), copied into `native\inform` by
   `build-inform.ps1` and committed, as `native\inform6lib`, the Inform 6
   library, is by `get-inform6lib.ps1`, and `native\t3make`, the TADS 3

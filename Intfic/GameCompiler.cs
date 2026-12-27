@@ -158,7 +158,7 @@ internal sealed partial class GameCompiler(string data, IntficSettings? settings
         // The blank path is the folder it runs in: the source's.
         arguments.AddRange([$"+include_path=,{Library6For(text)}", @".\" + Path.GetFileName(source), story]);
         var (exit, said) = Run("inform6.exe", arguments, Path.GetDirectoryName(source)!, cancel);
-        var problems = Problems6(said, Path.GetFileName(source), text.ReplaceLineEndings("\n").Split('\n'));
+        var problems = Problems6(said, source);
         if (exit != 0 || !File.Exists(story))
         {
             var errors = problems.Where(p => !p.Warning).Select(p => p.Problem).ToList();
@@ -182,7 +182,8 @@ internal sealed partial class GameCompiler(string data, IntficSettings? settings
         var (exit, said) = Run(Interpreters.Locate(Interpreters.CalmAdventure, _settings), arguments, Path.GetDirectoryName(source)!, cancel);
         if (exit != 0 || !File.Exists(story))
         {
-            var problems = ProblemsCalm(said, Path.GetFileName(source));
+            var calm = new CalmAdventureLanguage();
+            var problems = ProblemsCalm(said, Path.GetFileName(source), calm.Survey(source, calm.Read(source), _ => null, () => null).Files);
             return new BuildResult(null, problems, problems.Count > 0 ? null : Said("CalmAdventure", exit, said));
         }
         if (export is not null) File.Copy(story, export, overwrite: true);
@@ -209,7 +210,9 @@ internal sealed partial class GameCompiler(string data, IntficSettings? settings
 
     /// <summary>What CalmAdventure found, "file:line: text", with any
     /// lines under it that are indented.</summary>
-    internal static List<Problem> ProblemsCalm(string output, string source)
+    /// <param name="files">The game's files. It names one without its
+    /// folder, so it is one of these if only one has the name.</param>
+    internal static List<Problem> ProblemsCalm(string output, string source, IReadOnlyList<string>? files = null)
     {
         var problems = new List<Problem>();
         foreach (var line in output.ReplaceLineEndings("\n").Split('\n'))
@@ -218,8 +221,13 @@ internal sealed partial class GameCompiler(string data, IntficSettings? settings
             {
                 var (file, text) = (match.Groups["file"].Value, match.Groups["text"].Value);
                 int? at = int.TryParse(match.Groups["line"].Value, out var number) ? number : null;
-                if (at is not null && !file.Equals(source, StringComparison.OrdinalIgnoreCase)) (text, at) = ($"{file}, line {at}: {text}", null);
-                problems.Add(new Problem(at, text));
+                string? path = null;
+                if (at is not null && !file.Equals(source, StringComparison.OrdinalIgnoreCase))
+                {
+                    if (files?.Where(f => file.Equals(Path.GetFileName(f), StringComparison.OrdinalIgnoreCase)).ToList() is [var only]) path = only;
+                    else (text, at) = ($"{file}, line {at}: {text}", null);
+                }
+                problems.Add(new Problem(at, text, path));
             }
             else if (problems.Count > 0 && line.StartsWith(' ') && !string.IsNullOrWhiteSpace(line))
                 problems[^1] = problems[^1] with { Text = problems[^1].Text + "\n" + line.Trim() };
@@ -234,9 +242,18 @@ internal sealed partial class GameCompiler(string data, IntficSettings? settings
     /// source it was reading quoted under it. Among an object's
     /// properties the line it gives is an earlier one, where the last
     /// statement or the object began, so the quote is looked for from
-    /// there on.</summary>
-    internal static List<(Problem Problem, bool Warning)> Problems6(string output, string source, string[] text6)
+    /// there on. One in the library names its file in the text, since
+    /// there is nothing of the author's to go to.</summary>
+    private static List<(Problem Problem, bool Warning)> Problems6(string output, string source)
     {
+        var texts = new Dictionary<string, string[]>(StringComparer.OrdinalIgnoreCase);
+        string[] LinesOf(string path)
+        {
+            if (texts.TryGetValue(path, out var lines)) return lines;
+            try { lines = Inform6Language.Text(File.ReadAllBytes(path)).ReplaceLineEndings("\n").Split('\n'); }
+            catch (Exception e) when (e is IOException or UnauthorizedAccessException) { lines = []; }
+            return texts[path] = lines;
+        }
         var problems = new List<(Problem, bool)>();
         var said = output.ReplaceLineEndings("\n").Split('\n');
         for (var i = 0; i < said.Length; i++)
@@ -247,17 +264,19 @@ internal sealed partial class GameCompiler(string data, IntficSettings? settings
             var text = MissingFile().Replace(match.Groups["text"].Value.Trim(), m => $"Couldn't find the file {Path.GetFileName(m.Groups["path"].Value)}.");
             if (warning) text = $"Warning: {text}";
             int? at = int.TryParse(match.Groups["line"].Value, out var number) ? number : null;
-            if (at is not null && Path.GetFileName(match.Groups["path"].Value) is var file && !file.Equals(source, StringComparison.OrdinalIgnoreCase))
+            var file = at is null ? null : GameFiles.Placed(Path.GetDirectoryName(source)!, match.Groups["path"].Value);
+            if (file is not null && (file.StartsWith(Library6, StringComparison.OrdinalIgnoreCase) || file.StartsWith(Puny, StringComparison.OrdinalIgnoreCase)))
             {
-                text = $"{file}, line {at}: {text}";
-                at = null;
+                text = $"{Path.GetFileName(file)}, line {at}: {text}";
+                (at, file) = (null, null);
             }
             if (at is { } from && i + 1 < said.Length && said[i + 1].StartsWith("> ") && said[i + 1][1..].Trim() is { Length: > 0 } quote)
             {
-                var found = Array.FindIndex(text6, Math.Clamp(from - 1, 0, text6.Length), l => l.TrimStart().StartsWith(quote, StringComparison.Ordinal));
+                var lines = LinesOf(file ?? source);
+                var found = Array.FindIndex(lines, Math.Clamp(from - 1, 0, lines.Length), l => l.TrimStart().StartsWith(quote, StringComparison.Ordinal));
                 if (found >= 0) at = found + 1;
             }
-            problems.Add((new Problem(at, text), warning));
+            problems.Add((new Problem(at, text, source.Equals(file, StringComparison.OrdinalIgnoreCase) ? null : file), warning));
         }
         return problems;
     }

@@ -103,11 +103,12 @@ public sealed class IntficDebugToolsTests
         bench.Hear("tab", "Mock Command Parser edit blank Find out how the game would read a command, without playing it");
         bench.Hear("tab", "Executor edit blank with help");
         bench.Hear("tab", "Group list phrase + declaration");
-        bench.Hear("tab", "Source edit multi line use stdlib.cai with help");
+        bench.Hear("tab", "Files list Cave.cas with help");
         bench.Go("shift+tab");
         bench.Hear("ctrl+d", "Packed away debug tools", "console input blank");
         bench.Go("tab");
-        bench.Hear("tab", "Source edit multi line use stdlib.cai with help");
+        bench.Hear("tab", "Files list Cave.cas with help");
+        bench.Hear("tab", "Cave.cas edit multi line use stdlib.cai with help");
     }
 
     [Fact]
@@ -115,7 +116,7 @@ public sealed class IntficDebugToolsTests
     {
         using var bench = new Bench();
         bench.Start(whole: true);
-        bench.Hear("alt+s", "Source edit multi line use stdlib.cai with help");
+        bench.Hear("alt+s", "Cave.cas edit multi line use stdlib.cai with help");
         bench.Hear("alt+i", "console input blank");
         bench.Hear("alt+o", "output You can see a box and a lamp here.");
         bench.Hear("ctrl+d", "Packed away debug tools");

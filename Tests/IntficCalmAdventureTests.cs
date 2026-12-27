@@ -86,7 +86,7 @@ public sealed class IntficCalmAdventureTests
         var bad = Build(sandbox, path, Cave + "The cup is a wibble\nuse mine.cai\n");
         Assert.Null(bad.Story);
         Assert.Contains(bad.Problems, p => p.Line == 9);
-        Assert.Contains(bad.Problems, p => p.Line is null && p.Text.StartsWith("mine.cai, line 2: "));
+        Assert.Contains(bad.Problems, p => p.Line == 2 && p.File == Path.Combine(Path.GetDirectoryName(path)!, "mine.cai"));
 
         var target = sandbox.Path("Out.cax");
         var exported = Build(sandbox, path, Cave, target);
@@ -102,10 +102,10 @@ public sealed class IntficCalmAdventureTests
         using var ui = Ui(sandbox);
         ui.Spawn("Intfic", "ide:calmadventure");
         ui.Expect("Untitled, Intfic", "list Standard library");
-        ui.Press("enter"); ui.Expect("Source edit multi line use stdlib.cai with help");
+        ui.Press("enter"); ui.Expect("Untitled.cas edit multi line use stdlib.cai with help");
         Assert.Equal(Calm.NewSource, ((SourceBox)ui.Shell.Active!.App.FocusedWidget!).Text);
         ui.Press("f7"); ui.Expect("Title edit blank");
-        ui.Press("enter"); ui.Expect("Source edit multi line use stdlib.cai with help");
+        ui.Press("enter"); ui.Expect("Untitled.cas edit multi line use stdlib.cai with help");
     }
 
     [Fact]
@@ -116,7 +116,7 @@ public sealed class IntficCalmAdventureTests
         var path = sandbox.Path("New.cas");
         Calm.Write(path, Calm.NewSource + "The cup is an item in the example location\n");
         ui.Spawn("Intfic", path);
-        ui.Expect("New, Intfic", "Source edit multi line use stdlib.cai with help");
+        ui.Expect("New, Intfic", "New.cas edit multi line use stdlib.cai with help");
         ui.Press("f5");
         ui.UntilHeard(s => s == "An empty room.", "the game to start", timeoutMs: 30000);
         ui.Type("take cup"); ui.Press("enter");
