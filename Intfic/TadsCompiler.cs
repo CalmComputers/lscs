@@ -23,6 +23,19 @@ internal static partial class TadsCompiler
     internal static string UserLibraryFolder => Libraries;
     internal static string IncludeFolder => Path.Combine(Home, "include");
 
+    /// <summary>Where else a makefile's libraries and sources may be. One
+    /// for adv3Lite may name it with its folder, or as Eric Eve's own
+    /// games do, "-lib adv3Lite" and "-source fueled", from inside it.</summary>
+    internal static List<string> LibraryFolders(TadsProject.Parts parts)
+    {
+        List<string> folders = [LibraryFolder, UserLibraryFolder];
+        if (parts.Modules.Any(m => m.Library && Path.GetFileName(m.Name).StartsWith("adv3Lite", StringComparison.OrdinalIgnoreCase)))
+            folders.AddRange(Adv3LiteFolders);
+        return folders;
+    }
+
+    private static string[] Adv3LiteFolders => [Path.Combine(Libraries, "adv3Lite"), Path.Combine(Libraries, "adv3Lite", "extensions")];
+
     /// <summary>What the game's start-up code writes when the compiler
     /// runs it: its title and the rest, from versionInfo.</summary>
     private const string GameInfo = "GameInfo.txt";
@@ -61,6 +74,8 @@ internal static partial class TadsCompiler
             arguments.Add(option);
             if (word is not null) arguments.Add(word);
         }
+        // After the author's own. The first two it has from its environment.
+        foreach (var place in LibraryFolders(parts).Skip(2)) arguments.AddRange(["-Fs", place]);
         arguments.AddRange(["-Fy", objects, "-Fo", objects, "-o", story]);
         arguments.AddRange(parts.ModuleWords);
         if (parts.Resources.Count > 0)

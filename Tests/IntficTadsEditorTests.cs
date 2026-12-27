@@ -487,6 +487,24 @@ public sealed class IntficTadsEditorTests
         Assert.NotNull(built.Story);
     }
 
+    /// <summary>As Eric Eve's own games name it, and an extension.</summary>
+    [Fact]
+    public void Adv3LiteIsFoundWithoutItsFolder()
+    {
+        using var bench = new Bench();
+        var tads = new Tads3Language();
+        bench.Write("Game\\start.t", tads.Templates[1].Source);
+        var project = bench.Write("Game\\Game.t3m", "-D LANGUAGE=english\n-lib system\n-lib adv3Lite\n-source start\n-source fueled\n");
+        var game = TadsProject.Survey(project, File.ReadAllText(project), _ => null);
+        Assert.Equal([bench.Sandbox.Path("Game\\start.t")], game.Files);
+        Assert.Empty(game.Missing);
+        var built = new GameCompiler(bench.Sandbox.Path("data")).Build(
+            new BuildRequest(project, tads.Settings(project, ""), tads.BuildFolder(project, bench.Sandbox.Path("data"))), default);
+        Assert.Null(built.Failure);
+        Assert.Empty(built.Problems);
+        Assert.NotNull(built.Story);
+    }
+
     /// <summary>The real t3make and its library, in a folder whose name
     /// is not in the system's code page: errors in two files, an export
     /// with its details, and a new game played with an error in it.</summary>

@@ -542,7 +542,9 @@ it is MIT, so it lives apart from t3make's folder, which is not, and which
 `build-t3make.ps1` replaces whole. `native\tadslib` is t3make's user library
 folder (`T3_USERLIBDIR`), so a project file names it as
 `-lib adv3Lite/adv3Lite`, with `-D LANGUAGE=english`, and its sources
-include `<tads.h>` and `<advlite.h>`. An error in its files is told as one
+include `<tads.h>` and `<advlite.h>`. Eric Eve's own games say `-lib adv3Lite`,
+and name its extensions the same way, so a project that names an adv3Lite
+library also has its folder and its `extensions` searched. An error in its files is told as one
 in adv3's is, with the file's name, since there is nothing to go to. A
 source with no project gets one on the library it includes.
 The no-library template defines a `GameID` class of its own, so that the

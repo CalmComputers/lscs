@@ -166,7 +166,7 @@ internal static partial class TadsProject
             if (Look(Folders("-Fs").Prepend(""), name) is { } path) files.Add(path);
             // A word with no flag may be a slip in an option.
             else if (module.NameStart > module.Start && IsSource(name)
-                && Completer.Find([TadsCompiler.LibraryFolder, TadsCompiler.UserLibraryFolder], name) is null) Want("", name);
+                && Completer.Find(TadsCompiler.LibraryFolders(parts), name) is null) Want("", name);
         }
 
         List<string> headers = !Directory.Exists(folder) ? [] : [.. Directory.EnumerateFiles(folder, "*.h").Where(IsHeader)];
@@ -221,7 +221,7 @@ internal static partial class TadsProject
         IEnumerable<string> Words(string option) => parts.Options.Where(o => o.Option == option).Select(o => o.Word).OfType<string>();
         var own = home is null ? new List<string>() : [home];
         string At(string word) => home is null ? word : Path.Combine(home, word);
-        List<string> places = [.. own, .. Words("-Fs").Select(At), TadsCompiler.LibraryFolder, TadsCompiler.UserLibraryFolder];
+        List<string> places = [.. own, .. Words("-Fs").Select(At), .. TadsCompiler.LibraryFolders(parts)];
         List<string> folders = [.. own, .. Words("-I").Select(At), TadsCompiler.IncludeFolder];
         var defines = new Dictionary<string, string>();
         foreach (var define in Words("-D"))
