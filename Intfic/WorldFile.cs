@@ -80,6 +80,10 @@ internal sealed class IntficSettings
     /// says nothing before the game does.</summary>
     public bool QuietRun { get; set; }
 
+    /// <summary>Whether Enter on an empty console input sends the last
+    /// command again, and the Executor keeps its line once it has run.</summary>
+    public bool AutoRetype { get; set; }
+
     // Where to find each interpreter in place of ours: its folder, or
     // the program itself. Blank is ours. Interpreters.Locate reads them.
     public string Bocfel { get; set; } = "";

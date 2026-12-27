@@ -100,7 +100,7 @@ public sealed class IntficDebugToolsTests
         using var bench = new Bench();
         bench.Start(whole: true);
         bench.Hear("tab", "Opcode Log tree view working out what it means with help");
-        bench.Hear("tab", "Try a line edit blank Find out how the game would read a command, without playing it");
+        bench.Hear("tab", "Mock Command Parser edit blank Find out how the game would read a command, without playing it");
         bench.Hear("tab", "Executor edit blank with help");
         bench.Hear("tab", "Group list phrase + declaration");
         bench.Hear("tab", "Source edit multi line use stdlib.cai with help");
@@ -108,6 +108,51 @@ public sealed class IntficDebugToolsTests
         bench.Hear("ctrl+d", "Packed away debug tools", "console input blank");
         bench.Go("tab");
         bench.Hear("tab", "Source edit multi line use stdlib.cai with help");
+    }
+
+    [Fact]
+    public void AltAndALetterGoesToEachPartAndPopsUpTheTools()
+    {
+        using var bench = new Bench();
+        bench.Start(whole: true);
+        bench.Hear("alt+s", "Source edit multi line use stdlib.cai with help");
+        bench.Hear("alt+i", "console input blank");
+        bench.Hear("alt+o", "output You can see a box and a lamp here.");
+        bench.Hear("ctrl+d", "Packed away debug tools");
+        bench.Hear("alt+m", "Mock Command Parser edit blank Find out how the game would read a command, without playing it");
+        bench.Hear("alt+e", "Executor edit blank with help");
+        bench.Hear("alt+c", $"{Changer}variable pile (21) with help");
+    }
+
+    [Fact]
+    public void AutoRetypeSendsTheLastCommandAgainAndKeepsTheExecutorsLine()
+    {
+        using var bench = new Bench();
+        bench.Start(whole: true);
+        // Off: a line that worked is cleared, and one that didn't is kept.
+        bench.Go("alt+e", ":gold is gold + 1");
+        bench.Hear("enter", "Done.");
+        bench.Go("alt+i");
+        bench.Hear("alt+e", "Executor edit blank with help");
+        bench.Go(":wibble");
+        bench.Hear("enter", "I can't read this from \"wibble\".");
+        bench.Go("alt+i");
+        bench.Hear("alt+e", "Executor edit selected wibble with help");
+        bench.Hear("ctrl+enter", "Auto retype on");
+        bench.Go(":gold is gold + 1");
+        bench.Hear("enter", "Done.");
+        bench.Hear("enter", "Done.");
+        bench.Go("ctrl+a", ":gold");
+        bench.Hear("enter", "number, 5");
+        // The console: the last command, though the box is empty.
+        bench.Go("alt+i", ":take lamp");
+        bench.Hear("enter", "Taken.");
+        bench.Go("ctrl+enter", ":drop lamp");
+        bench.Hear("enter", "Dropped.");
+        bench.Hear("ctrl+enter", "Auto retype on");
+        bench.Go("enter", "alt+o");
+        var transcript = ((Srui.EditBox)bench.Ui.Shell.Active!.App.FocusedWidget!).Text;
+        Assert.Equal(2, transcript.Split('\n').Count(line => line == "> drop lamp"));
     }
 
     [Fact]

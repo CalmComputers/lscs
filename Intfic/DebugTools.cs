@@ -259,17 +259,17 @@ internal sealed class DebugTree : TreeView<DebugNode>
 /// <summary>The debug tools of CalmAdventure, after the console, popped
 /// up and packed away with Ctrl+D: the Information Changer, a tree of
 /// everything in the game and every pattern, whose values can be changed;
-/// the Opcode Log, a tree of what the last turn did; a box to try a
-/// line in; and the Executor, which runs one in any group. ca has all of the answers (its src/debug.rs), and is asked
+/// the Opcode Log, a tree of what the last turn did; the Mock Command
+/// Parser, which says how a line would be read; and the Executor, which runs one in any group. ca has all of the answers (its src/debug.rs), and is asked
 /// between turns.</summary>
 internal sealed class DebugTools
 {
     private readonly SruiApp _app;
     private readonly Func<StoryWorld?> _story;
-    private readonly Func<bool> _busy;
+    private readonly Func<bool> _busy, _retype;
     private readonly Group _group;
     private readonly DebugTree _changer, _log, _readings;
-    private readonly TryBox _code;
+    private readonly TryBox _parser, _code;
     private readonly ListBox _groups;
     private readonly EditBox _returned;
     private bool _editing;
@@ -283,9 +283,11 @@ internal sealed class DebugTools
     private string _wanted = "";
 
     /// <param name="busy">Whether a dialog of someone else's is open.</param>
-    public DebugTools(SruiApp app, Func<StoryWorld?> story, Func<bool> busy)
+    /// <param name="retype">Whether auto retype is on, and so whether the
+    /// Executor keeps a line that has run.</param>
+    public DebugTools(SruiApp app, Func<StoryWorld?> story, Func<bool> busy, Func<bool> retype)
     {
-        (_app, _story, _busy) = (app, story, busy);
+        (_app, _story, _busy, _retype) = (app, story, busy, retype);
         _group = new Group(app, null) { Hidden = true };
         _changer = new DebugTree(_group, "Information Changer", Send)
         {
@@ -300,13 +302,14 @@ internal sealed class DebugTools
             KeyHelp = "This is what your last turn did. Each line is a pattern that was deployed, and what it returned.\n"
                 + "Right Arrow goes into one. Holes is what its holes were filled with, and deployed is the patterns it deployed itself. Opcodes is every step it took, for when you need to know exactly what the machine did. Left Arrow comes back out.",
         };
-        var line = new TryBox(_group, "Try a line")
+        _parser = new TryBox(_group, "Mock Command Parser")
         { Description = "Find out how the game would read a command, without playing it" };
         _readings = new DebugTree(_group, "Readings", Send) { Hidden = true };
-        line.Activated += () => Try(line.Text);
+        _parser.Activated += () => Try(_parser.Text);
         _code = new TryBox(_group, "Executor")
         {
             KeyHelp = "Enter runs this line in the game that is being played. If it changes anything, that counts as a turn, so you can type undo to take it back.\n"
+                + "The box is cleared once the line has run, unless auto retype is on. Control+Enter turns that on and off.\n"
                 + "The line is read with the patterns of the group that you choose in the list after this. Phrase + declaration is anything you could write in your source, so you can add an object or a def as well as run ordinary code. Phrase is ordinary code alone, and command is what a player could type.",
         };
         _groups = new ListBox(_group, "Group", _names);
@@ -316,6 +319,10 @@ internal sealed class DebugTools
     }
 
     public bool Shown => !_group.Hidden;
+
+    public Widget Changer => _changer;
+    public Widget Parser => _parser;
+    public Widget Executor => _code;
 
     /// <summary>Whether the dialog that changes a value is open.</summary>
     public bool InDialog => _editing;
@@ -390,6 +397,13 @@ internal sealed class DebugTools
             var returned = reply.GetProperty("text").GetString() ?? "";
             _returned.Text = returned;
             _returned.Hidden = returned.Length == 0;
+            // One that went wrong is kept, to be put right, and so is
+            // anything typed since.
+            if (!_retype() && _code.Text == line)
+            {
+                _code.Text = "";
+                _code.Suppress(Fields.Value, Fields.SelectedText);
+            }
             if (!Is(reply, "said")) _app.Announce(returned.Length == 0 ? "Done." : returned);
         });
         if (!asked) _app.Announce("No game is running.");

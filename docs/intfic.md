@@ -125,6 +125,19 @@ cannot be told from a drop: disconnect from our side instead.
 Enter sends the input, including an empty line to a MUD. Up and Down recall previous
 commands. Tab moves between input and output. While reviewing output,
 typing, Backspace, and Enter operate the input without moving focus.
+
+Alt and a letter goes straight to a part of the window: Alt+I the input,
+Alt+O the output, Alt+S the source when there is a game being written, and
+in the debug tools (9.5) Alt+C the Information Changer, Alt+M the Mock
+Command Parser, and Alt+E the Executor. Those three pop the tools up if they
+are packed away.
+
+Ctrl+Enter, Auto Retype, is off until it is turned on, and is then kept in
+the settings for every world. While it is on, Enter with nothing typed sends
+the last command again, and the Executor keeps its line. A blank line can't
+be sent to a world then, except at a password. A command sent privately is
+never the one repeated, since it isn't in the history.
+
 Incoming lines are spoken through Lightspeed's ordinary speech handling,
 and are still spoken while another task is in front. "Output window still
 speaks new text when in other tabs" on the Settings screen turns that off;
@@ -519,7 +532,7 @@ the source. They work on any `.cax`, not only one being written.
 - **Opcode Log**, a tree of the last turn: each pattern that was deployed,
   and what it returned. Inside one are its holes, what it deployed itself, and its
   opcodes. The words are defined at the top of `ca`'s `docs\design.md`.
-- **Try a line**, an edit box: Enter says how the game would read the line,
+- **Mock Command Parser**, an edit box: Enter says how the game would read the line,
   and Readings, a tree after it, has the details, with what else fitted and
   why it lost, and what nearly fitted.
 - **Executor**, an edit box: Enter runs the line in the game. Group, a list
@@ -532,6 +545,8 @@ the source. They work on any `.cax`, not only one being written.
   read-only box after the list that is there only when there is something in
   it, and is announced if nothing was printed. A line that changes something
   is a turn that `undo` takes back, and one that goes wrong changes nothing.
+  The box is cleared once a line has run, unless Auto Retype is on (section
+  4); one that goes wrong stays, to be put right.
   It is not in the Opcode Log, which is only for what the player typed.
 
 Typing in any of the trees goes to the closest line that begins that way,

@@ -162,9 +162,9 @@ public static class IntficProgram
             _pane = new ConsolePane(App) { HostClaims = context.Shell.HostClaims, StripAnsi = false };
             // Made now, so that they come after the console whatever else
             // is opened later.
-            _tools = new DebugTools(App, () => Story, () => _dialog || _editor is { InDialog: true });
-            _files = new FileDialogs(App, index, context.Shell.Bindings);
             _settings = context.Settings(IntficJson.Default.IntficSettings);
+            _tools = new DebugTools(App, () => Story, () => _dialog || _editor is { InDialog: true }, () => _settings.AutoRetype);
+            _files = new FileDialogs(App, index, context.Shell.Bindings);
             _pane.Submitted += Submit;
             _pane.RawInput += RawKey;
             context.Hosted.Closed += () => { _closing.Cancel(); _world?.Dispose(); _music?.Dispose(); };
@@ -229,7 +229,25 @@ public static class IntficProgram
             foreach (var language in GameLanguage.All)
                 Add(language.CommandName, () => ShowEditor(language), () => true, category: "Game Creator", description: language.CommandDescription);
             Add("Debug Tools", ToggleTools, () => true, KeyCombo.WithCtrl(Key.Char('d')), "Game Creator",
-                "Show or hide the debug tools for a CalmAdventure game, after the console. The Information Changer lists everything in the game and lets you change it, the Opcode Log says what your last turn did, you can try a line to find out how the game reads it, and the Executor runs a line of code.");
+                "Show or hide the debug tools for a CalmAdventure game, after the console. The Information Changer lists everything in the game and lets you change it, the Opcode Log says what your last turn did, the Mock Command Parser says how the game would read a command, and the Executor runs a line of code.");
+            Add("Go to Input", () => _pane.Input.Focus(), () => true, KeyCombo.WithAlt(Key.Char('i')), "Navigation",
+                "Go to the box where you type commands");
+            Add("Go to Output", () => _pane.Output.Focus(), () => true, KeyCombo.WithAlt(Key.Char('o')), "Navigation",
+                "Go to the text of your story or MUD");
+            Add("Go to Source", () => _editor!.Source.Focus(), () => _editor is not null, KeyCombo.WithAlt(Key.Char('s')), "Navigation",
+                "Go to the source of the game you are writing");
+            Add("Go to Information Changer", () => GoToTool(_tools.Changer), () => true, KeyCombo.WithAlt(Key.Char('c')), "Navigation",
+                "Go to the list of everything in a CalmAdventure game, where you can change it. This opens the debug tools if they are packed away.");
+            Add("Go to Mock Command Parser", () => GoToTool(_tools.Parser), () => true, KeyCombo.WithAlt(Key.Char('m')), "Navigation",
+                "Go to the box that says how a CalmAdventure game would read a command, without playing it. This opens the debug tools if they are packed away.");
+            Add("Go to Executor", () => GoToTool(_tools.Executor), () => true, KeyCombo.WithAlt(Key.Char('e')), "Navigation",
+                "Go to the box that runs a line of code in a CalmAdventure game. This opens the debug tools if they are packed away.");
+            Add("Auto Retype", () =>
+            {
+                _settings.AutoRetype = !_settings.AutoRetype;
+                App.Announce(_settings.AutoRetype ? "Auto retype on" : "Auto retype off");
+            }, () => true, KeyCombo.WithCtrl(Key.Enter), "World",
+                "Turn auto retype on or off. While it is on, pressing Enter without typing anything sends your last command again, and the Executor keeps the line you ran so that you can run it again.");
             Add("Compile Image", CompileImage, () => true, category: "Game Creator",
                 description: "Compile a CalmAdventure library of your own to an image, which is kept beside it. Games that begin by using the library then compile faster. If you change the library later, the image is brought up to date the next time you compile a game with it.");
             Add("Local Aliases", () => AliasesDialog(everywhere: false), HasWorld, category: "World",
@@ -377,13 +395,26 @@ public static class IntficProgram
                 App.Announce("Packed away debug tools");
                 return;
             }
+            if (PopUpTools()) App.Announce("Popped up debug tools");
+        }
+
+        /// <summary>Show the debug tools, or say why not.</summary>
+        private bool PopUpTools()
+        {
             if (Story is { } story ? Interpreters.For(story.Story) != Interpreters.CalmAdventure : _editor?.Language is not CalmAdventureLanguage)
             {
                 App.Announce("The debug tools only work with CalmAdventure games.");
-                return;
+                return false;
             }
             _tools.PopUp();
-            App.Announce("Popped up debug tools");
+            return true;
+        }
+
+        /// <summary>To one of the debug tools, popping them up first if
+        /// need be: landing on it says that they are there.</summary>
+        private void GoToTool(Widget tool)
+        {
+            if (_tools.Shown || PopUpTools()) tool.Focus();
         }
 
         /// <summary>Ask for a library and compile it on a worker. What came
@@ -479,6 +510,10 @@ public static class IntficProgram
                 App.Announce(Story is { } s ? s.Running ? "Not waiting for a command." : "The story has ended." : "Not connected.");
                 return;
             }
+            // Auto retype: nothing typed is the last command again. Not at
+            // a password, where nothing is a password too.
+            if (text.Length == 0 && !privately && _settings.AutoRetype && _input == InputMode.Line && _pane.History.Count > 0)
+                text = _pane.History[^1];
             if (_rules.Expand(text) is { } commands)
             {
                 // An alias: what it sends waits its turn, one command a
