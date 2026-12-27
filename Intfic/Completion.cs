@@ -164,7 +164,7 @@ internal abstract class Completer
         catch (Exception e) when (e is IOException or UnauthorizedAccessException) { return null; }
     }
 
-    protected static string? Find(IEnumerable<string> folders, string name)
+    internal static string? Find(IEnumerable<string> folders, string name)
     {
         foreach (var folder in folders)
         {

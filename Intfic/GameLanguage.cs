@@ -136,6 +136,7 @@ internal abstract class GameLanguage
     /// <summary>The title, and the line that goes with it: the author,
     /// or the headline. Blank when the source does not give them.</summary>
     public abstract (string Title, string Second) Details(string source);
+    public virtual bool NeedsTitle => true;
     public abstract string SecondName { get; }
     public virtual string SecondDescription => "";
     public abstract string ChangeDetails(string source, string title, string second);
@@ -178,8 +179,6 @@ internal sealed class Inform7Language : GameLanguage
     /// the way to say what it lacks in Inform 6.</summary>
     private const string GuessTheNumber = """
         "Untitled"
-
-        [Basic Inform alone: no rooms, no things, and no parser. The game is the phrase "To begin", and what it prints and reads is up to it. Basic Inform has no way to read a line, so that is a phrase written in Inform 6, below.]
 
         To decide what number is a typed number: (- ReadTypedNumber() -).
 
@@ -340,9 +339,6 @@ internal sealed partial class Inform6Language : GameLanguage
         Constant Story "Untitled";
         Constant Headline "^An Interactive Fiction^";
 
-        ! PunyInform's options are constants defined before globals.h, such
-        ! as OPTIONAL_NO_DARKNESS or OPTIONAL_EXTENDED_VERBSET: its manual
-        ! lists them. Where the player starts is one of them.
         Constant INITIAL_LOCATION_VALUE = Example_Location;
 
         Include "globals.h";
@@ -361,10 +357,6 @@ internal sealed partial class Inform6Language : GameLanguage
         !% -v5
         Constant Story "Untitled";
         Constant Headline "^An Interactive Fiction^";
-
-        ! No library: the game is Main, and what it prints and reads is up to
-        ! it. On the Z-machine, read fills a buffer whose first byte says how
-        ! much it holds and whose second how much was typed.
 
         Constant LINE_LENGTH = 80;
         Array typed -> LINE_LENGTH + 2;

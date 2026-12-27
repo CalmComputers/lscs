@@ -37,6 +37,7 @@ public sealed class IntficCalmAdventureTests
             Assert.Equal(("A", "B"), Calm.Details(Calm.ChangeDetails(t.Source, "A", "B")));
             Assert.DoesNotContain("//", t.Source);
         });
+        Assert.Equal(Cave.Replace("story title is \"Cave\"\n", ""), Calm.ChangeDetails(Cave, "", "Viv"));
 
         var now = Calm.Settings(null, Cave);
         Assert.Equal((".cax", false), (now.Extension, now.FixedRandom));
@@ -92,6 +93,19 @@ public sealed class IntficCalmAdventureTests
         Assert.Equal((target, (string?)null), (exported.Story, exported.Failure));
         Assert.Empty(exported.Problems);
         Assert.Matches("^CALM-[0-9A-F]{32}$", StoryId.Of(target));
+    }
+
+    [Fact]
+    public void ANewGameNeedsNoTitle()
+    {
+        using var sandbox = new IndexSandbox();
+        using var ui = Ui(sandbox);
+        ui.Spawn("Intfic", "ide:calmadventure");
+        ui.Expect("Untitled, Intfic", "list Standard library");
+        ui.Press("enter"); ui.Expect("Source edit multi line use stdlib.cai with help");
+        Assert.Equal(Calm.NewSource, ((SourceBox)ui.Shell.Active!.App.FocusedWidget!).Text);
+        ui.Press("f7"); ui.Expect("Title edit blank");
+        ui.Press("enter"); ui.Expect("Source edit multi line use stdlib.cai with help");
     }
 
     [Fact]

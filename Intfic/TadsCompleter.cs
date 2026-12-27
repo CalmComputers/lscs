@@ -31,48 +31,10 @@ internal sealed partial class TadsCompleter : Completer
 
     // ── Libraries ──
 
-    protected override (List<string> Files, List<string> Folders) Libraries(CompletionRequest request)
-    {
-        var parts = TadsProject.Read(request.Makefile ?? "");
-        IEnumerable<string> Words(string option) => parts.Options.Where(o => o.Option == option).Select(o => o.Word).OfType<string>();
-        var own = request.Folder is null ? new List<string>() : [request.Folder];
-        string Placed(string word) => request.Folder is null ? word : Path.Combine(request.Folder, word);
-        List<string> places = [.. own, .. Words("-Fs").Select(Placed), TadsCompiler.LibraryFolder, TadsCompiler.UserLibraryFolder];
-        List<string> folders = [.. own, .. Words("-I").Select(Placed), TadsCompiler.IncludeFolder];
-        var defines = new Dictionary<string, string>();
-        foreach (var define in Words("-D"))
-            if (define.Split('=', 2) is [var name, var value]) defines[name] = value;
-
-        var files = new List<string>();
-        void Take(IEnumerable<string> from, string name, bool library, int depth)
-        {
-            var extension = library ? ".tl" : ".t";
-            if (!name.EndsWith(extension, StringComparison.OrdinalIgnoreCase)) name += extension;
-            if (Find(from, name) is not { } path) return;
-            if (!library) { files.Add(path); return; }
-            if (depth > 8) return;
-            var folder = Path.GetDirectoryName(path)!;
-            folders.Add(folder);
-            string[] lines;
-            try { lines = File.ReadAllLines(path); }
-            catch (Exception e) when (e is IOException or UnauthorizedAccessException) { return; }
-            foreach (var line in lines)
-                if (LibraryLine().Match(line) is { Success: true } match)
-                    Take([folder], MacroUse().Replace(match.Groups["name"].Value, m => defines.GetValueOrDefault(m.Groups["name"].Value, "")),
-                        match.Groups["kind"].Value == "library", depth + 1);
-        }
-        // One of the game's that is not on disk yet is in the request.
-        foreach (var module in parts.Modules)
-            if (!request.Files.Any(f => f.Name.Equals(module.Name + ".t", StringComparison.OrdinalIgnoreCase)))
-                Take(places, module.Name, module.Library, 0);
-        return (files, folders);
-    }
-
-    [GeneratedRegex(@"^\s*(?<kind>source|library)\s*:\s*(?<name>\S+)")]
-    private static partial Regex LibraryLine();
-
-    [GeneratedRegex(@"\$\((?<name>\w+)\)")]
-    private static partial Regex MacroUse();
+    // One of the game's that is not on disk yet is in the request.
+    protected override (List<string> Files, List<string> Folders) Libraries(CompletionRequest request) =>
+        TadsProject.Libraries(TadsProject.Read(request.Makefile ?? ""), request.Folder,
+            name => request.Files.Any(f => f.Name.Equals(name + ".t", StringComparison.OrdinalIgnoreCase)));
 
     // ── The place ──
 

@@ -212,6 +212,102 @@ public sealed class IntficTadsEditorTests
     }
 
     [Fact]
+    public void WhatTheFilesIncludeIsPartOfTheGame()
+    {
+        using var bench = new Bench();
+        var project = bench.Cave();
+        string At(string name) => bench.Sandbox.Path("Cave\\" + name);
+        bench.Write("Cave\\parts\\deep.t", "#include \"deep.h\"\n#include \"my.h\"\n#include \"new.h\"\n");
+        bench.Write("Cave\\parts\\deep.h", "");
+        bench.Write("Shared\\all.h", "");
+        bench.Write("Cave\\main.t", """
+            #include <adv3.h>
+            #include "en_us.h"
+            #include "parts/deep.t"
+              # include "maze.t"
+            #include "../Shared/all.h"
+            #include "../Shared/none.h"
+            #include <angle.h>
+            #include "halfway"
+            // #include "a.h"
+            /*
+            #include "b.h"
+            */
+            x = "
+            #include "c.h"
+            ";
+            """);
+        // The library's own, a slip in an option, and a source to come.
+        var makefile = Makefile.Replace("-source rooms\n", "-source rooms\n-source the/pit\n-source \"a?b\"\nX=1\n");
+        var game = TadsProject.Survey(project, makefile, _ => null);
+        Assert.Equal([At("main.t"), At("rooms.t"), At("parts\\deep.t"), At("my.h"), At("parts\\deep.h"), bench.Sandbox.Path("Shared\\all.h")], game.Files);
+        Assert.Equal([At("the\\pit.t"), At("maze.t"), At("parts\\new.h")], game.Missing);
+        Assert.Equal(project, TadsProject.Locate(At("parts\\deep.t")));
+        // As it is in the editor, when it is there.
+        Assert.Equal([At("d.h")], TadsProject.Survey(project, Makefile, path => path == At("main.t") ? "#include \"d.h\"\n" : null).Missing);
+        // adv3Lite's headers are beside its library file.
+        Assert.Empty(TadsProject.Survey(project, TadsProject.New("Cave", "main", TadsLibrary.Adv3Lite),
+            path => path == At("main.t") ? "#include \"advlite.h\"\n" : null).Missing);
+    }
+
+    [Fact]
+    public void FilesTheGameNamesAreCreatedWhenItIsSaved()
+    {
+        using var bench = new Bench();
+        var ui = bench.Ui;
+        var project = bench.Cave();
+        ui.Spawn("Intfic", project);
+        ui.Press("ctrl+end");
+        ui.Type("#include \"maze.t\""); ui.Press("enter"); ui.Type("#include \"defs.h\""); ui.Press("enter");
+        ui.Press("ctrl+s"); ui.Expect("Saved. Created maze.t, defs.h.");
+        Assert.Equal("#charset \"utf-8\"\n\n#include <adv3.h>\n#include <en_us.h>\n#include \"defs.h\"\n\n", File.ReadAllText(bench.Sandbox.Path("Cave\\maze.t")));
+        Assert.Equal("#charset \"utf-8\"\n\n", File.ReadAllText(bench.Sandbox.Path("Cave\\defs.h")));
+        Assert.Equal(Makefile, File.ReadAllText(project));
+        Assert.Equal("Cave, Intfic", ui.Shell.Active!.Name);
+        ui.Press("shift+tab"); ui.Expect("Files list main.t with help");
+        ui.Press("down"); ui.Press("down"); ui.Expect("maze.t");
+        ui.Press("alt+up"); ui.Expect("Only source files that the project file lists can be moved.");
+        ui.Press("delete"); ui.Expect("This file is listed because another one includes it.");
+        ui.Press("down"); ui.Expect("defs.h");
+        // Only once, and the project file names them too.
+        ui.Press("end"); ui.Press("enter");
+        bench.Source.Text = Makefile.Replace("-source rooms\n", "-source rooms\n-source pit\n");
+        ui.Type("#");
+        ui.Press("f5"); ui.Expect("Created pit.t.", "Compiling");
+        ui.Until(() => bench.Stories.Count == 1, "the game to start");
+        Assert.True(File.Exists(bench.Sandbox.Path("Cave\\pit.t")));
+        // One that is no longer included goes from the list, and not from the disk.
+        ui.Press("shift+tab"); ui.Press("ctrl+pageup"); ui.Press("ctrl+pageup"); ui.Press("ctrl+pageup");
+        ui.Press("ctrl+pageup"); ui.Press("ctrl+pageup"); ui.Press("ctrl+pageup"); ui.Press("ctrl+pageup");
+        Assert.Equal("main.t", bench.Source.Name);
+        bench.Source.Text = Main;
+        ui.Press("ctrl+home"); ui.Type(" "); ui.Press("ctrl+s"); ui.Expect("Saved.");
+        ui.Press("shift+tab"); ui.Press("home"); ui.Press("down"); ui.Press("down"); ui.Expect("pit.t");
+        ui.Press("down"); ui.Expect("defs.h");
+        Assert.True(File.Exists(bench.Sandbox.Path("Cave\\maze.t")));
+    }
+
+    [Fact]
+    public void AnUnsavedGamesNewFilesGoWithItWhenItIsSaved()
+    {
+        using var bench = new Bench();
+        var ui = bench.Ui;
+        // So the save dialog opens in the sandbox.
+        ui.Spawn("Intfic", bench.Cave());
+        ui.Spawn("Intfic", "ide:tads3");
+        ui.Press("escape");
+        ui.Type("#include \"parts/defs.h\""); ui.Press("enter");
+        ui.Press("f5"); ui.Expect("Created parts\\defs.h.", "Compiling");
+        ui.Until(() => bench.Stories.Count == 1, "the game to start");
+        Assert.True(File.Exists(Path.Combine(Path.GetDirectoryName(bench.Compiler.Requests[0].Project)!, "parts", "defs.h")));
+        ui.Press("f5"); ui.Expect("Compiling");
+        ui.Until(() => bench.Stories.Count == 2, "the game to start again");
+        ui.Press("shift+tab"); ui.Press("ctrl+pagedown"); ui.Type("// mine");
+        ui.Press("ctrl+s"); ui.Press("tab"); ui.Type("Pit"); ui.Press("enter");
+        Assert.StartsWith("// mine", File.ReadAllText(bench.Sandbox.Path("Pit\\parts\\defs.h")));
+    }
+
+    [Fact]
     public void ANewGameGetsAFolderOfItsOwn()
     {
         using var bench = new Bench();

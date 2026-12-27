@@ -139,17 +139,146 @@ internal static partial class TadsProject
         return null;
     }
 
+    /// <summary>A game's own files, and the ones it names that are not
+    /// there yet and are its own to make.</summary>
+    internal sealed record Contents(List<string> Files, List<string> Missing);
+
+    public static List<string> Files(string project, string text) => Survey(project, text, _ => null).Files;
+
     /// <summary>The game's own sources in the order they are linked,
-    /// then the headers beside the project.</summary>
-    public static List<string> Files(string project, string text)
+    /// then those that others include, then the headers: the included
+    /// ones, and any beside the project.</summary>
+    /// <param name="open">The text of a file as it is in the editor, or
+    /// null for one to be read from disk.</param>
+    public static Contents Survey(string project, string text, Func<string, string?> open)
     {
+        var same = StringComparer.OrdinalIgnoreCase;
         var folder = Path.GetDirectoryName(project)!;
         var parts = Read(text);
-        var files = parts.Modules.Where(m => !m.Library).Select(m => Find(folder, parts, m.Name)).OfType<string>().ToList();
-        if (Directory.Exists(folder))
-            files.AddRange(Directory.EnumerateFiles(folder, "*.h").Where(IsHeader).Order(StringComparer.OrdinalIgnoreCase));
-        return [.. files.Distinct(StringComparer.OrdinalIgnoreCase)];
+        List<string> files = [], missing = [];
+        IEnumerable<string> Folders(string option) => parts.Options.Where(o => o.Option == option).Select(o => o.Word).OfType<string>();
+        string? Look(IEnumerable<string> places, string name) => places.Select(p => Placed(folder, p, name)).OfType<string>()
+            .FirstOrDefault(p => missing.Contains(p, same) || open(p) is not null || File.Exists(p));
+        void Want(string place, string name)
+        {
+            if (Placed(folder, place, name) is { } path && IsInside(folder, path)) missing.Add(path);
+        }
+
+        foreach (var module in parts.Modules.Where(m => !m.Library))
+        {
+            var name = Path.GetExtension(module.Name).Length == 0 ? module.Name + ".t" : module.Name;
+            if (Look(Folders("-Fs").Prepend(""), name) is { } path) files.Add(path);
+            // A word with no flag may be a slip in an option.
+            else if (module.NameStart > module.Start && IsSource(name)
+                && Completer.Find([TadsCompiler.LibraryFolder, TadsCompiler.UserLibraryFolder], name) is null) Want("", name);
+        }
+
+        List<string> headers = !Directory.Exists(folder) ? [] : [.. Directory.EnumerateFiles(folder, "*.h").Where(IsHeader)];
+        var seen = files.Concat(headers).ToHashSet(same);
+        var reading = new Queue<string>(files.Concat(headers));
+        List<string>? library = null;
+        while (reading.TryDequeue(out var file))
+        {
+            var beside = Path.GetDirectoryName(file)!;
+            foreach (var (name, quoted) in Includes(open(file) ?? TextOf(file)))
+            {
+                // Where t3make looks, and in this order.
+                if (Look(quoted ? Folders("-I").Prepend(beside) : Folders("-I"), name) is { } found)
+                {
+                    if (!seen.Add(found)) continue;
+                    (IsHeader(found) ? headers : files).Add(found);
+                    reading.Enqueue(found);
+                }
+                // One that is in the main folder was meant, and named
+                // wrongly from here, which is for the compiler to say.
+                else if (quoted && (IsHeader(name) || IsSource(name)) && Look([""], name) is null
+                    && Completer.Find(library ??= [TadsCompiler.IncludeFolder, .. Libraries(parts, folder, _ => false).Folders.Where(f => !same.Equals(f, folder))], name) is null)
+                    Want(beside, name);
+            }
+        }
+        return new Contents([.. files.Concat(headers.Order(same)).Distinct(same).Except(missing, same)], missing);
     }
+
+    private static string? Placed(string folder, string place, string name)
+    {
+        try { return Path.GetFullPath(Path.Combine(folder, place, name)); }
+        catch (Exception e) when (e is ArgumentException or NotSupportedException or IOException) { return null; }
+    }
+
+    /// <summary>Whether a path is one we would make a file at: in the
+    /// game's folder, and with a name a file can have.</summary>
+    private static bool IsInside(string folder, string path)
+    {
+        var name = Path.GetRelativePath(folder, path);
+        return !Path.IsPathRooted(name) && name.Split('\\', '/').All(part => part.Length > 0 && part != ".." && part.IndexOfAny(Path.GetInvalidFileNameChars()) < 0);
+    }
+
+    private static string TextOf(string path)
+    {
+        try { return ReadFile(path); }
+        catch (Exception e) when (e is IOException or UnauthorizedAccessException) { return ""; }
+    }
+
+    /// <summary>What a source includes, comments and strings aside.</summary>
+    private static IEnumerable<(string Name, bool Quoted)> Includes(string text)
+    {
+        foreach (Match at in IncludeStart().Matches(Tads3Language.Blanked(text)))
+            if (Included().Match(text, at.Index) is { Success: true } match)
+                yield return match.Groups["own"] is { Success: true } own ? (own.Value, true) : (match.Groups["library"].Value, false);
+    }
+
+    /// <summary>Whether a file is one the makefile lists, rather than one
+    /// that is only included or a header.</summary>
+    public static bool Lists(string project, string text, string path) => ModuleOf(project, Read(text), path) is not null;
+
+    /// <summary>The sources the makefile's modules and libraries come to,
+    /// and the folders includes are looked for in.</summary>
+    /// <param name="skip">Modules to pass over, by name.</param>
+    internal static (List<string> Files, List<string> Folders) Libraries(Parts parts, string? home, Func<string, bool> skip)
+    {
+        IEnumerable<string> Words(string option) => parts.Options.Where(o => o.Option == option).Select(o => o.Word).OfType<string>();
+        var own = home is null ? new List<string>() : [home];
+        string At(string word) => home is null ? word : Path.Combine(home, word);
+        List<string> places = [.. own, .. Words("-Fs").Select(At), TadsCompiler.LibraryFolder, TadsCompiler.UserLibraryFolder];
+        List<string> folders = [.. own, .. Words("-I").Select(At), TadsCompiler.IncludeFolder];
+        var defines = new Dictionary<string, string>();
+        foreach (var define in Words("-D"))
+            if (define.Split('=', 2) is [var name, var value]) defines[name] = value;
+
+        var files = new List<string>();
+        void Take(IEnumerable<string> from, string name, bool library, int depth)
+        {
+            var extension = library ? ".tl" : ".t";
+            if (!name.EndsWith(extension, StringComparison.OrdinalIgnoreCase)) name += extension;
+            if (Completer.Find(from, name) is not { } path) return;
+            if (!library) { files.Add(path); return; }
+            if (depth > 8) return;
+            var folder = Path.GetDirectoryName(path)!;
+            folders.Add(folder);
+            string[] lines;
+            try { lines = File.ReadAllLines(path); }
+            catch (Exception e) when (e is IOException or UnauthorizedAccessException) { return; }
+            foreach (var line in lines)
+                if (LibraryLine().Match(line) is { Success: true } match)
+                    Take([folder], MacroUse().Replace(match.Groups["name"].Value, m => defines.GetValueOrDefault(m.Groups["name"].Value, "")),
+                        match.Groups["kind"].Value == "library", depth + 1);
+        }
+        foreach (var module in parts.Modules)
+            if (!skip(module.Name)) Take(places, module.Name, module.Library, 0);
+        return (files, folders);
+    }
+
+    [GeneratedRegex(@"^\s*(?<kind>source|library)\s*:\s*(?<name>\S+)")]
+    private static partial Regex LibraryLine();
+
+    [GeneratedRegex(@"\$\((?<name>\w+)\)")]
+    private static partial Regex MacroUse();
+
+    [GeneratedRegex(@"^[ \t]*#[ \t]*include\b", RegexOptions.Multiline)]
+    private static partial Regex IncludeStart();
+
+    [GeneratedRegex("""\G[ \t]*#[ \t]*include[ \t]*(?:"(?<own>[^"\n]+)"|<(?<library>[^>\n]+)>)""")]
+    private static partial Regex Included();
 
     /// <summary>The project a source belongs to: the one beside it, or a
     /// folder up, that lists it. Failing that, the one it would have

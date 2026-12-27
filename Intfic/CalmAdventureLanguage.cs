@@ -151,6 +151,7 @@ internal sealed partial class CalmAdventureLanguage : GameLanguage
     public override (string Title, string Second) Details(string source) =>
         (TitleLine().Match(source).Groups["text"].Value, AuthorLine().Match(source).Groups["text"].Value);
 
+    public override bool NeedsTitle => false;
     public override string SecondName => "Author";
 
     public override string ChangeDetails(string source, string title, string second)
@@ -169,6 +170,7 @@ internal sealed partial class CalmAdventureLanguage : GameLanguage
     private static string Set(string source, Regex line, string name, string text)
     {
         if (line.Match(source) is not { Success: true } match) return Insert(source, $"story {name} is \"{Quoted(text)}\"\n");
+        if (text.Length == 0) return source.Remove(match.Index, Math.Min(match.Length + 1, source.Length - match.Index));
         var old = match.Groups["text"];
         return source[..old.Index] + Quoted(text) + source[(old.Index + old.Length)..];
     }

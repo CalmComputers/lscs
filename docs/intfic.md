@@ -318,7 +318,9 @@ that is done in a language with nothing above it, or in CalmAdventure a
 random number (section 9.4). A template's name says
 what it is in a few words, since the list is the whole of the dialog: a
 description would be read out on every opening. The formats follow the
-template under the cursor, since PunyInform makes no Glulx.
+template under the cursor, since PunyInform makes no Glulx. No template has
+comments: a new game is the author's from its first line. A title is
+required, except in CalmAdventure, where nothing needs one.
 
 The box has Editor's commands and keys: Ctrl+S, Ctrl+Shift+S, Ctrl+O,
 Ctrl+F, F3, Ctrl+G; and Ctrl+H, a list of the headings. Tab goes round the
@@ -454,7 +456,8 @@ when it is first saved. TADS 2 plays but cannot be written: its `.t` files
 would go to the wrong compiler.
 
 Before the source box comes a list of the game's files: its sources in the
-order they are linked, the headers in its folder, and the project file last.
+order they are linked, any that these include, the headers it includes or has
+in its folder, and the project file last.
 It is an SRUI tab control under another role, with a box per file, and the
 box of the file under the cursor is the one that shows. Enter or Tab goes to
 it; Ctrl+Page Down and Ctrl+Page Up go to the next file's and the last's from
@@ -469,6 +472,16 @@ All of these are edits of the project file's text, saved with the rest. It
 can be edited by hand too, which is how to change the library or the
 compiler's options, and the list follows it at each save. Headers are not in
 a project file, so the ones in the folder are all listed.
+
+`TadsProject.Survey` works the list out, following `#include` from file to
+file as t3make does: beside the file that has the line, then in the `-I`
+folders. At each save, and at F5 or F6 when that saves or writes a draft, a
+file that is named and is nowhere is created and said, "Created maze.t.":
+an `#include` in quotes of a `.t` or `.h`, or a `-source` in the project file.
+It has to be in the game's folder or one inside it. Nothing is created for
+a name the library has, for one in angle brackets, or for a file in a
+subfolder that includes one from the main folder without the `../`, since an
+empty file would hide that mistake. `#if` is not looked at.
 
 The first save makes a folder of the name given, with `<name>.t3m` and the
 first source in it: `main.t`, or `start.t` on adv3Lite, which has a
@@ -532,8 +545,8 @@ which has commands, undo, and the like but no rooms, as guess the number;
 and no library, not even the kernel, a game that defines the few words it
 needs and prints a random number. That one defines what the settings' lines
 need too, so that F7 works on it, though it never prints a title. None of
-them has a title or an author until F7 or the user gives it one, and none
-has comments.
+them has a title or an author until F7 or the user gives it one. A title
+that is made blank in F7 takes its line with it.
 
 Ctrl+H lists the lines at the margin that make an object, a rule, or a
 definition. Everything in the language is a pattern, so a game may make

@@ -505,11 +505,16 @@ internal sealed class GameEditor
     /// it, which a failure leaves undone.</summary>
     private void SaveTo(string project, Action? then)
     {
+        var made = "";
         try
         {
             var moved = !project.Equals(_project, StringComparison.OrdinalIgnoreCase);
             if (_project is null && _draft is not null) _language.Named(_draft, project);
-            if (_language.HasFiles) WriteFiles(project, moved);
+            if (_language.HasFiles)
+            {
+                made = AddMissing();
+                WriteFiles(project, moved);
+            }
             else _language.Write(project, Source.Text.Replace("\n", _sources[0].Newline));
             if (moved)
             {
@@ -527,8 +532,12 @@ internal sealed class GameEditor
             if (_language.HasFiles) Follow();
         }
         catch (Exception e) when (FileError(e)) { App.Announce($"Couldn't save project: {e.Message}"); return; }
-        if (then is null) App.Announce("Saved.");
-        else then();
+        if (then is null) App.Announce($"Saved. {made}".TrimEnd());
+        else
+        {
+            if (made.Length > 0) App.Announce(made);
+            then();
+        }
     }
 
     // ── A game not saved yet ──
@@ -559,12 +568,14 @@ internal sealed class GameEditor
             }
             var folder = Path.GetDirectoryName(_draft)!;
             Directory.CreateDirectory(folder);
+            var made = _language.HasFiles ? AddMissing() : "";
             foreach (var file in _sources)
                 _language.Write(_language.HasFiles ? DraftOf(file)! : _draft, file.Box.Text.Replace("\n", file.Newline));
             _language.Change(_draft, Source.Text, _build);
             // They may be in the text just written.
             _build = _language.Settings(_draft, Source.Text);
             Directory.SetLastWriteTimeUtc(folder, DateTime.UtcNow);
+            if (made.Length > 0) App.Announce(made);
             return _draft;
         }
         catch (Exception e) when (FileError(e)) { App.Announce($"Couldn't compile: {e.Message}"); return null; }
@@ -589,6 +600,37 @@ internal sealed class GameEditor
         ? Path.Combine(Path.GetDirectoryName(project)!, "Build") : _language.BuildFolder(project, _context.DataDirectory);
 
     // ── A game's files ──
+
+    /// <summary>The project, or for a game with none yet, one in a folder
+    /// that is not there, for its files' names to be looked up from.</summary>
+    private string Home => _project ?? Path.Combine(_context.DataDirectory, "drafts", "none", "Untitled" + _language.Extension);
+
+    /// <summary>What the game's files are, by the text in the boxes.</summary>
+    private TadsProject.Contents Survey()
+    {
+        var folder = Path.GetDirectoryName(Home)!;
+        return TadsProject.Survey(Home, Makefile.Box.Text, path => _sources.SkipLast(1)
+            .FirstOrDefault(s => path.Equals(s.Path ?? Path.Combine(folder, s.Name), StringComparison.OrdinalIgnoreCase))?.Box.Text);
+    }
+
+    /// <summary>Put files the game names and does not have in the list,
+    /// to be written with the rest, and give what to say of it.</summary>
+    private string AddMissing()
+    {
+        var names = new List<string>();
+        foreach (var path in Survey().Missing)
+        {
+            var name = NameOf(Home, path);
+            var first = _sources[0].Box.Text;
+            // From another folder, the game's own headers have other names.
+            if (name.Contains('\\')) first = string.Join('\n', first.Split('\n').Where(l => !l.StartsWith("#include \"", StringComparison.Ordinal)));
+            var file = Make(name, _project is null ? null : path, _language.NewFile(path, first), _sources.Count - 1);
+            _sources.Insert(_sources.Count - 1, file);
+            SetDirty(file);
+            names.Add(name);
+        }
+        return names.Count == 0 ? "" : $"Created {string.Join(", ", names)}.";
+    }
 
     /// <summary>Write what has changed, or for a project going somewhere
     /// else, all of it there. A file from outside its folder stays.</summary>
@@ -632,13 +674,13 @@ internal sealed class GameEditor
         file.Tab!.Value = name;
     }
 
-    /// <summary>Make the list what the project file says, which the user
-    /// may have edited, and what is beside it. A file with something
-    /// unsaved in it stays until that is dealt with.</summary>
+    /// <summary>Make the list what the project file and the sources say,
+    /// which the user may have edited, and what is beside them. A file
+    /// with something unsaved in it stays until that is dealt with.</summary>
     private void Follow()
     {
         if (_project is not { } project) return;
-        var wanted = TadsProject.Files(project, Makefile.Box.Text);
+        var wanted = Survey().Files;
         foreach (var path in wanted.Where(p => FileAt(p) is null))
         {
             string text;
@@ -734,8 +776,9 @@ internal sealed class GameEditor
     {
         var file = Current;
         if (file == Makefile) { App.Announce("A game has to have its project file."); return; }
-        if (TadsProject.IsHeader(file.Name)) { App.Announce("Header files are listed as long as they are in the game's folder."); return; }
+        if (TadsProject.IsHeader(file.Name) && Path.GetFileName(file.Name) == file.Name) { App.Announce("Header files are listed as long as they are in the game's folder."); return; }
         if (file.Path is null) { App.Announce("Save the game first."); return; }
+        if (!TadsProject.Lists(_project!, Makefile.Box.Text, file.Path)) { App.Announce("This file is listed because another one includes it."); return; }
         try { if (file.Dirty) Write(file, file.Path); }
         catch (Exception e) when (FileError(e)) { App.Announce($"Couldn't save {file.Name}: {e.Message}"); return; }
         file.Dirty = false;
@@ -745,8 +788,8 @@ internal sealed class GameEditor
     private void MoveFile(int by)
     {
         var at = _sources.IndexOf(Current);
-        bool Movable(int i) => i >= 0 && i < _sources.Count - 1 && TadsProject.IsSource(_sources[i].Name) && _sources[i].Path is not null;
-        if (!Movable(at)) { App.Announce("Only source files can be moved."); return; }
+        bool Movable(int i) => i >= 0 && i < _sources.Count - 1 && _sources[i].Path is { } path && TadsProject.Lists(_project!, Makefile.Box.Text, path);
+        if (!Movable(at)) { App.Announce("Only source files that the project file lists can be moved."); return; }
         if (!Movable(at + by)) { App.Announce(by < 0 ? "Top" : "Bottom"); return; }
         var other = _sources[at + by];
         Remake(TadsProject.Swap(_project!, Makefile.Box.Text, _sources[at].Path!, other.Path!));
@@ -951,12 +994,12 @@ internal sealed class GameEditor
         { FixedRandom = fields.Random is { Checked: true }, TestingCommands = fields.Testing is { Checked: true }, Basic = now.Basic };
 
     /// <summary>A source with the fields' title and line, and its
-    /// settings, in it; or null, said why, when there is no title.</summary>
+    /// settings, in it; or null, said why, when it needs a title and has none.</summary>
     private string? Apply(SettingsFields fields, string? project, string source, GameSettings build)
     {
         var title = fields.Title.Text.Trim();
         var second = fields.Second.Text.ReplaceLineEndings("\n").Trim();
-        if (title.Length == 0) { App.Announce("Enter a title."); return null; }
+        if (title.Length == 0 && _language.NeedsTitle) { App.Announce("Enter a title."); return null; }
         try { source = _language.Change(project, source, build); }
         catch (Exception e) when (FileError(e)) { App.Announce($"Couldn't save settings: {e.Message}"); return null; }
         return (title, second) == _language.Details(source) ? source : _language.ChangeDetails(source, title, second);
