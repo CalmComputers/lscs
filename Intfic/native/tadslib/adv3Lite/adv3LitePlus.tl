@@ -61,7 +61,6 @@ source: extensions/sensory
 source: extensions/signals
 source: extensions/thoughtsuggs
 source: extensions/tiaaction
-source: extensions/viewport
 source: extensions/weight
 needmacro: LANGUAGE this selects the language the library uses in its messages and parsing; for English, use "english"
 library: $(LANGUAGE)/$(LANGUAGE)

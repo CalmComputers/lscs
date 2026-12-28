@@ -8,9 +8,10 @@ namespace Lightspeed.Intfic;
 /// goes to our builds folder and not among the author's files.</summary>
 internal static partial class TadsCompiler
 {
-    /// <summary>The TADS release in native\t3make. Compiled files are
-    /// kept apart by it, since they outlast an update of Intfic.</summary>
-    private const string Version = "3.1.3";
+    /// <summary>The TADS release in native\t3make, and the adv3Lite in
+    /// native\tadslib. Compiled files are kept apart by them, since they
+    /// outlast an update of Intfic.</summary>
+    private const string Version = "3.1.3-2.2.3.3";
 
     private static string Home => Path.Combine(GameCompiler.Beside, "t3make");
 

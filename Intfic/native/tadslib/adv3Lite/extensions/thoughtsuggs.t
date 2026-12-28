@@ -83,7 +83,7 @@ modify Think
  */
 thoughtSuggestionLister: suggestedTopicLister
     /* The message to display if there are no thought topics to suggest. */
-    showListEmpty(explicit)  
+    showListEmpty(explicit, oll = 0)  
     { 
         gCommand.actor = gPlayerChar;
         if(explicit)

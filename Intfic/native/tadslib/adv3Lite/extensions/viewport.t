@@ -12,8 +12,8 @@
  *   when you examine it or look through it (say); this can be used to model
  *   windows or CCTV monitors and the like.
  *
- *   VERSION 1
- *.  27-Jul-13
+ *   VERSION 1.1
+ *.  09-Dec-2026
  *
  *   Usage: include this extension after the adv3Lite library but before your
  *   own game-specific files. The senseRegion.t module must also be present.
@@ -24,7 +24,7 @@ viewportID: ModuleID
     name = 'Viewport'
     byline = 'by Eric Eve'
     htmlByline = 'by Eric Eve'
-    version = '1'    
+    version = '1.1'    
 ;
 
 /*  
@@ -103,7 +103,7 @@ class Viewport: object
     isViewing = true
     
 	/*
-	 *  For the VIEWPORT EXTENSION add desribing rooms visible through this viewport 
+	 *  For the VIEWPORT EXTENSION add describing rooms visible through this viewport 
 	 *  to the inherited behaviour 
 	 */
     dobjFor(LookThrough)

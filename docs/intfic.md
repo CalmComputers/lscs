@@ -536,7 +536,7 @@ seconds; later ones only what changed.
 
 The templates are adv3, Eric Eve's adv3Lite, and no library, a game that
 is its own `main()` (`TadsLibrary`: what the project file defines and the
-libraries it lists). adv3Lite 2.2.3 is in `Intfic\native\tadslib\adv3Lite`,
+libraries it lists). adv3Lite 2.2.3.3 is in `Intfic\native\tadslib\adv3Lite`,
 fetched by `native\get-adv3lite.ps1` with its English and its extensions;
 it is MIT, so it lives apart from t3make's folder, which is not, and which
 `build-t3make.ps1` replaces whole. `native\tadslib` is t3make's user library

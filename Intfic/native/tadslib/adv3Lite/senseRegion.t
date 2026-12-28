@@ -244,6 +244,22 @@ modify Room
      */
     linkedRooms = []
     
+    
+    lookAroundWithin()
+    {
+        /* 
+         *   If we look around within this room, note that we have seen all the rooms that are
+         *   visible from this room.
+         */
+        foreach(local rm in visibleRooms)
+        {
+            rm.setKnown();
+        }
+        
+        inherited();
+    }
+    
+    
     /* 
      *   Show the specialDescs of any items in the other rooms in our
      *   SenseRegions, where specialDescBeforeContents is true
@@ -511,7 +527,7 @@ modify Room
     }
     
     /* 
-     *   If we're ezamined from a remote location, display our remoteDesc rather than look around
+     *   If we're examined from a remote location, display our remoteDesc rather than look around
      *   within us.
      */
     dobjFor(Examine)

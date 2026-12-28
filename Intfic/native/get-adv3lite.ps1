@@ -2,24 +2,24 @@
 # which is committed. It is under the MIT licence (LICENSE.MD, kept beside
 # it). TadsCompiler puts native/tadslib on the compiler's library path, so
 # a makefile names it as "-lib adv3Lite/adv3Lite". To move to another
-# release, change the tag and the commit it names, run this, and commit
-# what it writes.
+# version, change the commit here and Version in TadsCompiler.cs, run this,
+# and commit what it writes.
 
 $ErrorActionPreference = 'Stop'
 
-$tag = 'v.2.2.3'
-$commit = 'd522a7ef6d63728c63586b4c9356be9635117150'
+# 2.2.3.3, of 9 December 2026. Only some versions have a tag.
+$commit = '5e7a6cdcad69ea1bf1c0a8eb2af817c9e3693a4e'
 
 $out = Join-Path $PSScriptRoot 'tadslib\adv3Lite'
 $clone = Join-Path ([IO.Path]::GetTempPath()) ('adv3lite-' + [Guid]::NewGuid().ToString('N'))
 try {
-    # --quiet still warns of the detached head on stderr, which is fine.
+    # What git says on stderr is not always an error.
     $ErrorActionPreference = 'Continue'
-    git -c advice.detachedHead=false -c core.autocrlf=false clone --quiet --depth 1 --branch $tag https://github.com/EricEve/adv3lite.git $clone
+    git init --quiet $clone
+    git -C $clone fetch --quiet --depth 1 https://github.com/EricEve/adv3lite.git $commit
+    if ($LASTEXITCODE -eq 0) { git -C $clone -c advice.detachedHead=false -c core.autocrlf=false checkout --quiet $commit }
     $ErrorActionPreference = 'Stop'
-    if ($LASTEXITCODE -ne 0) { throw "git clone failed ($LASTEXITCODE)" }
-    $got = git -C $clone rev-parse HEAD
-    if ($got -ne $commit) { throw "$tag is $got, not $commit" }
+    if ($LASTEXITCODE -ne 0) { throw "git failed ($LASTEXITCODE)" }
     if (Test-Path $out) { Remove-Item -Recurse -Force $out }
     New-Item -ItemType Directory -Force $out | Out-Null
     # The library, its language, and its extensions; not the manuals.
