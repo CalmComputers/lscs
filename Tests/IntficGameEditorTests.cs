@@ -523,6 +523,24 @@ public sealed class IntficGameEditorTests
     }
 
     [Fact]
+    public void ANewGameHasNoIndentationWhenIndentingIsOff()
+    {
+        using var bench = new Bench();
+        var ui = bench.Ui;
+        var templates = new Inform6Language().Templates;
+        ui.Shell.Settings.Get("intfic", IntficJson.Default.IntficSettings).AutoIndent = false;
+        ui.Spawn("Intfic", "ide:inform6");
+        // The first is there already when none is chosen.
+        ui.Press("escape");
+        Assert.Equal(templates[0].Unindented, bench.Source.Text);
+        ui.Spawn("Intfic", "ide:inform7");
+        ui.Press("down"); ui.Press("tab"); ui.Type("Guess"); ui.Press("enter");
+        Assert.StartsWith("\"Guess\"\n", bench.Source.Text);
+        Assert.Contains("\nwhile true is true begin;\nsay ", bench.Source.Text);
+        Assert.DoesNotContain("\t", bench.Source.Text);
+    }
+
+    [Fact]
     public void FindGoToLineAndHeadingsMoveTheCursor()
     {
         using var bench = new Bench();

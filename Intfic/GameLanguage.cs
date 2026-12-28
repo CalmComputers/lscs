@@ -20,6 +20,12 @@ internal sealed record GameTemplate(string Name, string Source)
     /// gave the file.</summary>
     public string Source { get; init; } = Source.ReplaceLineEndings("\n");
 
+    /// <summary>The source with no indentation, for an author who has
+    /// Autoindent off. It is the same without it, except where a
+    /// language gives it a meaning, and then <see cref="Flat"/> is it.</summary>
+    public string Unindented => Flat?.ReplaceLineEndings("\n") ?? string.Join('\n', Source.Split('\n').Select(l => l.TrimStart(' ', '\t')));
+    public string? Flat { get; init; }
+
     /// <summary>Inform 7: Basic Inform alone, with no world and no parser.</summary>
     public bool Basic { get; init; }
 
@@ -188,8 +194,10 @@ internal sealed class Inform7Language : GameLanguage
     public override IReadOnlyList<GameTemplate> Templates { get; } =
     [
         new("Standard Rules", InformProject.NewSource),
-        new("Basic Inform alone, guess the number", GuessTheNumber) { Basic = true },
+        new("Basic Inform alone, guess the number", GuessTheNumber + Indented) { Basic = true, Flat = GuessTheNumberFlat },
     ];
+
+    private static string GuessTheNumberFlat => new GameTemplate("", GuessTheNumber).Unindented + Flat;
 
     /// <summary>Basic Inform cannot read a line, so the template shows
     /// the way to say what it lacks in Inform 6.</summary>
@@ -225,6 +233,10 @@ internal sealed class Inform7Language : GameLanguage
         ];
         -).
 
+
+        """;
+
+    private const string Indented = """
         To begin:
         	let the secret be a random number between 1 and 100;
         	let the guesses be 0;
@@ -243,6 +255,33 @@ internal sealed class Inform7Language : GameLanguage
         			otherwise:
         				say "That's it, in [guesses] guess[if guesses is not 1]es[end if].";
         				stop;
+
+        """;
+
+    /// <summary>The same in Inform's other way of writing a block, which
+    /// is not by its tabs.</summary>
+    private const string Flat = """
+        To begin:
+        let the secret be a random number between 1 and 100;
+        let the guesses be 0;
+        say "I'm thinking of a number between 1 and 100.";
+        while true is true begin;
+        say "[line break]Your guess? ";
+        let the guess be a typed number;
+        if the guess is -1 begin;
+        say "That isn't a number.";
+        otherwise;
+        increment the guesses;
+        if the guess is less than the secret begin;
+        say "Higher.";
+        otherwise if the guess is greater than the secret;
+        say "Lower.";
+        otherwise;
+        say "That's it, in [guesses] guess[if guesses is not 1]es[end if].";
+        stop;
+        end if;
+        end if;
+        end while;
 
         """;
 

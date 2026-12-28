@@ -60,6 +60,38 @@ public sealed class IntficTemplateTests
         Guess(sandbox, compiler, project);
     }
 
+    /// <summary>What a new game is with Autoindent off. Only Inform 7's
+    /// is written another way, so it is the one played.</summary>
+    [Fact]
+    public void EveryTemplateCompilesWithNoIndentation()
+    {
+        using var sandbox = new IndexSandbox();
+        var compiler = new GameCompiler(sandbox.Path("data"));
+        foreach (var language in GameLanguage.All)
+            foreach (var (template, i) in language.Templates.Select((t, i) => (t, i)))
+            {
+                Assert.DoesNotContain(template.Unindented.Split('\n'), l => l.StartsWith(' ') || l.StartsWith('\t'));
+                var project = sandbox.Path($"{language.Name} {i}\\Game{language.Extension}");
+                if (template.Tads is { } library)
+                {
+                    language.Write(project, TadsProject.New("Game", template.File[..^2], library));
+                    language.Write(Path.Combine(Path.GetDirectoryName(project)!, template.File), template.Unindented);
+                }
+                else language.Write(project, template.Unindented);
+                var settings = language.Settings(null, template.Unindented) with { Basic = template.Basic };
+                if (template.Basic)
+                {
+                    InformProject.WriteSettings(project, settings);
+                    Guess(sandbox, compiler, project);
+                    continue;
+                }
+                var built = compiler.Build(new BuildRequest(project, settings, language.BuildFolder(project, sandbox.Path("data"))), default);
+                Assert.Null(built.Failure);
+                Assert.Empty(built.Problems);
+                Assert.NotNull(built.Story);
+            }
+    }
+
     [Fact]
     public void Inform6PlaysOnPunyInformAndOnNothing()
     {

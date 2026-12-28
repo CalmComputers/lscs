@@ -234,7 +234,7 @@ internal sealed class GameEditor
             };
         }
         var first = language.Templates[0];
-        Start(first, first.Source, Defaults(first));
+        Start(first, SourceOf(first), Defaults(first));
         AddCommands();
         context.CloseGuard = CloseRequested;
         context.Hosted.Closed += _closing.Cancel;
@@ -243,6 +243,9 @@ internal sealed class GameEditor
 
     /// <summary>A template's settings before anything is chosen.</summary>
     private GameSettings Defaults(GameTemplate template) => _language.Settings(null, template.Source) with { Basic = template.Basic };
+
+    /// <summary>A template's source as this author indents.</summary>
+    private string SourceOf(GameTemplate template) => _settings.AutoIndent ? template.Source : template.Unindented;
 
     /// <summary>Begin a new game from a template, with its source as given.</summary>
     private void Start(GameTemplate template, string source, GameSettings build)
@@ -1178,7 +1181,7 @@ internal sealed class GameEditor
             Follow();
             var template = Template();
             var build = Chosen(fields, Defaults(template));
-            if (Apply(fields, null, template.Source, build) is not { } source) return;
+            if (Apply(fields, null, SourceOf(template), build) is not { } source) return;
             Start(template, source, build);
             Source.Focus();
             dialog.Close();

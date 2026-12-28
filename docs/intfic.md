@@ -330,7 +330,10 @@ only tabs clears it, and Ctrl+] and Ctrl+[ add and remove one. The number
 of tabs is said when one of these changes it. "Autoindent" on the
 Settings screen, on by default, turns off what Enter does here, in every
 language and at once in a box already open: Enter is then a line break and
-nothing else, and Ctrl+] and Ctrl+[ stay.
+nothing else, and Ctrl+] and Ctrl+[ stay. A new game's template then has no
+indentation either (`GameTemplate.Unindented`). In Inform 7 it means
+something, so the Basic Inform template has a second version, with `begin`
+and `end` for its blocks.
 
 F5, Run, saves, compiles, and when the build works moves to the console
 and plays the result in place of the build before. It works from the
