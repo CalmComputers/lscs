@@ -108,8 +108,15 @@ MPEG, and Ogg can be played, and MIDI can't.
 release 1c/03 with library 1.2.3, at the commit the script names. It is
 committed as built: `dialogc.exe`, `stdlib.dg`, `stddebug.dg`, and the
 licence, BSD with two clauses, which leaves the games it makes alone. Nothing
-of it is changed. The Dialog Project takes no contributions made with an LLM,
-so nothing of ours, here or in `aamachine/`, is to be sent to it.
+of it is changed.
+
+Nothing of ours, here or in `aamachine/`, is ever to be sent to the Dialog
+Project. It takes no contributions made with an LLM, and this was made with
+one. That is their decision and we respect it. There is a practical reason
+too: feelings about AI run high, and Viv would be incinerated by the drama.
+If you came across this repository and are worried that AI code is on its way
+upstream, it isn't. Should something here turn out to be really useful to
+Dialog, Viv will write a version by hand and send that.
 
 # The TADS 3 Compiler
 
