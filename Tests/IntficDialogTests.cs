@@ -348,7 +348,8 @@ public sealed class IntficDialogTests
         Assert.True(File.Exists(save + ".glksave"));
         var script = sandbox.Path("ж.txt");
         Named("transcript on", script);
-        ui.Until(() => File.Exists(script), "the transcript");
+        ui.UntilHeard(s => s == "Transcript enabled.", "the transcript");
+        Assert.True(File.Exists(script));
         Say("x lamp", "Café — Ж.");
         Say("transcript off", "ranscript");
         ui.Until(() => File.ReadAllText(script).Contains("Café — Ж."), "the text in it");
