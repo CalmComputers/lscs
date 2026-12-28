@@ -74,6 +74,7 @@ public static partial class SettingsProgram
                         "Say a widget's description and whether it has help.",
                         get: s => s.Extras, set: (s, on) => s.Extras = on),
                     TypingEchoChoice(shell),
+                    IndentChoice(shell),
                     RestoreChoice(shell),
                     SentToSwitch(shell),
                     ProgramDescriptionsSwitch(shell),
@@ -358,6 +359,29 @@ public static partial class SettingsProgram
             })
         {
             Keywords = new[] { "speech", "verbosity", "keyboard", "echo", "screen reader" },
+        };
+
+    /// <summary>The indentation modes in the order the editor offers
+    /// them.</summary>
+    private static readonly IndentReading[] IndentModes =
+        { IndentReading.Off, IndentReading.Speech, IndentReading.Tones, IndentReading.SpeechAndTones };
+
+    /// <summary>How indentation is reported in multiline boxes - the
+    /// same document and live verbosity as the switches.</summary>
+    private static SettingDescriptor IndentChoice(Shell shell) =>
+        new SettingDescriptor.Choice(
+            "Report indentation",
+            "How a line's indentation is reported when it changes: in words, as a tone that rises with it, both, or not at all.",
+            Options: () => new[] { "Off", "Speech", "Tones", "Speech and tones" },
+            Get: () => Math.Max(0, Array.IndexOf(IndentModes, shell.Speech.Indent)),
+            Set: index =>
+            {
+                shell.Speech.Indent = IndentModes[index];
+                shell.Speech.Apply(shell.Host.Verbosity);
+                return null;
+            })
+        {
+            Keywords = new[] { "speech", "verbosity", "indent", "tabs", "spaces", "tones", "screen reader" },
         };
 
     /// <summary>The restore modes in the order the editor offers them.</summary>

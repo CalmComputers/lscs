@@ -1632,6 +1632,12 @@ fake drive.
   speaks the return itself, it leaves the ground correct and lets the
   restore read it. A dialog the delivery opens defers the close until
   it dies (SRUI's cascade), so follow-up UI needs no ceremony.
+- Indentation in every multiline box is reported by SRUI, under the
+  user's "Report indentation" setting (`SpeechSettings.Indent`: off,
+  speech, tones, or both), so a program never reports it for a line
+  that is read. One that announces an indentation it changed itself
+  sets `EditBox.HeardIndent`, as Intfic's source box does, so the next
+  line does not say it twice.
 - Tests assert what a reader hears, through SRUI's harness
   (`Srui.Testing`; SRUI's `docs/architecture.md`, section 12).
   `ShellTestUi` (`Testing/ShellTestUi.cs`) is a headless shell;

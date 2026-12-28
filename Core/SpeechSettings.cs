@@ -7,8 +7,8 @@ namespace Lightspeed.Core;
 /// document. Shell state rather than a program's: there is one speech
 /// stream for the whole window, so the switches that trim it - widget
 /// roles ("button", "list"), shortcut suffixes ("alt h"), the extras
-/// (descriptions, "with help"), and what typing echoes - are the
-/// shell's, applied to the host's reader at startup and edited from
+/// (descriptions, "with help"), what typing echoes, and whether
+/// indentation is reported - are the shell's, applied to the host's reader at startup and edited from
 /// Settings. A program that wants quieter widgets asks the user to
 /// turn these down, not its own copy of them.</summary>
 public sealed class SpeechSettings
@@ -45,6 +45,12 @@ public sealed class SpeechSettings
     [JsonConverter(typeof(JsonStringEnumConverter<RestoreAnnouncement>))]
     public RestoreAnnouncement Restore { get; set; } = RestoreAnnouncement.Full;
 
+    /// <summary>How a line's indentation is reported in every multiline
+    /// box when it changes: not at all, in words, as a tone, or
+    /// both.</summary>
+    [JsonConverter(typeof(JsonStringEnumConverter<IndentReading>))]
+    public IndentReading Indent { get; set; } = IndentReading.Off;
+
     /// <summary>Push the document onto a live verbosity. Null is
     /// tolerated for callers that may not have one.</summary>
     public void Apply(SpeechVerbosity? verbosity)
@@ -56,6 +62,7 @@ public sealed class SpeechSettings
         verbosity.Extras = Extras;
         verbosity.Echo = Echo;
         verbosity.Restore = Restore;
+        verbosity.Indent = Indent;
     }
 }
 

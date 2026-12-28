@@ -174,11 +174,13 @@ public sealed class SettingsProgramTests : IDisposable
     {
         using var ui = Open();
         ui.Type("verbosity");
-        ui.Expect("Typing echo 1 of 5");
+        ui.Expect("Typing echo 1 of 6");
         ui.Press("down");
-        ui.Expect("Returning from dialogs 2 of 5");
+        ui.Expect("Report indentation 2 of 6");
         ui.Press("down");
-        ui.Expect("Announce widget type: on 3 of 5");
+        ui.Expect("Returning from dialogs 3 of 6");
+        ui.Press("down");
+        ui.Expect("Announce widget type: on 4 of 6");
         Assert.True(ui.Shell.Speech.Roles);
 
         // The flip is heard as the line it changed, in place.
@@ -205,6 +207,23 @@ public sealed class SettingsProgramTests : IDisposable
         ui.Expect("Characters");
         Assert.Equal(TypingEcho.Characters, ui.Shell.Speech.Echo);
         Assert.Equal(TypingEcho.Characters, ui.Host.Verbosity.Echo);
+    }
+
+    /// <summary>How indentation is reported is off until chosen, and a
+    /// choice over the same document and live verbosity.</summary>
+    [Fact]
+    public void ReportIndentationEditsTheDocumentAndTheLiveVerbosity()
+    {
+        using var ui = Open();
+        Assert.Equal(IndentReading.Off, ui.Host.Verbosity.Indent);
+        ui.Type("report indentation");
+        Assert.True(ui.Press("enter"));
+        ui.Expect("list Off");
+
+        ui.Press("end");
+        ui.Expect("Speech and tones");
+        Assert.Equal(IndentReading.SpeechAndTones, ui.Shell.Speech.Indent);
+        Assert.Equal(IndentReading.SpeechAndTones, ui.Host.Verbosity.Indent);
     }
 
     /// <summary>The restore mode is the same document and live

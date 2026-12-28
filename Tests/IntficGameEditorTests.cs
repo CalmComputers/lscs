@@ -503,6 +503,22 @@ public sealed class IntficGameEditorTests
         Assert.Equal("Instead of jumping:\n\tsay \"No.\";\n\tstop.\n\n\tA", bench.Source.Text);
     }
 
+    /// <summary>What the indent commands say counts as heard: a line at
+    /// that depth does not report it again.</summary>
+    [Fact]
+    public void AnIndentTheBoxSaidIsNotReportedAgain()
+    {
+        using var bench = new Bench();
+        var ui = bench.Ui;
+        ui.Host.Verbosity.Indent = IndentReading.Speech;
+        ui.Spawn("Intfic", bench.Project("Cave", "Instead of jumping:\nsay \"No.\";\n\tstop."));
+        ui.Press("down"); ui.Expect("say \"No.\";");
+        ui.Press("ctrl+]"); ui.Expect("1 tab");
+        ui.Press("down"); ui.Expect("\tstop.");
+        ui.Press("ctrl+["); ui.Expect("No tabs");
+        ui.Press("up"); ui.Expect("tab say \"No.\";");
+    }
+
     [Fact]
     public void EnterOnlyBreaksTheLineWhenIndentingIsOff()
     {

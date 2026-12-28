@@ -34,6 +34,14 @@ internal sealed class SourceBox : EditBox, ICommandOwner
         ? indent.Length == 1 ? "1 space" : $"{indent.Length} spaces"
         : indent.Length switch { 0 => "No tabs", 1 => "1 tab", _ => $"{indent.Length} tabs" };
 
+    /// <summary>Say an indent this box changed, as heard: the next line
+    /// read says its own only if it differs.</summary>
+    private void Tell(string indent)
+    {
+        HeardIndent = Indentation.Of(indent);
+        Announce(Spoken(indent));
+    }
+
     protected override bool OnInput(in InputEvent input)
     {
         if (Commands.TryHandle(input)) return true;
@@ -59,7 +67,7 @@ internal sealed class SourceBox : EditBox, ICommandOwner
             ReplaceRange(at, at, indent);
             CursorPosition = at + indent.Length;
         }
-        if (indent != was) Announce(Spoken(indent));
+        if (indent != was) Tell(indent);
         return true;
     }
 
@@ -86,7 +94,7 @@ internal sealed class SourceBox : EditBox, ICommandOwner
         // Typing goes on after the tab, not before it.
         if (by > 0 && atStart) CursorPosition++;
         if (changed) PostChanged();
-        Announce(Spoken(IndentOf(LineTextAt(PositionAt(first, 0)))));
+        Tell(IndentOf(LineTextAt(PositionAt(first, 0))));
     }
 
     public override bool ReservesKey(KeyCombo combo) => Commands.Reserves(combo) || base.ReservesKey(combo);
