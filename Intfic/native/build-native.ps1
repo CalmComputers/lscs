@@ -5,6 +5,7 @@
 #   bocfel.exe - Z-code (.z1 to .z8, .zblorb), Chris Spiegel's Bocfel
 #   tadsr.exe  - TADS 2 and 3 (.gam, .t3), Michael Roberts' TADS in
 #                Gargoyle's Glk port
+#   aavm.exe   - Å-machine (.aastory), our own, in aamachine/
 #
 # All are linked against RemGlk, which turns the Glk calls an
 # interpreter makes into JSON on stdout and reads input as JSON on
@@ -14,8 +15,12 @@
 # Needs MSYS2's clang64 environment (clang, clang++, llvm-ar,
 # windres). The binaries link the C and C++ runtimes statically and
 # use only the Universal CRT, which is part of Windows 10 and later.
+# mingw64's clang does as well, and uses msvcrt.dll, part of every Windows.
 #
 #   INTFIC_CLANG64 - the clang64 bin folder (default C:\msys64\clang64\bin)
+#   -Only glulxe, bocfel, tadsr, aavm - build just these
+
+param([string[]]$Only = @('glulxe', 'bocfel', 'tadsr', 'aavm'))
 
 $ErrorActionPreference = 'Stop'
 
@@ -54,7 +59,14 @@ try { Run windres @('utf8.rc', '-O', 'coff', '-o', $manifest) } finally { Pop-Lo
 
 $link = @('-static', '-s', $manifest, $library)
 
+# The Å-machine, whose warnings are ours to read.
+if ($Only -contains 'aavm') {
+    Run clang (@('-std=gnu11', '-O2', '-Wall', '-Wextra', '-include', $shim, "-I$remglk",
+        (Join-Path $native 'aamachine\aavm.c')) + $link + @('-o', (Join-Path $out 'aavm.exe')))
+}
+
 # Glulxe.
+if ($Only -contains 'glulxe') {
 $glulxe = Join-Path $native 'glulxe'
 $sources = foreach ($name in 'main', 'files', 'vm', 'exec', 'funcs', 'operand', 'string', 'glkop',
         'heap', 'serial', 'search', 'accel', 'float', 'gestalt', 'osdepend', 'profile', 'debugger',
@@ -62,19 +74,23 @@ $sources = foreach ($name in 'main', 'files', 'vm', 'exec', 'funcs', 'operand', 
     Join-Path $glulxe "$name.c"
 }
 Run clang ($common + @('-DOS_UNIX', "-I$remglk") + $sources + $link + @('-o', (Join-Path $out 'glulxe.exe')))
+}
 
 # Bocfel.
+if ($Only -contains 'bocfel') {
 $bocfel = Get-ChildItem (Join-Path $native 'bocfel') -Filter *.cpp | ForEach-Object FullName
 # Blorb is for its sounds; the pictures that come with it are left out.
 Run clang++ (@('-std=c++17', '-O2', '-w', '-DZTERP_GLK', '-DZTERP_GLK_UNIX', '-DZTERP_OS_WIN32',
     '-DZTERP_GLK_BLORB', '-DZTERP_NO_ARCTURUS', '-DZTERP_NO_V6', "-I$remglk") +
     $bocfel + $link + @('-o', (Join-Path $out 'bocfel.exe')))
+}
 
 # TADS. The sources are the port's own list, upstream's glk\CMakeLists.txt.
 # That defines DMSDOS and DT_WIN32 for Windows, where the code asks for
 # MSDOS and T_WIN32: without those a "C:\" path is taken as relative and
 # no TADS 3 save can be written. It also calls methods on null and asks
 # them whether "this" is, which clang drops unless told not to. C++11, since the code says "register".
+if ($Only -contains 'tadsr') {
 $tads = Join-Path $native 'tads'
 $folder = ''
 $sources = foreach ($line in Get-Content (Join-Path $tads 'glk\CMakeLists.txt')) {
@@ -98,5 +114,6 @@ try {
     }
 } finally { Pop-Location }
 Run clang++ ($objects + $link + @('-o', (Join-Path $out 'tadsr.exe')))
+}
 
 Get-ChildItem $out | ForEach-Object { "{0}  {1:N0} bytes" -f $_.Name, $_.Length }

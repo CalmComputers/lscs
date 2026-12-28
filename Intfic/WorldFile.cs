@@ -102,6 +102,7 @@ internal sealed class IntficSettings
     public string Bocfel { get; set; } = "";
     public string Glulxe { get; set; } = "";
     public string Tadsr { get; set; } = "";
+    public string Aavm { get; set; } = "";
     public string CalmAdventure { get; set; } = "";
 
     /// <summary>The aliases and triggers for every world, under each

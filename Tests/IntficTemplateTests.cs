@@ -34,6 +34,15 @@ public sealed class IntficTemplateTests
         ui.UntilHeard(s => s.Contains("Lower."), "the game to read another");
     }
 
+    /// <summary>Write a new game of a language with a project file, whose
+    /// path it gives.</summary>
+    internal static string Write(ListingLanguage language, string folder, GameTemplate template, string source)
+    {
+        var files = language.Begin(Path.GetFileName(folder), template, source);
+        foreach (var file in files) language.Write(Path.Combine(folder, file.Name), file.Text);
+        return Path.Combine(folder, files[^1].Name);
+    }
+
     private static void Plays(IndexSandbox sandbox, GameCompiler compiler, string path)
     {
         using var ui = new ShellTestUi(IntficProgram.Create(sandbox.Index, (_, _) => throw new Exception("No MUD here"), null, _ => compiler));
@@ -61,7 +70,8 @@ public sealed class IntficTemplateTests
     }
 
     /// <summary>What a new game is with Autoindent off. Only Inform 7's
-    /// is written another way, so it is the one played.</summary>
+    /// and Dialog's are written another way, so they are the ones
+    /// played, here and below.</summary>
     [Fact]
     public void EveryTemplateCompilesWithNoIndentation()
     {
@@ -72,11 +82,7 @@ public sealed class IntficTemplateTests
             {
                 Assert.DoesNotContain(template.Unindented.Split('\n'), l => l.StartsWith(' ') || l.StartsWith('\t'));
                 var project = sandbox.Path($"{language.Name} {i}\\Game{language.Extension}");
-                if (template.Tads is { } library)
-                {
-                    language.Write(project, TadsProject.New("Game", template.File[..^2], library));
-                    language.Write(Path.Combine(Path.GetDirectoryName(project)!, template.File), template.Unindented);
-                }
+                if (language is ListingLanguage listing) project = Write(listing, sandbox.Path($"{language.Name} {i}\\Game"), template, template.Unindented);
                 else language.Write(project, template.Unindented);
                 var settings = language.Settings(null, template.Unindented) with { Basic = template.Basic };
                 if (template.Basic)
@@ -90,6 +96,20 @@ public sealed class IntficTemplateTests
                 Assert.Empty(built.Problems);
                 Assert.NotNull(built.Story);
             }
+    }
+
+    /// <summary>Written both ways, one on each machine.</summary>
+    [Fact]
+    public void DialogPlaysOnNothing()
+    {
+        using var sandbox = new IndexSandbox();
+        var dialog = new DialogLanguage();
+        var compiler = new GameCompiler(sandbox.Path("data"));
+        var template = Template(dialog, "No library");
+        Guess(sandbox, compiler, Write(dialog, sandbox.Path("Guess"), template, template.Source));
+        var flat = Write(dialog, sandbox.Path("Flat"), template, template.Unindented);
+        dialog.Write(flat, dialog.Change(flat, dialog.Read(flat), DialogProject.Defaults with { Dialog = "z8" }));
+        Guess(sandbox, compiler, flat);
     }
 
     [Fact]

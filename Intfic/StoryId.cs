@@ -7,7 +7,7 @@ namespace Lightspeed.Intfic;
 /// <summary>What a story is, whichever file it came in: the key its
 /// aliases and triggers are kept under. The IFID when the story
 /// carries one - a blorb's metadata says it, and Inform writes
-/// "UUID://...//" into the story itself - and otherwise the release,
+/// "UUID://...//" into the story itself, as Dialog does - and otherwise the release,
 /// serial number, and checksum from the story's header, in the shape
 /// the Treaty of Babel gives them; for TADS, the IFID in its game
 /// information, or the treaty's checksum of the file; for CalmAdventure,
@@ -37,6 +37,9 @@ internal static partial class StoryId
                     ? Safe($"GLULX-{Be16(story, 52)}-{Encoding.ASCII.GetString(story, 54, 6)}-{checksum:X8}")
                     : $"GLULX-{checksum:X8}";
             }
+            // The Å-machine's header is the file's first chunk.
+            if (story.AsSpan().StartsWith("FORM"u8) && story.AsSpan(8).StartsWith("AAVMHEAD"u8))
+                return Safe($"AAVM-{Be16(story, 24)}-{Encoding.ASCII.GetString(story, 26, 6)}-{Be32(story, 32):X8}");
             if (story[0] is >= 1 and <= 8)
                 return Safe($"ZCODE-{Be16(story, 2)}-{Encoding.ASCII.GetString(story, 0x12, 6)}-{Be16(story, 0x1C):X4}");
             return null;

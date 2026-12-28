@@ -14,6 +14,14 @@ a program of its own, never linked into anything of ours.
 | `bocfel/` | github.com/garglk/garglk, `terps/bocfel`  | `5dae68538b4d6661c04e93d6f54e9ebf706fcd35` |
 | `tads/`   | github.com/tads-intfic/tads-runner        | `a12dedef9afcbd508be7a2e99a3e16f39734c332` |
 
+`aamachine/` has no upstream: `aavm.c` is ours, an Å-machine written for Glk
+to the specification at github.com/dialog-if/aamachine, version 1.1, and
+checked against that project's own engine. Its `LICENSE` has their terms, BSD
+with two clauses. `build-native.ps1 -Only aavm` builds it alone, and the same
+goes for the others by name. The `aavm.exe` here was built with MSYS2's
+mingw64, by setting `INTFIC_CLANG64` to its `bin` folder; the others were
+built with clang64.
+
 Upstream's tracked files, less what is not built: Glulxe's iOS and Mac
 startup, `glulxdump.c`, and its profiler script; RemGlk's
 `jsonvalidate.py`. Bocfel is the source files and the licence alone,
@@ -89,9 +97,19 @@ MPEG, and Ogg can be played, and MIDI can't.
 
 - `winshim.h`, forced into every C file: POSIX names (`random`,
   `bzero`, `timegm`, the `_r` time functions) mapped onto the Windows
-  C runtime's. No upstream source is edited for this.
+  C runtime's, and `timespec_get` where the runtime is the older one, as
+  mingw64's is. No upstream source is edited for this.
 - `utf8.manifest` and `utf8.rc`: the process's active code page is
   UTF-8, so `fopen` and `argv` take any filename.
+
+# The Dialog Compiler
+
+`dialog/` is built by `build-dialog.ps1` from github.com/Dialog-IF/dialog,
+release 1c/03 with library 1.2.3, at the commit the script names. It is
+committed as built: `dialogc.exe`, `stdlib.dg`, `stddebug.dg`, and the
+licence, BSD with two clauses, which leaves the games it makes alone. Nothing
+of it is changed. The Dialog Project takes no contributions made with an LLM,
+so nothing of ours, here or in `aamachine/`, is to be sent to it.
 
 # The TADS 3 Compiler
 

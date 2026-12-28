@@ -2,7 +2,16 @@ namespace Lightspeed.Intfic;
 
 /// <summary>A game's own files, and the ones it names that are not there
 /// yet and are its own to make.</summary>
-internal sealed record GameContents(List<string> Files, List<string> Missing);
+internal sealed record GameContents(List<string> Files, List<string> Missing)
+{
+    /// <summary>Whether that could be told at all: not from a project
+    /// file that is only half typed.</summary>
+    public bool Known { get; init; } = true;
+}
+
+/// <summary>A file of a game as it is loaded: its name from the game's
+/// folder, where it is on disk if it is, and its text.</summary>
+internal sealed record LoadedFile(string Name, string? Path, string Text);
 
 /// <summary>A place in a source that puts another file in the game: the
 /// file's name, extension and all, and the text that says so.</summary>
@@ -37,6 +46,54 @@ internal static class GameFiles
             (start, end) = (line, next < 0 ? text.Length : next + 1);
         return text[..start] + text[end..];
     }
+}
+
+/// <summary>A language whose project is a file that lists the sources:
+/// TADS 3 and Dialog. What puts a file in the game or takes it out is an
+/// edit of that file's text.</summary>
+internal abstract class ListingLanguage : GameLanguage
+{
+    public override bool HasFiles => true;
+    public override bool HasProjectFile => true;
+
+    /// <summary>What the order of the files does, for the list's help.</summary>
+    public abstract string OrderHelp { get; }
+
+    /// <summary>The files a new game starts with, its project file
+    /// last.</summary>
+    public abstract List<LoadedFile> Begin(string name, GameTemplate template, string source);
+
+    /// <summary>The files of a game made around a source that is in
+    /// none, its project file last.</summary>
+    /// <param name="project">Where the project is to be, or null when it
+    /// has no place yet.</param>
+    public abstract List<LoadedFile> Around(string? project, string source);
+
+    /// <summary>The project file's text for a project going from one
+    /// place to another, and any of its files that take other names
+    /// there.</summary>
+    public abstract (string Text, IReadOnlyDictionary<string, string> Names) Moved(string from, string to, string text);
+
+    /// <summary>Whether the project file lists a file by its own name, so
+    /// that it can be taken out or moved.</summary>
+    public abstract bool Lists(string project, string text, string path);
+
+    /// <summary>Why a file that is in the game, and is not listed by
+    /// name, is in it.</summary>
+    public abstract string WhyIn(string name);
+
+    /// <summary>Why a file can't be put in the game, or null when it can.</summary>
+    public abstract string? Refusal(string path);
+
+    /// <summary>The folder a new file goes in.</summary>
+    public virtual string FolderForNew(string project, string text) => Path.GetDirectoryName(project)!;
+
+    public abstract string Add(string project, string text, string path);
+    public abstract string Remove(string project, string text, string path);
+
+    /// <summary>Exchange the places of two files, or null when they can't
+    /// be.</summary>
+    public abstract string? Swap(string project, string text, string one, string other);
 }
 
 /// <summary>A language with no project file: a game is its main source,

@@ -44,7 +44,8 @@ internal interface IGameCompiler
 /// <summary>Our Inform 7, Inform 6, and inblorb, run one after another
 /// (native\build-inform.ps1 brings them here), or Inform 6 alone on a
 /// source in it, with its library (native\get-inform6lib.ps1), or the
-/// TADS 3 compiler (<see cref="TadsCompiler"/>), or CalmAdventure, which
+/// TADS 3 compiler (<see cref="TadsCompiler"/>), or Dialog's
+/// (<see cref="DialogCompiler"/>), or CalmAdventure, which
 /// is also what plays it, and so is found where the settings say. The
 /// index is never made: nothing here shows it, and it is a third of the
 /// time on a small project.</summary>
@@ -73,6 +74,7 @@ internal sealed partial class GameCompiler(string data, IntficSettings? settings
         try
         {
             return TadsProject.IsProject(request.Project) ? TadsCompiler.Compile(request, cancel)
+                : DialogProject.IsProject(request.Project) ? DialogCompiler.Compile(request, cancel)
                 : CalmAdventureLanguage.IsSource(request.Project) ? CompileCalm(request, cancel)
                 : Inform6Language.IsSource(request.Project) ? Compile6(request, cancel) : Compile(request, cancel);
         }

@@ -29,7 +29,7 @@ public static class IntficProgram
         Name = ProgramName,
         Tagline = "Text adventure creation and interpreter kit with MUD support",
         SettingsKey = "intfic",
-        Capabilities = [new Capability.OpensFiles(["mud", "ni", "inf", "t3m", "t", "cas", ..Interpreters.StoryExtensions]),
+        Capabilities = [new Capability.OpensFiles(["mud", "ni", "inf", "t3m", "t", "dg", "cas", ..Interpreters.StoryExtensions]),
             new Capability.OpensFolderTypes(["inform"]), new Capability.DeclaresSettings(DeclareSettings)],
         Build = context => _ = new Instance(context, index, connect,
             launch ?? Launcher(context.Settings(IntficJson.Default.IntficSettings)),
@@ -68,7 +68,7 @@ public static class IntficProgram
                 "When you write a game, Enter keeps the indentation of the line you were on, and adds to it where your language expects it. When off, Enter only starts a new line, new games start with no indentation, and Control with the right and left brackets still adds or removes a tab.",
                 Get: () => s.AutoIndent,
                 Set: on => { s.AutoIndent = on; return null; })
-            { Keywords = ["intfic", "autoindent", "automatic", "indentation", "tabs", "inform", "tads", "editor"] },
+            { Keywords = ["intfic", "autoindent", "automatic", "indentation", "tabs", "inform", "tads", "dialog", "editor"] },
             new SettingDescriptor.Toggle(
                 "Start games quietly",
                 "When you run a game you are writing, the first thing you hear is the game itself. You still move to the console, but Intfic doesn't say that it is compiling or that you have moved. Errors and warnings are always read.",
@@ -79,6 +79,7 @@ public static class IntficProgram
             InterpreterPath("Bocfel", "bocfel.exe", "plays Z-code stories", () => s.Bocfel, p => s.Bocfel = p),
             InterpreterPath("Glulxe", "glulxe.exe", "plays Glulx stories", () => s.Glulxe, p => s.Glulxe = p),
             InterpreterPath("Tadsr", "tadsr.exe", "plays TADS stories", () => s.Tadsr, p => s.Tadsr = p),
+            InterpreterPath("Aavm", "aavm.exe", "plays Dialog stories made for the Å-machine", () => s.Aavm, p => s.Aavm = p),
         ];
     }
 

@@ -1,15 +1,16 @@
 # Intfic
 
 Intfic plays text worlds, and makes them: section 9 is the game
-creator, for Inform 7, Inform 6, TADS 3, and CalmAdventure. The worlds are of two kinds: a story file, played by an
+creator, for Inform 7, Inform 6, TADS 3, Dialog, and CalmAdventure. The worlds are of two kinds: a story file, played by an
 interpreter on this machine, and a MUD, reached over Telnet. Each
 instance is one world with its own transcript and input, and we switch
 between worlds through Lightspeed's task switcher. Opening a story file
 (`.z1` to `.z8`, `.zblorb`, `.zlb`, `.ulx`, `.gblorb`, `.glb`,
-`.blorb`, `.blb`, TADS's `.gam` and `.t3`, and CalmAdventure's `.cax`)
-plays it; opening a `.mud` world file connects to it; opening an Inform 7
-project, an Inform 6 source (`.inf`), a TADS 3 project or source (`.t3m`,
-`.t`), or a CalmAdventure source (`.cas`) opens it in the game creator.
+`.blorb`, `.blb`, TADS's `.gam` and `.t3`, Dialog's `.aastory`, and
+CalmAdventure's `.cax`) plays it; opening a `.mud` world file connects to it;
+opening an Inform 7 project, an Inform 6 source (`.inf`), a TADS 3 project or
+source (`.t3m`, `.t`), a Dialog source (`.dg`), or a CalmAdventure source
+(`.cas`) opens it in the game creator.
 Launching Intfic by name opens an empty console, where the palette's
 Connect, Open, and the "IDE:" command for each language are the ways on.
 
@@ -37,13 +38,27 @@ own. They are built from source in `Intfic\native` and ship
 beside the assembly in `interpreters\`; `native\PATCHES.md` says what
 was changed and why.
 
+aavm plays `.aastory` files, which are for the Å-machine, and is ours
+(`native\aamachine\aavm.c`), written to the specification. The Å-machine is
+what Dialog was given of its own: where the Z-machine has bytes and routines,
+it has the parts of a Prolog, so matching a rule, and going back to try
+the next, are instructions. A value is a tagged 16-bit word: an object, a
+word of the dictionary, a character, a number to 16383, a list, or a variable
+not yet known. It says nothing of a screen. Its output is text in named
+divisions with styles, links, and status areas, for the interpreter to show
+as it can. aavm has the status area at the top, undo to 200 turns, saves,
+which the Dialog Project's own engine can read and it theirs, and
+transcripts. It tells a game that it has no links, colours, or alignment, and
+shows a picture or a sound as its description. `--seed <number>` fixes its
+random numbers; nothing here uses that yet.
+
 CalmAdventure's `ca.exe` is the exception: a program of our own that
 speaks the protocol itself when it is run as `ca glk <story>`, and
 compiles games too. It is not in this repository. Building Intfic builds it
 with cargo from the checkout beside this one, `..\calmadventure`, so what
 ships is whatever is in that checkout. It has no releases of its own.
 
-The Settings screen has a path for each of the four, blank for ours: the
+The Settings screen has a path for each of the five, blank for ours: the
 folder the interpreter is in, which Browse picks, or a program by any name,
 typed. It is read each time one is started, so a change applies to the next
 story or compile, and CalmAdventure's is used to compile as well as to play.
@@ -286,7 +301,7 @@ document; a MUD's in its `.mud` file, written at once when it has one
 and with the first save otherwise, as the sound folder is; a story's in
 the profile's `data\intfic\stories\`, under the story's ID
 (`StoryId.cs`). That is the IFID when the story carries one - a blorb's
-metadata, or the `UUID://...//` Inform writes into the story - and
+metadata, or the `UUID://...//` Inform and Dialog write into the story - and
 otherwise the release, serial number, and checksum from its header, in
 the Treaty of Babel's shape, so a `.z5` and the `.zblorb` that wraps it
 share a set. A TADS story's is the IFID in its game information, or the
@@ -294,7 +309,7 @@ checksum of the file; a CalmAdventure story's is the checksum of the file. Rules
 
 ## 9. The game creator
 
-"IDE: Inform 7", "IDE: Inform 6", "IDE: TADS 3", and "IDE: CalmAdventure", in the palette, put a source
+"IDE: Inform 7", "IDE: Inform 6", "IDE: TADS 3", "IDE: Dialog", and "IDE: CalmAdventure", in the palette, put a source
 box beside the console (`GameEditor.cs`). It opens in the instance it was
 asked for in when that has nothing in it, and in one of its own otherwise.
 Opening a `.inform` folder or the `story.ni` inside one opens the project
@@ -305,7 +320,7 @@ What differs between the languages is a `GameLanguage`
 (`GameLanguage.cs`): where a source is kept, its settings, its outline,
 its templates, and the words that describe them. The rest of this section
 is Inform 7 where it names one; 9.2 is what Inform 6 does otherwise,
-9.3 TADS 3, and 9.4 CalmAdventure.
+9.3 TADS 3, 9.4 CalmAdventure, and 9.7 Dialog.
 
 A new game starts from a template (`GameTemplate`): a dialog with no title
 opens over the empty box, the list of the language's templates first and
@@ -333,7 +348,8 @@ language and at once in a box already open: Enter is then a line break and
 nothing else, and Ctrl+] and Ctrl+[ stay. A new game's template then has no
 indentation either (`GameTemplate.Unindented`). In Inform 7 it means
 something, so the Basic Inform template has a second version, with `begin`
-and `end` for its blocks.
+and `end` for its blocks, and in Dialog, whose second version has each rule
+on one line.
 
 F5, Run, saves, compiles, and when the build works moves to the console
 and plays the result in place of the build before. It works from the
@@ -372,7 +388,7 @@ mistake. Conditional compilation is not looked at. When a game is first
 saved, a file made this way that nobody has typed in gives way to one of
 its name that is already there.
 
-TADS has a project file (9.3). In Inform 6 and CalmAdventure the main source
+TADS and Dialog have a project file (`ListingLanguage`; 9.3, 9.7). In Inform 6 and CalmAdventure the main source
 is the project (`IncludingLanguage`, `GameFiles.cs`). It is first in the
 list, and the others are what it includes and what those do, in the order
 they are read. Ctrl+N and Add Existing File put a line in the main source,
@@ -690,8 +706,70 @@ TADS project file lists. They are read when the editor opens, on a worker,
 and once for each change on disk; the game's own files are read from their
 boxes at each press. With adv3 that is about 5,000 names in 20 milliseconds.
 
-Inform 7 and CalmAdventure have none: `GameLanguage.Completer` is null, and
-the command is not there.
+Inform 7, Dialog, and CalmAdventure have none: `GameLanguage.Completer` is
+null, and the command is not there. A name in Dialog is a whole phrase with
+its values among the words, which this does not know how to complete.
+
+### 9.7 Dialog
+
+Dialog is Linus Åkesson's language, kept now by the Dialog Project, whose
+version 1 this is. A game is a `dialog.json` and the sources it lists
+(`DialogProject.cs`). Dialog has no project file of its own, only an order of
+files on the compiler's command line; this is the one the Dialog Project's
+extension for VS Code uses, so a game goes between the two. `sources` has
+four groups, and each name in one is a file, or a folder whose `.dg` files are
+all meant:
+
+- `main`, the game.
+- `test`, for that extension's test runner. We list them and never compile
+  them.
+- `debug`, compiled in when a game is run here, and in an export that keeps
+  the testing commands. A new game has `stddebug.dg`.
+- `library`, last, because the first rule that fits is the one used.
+
+A name like `x.z8.dg` is for that format alone. The format is that of the
+first of the `exports`, and `includeDebug` there is F7's testing commands.
+Changes are edits of the text (`JsonPlace.cs`), and leave comments and
+anything we do not know of. While the text is not JSON the list stays as it
+was; a project like that can't be opened, and it says which line is wrong.
+
+A game's folder has its name, and so does its first source: `Cave\Cave.dg`,
+beside `Cave\dialog.json`. Save As renames both. Lightspeed opens `.dg` files
+with Intfic but not `.json`, so the source is what goes in the recent files,
+and opening any source opens the project above it that lists it. A `.dg` in
+none becomes the text of a new game.
+
+A new game has its own copy of the library in `lib\`, which is in the list to
+be read and changed. This is what the Dialog manual advises, and it means a
+new Intfic changes nothing in a game already begun. To move one to a newer
+library, put the new `stdlib.dg` over the old.
+
+Ctrl+N makes a source in the main folder, if there is one, or else beside the
+project, after the last main one. Alt+Up and Alt+Down move files that are
+listed by name, within their group. A file that is there because of its folder
+can't be moved or taken out here.
+
+F7 edits the title and author, which are the rules `(story title)` and
+`(story author)`, with what Dialog would read as code escaped. The formats
+are the Å-machine (section 2), the first; the Z-machine in a blorb, with the
+game's details and `cover.png`, if that is beside the project; and version 8
+of the Z-machine. Version 5 is offered only to a project that asks for it:
+it holds half as much, and Dialog needs more of it than most. Dialog does not
+make version 3. A blorb has to have a `(story ifid)`, so every template has
+one of its own. An `.aastory` goes on a web page with `aambundle`, one of the
+Dialog Project's tools, which we do not have.
+
+`DialogCompiler.cs` runs dialogc, from `native\dialog`
+(`native\build-dialog.ps1`), with the project's `dialogcOptions` and then
+ours. Its builds go where Inform 6's do. It warns that there is no library,
+which a game without one is not told.
+
+Ctrl+H lists the objects, where a line begins with a `#`, and the rules that
+are not about one, which are the ones with no `*` in their heads. Several
+rules one after another with the same words are listed once.
+
+There are two templates: the standard library, and none, which is guess the
+number.
 
 ## 10. Verification
 
@@ -729,6 +807,12 @@ game played, and exports.
 and the files in it, and the real t3make and library, down to the line given
 by an error in the running game.
 
+`IntficDialogTests` is the same for Dialog, with the real dialogc and aavm: every
+format, and a game in a folder with a name outside the system's code page,
+with its status line, an undo, a save, and a transcript. The machine itself was
+checked by playing the same games on it and on the Dialog Project's engine,
+and comparing the text; that is not in the suite.
+
 `IntficGameFilesTests` is games of several files in Inform 6 and
 CalmAdventure: what is found, created, put in, taken out, and copied, then
 the real compilers on a file that was created.
@@ -742,7 +826,7 @@ a save. `IntficCompletionTests` completes on the real libraries, and checks
 that no definition a plain search finds in them is missing.
 `IntficDebugToolsTests` plays a small game on the real `ca.exe` and
 goes round its trees, changes values and things, tries lines, and compiles an
-image. The five classes that run real
+image. The classes that run real
 compilers, and the completion tests, share an xUnit collection, so they run one at a time: together
 they starved the suite's real-time tests.
 

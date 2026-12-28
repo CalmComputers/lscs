@@ -22,14 +22,14 @@ internal interface IStoryProcess : IDisposable
 }
 
 /// <summary>Which interpreter plays a story file, by what the file
-/// is: Bocfel for Z-code, Glulxe for Glulx, tadsr for TADS 2 and 3, ca
-/// for CalmAdventure. A blorb says which in its executable chunk, so its
+/// is: Bocfel for Z-code, Glulxe for Glulx, tadsr for TADS 2 and 3, aavm
+/// for the Å-machine, which is Dialog's, and ca for CalmAdventure. A blorb says which in its executable chunk, so its
 /// extension does not have to.</summary>
 internal static class Interpreters
 {
     /// <summary>The extensions Intfic opens as stories.</summary>
     public static readonly string[] StoryExtensions =
-        ["z1", "z2", "z3", "z4", "z5", "z6", "z7", "z8", "zblorb", "zlb", "ulx", "gblorb", "glb", "blorb", "blb", "gam", "t3", "cax"];
+        ["z1", "z2", "z3", "z4", "z5", "z6", "z7", "z8", "zblorb", "zlb", "ulx", "gblorb", "glb", "blorb", "blb", "gam", "t3", "aastory", "cax"];
 
     /// <summary>The interpreters' folder: beside the assembly, as the
     /// build and the package lay it out.</summary>
@@ -48,6 +48,7 @@ internal static class Interpreters
             "bocfel.exe" => settings.Bocfel,
             "glulxe.exe" => settings.Glulxe,
             "tadsr.exe" => settings.Tadsr,
+            "aavm.exe" => settings.Aavm,
             CalmAdventure => settings.CalmAdventure,
             _ => "",
         };
@@ -80,6 +81,7 @@ internal static class Interpreters
         if (extension is ['z', >= '1' and <= '8'] or "zblorb" or "zlb") return "bocfel.exe";
         if (extension is "ulx" or "gblorb" or "glb") return "glulxe.exe";
         if (extension is "gam" or "t3") return "tadsr.exe";
+        if (extension is "aastory") return "aavm.exe";
         if (extension is "cax") return CalmAdventure;
         if (extension is "blorb" or "blb")
         {

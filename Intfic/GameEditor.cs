@@ -12,15 +12,15 @@ internal sealed class SourceBox : EditBox, ICommandOwner
 {
     public CommandSet Commands { get; }
 
-    private readonly char _opener;
+    private readonly IReadOnlyList<string> _openers;
     private readonly Func<bool> _autoIndent;
 
-    /// <param name="opener">What ends a line that the next belongs to.</param>
+    /// <param name="openers">What may end a line that the next belongs to.</param>
     /// <param name="autoIndent">Whether Enter indents, asked at each one,
     /// so the Settings screen's toggle applies to a box already open.</param>
-    public SourceBox(IWidgetContainer parent, CommandBindings? bindings, char opener, Func<bool> autoIndent, string name = "Source") : base(parent, name, multiline: true)
+    public SourceBox(IWidgetContainer parent, CommandBindings? bindings, IReadOnlyList<string> openers, Func<bool> autoIndent, string name = "Source") : base(parent, name, multiline: true)
     {
-        _opener = opener;
+        _openers = openers;
         _autoIndent = autoIndent;
         Commands = new CommandSet(bindings, "Game Creator");
     }
@@ -50,7 +50,7 @@ internal sealed class SourceBox : EditBox, ICommandOwner
             ReplaceRange(start, start + line.Length, "");
             indent = "";
         }
-        else if (before.TrimEnd().EndsWith(_opener)) indent += was.Contains(' ') ? Spaces : "\t";
+        else if (_openers.Any(o => before.TrimEnd().EndsWith(o, StringComparison.Ordinal))) indent += was.Contains(' ') ? Spaces : "\t";
         if (!base.OnInput(input)) return false;
         if (indent.Length > 0)
         {
@@ -182,14 +182,17 @@ internal sealed class GameEditor
     /// <summary>The project file, which is text like the rest, where the
     /// language has one.</summary>
     private SourceFile Makefile => _sources[^1];
+    private ListingLanguage? Listing => _language as ListingLanguage;
 
     /// <summary>The sources and headers: every file but the project's.</summary>
     private IEnumerable<SourceFile> Parts => _sources.Take(PartCount);
     private int PartCount => _sources.Count - (_language.HasProjectFile ? 1 : 0);
 
-    /// <summary>The first source, which has the settings where they are
-    /// in the text.</summary>
     private SourceFile Main => _sources[0];
+
+    /// <summary>The file that has the settings, where they are in the
+    /// text, and that the list of files is worked out from.</summary>
+    private SourceFile Configured => _language.HasProjectFile ? Makefile : Main;
 
     /// <summary>The file the title is in, or is to go in.</summary>
     private SourceFile Titled => _sources.FirstOrDefault(s => _language.Details(s.Box.Text).Title.Length > 0) ?? _sources[0];
@@ -197,7 +200,7 @@ internal sealed class GameEditor
     /// <summary>Whether a dialog of ours is open.</summary>
     public bool InDialog => _dialogs > 0;
 
-    private string Name => _project is null ? "Untitled" : InformProject.NameOf(_project);
+    private string Name => _project is null ? "Untitled" : _language.NameOf(_project);
 
     public GameLanguage Language => _language;
 
@@ -227,8 +230,8 @@ internal sealed class GameEditor
             {
                 KeyHelp = "Up and Down Arrow choose a file, and Enter goes to its text.\n"
                     + "Control+N makes a new file. Delete takes a file out of the game, and leaves it in the game's folder.\n"
-                    + (language.HasProjectFile
-                        ? "Alt+Up and Alt+Down change the order the files are put together in. It only matters when one file changes something that another one makes, which has to come first.\n"
+                    + (language is ListingLanguage listing
+                        ? $"Alt+Up and Alt+Down change the order the files are put together in. {listing.OrderHelp}\n"
                             + "The last file is the project file, which lists the others and the libraries the game uses."
                         : "The first file is the main one. The others are the files it uses, and the files that those use."),
             };
@@ -250,10 +253,13 @@ internal sealed class GameEditor
     /// <summary>Begin a new game from a template, with its source as given.</summary>
     private void Start(GameTemplate template, string source, GameSettings build)
     {
-        if (_language.HasProjectFile)
-            Load([(template.File, null, source),
-                ("Untitled" + _language.Extension, null, TadsProject.New("Untitled", template.File[..^2], template.Tads))]);
-        else Load([(_language.HasFiles ? "Untitled" + _language.Extension : "Source", null, source)]);
+        if (Listing is { } listing)
+        {
+            var files = listing.Begin("Untitled", template, source);
+            files[^1] = files[^1] with { Text = listing.Change(null, files[^1].Text, build) };
+            Load(files);
+        }
+        else Load([new(_language.HasFiles ? _language.ProjectFile("Untitled") : "Source", null, source)]);
         _build = build;
         WarmCompletion();
     }
@@ -262,7 +268,7 @@ internal sealed class GameEditor
     private SourceFile Make(string name, string? path, string text, int at)
     {
         var tab = _list?.InsertTab(at, name);
-        var box = new SourceBox(tab?.Panel ?? (IWidgetContainer)App, _context.Shell.Bindings, _language.Opener, () => _settings.AutoIndent, name)
+        var box = new SourceBox(tab?.Panel ?? (IWidgetContainer)App, _context.Shell.Bindings, _language.Openers, () => _settings.AutoIndent, name)
         {
             KeyHelp = "F5 saves the game, compiles it, and starts it in the console. A new game runs without being saved until you save it yourself. Shift+F5 does the same and then repeats the commands from your last session.\n"
                 + "F6 exports a finished game. F7 opens the project's settings.\n"
@@ -374,7 +380,7 @@ internal sealed class GameEditor
     }
 
     /// <summary>Show these files in place of any there were.</summary>
-    private void Load(IReadOnlyList<(string Name, string? Path, string Text)> files)
+    private void Load(IReadOnlyList<LoadedFile> files)
     {
         if (_list is null && _sources.Count > 0) Fill(_sources[0], files[0].Text);
         else
@@ -402,17 +408,17 @@ internal sealed class GameEditor
         try
         {
             var project = _language.Locate(path);
-            if (_language.HasProjectFile) OpenFiles(project, path);
+            if (Listing is { } listing) OpenFiles(listing, project, path);
             else
             {
                 var text = _language.Read(project ?? path);
                 Load(_language.HasFiles && project is not null
-                    ? [(Path.GetFileName(project), project, text), .. ReadAll(project, _language.Survey(project, text, _ => null, () => null).Files.Skip(1))]
-                    : [("Source", project, text)]);
+                    ? [new(Path.GetFileName(project), project, text), .. ReadAll(project, _language.Survey(project, text, _ => null, () => null).Files.Skip(1))]
+                    : [new("Source", project, text)]);
             }
             _project = project;
             _draft = null;
-            _build = _language.Settings(project, Main.Box.Text);
+            _build = _language.Settings(project, Configured.Box.Text);
             _dirty = project is null || _sources.Any(s => s.Dirty);
             WarmCompletion();
             NameTask();
@@ -426,38 +432,30 @@ internal sealed class GameEditor
     }
 
     /// <summary>Files from disk, less any that can't be read.</summary>
-    private List<(string Name, string? Path, string Text)> ReadAll(string project, IEnumerable<string> paths)
+    private List<LoadedFile> ReadAll(string project, IEnumerable<string> paths)
     {
-        var files = new List<(string, string?, string)>();
+        var files = new List<LoadedFile>();
         foreach (var path in paths)
         {
-            try { files.Add((NameOf(project, path), path, _language.Read(path))); }
+            try { files.Add(new(NameOf(project, path), path, _language.Read(path))); }
             catch (Exception e) when (FileError(e)) { }
         }
         return files;
     }
 
-    private void OpenFiles(string? project, string path)
+    private void OpenFiles(ListingLanguage listing, string? project, string path)
     {
         var full = Path.GetFullPath(path);
         // A source with no project, or none yet, gets one around it.
         if (project is null || !File.Exists(project))
         {
-            var name = project is null ? Tads3Language.Main : Path.GetFileName(full);
-            var game = project is null ? "Untitled" : InformProject.NameOf(project);
-            var loose = _language.Read(full);
-            var makefile = TadsProject.New(game, Path.GetFileNameWithoutExtension(name), TadsLibrary.Of(loose));
-            List<(string, string?, string)> files = [(name, project is null ? null : full, loose)];
-            if (project is not null)
-                files.AddRange(TadsProject.Files(project, makefile).Where(f => !f.Equals(full, StringComparison.OrdinalIgnoreCase))
-                    .Select(f => (NameOf(project, f), (string?)f, _language.Read(f))));
-            Load([.. files, (game + _language.Extension, project, makefile)]);
+            Load(listing.Around(project, full));
             Makefile.Dirty = true;
             return;
         }
         var text = _language.Read(project);
-        Load([.. TadsProject.Files(project, text).Select(f => (NameOf(project, f), (string?)f, _language.Read(f))),
-            (Path.GetFileName(project), project, text)]);
+        Load([.. _language.Survey(project, text, _ => null, () => null).Files.Select(f => new LoadedFile(NameOf(project, f), f, _language.Read(f))),
+            new(Path.GetFileName(project), project, text)]);
         if (FileAt(full) is { } asked && asked != Makefile) _list!.ActiveTab = asked.Tab;
     }
 
@@ -470,7 +468,7 @@ internal sealed class GameEditor
     private void Remember(string project)
     {
         _settings.LastFolder = Shelf(project) ?? "";
-        _context.Shell.Recency.Touch(project, isDirectory: _language.IsFolder);
+        _context.Shell.Recency.Touch(_language.OpenedBy(project), isDirectory: _language.IsFolder);
     }
 
     /// <summary>The folder a project is kept in, from the outside: a
@@ -532,7 +530,7 @@ internal sealed class GameEditor
             {
                 // The dialog asked about a file of the name as typed.
                 if (Directory.Exists(_language.HasProjectFile ? Path.GetDirectoryName(project) : project) || (project != path && File.Exists(project)))
-                    there.Add(InformProject.NameOf(project));
+                    there.Add(_language.NameOf(project));
                 // A folder of its own was asked about whole.
                 if (_language.HasFiles && !_language.HasProjectFile) there.AddRange(Replaced(project));
             }
@@ -583,13 +581,13 @@ internal sealed class GameEditor
             else _language.Write(project, Source.Text.Replace("\n", _sources[0].Newline));
             if (moved)
             {
-                _language.Change(project, Main.Box.Text, _build);
+                _language.Change(project, Configured.Box.Text, _build);
                 if (_project is not null) _language.Moved(_project, project);
                 _index.ApplyCreate(project, isDirectory: _language.IsFolder);
             }
             _project = project;
             // They may be in the text just written.
-            _build = _language.Settings(project, Main.Box.Text);
+            _build = _language.Settings(project, Configured.Box.Text);
             _sources.ForEach(s => s.Dirty = false);
             _dirty = false;
             NameTask();
@@ -629,16 +627,16 @@ internal sealed class GameEditor
             {
                 var drafts = Path.Combine(_context.DataDirectory, "drafts");
                 SweepDrafts(drafts);
-                _draft = Path.Combine(drafts, Guid.NewGuid().ToString("N")[..8], "Untitled" + _language.Extension);
+                _draft = Path.Combine(drafts, Guid.NewGuid().ToString("N")[..8], _language.ProjectFile("Untitled"));
             }
             var folder = Path.GetDirectoryName(_draft)!;
             Directory.CreateDirectory(folder);
             var made = _language.HasFiles ? AddMissing(Home) : "";
             foreach (var file in _sources)
                 _language.Write(_language.HasFiles ? DraftOf(file)! : _draft, file.Box.Text.Replace("\n", file.Newline));
-            _language.Change(_draft, Main.Box.Text, _build);
+            _language.Change(_draft, Configured.Box.Text, _build);
             // They may be in the text just written.
-            _build = _language.Settings(_draft, Main.Box.Text);
+            _build = _language.Settings(_draft, Configured.Box.Text);
             Directory.SetLastWriteTimeUtc(folder, DateTime.UtcNow);
             if (made.Length > 0) App.Announce(made);
             return _draft;
@@ -668,14 +666,14 @@ internal sealed class GameEditor
 
     /// <summary>The project, or for a game with none yet, one in a folder
     /// that is not there, for its files' names to be looked up from.</summary>
-    private string Home => _project ?? Path.Combine(_context.DataDirectory, "drafts", "none", "Untitled" + _language.Extension);
+    private string Home => _project ?? Path.Combine(_context.DataDirectory, "drafts", "none", _language.ProjectFile("Untitled"));
 
     /// <summary>What the game's files are, by the text in the boxes.</summary>
     /// <param name="home">Where the project is, or is about to be.</param>
     private GameContents Survey(string home)
     {
         var folder = Path.GetDirectoryName(home)!;
-        return _language.Survey(home, (_language.HasProjectFile ? Makefile : Main).Box.Text, path => Parts
+        return _language.Survey(home, Configured.Box.Text, path => Parts
             .FirstOrDefault(s => path.Equals(s.Path ?? Path.Combine(folder, s.Name), StringComparison.OrdinalIgnoreCase))?.Box.Text, Library);
     }
 
@@ -716,13 +714,18 @@ internal sealed class GameEditor
         {
             // With any file that came into the folder since.
             Follow();
-            var named = _language.HasProjectFile ? Makefile : Main;
-            var makefile = !_language.HasProjectFile ? null
-                : TadsProject.Moved(_project ?? Path.GetFullPath("Untitled" + _language.Extension), project, Makefile.Box.Text);
+            var named = Configured;
+            var makefile = Listing?.Moved(_project ?? _language.Place(Path.GetFullPath("Untitled" + _language.Extension)), project, Makefile.Box.Text);
             Directory.CreateDirectory(Path.GetDirectoryName(project)!);
             foreach (var file in Parts.Where(f => f != named))
             {
+                var was = file.Path ?? DraftOf(file);
+                var renamed = makefile?.Names.GetValueOrDefault(file.Name);
+                if (renamed is not null) Rename(file, renamed);
                 var path = Destination(file, project) ?? file.Path!;
+                // Its errors know it by its old name.
+                if (renamed is not null && was is not null)
+                    _errors = [.. _errors.Select(e => was.Equals(e.Problem.File, StringComparison.OrdinalIgnoreCase) ? (e.Problem with { File = path }, e.Text) : e)];
                 // Under another name in the same folder, it is the same file.
                 if (path.Equals(file.Path, StringComparison.OrdinalIgnoreCase) && !file.Dirty && File.Exists(path)) continue;
                 // What is there already is what the game meant by the name.
@@ -730,7 +733,7 @@ internal sealed class GameEditor
                 else Write(file, path);
                 file.Path = path;
             }
-            if (makefile is not null) Become(named, makefile);
+            if (makefile is not null) Become(named, makefile.Value.Text);
             Write(named, project);
             named.Path = project;
             Rename(named, Path.GetFileName(project));
@@ -759,8 +762,7 @@ internal sealed class GameEditor
     /// with something unsaved in it stays until that is dealt with.</summary>
     private void Follow()
     {
-        if (_project is not { } project) return;
-        var wanted = Survey(project).Files;
+        if (_project is not { } project || Survey(project) is not { Known: true, Files: var wanted }) return;
         foreach (var (name, path, text) in ReadAll(project, wanted.Where(p => FileAt(p) is null)))
             _sources.Insert(PartCount, Make(name, path, text, PartCount));
         foreach (var gone in Parts.Where(s => !s.Dirty && !wanted.Contains(s.Path!, StringComparer.OrdinalIgnoreCase)).ToList())
@@ -820,7 +822,7 @@ internal sealed class GameEditor
         var name = typed.Trim();
         if (name.Length == 0 || name.IndexOfAny(Path.GetInvalidFileNameChars()) >= 0) { App.Announce("That name can't be used for a file."); return false; }
         if (!IsPart(name)) name += _language.FileExtensions[0];
-        var path = Path.Combine(Path.GetDirectoryName(_project)!, name);
+        var path = Path.Combine(Listing?.FolderForNew(_project!, Makefile.Box.Text) ?? Path.GetDirectoryName(_project)!, name);
         if (File.Exists(path)) { App.Announce($"{name} already exists."); return false; }
         try { _language.Write(path, _language.NewFile(path, _sources[0].Box.Text)); }
         catch (Exception e) when (FileError(e)) { App.Announce($"Couldn't create the file: {e.Message}"); return false; }
@@ -835,14 +837,10 @@ internal sealed class GameEditor
     private void AddFileDialog() => Track(_files.PushOpenFile(Path.GetDirectoryName(_project)!, path =>
     {
         if (path is null) return;
-        if (!_language.HasProjectFile)
-        {
-            if (IsPart(path)) Include(path);
-            else App.Announce($"Choose a file that ends in {string.Join(" or ", _language.FileExtensions)}.");
-        }
-        else if (TadsProject.IsHeader(path)) App.Announce("Header files are listed when they are in the game's folder.");
-        else if (TadsProject.IsSource(path) || TadsProject.IsLibrary(path)) Include(path);
-        else App.Announce("Choose a file that ends in .t, or a library that ends in .tl.");
+        var refusal = Listing is { } listing ? listing.Refusal(path)
+            : IsPart(path) ? null : $"Choose a file that ends in {string.Join(" or ", _language.FileExtensions)}.";
+        if (refusal is null) Include(path);
+        else App.Announce(refusal);
     }));
 
     /// <summary>Put a file in the game, and go to it.</summary>
@@ -858,8 +856,7 @@ internal sealed class GameEditor
             Source.Focus();
             return;
         }
-        if (FileAt(path) is null && !TadsProject.IsHeader(path))
-            Remake(TadsProject.Add(Makefile.Box.Text, TadsProject.NameFor(_project!, path), TadsProject.IsLibrary(path)));
+        if (FileAt(path) is null) Remake(Listing!.Add(_project!, Makefile.Box.Text, path));
         else Follow();
         // A library's files are its own, so it shows in the project file.
         _list!.ActiveTab = (FileAt(path) ?? Makefile).Tab;
@@ -882,23 +879,27 @@ internal sealed class GameEditor
             return;
         }
         if (file == Makefile) { App.Announce("A game has to have its project file."); return; }
-        if (TadsProject.IsHeader(file.Name) && Path.GetFileName(file.Name) == file.Name) { App.Announce("Header files are listed as long as they are in the game's folder."); return; }
         if (file.Path is null) { App.Announce("Save the game first."); return; }
-        if (!TadsProject.Lists(_project!, Makefile.Box.Text, file.Path)) { App.Announce("This file is listed because another one includes it."); return; }
+        if (!Listing!.Lists(_project!, Makefile.Box.Text, file.Path)) { App.Announce(Listing.WhyIn(file.Name)); return; }
+        if (PartCount == 1) { App.Announce("A game has to have at least one source file."); return; }
         try { if (file.Dirty) Write(file, file.Path); }
         catch (Exception e) when (FileError(e)) { App.Announce($"Couldn't save {file.Name}: {e.Message}"); return; }
         file.Dirty = false;
-        Remake(TadsProject.Remove(_project!, Makefile.Box.Text, file.Path));
+        Remake(Listing.Remove(_project!, Makefile.Box.Text, file.Path));
     }
 
     private void MoveFile(int by)
     {
         var at = _sources.IndexOf(Current);
-        bool Movable(int i) => i >= 0 && i < _sources.Count - 1 && _sources[i].Path is { } path && TadsProject.Lists(_project!, Makefile.Box.Text, path);
+        bool Movable(int i) => i >= 0 && i < _sources.Count - 1 && _sources[i].Path is { } path && Listing!.Lists(_project!, Makefile.Box.Text, path);
         if (!Movable(at)) { App.Announce("Only source files that the project file lists can be moved."); return; }
-        if (!Movable(at + by)) { App.Announce(by < 0 ? "Top" : "Bottom"); return; }
+        if (!Movable(at + by) || Listing!.Swap(_project!, Makefile.Box.Text, _sources[at].Path!, _sources[at + by].Path!) is not { } swapped)
+        {
+            App.Announce(by < 0 ? "Top" : "Bottom");
+            return;
+        }
         var other = _sources[at + by];
-        Remake(TadsProject.Swap(_project!, Makefile.Box.Text, _sources[at].Path!, other.Path!));
+        Remake(swapped);
         App.Announce($"{(by < 0 ? "Above" : "Below")} {other.Name}");
     }
 
@@ -939,7 +940,7 @@ internal sealed class GameEditor
                     // The game's own first line says where this is.
                     if (quiet && _errors.Count == 0) App.Quiet();
                 }
-                _play(story, Path.Combine(folder, InformProject.NameOf(project) + Path.GetExtension(story)), replay);
+                _play(story, Path.Combine(folder, Name + Path.GetExtension(story)), replay);
             });
         });
     }
@@ -1065,7 +1066,7 @@ internal sealed class GameEditor
         public List<GameFormat> Formats { get; set; } = [];
     }
 
-    /// <param name="source">The main source.</param>
+    /// <param name="source">The one the settings are in.</param>
     /// <param name="titled">The one with the title, if it is another.</param>
     private SettingsFields AddSettings(Dialog dialog, string source, GameSettings build, string? titled = null)
     {
@@ -1120,9 +1121,8 @@ internal sealed class GameEditor
     private void SettingsDialog()
     {
         var titled = Titled;
-        // With no project file, the settings are in the main source, and
-        // the title may be in another.
-        var file = _language.HasProjectFile ? titled : Main;
+        // The settings are in one file, and the title may be in another.
+        var file = Configured;
         // In the text, they may have been edited there.
         if (!_language.IsFolder) _build = _language.Settings(_project, file.Box.Text) with { Basic = _build.Basic };
         var dialog = Track(App.OpenDialog());

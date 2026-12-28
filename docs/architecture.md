@@ -188,21 +188,23 @@ CalmComputers' private `guidelines\licensing.md` says why.
   interpreter in a child process (`StoryWorld`), or a MUD over Telnet
   (`MudWorld`); the instance keeps the console, buffers, sounds, and
   aliases and triggers. The interpreters - Bocfel for Z-code, Glulxe
-  for Glulx, tadsr for TADS 2 and 3, all on RemGlk, which speaks JSON over stdin and stdout -
-  are vendored and patched in `Intfic\native`, built by its
+  for Glulx, tadsr for TADS 2 and 3, and our own aavm for Dialog's
+  Å-machine, all on RemGlk, which speaks JSON over stdin and stdout -
+  are in `Intfic\native`, the others vendored and patched, built by its
   `build-native.ps1` with MSYS2's clang64, and committed in
   `native\out`, so only a change to them needs a C compiler; they ship
   beside the assembly in `interpreters\`. With them goes `ca.exe`, which
   compiles and plays CalmAdventure, our own language: the build makes
   it with cargo from the checkout beside this one (`..\calmadventure`). Its game creator
-  (`GameEditor.cs`) is an Inform 7, Inform 6, TADS 3, or CalmAdventure source box beside that
+  (`GameEditor.cs`) is an Inform 7, Inform 6, TADS 3, Dialog, or CalmAdventure source box beside that
   console, told apart by `GameLanguage.cs`; in all but Inform 7 a game may be several files,
   and has a list of them with a box for each. The Inform compiler is our fork's (`..\inform7`), copied into `native\inform` by
   `build-inform.ps1` and committed, as `native\inform6lib`, the Inform 6
   library, is by `get-inform6lib.ps1`, and `native\t3make`, the TADS 3
   compiler and library, by `build-t3make.ps1`. That last is under TADS's own
   freeware licence, not the GPL: it is only ever run, never linked, and
-  nothing in it but the port is changed. A new game starts from a
+  nothing in it but the port is changed. Dialog's compiler and library, in
+  `native\dialog`, are by `build-dialog.ps1`. A new game starts from a
   template, which fixes its library: the usual one, PunyInform for Inform 6
   (`native\punyinform`), adv3Lite for TADS 3 (`native\tadslib`), Basic
   Inform alone, or none at all. Those two libraries are MIT, each fetched by

@@ -6,7 +6,7 @@
     <LightspeedRoot Condition="'$(LightspeedRoot)' == ''">..\</LightspeedRoot>
     <ProgramKey>intfic</ProgramKey>
     <ProgramDisplayName>Intfic</ProgramDisplayName>
-    <Version>1.7.3</Version>
+    <Version>1.8.0</Version>
     <Description>Text adventure creation and interpreter kit with MUD support</Description>
     <ProgramPublisher>CalmComputers</ProgramPublisher>
   </PropertyGroup>
@@ -43,6 +43,11 @@
          native\build-t3make.ps1 and committed. They are under a licence
          of their own, which is in the folder. -->
     <Content Include="native\t3make\**\*" Link="t3make\%(RecursiveDir)%(Filename)%(Extension)"
+             CopyToOutputDirectory="PreserveNewest" CopyToPublishDirectory="PreserveNewest" />
+    <!-- The Dialog compiler and its library, built by
+         native\build-dialog.ps1 and committed. BSD licence, in the
+         folder. -->
+    <Content Include="native\dialog\*" Link="dialog\%(Filename)%(Extension)"
              CopyToOutputDirectory="PreserveNewest" CopyToPublishDirectory="PreserveNewest" />
   </ItemGroup>
   <!-- CalmAdventure, our own language: one program that compiles and

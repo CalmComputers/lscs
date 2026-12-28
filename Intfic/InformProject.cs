@@ -41,7 +41,11 @@ internal sealed record GameSettings
     /// <see cref="FixedRandom"/>.</summary>
     public bool Calm { get; init; }
 
-    public string Extension => Tads ? ".t3" : Calm ? ".cax" : (Glulx, Blorb) switch
+    /// <summary>Dialog, and the format it is compiled to, as its compiler
+    /// names them: "aa" for the Å-machine, "zblorb", "z8", or "z5".</summary>
+    public string? Dialog { get; init; }
+
+    public string Extension => Tads ? ".t3" : Calm ? ".cax" : Dialog == "aa" ? ".aastory" : Dialog is not null ? "." + Dialog : (Glulx, Blorb) switch
     {
         (true, true) => ".gblorb",
         (true, false) => ".ulx",

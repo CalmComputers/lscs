@@ -11,4 +11,18 @@
 #define srandom srand
 #define bzero(p, n) memset((p), 0, (n))
 #define timegm _mkgmtime
+/* The Universal CRT has this one; msvcrt.dll, which mingw64 builds for,
+   does not. */
+#ifndef TIME_UTC
+#include <sys/time.h>
+#define TIME_UTC 1
+static inline int timespec_get(struct timespec *ts, int base)
+{
+    struct timeval tv;
+    gettimeofday(&tv, NULL);
+    ts->tv_sec = tv.tv_sec;
+    ts->tv_nsec = tv.tv_usec * 1000;
+    return base;
+}
+#endif
 #endif

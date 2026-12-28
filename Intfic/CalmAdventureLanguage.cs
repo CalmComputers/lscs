@@ -43,7 +43,7 @@ internal sealed partial class CalmAdventureLanguage : IncludingLanguage
     public override string OutlineName => "Objects and Rules";
     public override string OutlineDescription => "List the rooms, objects, rules, and definitions in your source code, and go to the one you choose";
     public override string IndentDescription => "Add a tab to the start of this line, or of every selected line";
-    public override char Opener => '{';
+    public override IReadOnlyList<string> Openers => ["{"];
 
     public override IReadOnlyList<GameTemplate> Templates { get; } =
     [

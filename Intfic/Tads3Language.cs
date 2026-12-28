@@ -6,7 +6,7 @@ namespace Lightspeed.Intfic;
 
 /// <summary>TADS 3: a game is a makefile and the sources it lists, and
 /// its title is in the versionInfo object of one of them.</summary>
-internal sealed partial class Tads3Language : GameLanguage
+internal sealed partial class Tads3Language : ListingLanguage
 {
     public override string Name => "TADS 3";
     public override string Argument => "ide:tads3";
@@ -29,7 +29,7 @@ internal sealed partial class Tads3Language : GameLanguage
     public override string OutlineName => "Objects and Functions";
     public override string OutlineDescription => "List the objects, classes, and functions in this file, and go to the one you choose";
     public override string IndentDescription => "Add a tab to the start of this line, or of every selected line";
-    public override char Opener => '{';
+    public override IReadOnlyList<string> Openers => ["{"];
 
     /// <summary>The first source of a new game, unless its template
     /// says otherwise.</summary>
@@ -144,8 +144,50 @@ internal sealed partial class Tads3Language : GameLanguage
 
         """;
 
-    public override bool HasFiles => true;
-    public override bool HasProjectFile => true;
+    // ── The project file ──
+
+    public override string OrderHelp => "It only matters when one file changes something that another one makes, which has to come first.";
+
+    public override List<LoadedFile> Begin(string name, GameTemplate template, string source) =>
+    [
+        new(template.File, null, source),
+        new(name + Extension, null, TadsProject.New(name, Path.GetFileNameWithoutExtension(template.File), template.Tads)),
+    ];
+
+    /// <summary>One of the source's own name, beside it.</summary>
+    public override List<LoadedFile> Around(string? project, string source)
+    {
+        var text = Read(source);
+        if (project is null) return [new(Main, null, text), new("Untitled" + Extension, null, TadsProject.New("Untitled", Path.GetFileNameWithoutExtension(Main), TadsLibrary.Of(text)))];
+        var makefile = TadsProject.New(InformProject.NameOf(project), Path.GetFileNameWithoutExtension(source), TadsLibrary.Of(text));
+        string NameIn(string path) => Path.GetRelativePath(Path.GetDirectoryName(project)!, path);
+        return
+        [
+            new(Path.GetFileName(source), source, text),
+            .. TadsProject.Files(project, makefile).Where(f => !f.Equals(source, StringComparison.OrdinalIgnoreCase)).Select(f => new LoadedFile(NameIn(f), f, Read(f))),
+            new(Path.GetFileName(project), project, makefile),
+        ];
+    }
+
+    public override (string Text, IReadOnlyDictionary<string, string> Names) Moved(string from, string to, string text) =>
+        (TadsProject.Moved(from, to, text), new Dictionary<string, string>());
+
+    public override bool Lists(string project, string text, string path) => TadsProject.Lists(project, text, path);
+
+    public override string WhyIn(string name) => TadsProject.IsHeader(name) && Path.GetFileName(name) == name
+        ? "Header files are listed as long as they are in the game's folder." : "This file is listed because another one includes it.";
+
+    public override string? Refusal(string path) => TadsProject.IsHeader(path) ? "Header files are listed when they are in the game's folder."
+        : TadsProject.IsSource(path) || TadsProject.IsLibrary(path) ? null : "Choose a file that ends in .t, or a library that ends in .tl.";
+
+    public override string Add(string project, string text, string path) =>
+        TadsProject.IsHeader(path) ? text : TadsProject.Add(text, TadsProject.NameFor(project, path), TadsProject.IsLibrary(path));
+
+    public override string Remove(string project, string text, string path) => TadsProject.Remove(project, text, path);
+    public override string? Swap(string project, string text, string one, string other) => TadsProject.Swap(project, text, one, other);
+
+    // ── On disk ──
+
     public override IReadOnlyList<string> FileExtensions => [".t", ".h"];
     public override GameContents Survey(string project, string text, Func<string, string?> open, Func<string?> library) => TadsProject.Survey(project, text, open);
     public override string Extension => TadsProject.Extension;

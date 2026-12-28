@@ -33,6 +33,9 @@ internal sealed record GameTemplate(string Name, string Source)
     /// source, which must not be one of the library's own.</summary>
     public TadsLibrary? Tads { get; init; }
     public string File { get; init; } = "main.t";
+
+    /// <summary>Dialog: whether it is built on the standard library.</summary>
+    public bool Dialog { get; init; }
 }
 
 /// <summary>A language the game creator writes in: where its source is
@@ -41,7 +44,7 @@ internal sealed record GameTemplate(string Name, string Source)
 /// for each.</summary>
 internal abstract class GameLanguage
 {
-    public static readonly IReadOnlyList<GameLanguage> All = [new Inform7Language(), new Inform6Language(), new Tads3Language(), new CalmAdventureLanguage()];
+    public static readonly IReadOnlyList<GameLanguage> All = [new Inform7Language(), new Inform6Language(), new Tads3Language(), new DialogLanguage(), new CalmAdventureLanguage()];
 
     /// <summary>The language of a project or a source file, or null.</summary>
     public static GameLanguage? Of(string path) => All.FirstOrDefault(l => l.Opens(path));
@@ -67,8 +70,8 @@ internal abstract class GameLanguage
     /// a language whose names cannot be had by a quick reading.</summary>
     public virtual Completer? Completer => null;
 
-    /// <summary>What a line ends with when the next belongs to it.</summary>
-    public abstract char Opener { get; }
+    /// <summary>What a line may end with when the next belongs to it.</summary>
+    public abstract IReadOnlyList<string> Openers { get; }
 
     /// <summary>What a new game may start from, the usual first.</summary>
     public abstract IReadOnlyList<GameTemplate> Templates { get; }
@@ -91,8 +94,9 @@ internal abstract class GameLanguage
     public virtual bool HasFiles => false;
 
     /// <summary>Whether the project is a file that names the sources
-    /// (<see cref="TadsProject"/>), and not the main one of them
-    /// (<see cref="IncludingLanguage"/>).</summary>
+    /// (<see cref="ListingLanguage"/>), and not the main one of them
+    /// (<see cref="IncludingLanguage"/>). The settings are read from its
+    /// text then, and from the main source's otherwise.</summary>
     public virtual bool HasProjectFile => false;
 
     /// <summary>What a game's own files may end in, the usual for a new
@@ -109,6 +113,16 @@ internal abstract class GameLanguage
 
     /// <summary>Where a project saved by this name goes.</summary>
     public virtual string Place(string path) => path;
+
+    /// <summary>What the game at a project is called.</summary>
+    public virtual string NameOf(string project) => InformProject.NameOf(project);
+
+    /// <summary>The file name of the project of a game of this name.</summary>
+    public virtual string ProjectFile(string name) => name + Extension;
+
+    /// <summary>What to open the game by from the recent files: its
+    /// project, unless that is a kind of file other programs have.</summary>
+    public virtual string OpenedBy(string project) => project;
 
     /// <summary>What a file added to a game starts with, given the
     /// game's first.</summary>
@@ -190,7 +204,7 @@ internal sealed class Inform7Language : GameLanguage
         "List the volumes, books, parts, chapters, and sections in your source text, and go to the one you choose";
     public override string IndentDescription =>
         "Add a tab to the start of this line, or of every selected line. Inform uses tabs to show which lines belong to a rule.";
-    public override char Opener => ':';
+    public override IReadOnlyList<string> Openers => [":"];
     public override IReadOnlyList<GameTemplate> Templates { get; } =
     [
         new("Standard Rules", InformProject.NewSource),
@@ -411,7 +425,7 @@ internal sealed partial class Inform6Language : IncludingLanguage
     public override string OutlineName => "Objects and Routines";
     public override string OutlineDescription => "List the objects, classes, and routines in your source code, and go to the one you choose";
     public override string IndentDescription => "Add a tab to the start of this line, or of every selected line";
-    public override char Opener => '{';
+    public override IReadOnlyList<string> Openers => ["{"];
 
     public override IReadOnlyList<GameTemplate> Templates { get; } =
     [
