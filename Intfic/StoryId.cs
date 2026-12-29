@@ -27,22 +27,31 @@ internal static partial class StoryId
             if (story is null || story.Length < 64) return null;
             if (Tads(story) is { } tads) return tads;
             if (story.AsSpan().StartsWith("CalmAdventure "u8)) return $"CALM-{Convert.ToHexString(MD5.HashData(story))}";
-            if (Uuid().Match(Encoding.ASCII.GetString(story)) is { Success: true } uuid) return Safe(uuid.Groups[1].Value);
+            var zcode = story[0] is >= 1 and <= 8;
+            // The treaty does not look for a UUID in vintage Z-code.
+            if (!(zcode && Vintage(story.AsSpan(0x12, 6)))
+                && Uuid().Match(Encoding.ASCII.GetString(story)) is { Success: true } uuid) return uuid.Groups[1].Value;
             if (Encoding.ASCII.GetString(story, 0, 4) == "Glul")
             {
                 var checksum = Be32(story, 32);
                 // An Inform story has an "Info" block after the header,
-                // with its release number and serial date.
+                // with its release number and serial date. Any other is
+                // told apart by the memory size field and the checksum.
                 return Encoding.ASCII.GetString(story, 36, 4) == "Info"
-                    ? Safe($"GLULX-{Be16(story, 52)}-{Encoding.ASCII.GetString(story, 54, 6)}-{checksum:X8}")
-                    : $"GLULX-{checksum:X8}";
+                    ? $"GLULX-{Be16(story, 52)}-{Serial(story, 54)}-{checksum:X4}"
+                    : $"GLULX-{Be32(story, 12):X8}-{checksum:X8}";
             }
             // The Å-machine's header is the file's first chunk.
             if (story.AsSpan().StartsWith("FORM"u8) && story.AsSpan(8).StartsWith("AAVMHEAD"u8))
                 return Safe($"AAVM-{Be16(story, 24)}-{Encoding.ASCII.GetString(story, 26, 6)}-{Be32(story, 32):X8}");
-            if (story[0] is >= 1 and <= 8)
-                return Safe($"ZCODE-{Be16(story, 2)}-{Encoding.ASCII.GetString(story, 0x12, 6)}-{Be16(story, 0x1C):X4}");
-            return null;
+            if (!zcode) return null;
+            var serial = Serial(story, 0x12);
+            var id = $"ZCODE-{Be16(story, 2)}-{serial}";
+            // Infocom's serials from the 1980s, and unset or non-numeric
+            // ones, go without the checksum.
+            return char.IsAsciiDigit(serial[0]) && serial[0] != '8' && serial != "000000"
+                ? $"{id}-{Be16(story, 0x1C):X4}"
+                : id;
         }
         catch (IOException) { return null; }
         catch (UnauthorizedAccessException) { return null; }
@@ -101,10 +110,25 @@ internal static partial class StoryId
 
     private static string Safe(string id) => NotSafe().Replace(id, "_");
 
+    /// <summary>A header's six-character serial, with a hyphen for
+    /// anything that is not a letter or digit, as the treaty has it.</summary>
+    private static string Serial(byte[] story, int at) =>
+        string.Create(6, (story, at), static (chars, s) =>
+        {
+            for (var i = 0; i < chars.Length; i++)
+            {
+                var c = (char)s.story[s.at + i];
+                chars[i] = char.IsAsciiLetterOrDigit(c) ? c : '-';
+            }
+        });
+
+    private static bool Vintage(ReadOnlySpan<byte> serial) =>
+        serial[0] is (byte)'8' or (byte)'9' || (serial[0] == '0' && serial[1] is >= (byte)'0' and <= (byte)'5');
+
     private static int Be16(byte[] b, int at) => b[at] << 8 | b[at + 1];
     private static uint Be32(byte[] b, int at) => (uint)(b[at] << 24 | b[at + 1] << 16 | b[at + 2] << 8 | b[at + 3]);
 
-    [GeneratedRegex(@"UUID://([0-9A-Fa-f-]{36})//")]
+    [GeneratedRegex(@"UUID://([0-9A-Za-z-]{8,63})//")]
     private static partial Regex Uuid();
 
     [GeneratedRegex(@"<ifid>([^<]+)</ifid>")]

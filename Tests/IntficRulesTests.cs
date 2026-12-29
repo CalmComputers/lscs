@@ -247,6 +247,43 @@ public sealed class IntficRulesTests
         Assert.Null(StoryId.Of(bare));
     }
 
+    [Theory]
+    [InlineData("840726", "ZCODE-88-840726")]
+    [InlineData("000000", "ZCODE-88-000000")]
+    [InlineData("ab\0def", "ZCODE-88-ab-def")]
+    [InlineData("970101", "ZCODE-88-970101-00AB")]
+    public void AZCodeIdHasTheChecksumOnlyWhereTheTreatySays(string serial, string id)
+    {
+        using var sandbox = new IndexSandbox();
+        var path = sandbox.Path("game.z5");
+        File.WriteAllBytes(path, ZCode(release: 88, serial, checksum: 0xAB));
+        Assert.Equal(id, StoryId.Of(path));
+    }
+
+    [Fact]
+    public void AVintageStoryIsNotSearchedForAUuid()
+    {
+        using var sandbox = new IndexSandbox();
+        var path = sandbox.Path("game.z5");
+        var code = ZCode(release: 1, serial: "840726", checksum: 0);
+        Encoding.ASCII.GetBytes("UUID://0A1B2C3D-0000-4000-8000-123456789ABC//").CopyTo(code, 100);
+        File.WriteAllBytes(path, code);
+        Assert.Equal("ZCODE-1-840726", StoryId.Of(path));
+    }
+
+    [Fact]
+    public void AGlulxStoryNotFromInformIsNamedByItsSizeAndChecksum()
+    {
+        using var sandbox = new IndexSandbox();
+        var path = sandbox.Path("game.ulx");
+        var code = new byte[256];
+        Encoding.ASCII.GetBytes("Glul").CopyTo(code, 0);
+        code[14] = 0x12; code[15] = 0x34;
+        code[35] = 0xAB;
+        File.WriteAllBytes(path, code);
+        Assert.Equal("GLULX-00001234-000000AB", StoryId.Of(path));
+    }
+
     [Fact]
     public void ATadsStorysIdIsItsGameInformationsOrTheFilesChecksum()
     {

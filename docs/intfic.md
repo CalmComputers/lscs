@@ -300,12 +300,11 @@ Where they are kept: the ones for every world in Intfic's settings
 document; a MUD's in its `.mud` file, written at once when it has one
 and with the first save otherwise, as the sound folder is; a story's in
 the profile's `data\intfic\stories\`, under the story's ID
-(`StoryId.cs`). That is the IFID when the story carries one - a blorb's
-metadata, or the `UUID://...//` Inform and Dialog write into the story - and
-otherwise the release, serial number, and checksum from its header, in
-the Treaty of Babel's shape, so a `.z5` and the `.zblorb` that wraps it
-share a set. A TADS story's is the IFID in its game information, or the
-checksum of the file; a CalmAdventure story's is the checksum of the file. Rules cannot be reordered yet: a new one goes last.
+(`StoryId.cs`). For Z-code, Glulx, and TADS that is the IFID as the Treaty of
+Babel has it, so a `.z5` and the `.zblorb` that wraps it share a set. The
+treaty does not cover the other two: an Å-machine story without a UUID goes
+by its release, serial number, and checksum, and a CalmAdventure story by
+the checksum of the file. Rules cannot be reordered yet: a new one goes last.
 
 ## 9. The game creator
 
