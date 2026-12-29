@@ -239,7 +239,8 @@ public sealed class IntficRulesTests
         Assert.Equal("ZCODE-7-991231-1234", StoryId.Of(blorb));
         File.WriteAllBytes(blorb, Form(("IFmd", Encoding.UTF8.GetBytes("<ifindex><story><identification><ifid>ZCODE-7-991231-1234-X</ifid></identification></story></ifindex>")), ("ZCOD", code)));
         Assert.Equal("ZCODE-7-991231-1234-X", StoryId.Of(blorb));
-        var uuid = (byte[])code.Clone();
+        // The treaty looks for a UUID only from 2006 on.
+        var uuid = ZCode(release: 7, serial: "061231", checksum: 0x1234);
         Encoding.ASCII.GetBytes("UUID://0A1B2C3D-0000-4000-8000-123456789ABC//").CopyTo(uuid, 100);
         File.WriteAllBytes(bare, uuid);
         Assert.Equal("0A1B2C3D-0000-4000-8000-123456789ABC", StoryId.Of(bare));

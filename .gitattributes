@@ -1,0 +1,6 @@
+# LF everywhere, whatever a machine's git is set to: tests compare
+# multiline literals with what the programs write.
+* text=auto eol=lf
+
+*.bat text eol=crlf
+*.cmd text eol=crlf
