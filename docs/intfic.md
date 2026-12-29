@@ -343,7 +343,9 @@ so Enter keeps the line's and adds one after a colon, Enter on a line of
 only tabs clears it, and Ctrl+] and Ctrl+[ add and remove one. The number
 of tabs is said when one of these changes it, whatever Settings' "Report
 indentation" is, and counts as heard, so the next line at that depth does
-not report it again. "Autoindent" on the Settings screen, on by default, turns off what Enter does here, in every
+not report it again. Up, Down, and Home land at a line's text, after its
+indentation, and Shift+Up and Shift+Down from there select whole lines
+(SRUI's `EditBox.SkipIndentation`). "Autoindent" on the Settings screen, on by default, turns off what Enter does here, in every
 language and at once in a box already open: Enter is then a line break and
 nothing else, and Ctrl+] and Ctrl+[ stay. A new game's template then has no
 indentation either (`GameTemplate.Unindented`). In Inform 7 it means

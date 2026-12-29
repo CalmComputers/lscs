@@ -22,6 +22,7 @@ internal sealed class SourceBox : EditBox, ICommandOwner
     {
         _openers = openers;
         _autoIndent = autoIndent;
+        SkipIndentation = true;
         Commands = new CommandSet(bindings, "Game Creator");
     }
 

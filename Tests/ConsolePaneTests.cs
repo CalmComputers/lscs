@@ -332,7 +332,7 @@ public sealed class ConsolePaneTests
         Assert.Equal(4, entered.Count);
     }
 
-    private sealed class MemoryClipboard : IClipboard
+    internal sealed class MemoryClipboard : IClipboard
     {
         private string? _text;
         public string? Read() => _text;

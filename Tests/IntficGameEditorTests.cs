@@ -520,6 +520,62 @@ public sealed class IntficGameEditorTests
     }
 
     [Fact]
+    public void LinesAreEnteredAfterTheirIndentation()
+    {
+        using var bench = new Bench();
+        var ui = bench.Ui;
+        ui.Spawn("Intfic", bench.Project("Cave", "Before:\n\tif so:\n\t\tstop;\n\t\t\n\nAfter:\n\tstop."));
+        (int, int) At() => bench.Source.LineColumnAt(bench.Source.CursorPosition);
+        void Goes(string key, int line, int column) { ui.Press(key); Assert.Equal((line, column), At()); }
+
+        // From the start of the text, always to the start of the text;
+        // on whitespace alone, after it.
+        Goes("down", 1, 1); Goes("down", 2, 2); Goes("down", 3, 2); Goes("down", 4, 0);
+        Goes("down", 5, 0); Goes("down", 6, 1); Goes("up", 5, 0);
+        Goes("up", 4, 0); Goes("up", 3, 2); Goes("up", 2, 2); Goes("up", 1, 1);
+
+        // Home is the text, then the line, then the text again.
+        Goes("home", 1, 0); Goes("home", 1, 1);
+        Goes("end", 1, 7); Goes("home", 1, 1);
+
+        // Further in, the column is kept, and only indentation moves it.
+        Goes("right", 1, 2); Goes("down", 2, 2); Goes("up", 1, 2); Goes("up", 0, 2);
+        Goes("home", 0, 0); Goes("right", 0, 1); Goes("down", 1, 1); Goes("down", 2, 2);
+        Goes("up", 1, 1); Goes("up", 0, 1);
+    }
+
+    [Fact]
+    public void SelectingLinesFromTheirTextTakesTheirIndentation()
+    {
+        using var bench = new Bench();
+        var ui = bench.Ui;
+        ui.Host.Verbosity.Indent = IndentReading.Speech;
+        const string text = "Before:\n\tif so:\n\t\tstop;\nAfter.";
+        ui.Spawn("Intfic", bench.Project("Cave", text));
+        ui.Shell.Active!.App.SetClipboard(new ConsolePaneTests.MemoryClipboard());
+        var ifSo = text.IndexOf("\tif", StringComparison.Ordinal);
+        var stop = text.IndexOf("\t\tstop", StringComparison.Ordinal);
+        var after = text.IndexOf("After", StringComparison.Ordinal);
+
+        ui.Press("down"); ui.Press("down");
+        ui.Press("shift+up");
+        Assert.Equal((stop, ifSo), bench.Source.Selection);
+        ui.Press("down"); ui.Expect("2 tab stop;");
+        // What is read is the whole line that was selected.
+        ui.Press("shift+down"); ui.Expect("\t\tstop;\n selected");
+        Assert.Equal((stop, after), bench.Source.Selection);
+        ui.Press("shift+up");
+        Assert.Null(bench.Source.Selection);
+        ui.Press("shift+down");
+        ui.Press("ctrl+x");
+        Assert.Equal("Before:\n\tif so:\nAfter.", bench.Source.Text);
+        ui.Press("up"); ui.Press("ctrl+v");
+        // A whole line goes in above, and the cursor stays at its text.
+        Assert.Equal("Before:\n\t\tstop;\n\tif so:\nAfter.", bench.Source.Text);
+        Assert.Equal((2, 1), bench.Source.LineColumnAt(bench.Source.CursorPosition));
+    }
+
+    [Fact]
     public void EnterOnlyBreaksTheLineWhenIndentingIsOff()
     {
         using var bench = new Bench();
