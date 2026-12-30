@@ -80,6 +80,10 @@ internal sealed class IntficSettings
     /// makes; off, it is a line break and nothing else.</summary>
     public bool AutoIndent { get; set; } = true;
 
+    /// <summary>Whether names are offered as they are typed, while the
+    /// keys are locked.</summary>
+    public bool Autocomplete { get; set; }
+
     /// <summary>Whether running a game that compiles without a warning
     /// says nothing before the game does.</summary>
     public bool QuietRun { get; set; }

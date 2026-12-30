@@ -78,7 +78,7 @@ pauses. It is not spoken as it changes, since it changes every turn.
 When the story wants one key rather than a command - "press any key",
 a menu - every key goes to it as it is pressed, and Enter, the arrows,
 Escape, Backspace, and the function keys go by name. Tab still moves to
-the transcript, and Intfic's own commands keep their keys. While a key
+the transcript unless the keys are locked (section 4), and Intfic's own commands keep their keys. While a key
 is wanted, the lines of the story's upper window that change are said,
 which is how a menu's cursor is heard to move. The Inform 6 library marks
 the choice with a ">" in front of it, so a move rewrites two lines, the
@@ -165,6 +165,14 @@ Alt+O the output, Alt+S the source when there is a game being written, and
 in the debug tools (9.5) Alt+C the Information Changer, Alt+M the Mock
 Command Parser, and Alt+E the Executor. Those three pop the tools up if they
 are packed away.
+
+Ctrl+Shift+Space, Lock Keys, says "Lock" or "Release", as in Terminal. While
+locked, Tab and Shift+Tab don't leave the console's input, and Tab goes to a
+story that is waiting for a key. In a source they indent (9), and names can
+be offered (9.6). Only those keys change, so Alt and a letter, Alt and the
+arrows, and every command work as before, and the lock can be left on. There
+is one for the whole instance (`KeyLock`), it is not saved, and it is
+separate from `ConsolePane.RawMode`, which stories turn on and off.
 
 Ctrl+Enter, Auto Retype, is off until it is turned on, and is then kept in
 the settings for every world. While it is on, Enter with nothing typed sends
@@ -343,7 +351,19 @@ so Enter keeps the line's and adds one after a colon, Enter on a line of
 only tabs clears it, and Ctrl+] and Ctrl+[ add and remove one. The number
 of tabs is said when one of these changes it, whatever Settings' "Report
 indentation" is, and counts as heard, so the next line at that depth does
-not report it again. Up, Down, and Home land at a line's text, after its
+not report it again. Its tone plays with the words, when tones are on. A
+source indented with spaces gets spaces from all of these, as many as its
+blocks most often go in by (`SourceBox.Step`). Several selected lines are
+indented as one edit.
+
+While the keys are locked, Tab and Shift+Tab indent and outdent when the
+cursor is at or before the start of the line's text, or when there is a
+selection. Further along they make a new line below, one step further in or
+out, without breaking the line they were pressed in. In an Inform 7 table
+Tab types a tab there instead, since tabs separate its columns
+(`GameLanguage.InTable`).
+
+Up, Down, and Home land at a line's text, after its
 indentation, and Shift+Up and Shift+Down from there select whole lines
 (SRUI's `EditBox.SkipIndentation`). Up and Down back to the line they set
 out from, with nothing else done in between, land where the cursor was on it. "Autoindent" on the Settings screen, on by default, turns off what Enter does here, in every
@@ -708,6 +728,28 @@ game would be compiled with: what an Inform 6 source includes, and what a
 TADS project file lists. They are read when the editor opens, on a worker,
 and once for each change on disk; the game's own files are read from their
 boxes at each press. With adv3 that is about 5,000 names in 20 milliseconds.
+
+"Autocomplete in lock mode" on the Settings screen, off by default, offers
+the same names unasked while the keys are locked (`Suggestions.cs`). From
+the third character of a word, the best name that begins with it is said,
+without the part already typed. The focus stays in the source. Up and Down
+go through the names, each said whole with what it is; Tab puts one in and
+says it; Enter is still a new line. Escape ends it until the cursor has been
+on another line. A word that is a whole name closes the list, so that the
+arrows are for lines again, and typing more opens it. Nothing is offered in
+a string or a comment, inside a word, for a number, or for the name of
+something being defined (`Completer.Offer`). The names are looked up once
+for each word, then narrowed.
+
+Tab puts parentheses after a function, with the cursor between them if it
+takes anything, and says its first parameter and then the first paragraph of
+the comment directly above its definition, if there is one
+(`FileSymbols.Above`). A closing parenthesis typed over the one put in goes
+past it. `Completer.Calling` says what is called: in TADS functions, and
+methods and macros that take something, but nothing after `&`; in Inform 6
+routines, in code, but not in `print (name)`. Inform 6 writes a routine's
+parameters and its local variables alike, so the first "parameter" may be a
+local variable. Shift+Space puts in only the name.
 
 Inform 7, Dialog, and CalmAdventure have none: `GameLanguage.Completer` is
 null, and the command is not there. A name in Dialog is a whole phrase with

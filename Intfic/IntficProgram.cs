@@ -70,6 +70,12 @@ public static class IntficProgram
                 Set: on => { s.AutoIndent = on; return null; })
             { Keywords = ["intfic", "autoindent", "automatic", "indentation", "tabs", "inform", "tads", "dialog", "editor"] },
             new SettingDescriptor.Toggle(
+                "Autocomplete in lock mode",
+                "When you write a game, Intfic suggests names from your game and its library once you have typed three letters of one. You hear the rest of the name. Tab puts it in, Up and Down Arrow go through the others, and Escape stops the suggestions until you move to another line. This works while the keys are locked, which Control+Shift+Space does.",
+                Get: () => s.Autocomplete,
+                Set: on => { s.Autocomplete = on; return null; })
+            { Keywords = ["intfic", "autocomplete", "completion", "suggestions", "lock", "names", "tab", "editor"] },
+            new SettingDescriptor.Toggle(
                 "Start games quietly",
                 "When you run a game you are writing, the first thing you hear is the game itself. You still move to the console, but Intfic doesn't say that it is compiling or that you have moved. Errors and warnings are always read.",
                 Get: () => s.QuietRun,
@@ -145,6 +151,7 @@ public static class IntficProgram
         // game it last played: kept until the next one is sent
         // something, so a run can be replayed whatever came of it.
         private GameEditor? _editor;
+        private readonly KeyLock _lock = new();
         private readonly List<(bool Key, string Text)> _session = new();
         private bool _newSession;
         private readonly Queue<(bool Key, string Text)> _replay = new();
@@ -247,6 +254,15 @@ public static class IntficProgram
                 "Go to the box that says how a CalmAdventure game would read a command, without playing it. This opens the debug tools if they are packed away.");
             Add("Go to Executor", () => GoToTool(_tools.Executor), () => true, KeyCombo.WithAlt(Key.Char('e')), "Navigation",
                 "Go to the box that runs a line of code in a CalmAdventure game. This opens the debug tools if they are packed away.");
+            Add("Lock Keys", () =>
+            {
+                _lock.On = !_lock.On;
+                App.Announce(_lock.On ? "Lock" : "Release");
+            }, () => true, KeyCombo.CtrlShift(Key.Space), "Navigation",
+                "Keep Tab and Shift+Tab from moving between the source and the console, or let them again. While the keys are locked, they indent in the source, and in the console Tab goes to a story that is waiting for a key. Autocomplete, if you turn it on in Settings, also works while the keys are locked.");
+            // The rest of a key is the story's in Key mode, Tab with it.
+            App.InputFilter = input => _lock.On && !_pane.RawMode && App.FocusedWidget == _pane.Input
+                && input.Kind is InputKind.NavigateNext or InputKind.NavigatePrev;
             Add("Auto Retype", () =>
             {
                 _settings.AutoRetype = !_settings.AutoRetype;
@@ -369,7 +385,7 @@ public static class IntficProgram
 
         private void OpenEditor(GameLanguage language, string? path)
         {
-            _editor = new GameEditor(_context, _index, _files, _settings, _compiler(_context), language, _pane, PlayBuild)
+            _editor = new GameEditor(_context, _index, _files, _settings, _compiler(_context), language, _pane, PlayBuild, _lock)
             { Debugging = () => _tools.Shown };
             var failure = path is null ? null : _editor.Open(path);
             _editor.Source.Focus();
@@ -639,7 +655,8 @@ public static class IntficProgram
 
         /// <summary>A key pressed while the story wants one, as RemGlk
         /// names it. Tab still moves to the output, so the transcript
-        /// can be read while the story waits.</summary>
+        /// can be read while the story waits, unless the keys are
+        /// locked: then the story has it.</summary>
         private void RawKey(InputEvent input)
         {
             if (_world is null) return;
@@ -650,7 +667,13 @@ public static class IntficProgram
             }
             if (input.Kind == InputKind.Activate) { SendKey("return"); return; }
             if (input.Kind == InputKind.DeleteBackward) { SendKey("delete"); return; }
-            if (input.Kind is InputKind.NavigateNext or InputKind.NavigatePrev) { _pane.Output.Focus(); return; }
+            if (input.Kind is InputKind.NavigateNext or InputKind.NavigatePrev)
+            {
+                if (!_lock.On) _pane.Output.Focus();
+                // A story knows no Shift+Tab.
+                else if (input.Kind == InputKind.NavigateNext) SendKey("tab");
+                return;
+            }
             if (input.Kind is InputKind.Dismiss) { SendKey("escape"); return; }
             var name = input.Kind switch
             {

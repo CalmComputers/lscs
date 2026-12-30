@@ -6,28 +6,53 @@ namespace Lightspeed.Intfic;
 
 /// <summary>The source: a multiline box with the editor's commands,
 /// and indentation, which in Inform 7 is in tabs and means something.
-/// Tab itself moves to the console, so Enter keeps the line's indent and
-/// adds to it after what opens a block, and two commands change it.</summary>
+/// Tab itself moves to the console unless the keys are locked, so Enter
+/// keeps the line's indent and adds to it after what opens a block, and
+/// two commands change it.</summary>
 internal sealed class SourceBox : EditBox, ICommandOwner
 {
     public CommandSet Commands { get; }
 
-    private readonly IReadOnlyList<string> _openers;
+    private readonly GameLanguage _language;
     private readonly Func<bool> _autoIndent;
+    private readonly KeyLock _lock;
 
-    /// <param name="openers">What may end a line that the next belongs to.</param>
+    /// <summary>The names offered while the keys are locked, in a
+    /// language that has any.</summary>
+    private Suggestions? Suggestions { get; }
+
     /// <param name="autoIndent">Whether Enter indents, asked at each one,
     /// so the Settings screen's toggle applies to a box already open.</param>
-    public SourceBox(IWidgetContainer parent, CommandBindings? bindings, IReadOnlyList<string> openers, Func<bool> autoIndent, string name = "Source") : base(parent, name, multiline: true)
+    public SourceBox(IWidgetContainer parent, CommandBindings? bindings, GameLanguage language, Func<bool> autoIndent, KeyLock keys, string name) : base(parent, name, multiline: true)
     {
-        _openers = openers;
+        _language = language;
         _autoIndent = autoIndent;
+        _lock = keys;
         SkipIndentation = true;
         Commands = new CommandSet(bindings, "Game Creator");
+        if (language.Completer is { } completer) Suggestions = new Suggestions(this, () => Offered?.Invoke(completer), completer.Same);
     }
 
-    /// <summary>One step of indent in a source that uses spaces.</summary>
-    private const string Spaces = "    ";
+    /// <summary>What can be written at the cursor, or null while nothing
+    /// is to be offered.</summary>
+    public Func<Completer, List<CompletionItem>?>? Offered { get; init; }
+
+    /// <summary>One step of indent, as this source has it: a tab, unless
+    /// the line has spaces, or has nothing and more of the others have
+    /// spaces. Then it is as many as its blocks most often go in by.</summary>
+    private string Step(string indent)
+    {
+        if (indent.Contains('\t')) return "\t";
+        var lines = Text.Split('\n').Where(l => !string.IsNullOrWhiteSpace(l)).ToList();
+        if (indent.Length == 0 && lines.Count(l => l.StartsWith("  ", StringComparison.Ordinal)) <= lines.Count(l => l[0] == '\t')) return "\t";
+        var depths = lines.Select(l => l.Length - l.TrimStart(' ').Length).ToList();
+        var usual = depths.Zip(depths.Skip(1), (a, b) => b - a).Where(by => by is >= 2 and <= 8).GroupBy(by => by).MaxBy(g => g.Count())?.Key;
+        return new string(' ', usual ?? 4);
+    }
+
+    /// <summary>An indent with a step less to it.</summary>
+    private string Less(string indent) => indent.Length == 0 ? ""
+        : indent[(indent[0] == '\t' ? 1 : Math.Min(Step(indent).Length, indent.TakeWhile(c => c == ' ').Count()))..];
 
     private static string IndentOf(string line) => line[..(line.Length - line.TrimStart('\t', ' ').Length)];
 
@@ -36,16 +61,100 @@ internal sealed class SourceBox : EditBox, ICommandOwner
         : indent.Length switch { 0 => "No tabs", 1 => "1 tab", _ => $"{indent.Length} tabs" };
 
     /// <summary>Say an indent this box changed, as heard: the next line
-    /// read says its own only if it differs.</summary>
+    /// read says its own only if it differs. The words are ours whatever
+    /// Settings has for indentation, and its tone plays with them.</summary>
     private void Tell(string indent)
     {
         HeardIndent = Indentation.Of(indent);
-        Announce(Spoken(indent));
+        Promulgate(new AccessibilityEvent.Announce(Spoken(indent), this) { Indent = HeardIndent });
+    }
+
+    // ── For the suggestions, which speak and write as the box ──
+
+    public void Say(string text) => Announce(text);
+
+    public void Put(int start, int end, string text, int cursor)
+    {
+        ReplaceRange(start, end, text);
+        CursorPosition = cursor;
+        PostChanged();
+    }
+
+    protected override void OnFocusGained()
+    {
+        base.OnFocusGained();
+        Suggestions?.Close();
     }
 
     protected override bool OnInput(in InputEvent input)
     {
-        if (Commands.TryHandle(input)) return true;
+        if (!_lock.On) Suggestions?.Close();
+        if (Commands.TryHandle(input))
+        {
+            Suggestions?.Close();
+            return true;
+        }
+        if (!_lock.On) return Write(input);
+        if (Suggestions?.Take(input) == true) return true;
+        var handled = true;
+        if (input.Kind is InputKind.NavigateNext or InputKind.NavigatePrev) TabKey(input.Kind == InputKind.NavigateNext ? 1 : -1);
+        else if (Suggestions?.Closes(input) == true)
+        {
+            var at = CursorPosition - LineStartAt(CursorPosition);
+            Echo(")", LineTextAt(CursorPosition)[..at]);
+            CursorPosition++;
+            Suppress(Fields.Value, Fields.SelectedText);
+        }
+        else handled = Write(input);
+        Suggestions?.Follow(input);
+        return handled;
+    }
+
+    /// <summary>Tab, or Shift+Tab, while the keys are locked. Up to the
+    /// start of a line's text it changes the indent of the line; past it,
+    /// it goes on to a new line that is a step further in or out, from
+    /// anywhere in this one and without breaking it.</summary>
+    private void TabKey(int by)
+    {
+        var line = LineTextAt(CursorPosition);
+        var start = LineStartAt(CursorPosition);
+        var indent = IndentOf(line);
+        if (Selection is not null || CursorPosition - start <= indent.Length) { Indent(by); return; }
+        if (by > 0 && _language.InTable(LinesUp())) { base.OnInput(InputEvent.TypeChar('\t')); return; }
+        var next = by > 0 ? indent + Step(indent) : Less(indent);
+        var end = start + line.Length;
+        // The last word is news only to someone who was at the end of it.
+        Echo("\n", CursorPosition == end ? line : "");
+        Put(end, end, "\n" + next, end + 1 + next.Length);
+        if (next != indent) Tell(next);
+    }
+
+    /// <summary>Say a character as typed after this, with the word it
+    /// finishes, as the box does for one it types itself.</summary>
+    private void Echo(string character, string before)
+    {
+        var word = before[before.AsSpan().TrimEnd(before.Where(char.IsLetterOrDigit).Distinct().ToArray()).Length..];
+        Promulgate(new AccessibilityEvent.Typing(this, character, word.Length == 0 ? null : word, TypingKind.Insert));
+    }
+
+    private IEnumerable<string> LinesUp()
+    {
+        for (var line = LineColumnAt(CursorPosition).Line; line >= 0; line--) yield return LineTextAt(PositionAt(line, 0));
+    }
+
+    /// <summary>Indent the line just made.</summary>
+    private void Begin(string indent)
+    {
+        if (indent.Length == 0) return;
+        // A splice at the cursor leaves the cursor before it.
+        var at = CursorPosition;
+        ReplaceRange(at, at, indent);
+        CursorPosition = at + indent.Length;
+    }
+
+    /// <summary>What a key does that is neither a command nor the lock's.</summary>
+    private bool Write(in InputEvent input)
+    {
         if (input.Kind != InputKind.Activate || Selection is not null || !_autoIndent()) return base.OnInput(input);
         var line = LineTextAt(CursorPosition);
         var start = LineStartAt(CursorPosition);
@@ -59,43 +168,49 @@ internal sealed class SourceBox : EditBox, ICommandOwner
             ReplaceRange(start, start + line.Length, "");
             indent = "";
         }
-        else if (_openers.Any(o => before.TrimEnd().EndsWith(o, StringComparison.Ordinal))) indent += was.Contains(' ') ? Spaces : "\t";
+        else if (_language.Openers.Any(o => before.TrimEnd().EndsWith(o, StringComparison.Ordinal))) indent += Step(was);
         if (!base.OnInput(input)) return false;
-        if (indent.Length > 0)
-        {
-            // A splice at the cursor leaves the cursor before it.
-            var at = CursorPosition;
-            ReplaceRange(at, at, indent);
-            CursorPosition = at + indent.Length;
-        }
+        Begin(indent);
         if (indent != was) Tell(indent);
         return true;
     }
 
-    /// <summary>One tab more or less on the cursor's line, or on every
-    /// line the selection touches.</summary>
+    /// <summary>One step more or less on the cursor's line, or on every
+    /// line the selection touches, as one edit.</summary>
     public void Indent(int by)
     {
-        var (from, to) = Selection is var (anchor, cursor)
-            ? (Math.Min(anchor, cursor), Math.Max(anchor, cursor)) : (CursorPosition, CursorPosition);
+        var selection = Selection;
+        var (anchor, cursor) = selection ?? (CursorPosition, CursorPosition);
+        var (from, to) = (Math.Min(anchor, cursor), Math.Max(anchor, cursor));
         var first = LineColumnAt(from).Line;
         var last = LineColumnAt(to).Line;
         if (last > first && LineColumnAt(to).Column == 0) last--;
-        var changed = false;
-        var atStart = Selection is null && LineColumnAt(CursorPosition).Column == 0;
-        for (var line = last; line >= first; line--)
+        var start = PositionAt(first, 0);
+        var end = LineEndAt(PositionAt(last, 0));
+        var lines = Text[start..end].Split('\n');
+        // By the first with any, so that a block keeps to one kind.
+        var step = Step(lines.Select(IndentOf).FirstOrDefault(i => i.Length > 0) ?? "");
+        var changed = lines.Select(l => by < 0 ? Less(IndentOf(l)) + l[IndentOf(l).Length..]
+            : lines.Length > 1 && l.Length == 0 ? l : step + l).ToArray();
+
+        // The ends of the selection keep to their text; one at the start
+        // of a line stays there, so that the line is still whole.
+        int Moved(int place)
         {
-            var start = PositionAt(line, 0);
-            var indent = IndentOf(LineTextAt(start));
-            if (by > 0) ReplaceRange(start, start, "\t");
-            else if (indent.Length == 0) continue;
-            else ReplaceRange(start, start + (indent[0] == '\t' ? 1 : Math.Min(Spaces.Length, indent.TakeWhile(c => c == ' ').Count())), "");
-            changed = true;
+            var (line, column) = LineColumnAt(place);
+            if (line > last) return place + changed.Sum(l => l.Length) - lines.Sum(l => l.Length);
+            var at = start + changed.Take(line - first).Sum(l => l.Length + 1);
+            var more = changed[line - first].Length - lines[line - first].Length;
+            return at + (column == 0 && selection is not null ? 0 : Math.Max(0, column + more));
         }
-        // Typing goes on after the tab, not before it.
-        if (by > 0 && atStart) CursorPosition++;
-        if (changed) PostChanged();
-        Tell(IndentOf(LineTextAt(PositionAt(first, 0))));
+        var (movedAnchor, movedCursor) = (Moved(anchor), Moved(cursor));
+        if (!changed.SequenceEqual(lines))
+        {
+            ReplaceRange(start, end, string.Join('\n', changed));
+            if (selection is null) CursorPosition = movedCursor; else Selection = (movedAnchor, movedCursor);
+            PostChanged();
+        }
+        Tell(IndentOf(changed[0]));
     }
 
     public override bool ReservesKey(KeyCombo combo) => Commands.Reserves(combo) || base.ReservesKey(combo);
@@ -157,6 +272,7 @@ internal sealed class GameEditor
     private readonly GameLanguage _language;
     private readonly ConsolePane _console;
     private readonly Action<string, string, bool> _play;
+    private readonly KeyLock _lock;
     private readonly CancellationTokenSource _closing = new();
 
     /// <summary>The game's files where it may have several, with the
@@ -223,8 +339,9 @@ internal sealed class GameEditor
     /// <param name="play">The story built, the file to keep it as, and
     /// whether the last session's commands are to be sent again.</param>
     public GameEditor(ProgramContext context, FileIndexService index, FileDialogs files, IntficSettings settings,
-        IGameCompiler compiler, GameLanguage language, ConsolePane console, Action<string, string, bool> play)
+        IGameCompiler compiler, GameLanguage language, ConsolePane console, Action<string, string, bool> play, KeyLock keys)
     {
+        _lock = keys;
         _context = context;
         _index = index;
         _files = files;
@@ -277,12 +394,14 @@ internal sealed class GameEditor
     private SourceFile Make(string name, string? path, string text, int at)
     {
         var tab = _list?.InsertTab(at, name);
-        var box = new SourceBox(tab?.Panel ?? (IWidgetContainer)App, _context.Shell.Bindings, _language.Openers, () => _settings.AutoIndent, name)
+        var box = new SourceBox(tab?.Panel ?? (IWidgetContainer)App, _context.Shell.Bindings, _language, () => _settings.AutoIndent, _lock, name)
         {
+            Offered = Offer,
             KeyHelp = "F5 saves the game, compiles it, and starts it in the console. A new game runs without being saved until you save it yourself. Shift+F5 does the same and then repeats the commands from your last session.\n"
                 + "F6 exports a finished game. F7 opens the project's settings.\n"
                 + "F8 and Shift+F8 move through the errors or warnings from the last compile. In the console, F7 and F8 change the volume.\n"
                 + "Tab moves to the console, and Tab or Shift+Tab brings you back.\n"
+                + "Control+Shift+Space locks the keys, so that Tab and Shift+Tab indent instead, and releases them again. From inside a line's text they start a new line, one step further in or out. While the keys are locked, Alt with the arrow keys or a letter still moves you around.\n"
                 + _language.KeyHelp,
         };
         var file = new SourceFile(box, tab, name, path);
@@ -324,7 +443,7 @@ internal sealed class GameEditor
                 () => (!_language.HasProjectFile || Current != Makefile) && !completer.InText(Source.Text, Source.CursorPosition));
         Edit("Indent", () => Source.Indent(1), KeyCombo.WithCtrl(Key.Char(']')), _language.IndentDescription);
         Edit("Outdent", () => Source.Indent(-1), KeyCombo.WithCtrl(Key.Char('[')),
-            "Remove a tab from the start of this line, or of every selected line");
+            "Remove a tab from the start of this line, or of every selected line. Where your source is indented with spaces, both commands use spaces.");
     }
 
     /// <summary>Whether the focus is in a source or the list of them,
@@ -1293,6 +1412,17 @@ internal sealed class GameEditor
         if (_language.Completer is not { } completer) return;
         var request = Completing();
         _ = Task.Run(() => { try { completer.Warm(request); } catch (Exception e) when (FileError(e)) { } });
+    }
+
+    /// <summary>What to offer as it is typed: null while that is off. A
+    /// library that can't be read offers nothing, and is met by whoever
+    /// asks for the list.</summary>
+    private List<CompletionItem>? Offer(Completer completer)
+    {
+        if (!_settings.Autocomplete) return null;
+        if (_language.HasProjectFile && Current == Makefile) return [];
+        try { return completer.Offer(Completing()); }
+        catch (Exception e) when (FileError(e)) { return []; }
     }
 
     private void CompleteDialog(Completer completer)

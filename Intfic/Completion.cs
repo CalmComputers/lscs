@@ -11,7 +11,14 @@ internal enum SymbolKind { Local, Keyword, Directive, Handler, Member, Attribute
 /// <param name="Owner">For a property or a method, what defines it, or
 /// null for one that is only declared.</param>
 /// <param name="Takes">Its parameters, as written.</param>
-internal sealed record Symbol(string Name, SymbolKind Kind, string What, string? Owner = null, string? Takes = null);
+/// <param name="About">What the comment above it says, for one that is called.</param>
+internal sealed record Symbol(string Name, SymbolKind Kind, string What, string? Owner = null, string? Takes = null, string? About = null);
+
+/// <summary>How a name is written where it is called: with parentheses
+/// after it.</summary>
+/// <param name="Parameter">The first thing it takes, empty when that has
+/// no name we know, or null when it takes nothing.</param>
+internal sealed record Call(string? Parameter);
 
 internal enum ScopeKind { Object, Attributes, Handler, Code }
 
@@ -49,6 +56,47 @@ internal sealed class FileSymbols
         Scopes.FindLast(s => s.Start < at && at <= s.End && (kind is null || s.Kind == kind));
 
     public static readonly FileSymbols None = new();
+
+    /// <summary>The first paragraph of the comment that ends on the line
+    /// above a definition, or null. For once <see cref="Texts"/> is whole.</summary>
+    public string? Above(string text, int at)
+    {
+        int LineOf(int place) => place == 0 ? 0 : text.LastIndexOf('\n', place - 1) + 1;
+        bool Blank(int start, int end) => text.AsSpan(start, end - start).IsWhiteSpace();
+        var from = LineOf(at);
+        if (!Blank(from, at)) return null;
+        // The last text before it.
+        var (low, high) = (0, Texts.Count);
+        while (low < high)
+        {
+            var middle = (low + high) / 2;
+            if (Texts[middle].Start < from) low = middle + 1; else high = middle;
+        }
+        var comment = "";
+        for (var i = low - 1; i >= 0 && Texts[i].Comment; i--)
+        {
+            var (start, stop, _) = Texts[i];
+            var piece = text[start..Math.Min(stop, text.Length)].TrimEnd();
+            var end = start + piece.Length;
+            if (end > from || !Blank(end, from) || text.AsSpan(end, from - end).Count('\n') > 1 || !Blank(LineOf(start), start)) break;
+            comment = piece + "\n" + comment;
+            from = LineOf(start);
+            // Several of those to the end of a line are one.
+            if (piece.StartsWith("/*", StringComparison.Ordinal)) break;
+        }
+        if (comment.Length == 0) return null;
+        var paragraph = new List<string>();
+        var lines = comment.TrimEnd().Split('\n');
+        // Under a rule, it is a heading for all that follows.
+        if (lines[^1].Count(c => c is '-' or '=') > 10) return null;
+        foreach (var line in lines)
+        {
+            var words = line.Trim().TrimStart('/', '*', '!').TrimEnd('*', '/').Trim();
+            if (words.Any(char.IsLetterOrDigit)) paragraph.Add(words);
+            else if (paragraph.Count > 0) break;
+        }
+        return paragraph.Count == 0 ? null : string.Join(' ', paragraph);
+    }
 }
 
 /// <summary>A piece of a source. The type is 'i' for a name, 'n' for a
@@ -77,6 +125,11 @@ internal sealed partial class CompletionItem(string name, string description, in
 {
     public string Name => name;
     public int Rank => rank;
+    public SymbolKind Kind { get; init; }
+
+    /// <summary>How it is called, or null for one that is not, here.</summary>
+    public Call? Call { get; init; }
+    public string? About { get; init; }
 
     [Field] public string Value => $"{name}, {description}";
 
@@ -125,6 +178,12 @@ internal abstract class Completer
     protected virtual string Included(string name) => name;
 
     protected abstract CompletionContext Context(FileSymbols file, string text, int start, IReadOnlyDictionary<string, List<string>> supers);
+
+    /// <summary>How each name would be called at a place.</summary>
+    protected abstract Func<Symbol, Call?> Calling(FileSymbols file, string text, int start);
+
+    /// <summary>Whether two names are one, to the language.</summary>
+    public bool Same(string a, string b) => Names.Equals(a, b);
 
     protected static bool IsName(char c) => char.IsAsciiLetterOrDigit(c) || c == '_';
 
@@ -213,7 +272,9 @@ internal abstract class Completer
         var supers = new Dictionary<string, List<string>>(Names);
         foreach (var (name, from) in files.SelectMany(f => f.Symbols.Supers)) supers.TryAdd(name, from);
         var text = request.Files[request.Current].Text;
-        var context = Context(files[request.Current].Symbols, text, WordAt(text, request.Cursor).Start, supers);
+        var start = WordAt(text, request.Cursor).Start;
+        var context = Context(files[request.Current].Symbols, text, start, supers);
+        var calling = Calling(files[request.Current].Symbols, text, start);
 
         var items = new List<CompletionItem>();
         void Add(Symbol symbol, string? where, bool inherited = false, int others = 0, bool near = false)
@@ -225,7 +286,8 @@ internal abstract class Completer
                 + (where is null ? "" : $" in {where}")
                 + (symbol.Takes is null ? "" : $", takes {symbol.Takes}");
             // Its own properties before the ones it doesn't have.
-            items.Add(new CompletionItem(symbol.Name, said, near || symbol.Kind != SymbolKind.Member ? rank : rank + 1));
+            items.Add(new CompletionItem(symbol.Name, said, near || symbol.Kind != SymbolKind.Member ? rank : rank + 1)
+                { Kind = symbol.Kind, Call = calling(symbol), About = symbol.About });
         }
 
         var taken = new HashSet<string>(Names);
@@ -258,9 +320,12 @@ internal abstract class Completer
         for (var i = 0; i < chain.Count; i++) nearness.TryAdd(chain[i], i);
         foreach (var all in members.Values)
         {
-            var best = all.Where(m => m.Symbol.Owner is { } o && nearness.ContainsKey(o)).OrderBy(m => nearness[m.Symbol.Owner!]).FirstOrDefault();
-            if (best.Symbol is { } mine)
+            var ours = all.Where(m => m.Symbol.Owner is { } o && nearness.ContainsKey(o)).OrderBy(m => nearness[m.Symbol.Owner!]).ToList();
+            if (ours.Count > 0)
             {
+                var best = ours[0];
+                // One that says nothing of itself is as the one it overrides.
+                var mine = best.Symbol with { About = ours.Select(m => m.Symbol.About).FirstOrDefault(a => a is not null) };
                 Add(mine, best.Where, inherited: !Names.Equals(mine.Owner, context.Self), near: true);
                 continue;
             }
@@ -279,6 +344,27 @@ internal abstract class Completer
         }
         items.Sort((a, b) => a.Rank != b.Rank ? a.Rank.CompareTo(b.Rank) : string.Compare(a.Name, b.Name, StringComparison.OrdinalIgnoreCase));
         return items;
+    }
+
+    /// <summary>What to offer unasked for the word being typed: nothing in
+    /// a string or a comment, or for the name of something being defined.
+    /// The word is not itself one of the names unless it is also defined
+    /// somewhere else.</summary>
+    public List<CompletionItem> Offer(CompletionRequest request)
+    {
+        var file = request.Files[request.Current];
+        if (InText(file.Text, request.Cursor)) return [];
+        var items = Complete(request);
+        var (start, end) = WordAt(file.Text, request.Cursor);
+        var word = file.Text[start..end];
+        if (!items.Any(i => Same(i.Name, word))) return items;
+        var without = request.Files.ToList();
+        without[request.Current] = file with { Text = file.Text[..start] + new string(' ', end - start) + file.Text[end..] };
+        if (Complete(request with { Files = without, Cursor = start }).Any(i => Same(i.Name, word))) return items;
+        // A property or an action may be one the library has, being given
+        // a value or a verb. The rest are new.
+        return items.Any(i => Same(i.Name, word) && i.Kind is not (SymbolKind.Member or SymbolKind.Action)) ? []
+            : items.FindAll(i => !Same(i.Name, word));
     }
 
     /// <summary>Classes and all they are made from, in the order a

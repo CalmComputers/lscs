@@ -89,6 +89,16 @@ internal sealed partial class TadsCompleter : Completer
         return new(s => s.Kind == SymbolKind.Handler && !handler ? null : rank(s), within?.Name, within?.Supers ?? [], Locals(file, text, start));
     }
 
+    /// <summary>A function always, and a method or a macro that takes
+    /// something, but not after "&amp;", which is a pointer to one.</summary>
+    protected override Func<Symbol, Call?> Calling(FileSymbols file, string text, int start)
+    {
+        var before = text[Math.Max(0, start - 20)..start].TrimEnd();
+        if (before.EndsWith('&') && !before.EndsWith("&&", StringComparison.Ordinal)) return _ => null;
+        return s => s.Kind == SymbolKind.Function || (s.Takes is not null && s.Kind is SymbolKind.Member or SymbolKind.Macro)
+            ? new(s.Takes?.Split(',')[0].Split('=')[0].Trim(' ', '?', '[', ']')) : null;
+    }
+
     private static List<string> Locals(FileSymbols file, string text, int start)
     {
         if (file.Innermost(start, ScopeKind.Code) is not { } code) return [];
@@ -204,7 +214,7 @@ internal sealed partial class TadsCompleter : Completer
             var line = text[i..end];
             if (IncludeLine().Match(line) is { Success: true } include) _out.Includes.Add(include.Groups["name"].Value);
             else if (DefineLine().Match(line) is { Success: true } define && !define.Groups["name"].Value.EndsWith("_H", StringComparison.Ordinal))
-                _out.Symbols.Add(new(define.Groups["name"].Value, SymbolKind.Macro, "macro", Takes: Tidy(define.Groups["takes"].Value)));
+                _out.Symbols.Add(new(define.Groups["name"].Value, SymbolKind.Macro, "macro", Takes: Tidy(define.Groups["takes"].Value), About: _out.Above(text, i)));
             return end;
         }
 
@@ -253,9 +263,11 @@ internal sealed partial class TadsCompleter : Completer
             return i;
         }
 
-        private void Define(string name, SymbolKind kind, string what, string? owner = null, string? takes = null)
+        /// <param name="at">For one that is called, its first token, which
+        /// may have a comment above it.</param>
+        private void Define(string name, SymbolKind kind, string what, string? owner = null, string? takes = null, int? at = null)
         {
-            if (_mute == 0) _out.Symbols.Add(new(name, kind, what, owner, takes));
+            if (_mute == 0) _out.Symbols.Add(new(name, kind, what, owner, takes, at is { } i ? _out.Above(text, Place(i)) : null));
         }
 
         // ── Statements ──
@@ -286,7 +298,7 @@ internal sealed partial class TadsCompleter : Completer
                 var close = Skip(i + 1);
                 if (name.StartsWith("Define", StringComparison.Ordinal) && Word(i + 2) is { Length: > 0 } made) return Made(name, made, i, close);
                 if (At(close) != '{') return SkipStatement(i);
-                Define(name, SymbolKind.Function, "function", takes: Takes(i + 1, close));
+                Define(name, SymbolKind.Function, "function", takes: Takes(i + 1, close), at: i);
                 return Code(name, close, Parameters(i + 1, close));
             }
             if (At(i + 1) == ':')
@@ -358,7 +370,7 @@ internal sealed partial class TadsCompleter : Completer
             {
                 if (At(i) != 'i' || At(i + 1) != '(') { i++; continue; }
                 var close = Skip(i + 1);
-                Define(Word(i), owner is null ? SymbolKind.Function : SymbolKind.Member, owner is null ? "intrinsic function" : "intrinsic method", owner, Takes(i + 1, close));
+                Define(Word(i), owner is null ? SymbolKind.Function : SymbolKind.Member, owner is null ? "intrinsic function" : "intrinsic method", owner, Takes(i + 1, close), i);
                 i = close;
             }
             return i + 1;
@@ -446,7 +458,7 @@ internal sealed partial class TadsCompleter : Completer
                         var close = Skip(i + 1);
                         if (At(close) != '{') { i = close; continue; }
                         if (IsHandler(name)) { i = Handler(close, name, ScopeKind.Handler); continue; }
-                        Define(name, SymbolKind.Member, "method", owner, Takes(i + 1, close));
+                        Define(name, SymbolKind.Member, "method", owner, Takes(i + 1, close), i);
                         i = Code(name, close, Parameters(i + 1, close));
                         continue;
                     case '{' when fresh:

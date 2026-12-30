@@ -73,6 +73,10 @@ internal abstract class GameLanguage
     /// <summary>What a line may end with when the next belongs to it.</summary>
     public abstract IReadOnlyList<string> Openers { get; }
 
+    /// <summary>Whether a tab here separates the columns of a table.</summary>
+    /// <param name="lines">The line and those above it, nearest first.</param>
+    public virtual bool InTable(IEnumerable<string> lines) => false;
+
     /// <summary>What a new game may start from, the usual first.</summary>
     public abstract IReadOnlyList<GameTemplate> Templates { get; }
 
@@ -205,6 +209,10 @@ internal sealed class Inform7Language : GameLanguage
     public override string IndentDescription =>
         "Add a tab to the start of this line, or of every selected line. Inform uses tabs to show which lines belong to a rule.";
     public override IReadOnlyList<string> Openers => [":"];
+
+    /// <summary>In a paragraph that begins "Table of".</summary>
+    public override bool InTable(IEnumerable<string> lines) =>
+        lines.TakeWhile(l => !string.IsNullOrWhiteSpace(l)).LastOrDefault()?.StartsWith("Table ", StringComparison.OrdinalIgnoreCase) == true;
     public override IReadOnlyList<GameTemplate> Templates { get; } =
     [
         new("Standard Rules", InformProject.NewSource),

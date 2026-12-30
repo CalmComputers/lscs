@@ -160,6 +160,46 @@ public sealed class IntficCompletionTests(ITestOutputHelper output)
     }
 
     [Fact]
+    public void ACallKnowsItsFirstParameterAndItsComment()
+    {
+        var items = At(Tads, Game3);
+        CompletionItem Item(string name) => items.Find(i => i.Name == name)!;
+        Assert.Equal(new Call("newContainer"), Item("moveInto").Call);
+        Assert.StartsWith("Move this object to a new container. ", Item("moveInto").About);
+        Assert.EndsWith("containment trees, respectively.", Item("moveInto").About);
+        Assert.Equal(new Call("a"), Item("foo").Call);
+        Assert.Null(Item("foo").About);
+        Assert.Equal(new Call("val"), Item("toString").Call);
+        // A method that takes nothing is written as a property is.
+        Assert.Null(Item("roomDarkDesc").Call);
+        Assert.Null(Item("Thing").Call);
+        Assert.All(At(Tads, "foo(a)\n{\n}\nlamp: object\n\tx = &|\n;\n", TadsLibrary.None), i => Assert.Null(i.Call));
+        Assert.Equal(new Call(null), At(Tads, "foo()\n{\n}\nmain(args)\n{\n\t|\n}\n", TadsLibrary.None).Find(i => i.Name == "foo")!.Call);
+        // The comment of a line before it is that line's.
+        Assert.Null(At(Tads, "x: object\n\ta = 1 // one\n\tb(c) { }\n\t|\n;\n", TadsLibrary.None).Find(i => i.Name == "b")!.About);
+        Assert.Equal(new Call(""), At(Inform, "[ Main x; |").Find(i => i.Name == "child")!.Call);
+        output.WriteLine(string.Join("\n", items.Where(i => i.About is not null).Take(4000).Where((_, i) => i % 60 == 0).Select(i => $"{i.Name}: {i.About}")));
+    }
+
+    [Fact]
+    public void AHalfTypedNameIsNotOffered()
+    {
+        static List<CompletionItem> Offer(Completer completer, string marked)
+        {
+            var at = marked.IndexOf('|');
+            return completer.Offer(new([new("Source", null, marked.Remove(at, 1))], 0, at, null, completer == Tads ? TadsProject.New("Game", "Source", TadsLibrary.None) : null));
+        }
+        // What is being named is new, unless it is a property.
+        Assert.Empty(Offer(Inform, "Object lam|;\nObject lamp;"));
+        var properties = Offer(Inform, "Object lamp with siz|;\nObject box with size 3;");
+        Assert.Contains(properties, i => i.Name == "size");
+        Assert.DoesNotContain(properties, i => i.Name == "siz");
+        // Named elsewhere, it is a name.
+        Assert.Contains(Offer(Inform, "Object box with siz|;\nObject lamp with siz 3;"), i => i.Name == "siz");
+        Assert.Empty(Offer(Tads, "x = 'lam|'"));
+    }
+
+    [Fact]
     public void ItIsQuick()
     {
         At(Tads, Game3);

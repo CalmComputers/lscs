@@ -95,6 +95,21 @@ internal sealed partial class Inform6Completer : Completer
         return new(rank, within?.Name, within?.Supers ?? [], locals);
     }
 
+    /// <summary>In a routine's code, by parentheses. Elsewhere a routine's
+    /// name is a value, as it is in "print (name) x". What a routine takes
+    /// and what it keeps for itself are written alike, so the first may be
+    /// either.</summary>
+    protected override Func<Symbol, Call?> Calling(FileSymbols file, string text, int start)
+    {
+        var before = text[Math.Max(0, start - 200)..start].TrimEnd();
+        if (file.Innermost(start)?.Kind != ScopeKind.Code || before.EndsWith('#') || PrintRulePlace().IsMatch(before)) return _ => null;
+        return s => s.Kind != SymbolKind.Function ? null
+            : new(s.Takes?.Split(' ')[0] ?? (s.What == "intrinsic function" ? "" : null));
+    }
+
+    [GeneratedRegex(@"\bprint(?:_ret)?\b(?:[^;]*,)?\s*\($", RegexOptions.IgnoreCase)]
+    private static partial Regex PrintRulePlace();
+
     [GeneratedRegex(@"(?<name>\w*)\s*\.\s*[&#]?$")]
     private static partial Regex MemberPlace();
 
@@ -169,9 +184,9 @@ internal sealed partial class Inform6Completer : Completer
             return At(i) == ';' ? i + 1 : i;
         }
 
-        private void Define(string name, SymbolKind kind, string what, string? owner = null, string? takes = null)
+        private void Define(string name, SymbolKind kind, string what, string? owner = null, string? takes = null, string? about = null)
         {
-            if (name.Length > 0) _out.Symbols.Add(new(name, kind, what, owner, takes));
+            if (name.Length > 0) _out.Symbols.Add(new(name, kind, what, owner, takes, about));
         }
 
         // ── Directives ──
@@ -277,9 +292,10 @@ internal sealed partial class Inform6Completer : Completer
         {
             var scope = new Scope(ScopeKind.Code, Place(i - 1), name);
             _out.Scopes.Add(scope);
+            var about = named ? _out.Above(text, Place(i - 1)) : null;
             if (named) i++;
             for (; i < _tokens.Count && At(i) is not (';' or ']'); i++) if (At(i) == 'i') scope.Locals.Add(Written(i));
-            if (named) Define(name, SymbolKind.Function, "routine", takes: scope.Locals.Count == 0 ? null : string.Join(" ", scope.Locals));
+            if (named) Define(name, SymbolKind.Function, "routine", takes: scope.Locals.Count == 0 ? null : string.Join(" ", scope.Locals), about: about);
             while (i < _tokens.Count && At(i) != ']' && !Starts(i)) i++;
             scope.End = Place(i);
             if (At(i) != ']') return i;
