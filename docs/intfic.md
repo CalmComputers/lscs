@@ -78,7 +78,7 @@ pauses. It is not spoken as it changes, since it changes every turn.
 When the story wants one key rather than a command - "press any key",
 a menu - every key goes to it as it is pressed, and Enter, the arrows,
 Escape, Backspace, and the function keys go by name. Tab still moves to
-the transcript unless the keys are locked (section 4), and Intfic's own commands keep their keys. While a key
+the transcript unless the console's keys are locked (section 4), and Intfic's own commands keep their keys. While a key
 is wanted, the lines of the story's upper window that change are said,
 which is how a menu's cursor is heard to move. The Inform 6 library marks
 the choice with a ">" in front of it, so a move rewrites two lines, the
@@ -166,13 +166,16 @@ in the debug tools (9.5) Alt+C the Information Changer, Alt+M the Mock
 Command Parser, and Alt+E the Executor. Those three pop the tools up if they
 are packed away.
 
-Ctrl+Shift+Space, Lock Keys, says "Lock" or "Release", as in Terminal. While
-locked, Tab and Shift+Tab don't leave the console's input, and Tab goes to a
-story that is waiting for a key. In a source they indent (9), and names can
-be offered (9.6). Only those keys change, so Alt and a letter, Alt and the
-arrows, and every command work as before, and the lock can be left on. There
-is one for the whole instance (`KeyLock`), it is not saved, and it is
-separate from `ConsolePane.RawMode`, which stories turn on and off.
+Ctrl+Shift+Space locks the keys, and says "Lock" or "Release", as in
+Terminal. The console's input and the source each have a lock, and the key is
+for the one the user is in: Lock Source Keys in a source or the list of
+files, Lock Console Keys anywhere else. While the console is locked, Tab and
+Shift+Tab don't leave its input, and Tab goes to a story that is waiting for
+a key. While the source is, they indent in it (9), and names can be offered
+(9.6). Only those keys change, so Alt and a letter, Alt and the arrows, and
+every command work as before, and a lock can be left on. A game's files share
+the source's (`KeyLock`). Neither lock is saved, and the console's is separate
+from `ConsolePane.RawMode`, which stories turn on and off.
 
 Ctrl+Enter, Auto Retype, is off until it is turned on, and is then kept in
 the settings for every world. While it is on, Enter with nothing typed sends
@@ -253,13 +256,12 @@ empty name, `<<music<<`, is silence, and so is a track the pack lacks. The
 music outlives a dropped connection that is being made again, and stops
 when the world is disconnected.
 
-There are three volumes, and each key moves one by a tenth: F7 and F8 the
-master, over everything; F9 and F10 the music; Shift+F9 and Shift+F10 the
-effects, which are all other sounds. The music starts at half and the others
-at full. The master is one setting for all of Intfic. A MUD's other two are
-part of its world file, written at once as the sound folder is, and stories
-share two of their own. In the source of a game being written, F7 and F8 are
-the game creator's (section 9). A story that wants a key never gets these.
+There are three volumes, and each key moves one by a tenth: Ctrl+F9 and
+Ctrl+F10 the master, over everything; F9 and F10 the music; Shift+F9 and
+Shift+F10 the effects, which are all other sounds. The music starts at half
+and the others at full. The master is one setting for all of Intfic. A MUD's
+other two are part of its world file, written at once as the sound folder is,
+and stories share two of their own. A story that wants a key never gets these.
 
 `<<buffer<<name<<text` files a line under a named buffer: a channel files
 what is said on it under its own name. Ctrl+B, Buffers, opens them as tabs,
@@ -356,7 +358,7 @@ source indented with spaces gets spaces from all of these, as many as its
 blocks most often go in by (`SourceBox.Step`). Several selected lines are
 indented as one edit.
 
-While the keys are locked, Tab and Shift+Tab indent and outdent when the
+While the source's keys are locked, Tab and Shift+Tab indent and outdent when the
 cursor is at or before the start of the line's text, or when there is a
 selection. Further along they make a new line below, one step further in or
 out, without breaking the line they were pressed in. In an Inform 7 table
@@ -382,9 +384,8 @@ the user where they were and the old game loaded, and opens a box of its
 errors, one after another; closing it lands on the first
 one's line, and F8 and Shift+F8 step through them. An error finds its line
 by that line's text, so editing above it does not lose it. F8, and F7 below,
-do this in the source and in the list of files; anywhere else they are
-the volume, and these commands are in the palette. So after a run that had
-warnings, which leaves the user in the console, it is Alt+S and then F8.
+work from the console too, so after a run that had warnings, which leaves the
+user there, F8 goes straight to the first.
 
 A run of an Inform 7 game for Glulx has the project's sounds, though it is not
 a release: we make a blorb of the story and the sounds in `manifest.plist`,
@@ -731,7 +732,7 @@ and once for each change on disk; the game's own files are read from their
 boxes at each press. With adv3 that is about 5,000 names in 20 milliseconds.
 
 "Autocomplete in lock mode" on the Settings screen, off by default, offers
-the same names unasked while the keys are locked (`Suggestions.cs`). From
+the same names unasked while the source's keys are locked (`Suggestions.cs`). From
 the third character of a word, the best name that begins with it is said,
 without the part already typed. The focus stays in the source. Up and Down
 go through the names, each said whole with what it is; Tab puts one in and

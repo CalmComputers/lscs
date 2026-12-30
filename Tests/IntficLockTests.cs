@@ -165,6 +165,30 @@ public sealed class IntficLockTests
         Assert.NotSame(input, ui.Shell.Active!.App.FocusedWidget);
     }
 
+    [Fact]
+    public void TheSourceAndTheConsoleHaveALockEach()
+    {
+        using var bench = new Bench();
+        var ui = bench.Open("Cave.inform", "|say 1;");
+        var source = bench.Source;
+        // The source is locked and the console is not: Tab leaves it.
+        ui.Press("alt+i"); ui.Expect("console input blank");
+        var input = ui.Shell.Active!.App.FocusedWidget;
+        ui.Press("tab");
+        Assert.NotSame(input, ui.Shell.Active!.App.FocusedWidget);
+        ui.Press("alt+i"); ui.Expect("input blank");
+        ui.Press("ctrl+shift+space"); ui.Expect("Lock");
+        ui.Press("tab"); ui.ExpectNoSpeech();
+        // Releasing the source leaves the console locked.
+        ui.Press("alt+s");
+        ui.Press("tab"); ui.Expect("1 tab");
+        ui.Press("ctrl+shift+space"); ui.Expect("Release");
+        Assert.Same(source, ui.Shell.Active!.App.FocusedWidget);
+        ui.Press("tab"); ui.Expect("console input blank");
+        ui.Press("tab"); ui.ExpectNoSpeech();
+        Assert.Same(input, ui.Shell.Active!.App.FocusedWidget);
+    }
+
     // ── Names ──
 
     [Fact]

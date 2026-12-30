@@ -267,10 +267,10 @@ public sealed class IntficSoundTests
         game.Update("""  "sounds":[{"file":"door.ogg","volume":100}],"music":{"file":"den.ogg","volume":100}  """);
         void Levels(int door, int den) => Assert.Equal((door, den), (game.Channels[0].VolumePercent, game.Channels[1].VolumePercent));
         Levels(100, 50);
-        game.Ui.Press("f7"); game.Ui.Expect("Master 90%"); Levels(90, 45);
-        game.Ui.Press("f7"); game.Ui.Expect("Master 80%"); Levels(80, 40);
-        game.Ui.Press("f8"); game.Ui.Expect("Master 90%");
-        game.Ui.Press("f8"); game.Ui.Press("f8"); game.Ui.Expect("Master 100%");
+        game.Ui.Press("ctrl+f9"); game.Ui.Expect("Master 90%"); Levels(90, 45);
+        game.Ui.Press("ctrl+f9"); game.Ui.Expect("Master 80%"); Levels(80, 40);
+        game.Ui.Press("ctrl+f10"); game.Ui.Expect("Master 90%");
+        game.Ui.Press("ctrl+f10"); game.Ui.Press("ctrl+f10"); game.Ui.Expect("Master 100%");
         game.Ui.Press("shift+f9"); game.Ui.Expect("Effects 90%"); Levels(90, 50);
         game.Ui.Press("shift+f10"); game.Ui.Expect("Effects 100%"); Levels(100, 50);
         game.Ui.Press("f10"); game.Ui.Expect("Music 60%"); Levels(100, 60);
@@ -290,7 +290,7 @@ public sealed class IntficSoundTests
         session.Events.Enqueue(new SessionEvent.Connected());
         ui.Wait(10); ui.Expect("Connected.");
         ui.Press("shift+f9"); ui.Press("shift+f9"); ui.Expect("Effects 80%");
-        ui.Press("f7"); ui.Expect("Master 90%");
+        ui.Press("ctrl+f9"); ui.Expect("Master 90%");
         session.Events.Enqueue(new SessionEvent.Data("<<play<<a.ogg<<0<<50\r\n"u8.ToArray()));
         ui.Wait(10);
         Assert.Equal(36, (int)Math.Round(Assert.Single(ui.Audio.OneShots).Volume * 100));

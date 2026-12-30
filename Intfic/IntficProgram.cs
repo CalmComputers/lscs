@@ -71,7 +71,7 @@ public static class IntficProgram
             { Keywords = ["intfic", "autoindent", "automatic", "indentation", "tabs", "inform", "tads", "dialog", "editor"] },
             new SettingDescriptor.Toggle(
                 "Autocomplete in lock mode",
-                "When you write a game, Intfic suggests names from your game and its library once you have typed three letters of one. You hear the rest of the name. Tab puts it in, Up and Down Arrow go through the others, and Escape stops the suggestions until you move to another line. This works while the keys are locked, which Control+Shift+Space does.",
+                "When you write a game, Intfic suggests names from your game and its library once you have typed three letters of one. You hear the rest of the name. Tab puts it in, Up and Down Arrow go through the others, and Escape stops the suggestions until you move to another line. This works while the source's keys are locked, which Control+Shift+Space does when you are in it.",
                 Get: () => s.Autocomplete,
                 Set: on => { s.Autocomplete = on; return null; })
             { Keywords = ["intfic", "autocomplete", "completion", "suggestions", "lock", "names", "tab", "editor"] },
@@ -151,7 +151,9 @@ public static class IntficProgram
         // game it last played: kept until the next one is sent
         // something, so a run can be replayed whatever came of it.
         private GameEditor? _editor;
-        private readonly KeyLock _lock = new();
+        // Whether Tab stays in the console's input. The sources have a
+        // lock of their own, which is the editor's.
+        private bool _locked;
         private readonly List<(bool Key, string Text)> _session = new();
         private bool _newSession;
         private readonly Queue<(bool Key, string Text)> _replay = new();
@@ -254,14 +256,15 @@ public static class IntficProgram
                 "Go to the box that says how a CalmAdventure game would read a command, without playing it. This opens the debug tools if they are packed away.");
             Add("Go to Executor", () => GoToTool(_tools.Executor), () => true, KeyCombo.WithAlt(Key.Char('e')), "Navigation",
                 "Go to the box that runs a line of code in a CalmAdventure game. This opens the debug tools if they are packed away.");
-            Add("Lock Keys", () =>
+            // A source has the same key for its own lock, and sees it first.
+            Add("Lock Console Keys", () =>
             {
-                _lock.On = !_lock.On;
-                App.Announce(_lock.On ? "Lock" : "Release");
+                _locked = !_locked;
+                App.Announce(_locked ? "Lock" : "Release");
             }, () => true, KeyCombo.CtrlShift(Key.Space), "Navigation",
-                "Keep Tab and Shift+Tab from moving between the source and the console, or let them again. While the keys are locked, they indent in the source, and in the console Tab goes to a story that is waiting for a key. Autocomplete, if you turn it on in Settings, also works while the keys are locked.");
+                "Keep Tab and Shift+Tab from leaving the box where you type commands, or let them again. While the keys are locked, Tab goes to a story that is waiting for a key. The source of a game you are writing has a lock of its own, which the same keys turn on and off while you are there.");
             // The rest of a key is the story's in Key mode, Tab with it.
-            App.InputFilter = input => _lock.On && !_pane.RawMode && App.FocusedWidget == _pane.Input
+            App.InputFilter = input => _locked && !_pane.RawMode && App.FocusedWidget == _pane.Input
                 && input.Kind is InputKind.NavigateNext or InputKind.NavigatePrev;
             Add("Auto Retype", () =>
             {
@@ -277,13 +280,10 @@ public static class IntficProgram
                 description: "Create short commands that send longer ones, for every story and MUD you play. For example, i could send inventory wherever you are.");
             Add("Triggers", () => TriggersDialog(), HasWorld, category: "World",
                 description: "Choose what happens when a certain line of text arrives. A trigger can hide the line, stop it from being spoken, or replace it with your own text. It can also play a sound, copy the line to a buffer, or send commands for you.");
-            // Not from a game's source, where these keys are the creator's:
-            // a command that isn't enabled leaves its key to the next.
-            bool Outside() => _editor is not { InSource: true };
-            Add("Quieter", () => Turn(Volume.Master, -VolumeStep), Outside, KeyCombo.Plain(Key.F(7)), "World",
-                "Turn all sound and music in Intfic down by 10%, for every story and MUD. While you are in the source of a game you are writing, F7 opens the project's settings instead.");
-            Add("Louder", () => Turn(Volume.Master, VolumeStep), Outside, KeyCombo.Plain(Key.F(8)), "World",
-                "Turn all sound and music in Intfic up by 10%, for every story and MUD. While you are in the source of a game you are writing, F8 goes to the next error instead.");
+            Add("Quieter", () => Turn(Volume.Master, -VolumeStep), () => true, KeyCombo.WithCtrl(Key.F(9)), "World",
+                "Turn all sound and music in Intfic down by 10%, for every story and MUD");
+            Add("Louder", () => Turn(Volume.Master, VolumeStep), () => true, KeyCombo.WithCtrl(Key.F(10)), "World",
+                "Turn all sound and music in Intfic up by 10%, for every story and MUD");
             Add("Music Quieter", () => Turn(Volume.Music, -VolumeStep), () => true, KeyCombo.Plain(Key.F(9)), "World",
                 "Turn music down by 10%. Other sounds stay at the same volume. A MUD has a music volume of its own, saved with the world, and all your stories share one.");
             Add("Music Louder", () => Turn(Volume.Music, VolumeStep), () => true, KeyCombo.Plain(Key.F(10)), "World",
@@ -385,7 +385,7 @@ public static class IntficProgram
 
         private void OpenEditor(GameLanguage language, string? path)
         {
-            _editor = new GameEditor(_context, _index, _files, _settings, _compiler(_context), language, _pane, PlayBuild, _lock)
+            _editor = new GameEditor(_context, _index, _files, _settings, _compiler(_context), language, _pane, PlayBuild)
             { Debugging = () => _tools.Shown };
             var failure = path is null ? null : _editor.Open(path);
             _editor.Source.Focus();
@@ -669,7 +669,7 @@ public static class IntficProgram
             if (input.Kind == InputKind.DeleteBackward) { SendKey("delete"); return; }
             if (input.Kind is InputKind.NavigateNext or InputKind.NavigatePrev)
             {
-                if (!_lock.On) _pane.Output.Focus();
+                if (!_locked) _pane.Output.Focus();
                 // A story knows no Shift+Tab.
                 else if (input.Kind == InputKind.NavigateNext) SendKey("tab");
                 return;

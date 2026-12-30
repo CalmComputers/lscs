@@ -272,7 +272,7 @@ internal sealed class GameEditor
     private readonly GameLanguage _language;
     private readonly ConsolePane _console;
     private readonly Action<string, string, bool> _play;
-    private readonly KeyLock _lock;
+    private readonly KeyLock _lock = new();
     private readonly CancellationTokenSource _closing = new();
 
     /// <summary>The game's files where it may have several, with the
@@ -339,9 +339,8 @@ internal sealed class GameEditor
     /// <param name="play">The story built, the file to keep it as, and
     /// whether the last session's commands are to be sent again.</param>
     public GameEditor(ProgramContext context, FileIndexService index, FileDialogs files, IntficSettings settings,
-        IGameCompiler compiler, GameLanguage language, ConsolePane console, Action<string, string, bool> play, KeyLock keys)
+        IGameCompiler compiler, GameLanguage language, ConsolePane console, Action<string, string, bool> play)
     {
-        _lock = keys;
         _context = context;
         _index = index;
         _files = files;
@@ -399,9 +398,9 @@ internal sealed class GameEditor
             Offered = Offer,
             KeyHelp = "F5 saves the game, compiles it, and starts it in the console. A new game runs without being saved until you save it yourself. Shift+F5 does the same and then repeats the commands from your last session.\n"
                 + "F6 exports a finished game. F7 opens the project's settings.\n"
-                + "F8 and Shift+F8 move through the errors or warnings from the last compile. In the console, F7 and F8 change the volume.\n"
+                + "F8 and Shift+F8 move through the errors or warnings from the last compile.\n"
                 + "Tab moves to the console, and Tab or Shift+Tab brings you back.\n"
-                + "Control+Shift+Space locks the keys, so that Tab and Shift+Tab indent instead, and releases them again. From inside a line's text they start a new line, one step further in or out. While the keys are locked, Alt with the arrow keys or a letter still moves you around.\n"
+                + "Control+Shift+Space locks the keys, so that Tab and Shift+Tab indent instead, and releases them again. From inside a line's text they start a new line, one step further in or out. While the keys are locked, Alt with the arrow keys or a letter still moves you around. The console has a lock of its own.\n"
                 + _language.KeyHelp,
         };
         var file = new SourceFile(box, tab, name, path);
@@ -444,11 +443,21 @@ internal sealed class GameEditor
         Edit("Indent", () => Source.Indent(1), KeyCombo.WithCtrl(Key.Char(']')), _language.IndentDescription);
         Edit("Outdent", () => Source.Indent(-1), KeyCombo.WithCtrl(Key.Char('[')),
             "Remove a tab from the start of this line, or of every selected line. Where your source is indented with spaces, both commands use spaces.");
+        AddLock(commands);
     }
 
-    /// <summary>Whether the focus is in a source or the list of them,
-    /// where F7 and F8 are for the game being written.</summary>
-    public bool InSource => App.FocusedWidget is SourceBox or FileList;
+    /// <summary>The sources' lock, for a box or the list of them. It has the
+    /// console's key, which a widget's own commands see first.</summary>
+    private void AddLock(CommandSet commands) => commands.Add(new Command
+    {
+        Name = "Lock Source Keys", Category = "Navigation", Binding = KeyCombo.CtrlShift(Key.Space),
+        Execute = () =>
+        {
+            _lock.On = !_lock.On;
+            App.Announce(_lock.On ? "Lock" : "Release");
+        },
+        Description = "Keep Tab and Shift+Tab from leaving your source, or let them again. While the keys are locked, they indent instead, in every file of the game, and autocomplete works if you turn it on in Settings. The console has a lock of its own, which the same keys turn on and off while you are there.",
+    });
 
     private void AddCommands()
     {
@@ -915,6 +924,7 @@ internal sealed class GameEditor
         void Listed(string name, Action execute, KeyCombo binding, string description) =>
             list.Commands.Add(new Command { Name = name, Category = "Game Files", Execute = execute, Binding = binding, Description = description });
         Listed("Remove File", RemoveFile, KeyCombo.Plain(Key.Delete), "Take this file out of the game. The file itself stays in the game's folder, so you can add it again.");
+        AddLock(list.Commands);
         // With no project file, the order is that of the lines that use them.
         if (!_language.HasProjectFile) return;
         Listed("Move File Up", () => MoveFile(-1), KeyCombo.WithAlt(Key.Up), "Put this file before the one above it when the game is compiled");
