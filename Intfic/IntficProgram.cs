@@ -151,9 +151,8 @@ public static class IntficProgram
         // game it last played: kept until the next one is sent
         // something, so a run can be replayed whatever came of it.
         private GameEditor? _editor;
-        // Whether Tab stays in the console's input. The sources have a
-        // lock of their own, which is the editor's.
-        private bool _locked;
+        // The console's; the sources' is the editor's.
+        private readonly KeyLock _lock = new();
         private readonly List<(bool Key, string Text)> _session = new();
         private bool _newSession;
         private readonly Queue<(bool Key, string Text)> _replay = new();
@@ -256,15 +255,17 @@ public static class IntficProgram
                 "Go to the box that says how a CalmAdventure game would read a command, without playing it. This opens the debug tools if they are packed away.");
             Add("Go to Executor", () => GoToTool(_tools.Executor), () => true, KeyCombo.WithAlt(Key.Char('e')), "Navigation",
                 "Go to the box that runs a line of code in a CalmAdventure game. This opens the debug tools if they are packed away.");
-            // A source has the same key for its own lock, and sees it first.
-            Add("Lock Console Keys", () =>
+            // Posted, so that from the palette it is once that has closed
+            // and the focus is back where the user was.
+            Add("Lock Keys", () => App.Post(() =>
             {
-                _locked = !_locked;
-                App.Announce(_locked ? "Lock" : "Release");
-            }, () => true, KeyCombo.CtrlShift(Key.Space), "Navigation",
-                "Keep Tab and Shift+Tab from leaving the box where you type commands, or let them again. While the keys are locked, Tab goes to a story that is waiting for a key. The source of a game you are writing has a lock of its own, which the same keys turn on and off while you are there.");
+                var here = _editor?.LockHere ?? _lock;
+                here.On = !here.On;
+                App.Announce(here.On ? "Lock" : "Release");
+            }), () => true, KeyCombo.CtrlShift(Key.Space), "Navigation",
+                "Keep Tab and Shift+Tab from leaving the box you are in, or let them again. The source of a game you are writing and the console each have a lock of their own. While the source is locked, they indent instead, and autocomplete works if you turn it on in Settings. While the console is locked, Tab goes to a story that is waiting for a key.");
             // The rest of a key is the story's in Key mode, Tab with it.
-            App.InputFilter = input => _locked && !_pane.RawMode && App.FocusedWidget == _pane.Input
+            App.InputFilter = input => _lock.On && !_pane.RawMode && App.FocusedWidget == _pane.Input
                 && input.Kind is InputKind.NavigateNext or InputKind.NavigatePrev;
             Add("Auto Retype", () =>
             {
@@ -669,7 +670,7 @@ public static class IntficProgram
             if (input.Kind == InputKind.DeleteBackward) { SendKey("delete"); return; }
             if (input.Kind is InputKind.NavigateNext or InputKind.NavigatePrev)
             {
-                if (!_locked) _pane.Output.Focus();
+                if (!_lock.On) _pane.Output.Focus();
                 // A story knows no Shift+Tab.
                 else if (input.Kind == InputKind.NavigateNext) SendKey("tab");
                 return;

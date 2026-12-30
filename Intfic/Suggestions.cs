@@ -2,9 +2,9 @@ using Srui;
 
 namespace Lightspeed.Intfic;
 
-/// <summary>Whether Tab is a source's to use, rather than for moving out
-/// of it: one lock for all of a game's files. The console's input has its
-/// own, in the instance.</summary>
+/// <summary>Whether Tab is a box's to use, rather than for moving out of
+/// it: one lock for the console's input, and one for all of a game's
+/// files.</summary>
 internal sealed class KeyLock
 {
     public bool On { get; set; }

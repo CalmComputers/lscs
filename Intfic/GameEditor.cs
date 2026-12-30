@@ -443,21 +443,11 @@ internal sealed class GameEditor
         Edit("Indent", () => Source.Indent(1), KeyCombo.WithCtrl(Key.Char(']')), _language.IndentDescription);
         Edit("Outdent", () => Source.Indent(-1), KeyCombo.WithCtrl(Key.Char('[')),
             "Remove a tab from the start of this line, or of every selected line. Where your source is indented with spaces, both commands use spaces.");
-        AddLock(commands);
     }
 
-    /// <summary>The sources' lock, for a box or the list of them. It has the
-    /// console's key, which a widget's own commands see first.</summary>
-    private void AddLock(CommandSet commands) => commands.Add(new Command
-    {
-        Name = "Lock Source Keys", Category = "Navigation", Binding = KeyCombo.CtrlShift(Key.Space),
-        Execute = () =>
-        {
-            _lock.On = !_lock.On;
-            App.Announce(_lock.On ? "Lock" : "Release");
-        },
-        Description = "Keep Tab and Shift+Tab from leaving your source, or let them again. While the keys are locked, they indent instead, in every file of the game, and autocomplete works if you turn it on in Settings. The console has a lock of its own, which the same keys turn on and off while you are there.",
-    });
+    /// <summary>The lock that is for where the focus is, or null where it
+    /// is the console's: not in a source or the list of them.</summary>
+    public KeyLock? LockHere => App.FocusedWidget is SourceBox or FileList ? _lock : null;
 
     private void AddCommands()
     {
@@ -924,7 +914,6 @@ internal sealed class GameEditor
         void Listed(string name, Action execute, KeyCombo binding, string description) =>
             list.Commands.Add(new Command { Name = name, Category = "Game Files", Execute = execute, Binding = binding, Description = description });
         Listed("Remove File", RemoveFile, KeyCombo.Plain(Key.Delete), "Take this file out of the game. The file itself stays in the game's folder, so you can add it again.");
-        AddLock(list.Commands);
         // With no project file, the order is that of the lines that use them.
         if (!_language.HasProjectFile) return;
         Listed("Move File Up", () => MoveFile(-1), KeyCombo.WithAlt(Key.Up), "Put this file before the one above it when the game is compiled");

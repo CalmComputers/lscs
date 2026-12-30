@@ -166,10 +166,10 @@ in the debug tools (9.5) Alt+C the Information Changer, Alt+M the Mock
 Command Parser, and Alt+E the Executor. Those three pop the tools up if they
 are packed away.
 
-Ctrl+Shift+Space locks the keys, and says "Lock" or "Release", as in
-Terminal. The console's input and the source each have a lock, and the key is
-for the one the user is in: Lock Source Keys in a source or the list of
-files, Lock Console Keys anywhere else. While the console is locked, Tab and
+Ctrl+Shift+Space, Lock Keys, says "Lock" or "Release", as in Terminal. The
+console's input and the source each have a lock, and the command is for the
+one the user is in: the source's in a source or the list of files, the
+console's anywhere else. While the console is locked, Tab and
 Shift+Tab don't leave its input, and Tab goes to a story that is waiting for
 a key. While the source is, they indent in it (9), and names can be offered
 (9.6). Only those keys change, so Alt and a letter, Alt and the arrows, and

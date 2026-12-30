@@ -187,6 +187,15 @@ public sealed class IntficLockTests
         ui.Press("tab"); ui.Expect("console input blank");
         ui.Press("tab"); ui.ExpectNoSpeech();
         Assert.Same(input, ui.Shell.Active!.App.FocusedWidget);
+        // From the palette too, it is the lock of the box that was left.
+        void Palette() { ui.Press("ctrl+shift+p"); ui.Type("Lock Keys"); ui.Press("enter"); }
+        ui.Press("alt+s");
+        Palette(); ui.Expect("Lock", "Source edit multi line \tsay 1; with help");
+        ui.Press("tab"); ui.Expect("2 tabs");
+        ui.Press("alt+i");
+        Palette(); ui.Expect("Release", "input blank");
+        ui.Press("tab");
+        Assert.NotSame(input, ui.Shell.Active!.App.FocusedWidget);
     }
 
     // ── Names ──
