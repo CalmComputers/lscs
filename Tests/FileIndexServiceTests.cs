@@ -326,10 +326,19 @@ public sealed class FileIndexServiceTests : IDisposable
         using var elsewhere = new IndexSandbox();
         var arrived = Path.Combine(_root, "arrival");
         var renamed = Path.Combine(_root, "renamed");
+        var walks = 0;
         index.SubtreeWalkedForTest = _ =>
         {
+            // The walk by the old name is thrown away and done again.
+            if (++walks > 1) return;
             Directory.Move(arrived, renamed);
             index.ApplyRename(arrived, renamed);
+            // The new name does not wait for the walk, and neither does
+            // what is made under it now.
+            Assert.Contains(index.ListChildren(_root)!, e => e.Name == "renamed");
+            Assert.DoesNotContain(index.ListChildren(_root)!, e => e.Name == "arrival");
+            File.WriteAllText(Path.Combine(renamed, "later.txt"), "x");
+            index.ObserveCreate(Path.Combine(renamed, "later.txt"));
         };
         Directory.Move(ArrivingTree(elsewhere), arrived);
         index.ApplyCreate(arrived, isDirectory: true);
@@ -340,6 +349,51 @@ public sealed class FileIndexServiceTests : IDisposable
         var hit = Assert.Single(index.Search("leaf", 10, CancellationToken.None));
         Assert.Equal(Path.Combine(renamed, "inner", "leaf.txt"), hit.Path);
         Assert.Equal(PathState.Missing, index.Lookup(arrived));
+        Assert.Single(index.Search("later", 10, CancellationToken.None));
+        Assert.Equal(2, walks);
+    }
+
+    [Fact]
+    public void AFolderRemovedMidWalkIsGoneAtOnceAndForGood()
+    {
+        using var index = EmptyIndex();
+        Ensure(index, _root);
+        index.DisposeWatcher(_root);
+        using var elsewhere = new IndexSandbox();
+        var arrived = Path.Combine(_root, "arrival");
+        using var removed = new ManualResetEventSlim();
+        index.SubtreeWalkedForTest = _ =>
+        {
+            Directory.Delete(arrived, recursive: true);
+            index.ApplyRemove(arrived);
+            Assert.DoesNotContain(index.ListChildren(_root)!, e => e.Name == "arrival");
+            removed.Set();
+        };
+        Directory.Move(ArrivingTree(elsewhere), arrived);
+        index.ApplyCreate(arrived, isDirectory: true);
+        Assert.True(removed.Wait(5000), "the folder was never walked");
+        // Serial with the fill, so it has ended.
+        Ensure(index, _root);
+        Assert.Empty(index.Search("leaf", 10, CancellationToken.None));
+        Assert.Equal(PathState.Missing, index.Lookup(arrived));
+    }
+
+    [Fact]
+    public void AFolderBeingWalkedKeepsTheIdentityOfWhatWasBrowsed()
+    {
+        using var index = EmptyIndex();
+        Ensure(index, _root);
+        index.DisposeWatcher(_root);
+        using var elsewhere = new IndexSandbox();
+        var arrived = Path.Combine(_root, "arrival");
+        long Id() => index.ListChildren(arrived)!.Single(e => e.Name == "top.txt").Id;
+        long before = 0;
+        index.SubtreeWalkedForTest = _ => before = Id();
+        Directory.Move(ArrivingTree(elsewhere), arrived);
+        index.ApplyCreate(arrived, isDirectory: true);
+        // Listing it is one level; the walk is still owed.
+        Poll.Until(() => index.Search("leaf", 10, CancellationToken.None).Count == 1, "the fill to land");
+        Assert.Equal(before, Id());
     }
 
     [Fact]

@@ -94,6 +94,10 @@ public sealed class FileIndexService : IDisposable
         /// shallow-filled children, unreadable directories, and
         /// reparse points - anything below reads Unknown.</summary>
         public bool Enumerated;
+        /// <summary>Directory only: a walk of it is queued or running.
+        /// Apart from <see cref="Enumerated"/>, which browsing sets one
+        /// level at a time: a listing does not pay for a walk.</summary>
+        public bool Owed;
         /// <summary>Directory only: a junction or symlink, listed but
         /// never descended, so its unenumerated state is by design and
         /// no fill is owed.</summary>
@@ -143,15 +147,101 @@ public sealed class FileIndexService : IDisposable
         TaskCompletionSource<IndexOutcome>? Done,
         bool Subtree = false);
 
-    /// <summary>A directory whose detached walk is in progress: watcher
-    /// events for paths inside it (or for it) wait in the pen until
-    /// the splice, as a root's do while its forest lands. Prefix is
-    /// kept current by renames of any ancestor.</summary>
+    /// <summary>A directory whose detached walk is in progress: changes
+    /// to paths inside it wait in the pen until the splice, as a root's
+    /// do while its forest lands. A change to the directory itself or
+    /// one above it does not wait: the user sees those names. Prefix is
+    /// kept current by their renames. Stale says that the walk is to be
+    /// done again: it went by a path that is gone, or something it may
+    /// have missed is known to be there. The builder is one thread, so
+    /// there is one of these at most.</summary>
     private sealed class InFlightFill
     {
         public required string Prefix;
         public required PendingEvents Pen;
+        public volatile bool Stale;
     }
+
+    /// <summary>What is known of paths that events still to come will
+    /// name, though the disk or the index has left them behind.</summary>
+    private sealed class LateNames
+    {
+        private readonly List<(string From, string To)> _moves = new();
+        private readonly HashSet<string> _strays = new(StringComparer.OrdinalIgnoreCase);
+
+        private static bool Within(string path, string directory) =>
+            string.Equals(path, directory, StringComparison.OrdinalIgnoreCase) || IsInside(path, directory);
+
+        /// <summary>A folder was moved here, by a file operation, ahead
+        /// of the watcher: what it has yet to say of the folder's
+        /// contents from before then is under the old name.</summary>
+        public void MovedAhead(string from, string to)
+        {
+            lock (_moves)
+            {
+                // Each is taken back by the watcher's own word of it; one
+                // that never comes (no watcher) must not add up.
+                if (_moves.Count == 64)
+                    _moves.RemoveAt(0);
+                _moves.Add((NormalizeDir(from), NormalizeDir(to)));
+            }
+        }
+
+        /// <summary>Where a path the watcher names is now, or null when
+        /// it is where it says.</summary>
+        public string? Now(string path)
+        {
+            var key = NormalizeDir(path);
+            var now = key;
+            lock (_moves)
+                foreach (var (from, to) in _moves)
+                    if (Within(now, from))
+                        now = to + now[from.Length..];
+            return string.Equals(now, key, StringComparison.OrdinalIgnoreCase) ? null : now;
+        }
+
+        /// <summary>The watcher has come to a path's own rename or
+        /// removal. True when that is a move made ahead of it, and the
+        /// same one where it says where to.</summary>
+        public bool CaughtUp(string path, string? to = null)
+        {
+            var key = NormalizeDir(path);
+            var toKey = to is null ? null : NormalizeDir(to);
+            lock (_moves)
+            {
+                var at = _moves.FindIndex(m => string.Equals(m.From, key, StringComparison.OrdinalIgnoreCase)
+                    && (toKey is null || string.Equals(m.To, toKey, StringComparison.OrdinalIgnoreCase)));
+                if (at < 0)
+                    return false;
+                _moves.RemoveAt(at);
+                return true;
+            }
+        }
+
+        /// <summary>Something was made in a folder that is gone before
+        /// it could be looked at. If the folder was renamed, the rename
+        /// is still to come and must bring it.</summary>
+        public void Stray(string directory)
+        {
+            lock (_strays)
+            {
+                if (_strays.Count == 4096)
+                    _strays.Clear();
+                _strays.Add(NormalizeDir(directory));
+            }
+        }
+
+        /// <summary>Whether anything went astray in or below a
+        /// directory, which is then forgotten.</summary>
+        public bool TakeStrays(string directory)
+        {
+            var key = NormalizeDir(directory);
+            lock (_strays)
+                return _strays.Count > 0 && _strays.RemoveWhere(s => Within(s, key)) > 0;
+        }
+    }
+
+    private readonly LateNames _late = new();
 
     private readonly IReadOnlyList<string> _roots;
     private readonly Action<string>? _log;
@@ -677,7 +767,7 @@ public sealed class FileIndexService : IDisposable
         try
         {
             if (!_directories.TryGetValue(NormalizeDir(directory), out var index)
-                || _nodes[index].Deleted || !FullyEnumerated(index))
+                || _nodes[index].Deleted || !Settled(index))
                 return null;
             long bytes = 0;
             int files = 0, folders = 0;
@@ -790,28 +880,55 @@ public sealed class FileIndexService : IDisposable
     // root they are owed to search, so the directory node lands
     // unenumerated and a subtree fill is queued for the builder
     // thread (see RunSubtreeFill); elsewhere the shallow fill answers
-    // when browsing asks. A mutation under a directory whose fill is
+    // when browsing asks. A mutation inside a directory whose fill is
     // in flight waits in its pen: the splice would replace it, and
     // the replay puts it back (a listing meanwhile reads the disk,
     // the node being unenumerated).
+    //
+    // The Apply methods are for a caller that has just done the thing,
+    // and take its word. The Observe ones are the watcher's, whose word
+    // is late: the event says which path to look at, and the disk what
+    // is there now (SettleNow). Whatever order things are heard in, the
+    // last event for a path comes after the last change to it, so the
+    // last look at it is right.
 
     public void ApplyCreate(string path, bool isDirectory)
     {
         if (!Drives.IsLocal(path))
             return;
-        Dispatch(path, () => CreateNow(path, isDirectory));
+        Dispatch(path, () => CreateNow(path, isDirectory), () => SettleNow(path));
     }
 
     /// <summary>The watcher's create: it says a name appeared, not
     /// what it is, and by the time the event is applied the thing may
     /// be gone or renamed - a build makes a folder under a temporary
     /// name, fills it, and renames it, all before the first event is
-    /// read. So the disk decides at apply time, and a name already
-    /// gone lands nothing: its rename, applied next, brings the new
-    /// name in. Deciding "folder" when the event arrived and landing
-    /// a file because the folder had moved on lost everything later
-    /// created under it.</summary>
-    internal void ObserveCreate(string path) => Dispatch(path, () => ObserveCreateNow(path));
+    /// read. A name already gone lands nothing: its rename, applied
+    /// next, brings the new name in.</summary>
+    internal void ObserveCreate(string path)
+    {
+        var now = _late.Now(path);
+        Settle(path);
+        if (now is not null)
+            Settle(now);
+    }
+
+    /// <summary>The watcher's removal. What is there now, if anything,
+    /// is a new thing under the old name.</summary>
+    internal void ObserveRemove(string path)
+    {
+        var now = _late.CaughtUp(path) ? null : _late.Now(path);
+        _late.TakeStrays(path);
+        Dispatch(path, () =>
+        {
+            RemoveNow(path);
+            SettleNow(path);
+        });
+        if (now is not null)
+            Settle(now);
+    }
+
+    private void Settle(string path) => Dispatch(path, () => SettleNow(path));
 
     /// <summary>The watcher's rename. One with a side outside the
     /// watched tree arrives with that side's name empty and its full
@@ -825,46 +942,54 @@ public sealed class FileIndexService : IDisposable
         if (string.IsNullOrEmpty(oldName))
             ObserveCreate(fullPath);
         else if (string.IsNullOrEmpty(name))
-            ApplyRemove(oldFullPath);
+            ObserveRemove(oldFullPath);
         else
-            ApplyRename(oldFullPath, fullPath);
+        {
+            var ahead = _late.CaughtUp(oldFullPath, fullPath);
+            var (oldNow, newNow) = ahead
+                ? (null, null) : (_late.Now(oldFullPath), _late.Now(fullPath));
+            DispatchRename(oldFullPath, fullPath, observed: true, ahead);
+            if (oldNow is not null)
+                Settle(oldNow);
+            if (newNow is not null)
+                Settle(newNow);
+        }
     }
 
-    private void ObserveCreateNow(string path)
+    /// <summary>Make the index say of one path what the disk does. A
+    /// directory new to it is owed a walk. Gone with the folder it was
+    /// in, a path says nothing: that folder was renamed - rustc makes a
+    /// session folder "-working", fills it, and renames it - or
+    /// removed, and the event is still to come.</summary>
+    private void SettleNow(string path)
     {
-        if (Stat(path) is { } info)
+        var info = Stat(path);
+        if (info is null && SplitPath(path).Parent is { } parent && Stat(parent) is null)
         {
-            CreateNow(path, info is DirectoryInfo, info);
+            _late.Stray(parent);
             return;
         }
-        // Gone. Usually it was short-lived, and the events still to
-        // come say so. But if an ancestor is gone too, the ancestor
-        // was renamed - rustc makes a session folder "-working",
-        // fills it, and renames it - and this create, applied too
-        // late, can no longer be stated. The ancestor's rename is
-        // still to come; marking it unlisted makes that rename walk
-        // the new name in, with whatever was made inside it.
-        var gone = new List<string>();
-        for (var ancestor = SplitPath(path).Parent;
-             ancestor is not null && Stat(ancestor) is null;
-             ancestor = SplitPath(ancestor).Parent)
-            gone.Add(NormalizeDir(ancestor));
-        if (gone.Count == 0)
-            return;
-        EnterWrite(names: false);
+        var fill = false;
+        EnterWrite();
         try
         {
-            foreach (var key in gone)
-                if (DirectoryAt(key) is { } index)
-                {
-                    _nodes[index].Enumerated = false;
-                    break;
-                }
+            // Whether a root is there is for its watcher and recovery.
+            if (_fullRoots.Contains(NormalizeDir(path)))
+                return;
+            if (info is not null)
+                fill = AddPath(path, info is DirectoryInfo, info);
+            else if (FindNode(path) is { } index && PathOf(index) is { } found)
+            {
+                RemoveSubtree(index, found);
+                CompactIfMostlyDead();
+            }
         }
         finally
         {
             ExitWrite();
         }
+        if (fill)
+            QueueSubtreeFill(path);
     }
 
     /// <summary>What is at a path now: a directory, a file, or null.
@@ -886,24 +1011,23 @@ public sealed class FileIndexService : IDisposable
         }
     }
 
-    private void CreateNow(string path, bool isDirectory, FileSystemInfo? known = null)
+    private void CreateNow(string path, bool isDirectory)
     {
         // The one stat a patch makes, before the lock: a node lands
         // with its size and times as a walked one does. A path already
         // gone (a write-through for something its caller made and a
         // watcher removed first) lands blank.
-        var info = known;
-        if (info is null)
-            try
-            {
-                FileSystemInfo candidate = isDirectory ? new DirectoryInfo(path) : new FileInfo(path);
-                if (candidate.Exists)
-                    info = candidate;
-            }
-            catch (Exception e) when (e is IOException or UnauthorizedAccessException
-                or ArgumentException or NotSupportedException)
-            {
-            }
+        FileSystemInfo? info = null;
+        try
+        {
+            FileSystemInfo candidate = isDirectory ? new DirectoryInfo(path) : new FileInfo(path);
+            if (candidate.Exists)
+                info = candidate;
+        }
+        catch (Exception e) when (e is IOException or UnauthorizedAccessException
+            or ArgumentException or NotSupportedException)
+        {
+        }
         bool fill;
         EnterWrite();
         try
@@ -922,7 +1046,11 @@ public sealed class FileIndexService : IDisposable
     {
         if (!Drives.IsLocal(path))
             return;
-        Dispatch(path, () => RemoveNow(path));
+        Dispatch(path, () => RemoveNow(path), () =>
+        {
+            RemoveNow(path);
+            SettleNow(path);
+        });
     }
 
     private void RemoveNow(string path)
@@ -944,17 +1072,43 @@ public sealed class FileIndexService : IDisposable
     {
         if (!Drives.IsLocal(oldPath) || !Drives.IsLocal(newPath))
             return;
-        // Either end inside an in-flight fill holds the whole rename.
-        Dispatch(oldPath, () => Dispatch(newPath, () => RenameNow(oldPath, newPath)));
+        if (IsCovered(oldPath) && Stat(newPath) is DirectoryInfo)
+            _late.MovedAhead(oldPath, newPath);
+        DispatchRename(oldPath, newPath, observed: false);
     }
 
-    private void RenameNow(string oldPath, string newPath)
+    /// <summary>A rename within a directory being filled waits with the
+    /// rest of what happened there. One across its edge is a removal on
+    /// one side and an arrival on the other, so that the side outside
+    /// does not wait.</summary>
+    /// <param name="ahead">The watcher's word of a move the index has
+    /// from the one who made it.</param>
+    private void DispatchRename(string oldPath, string newPath, bool observed, bool ahead = false)
     {
-        var fill = false;
+        var from = HolderOf(oldPath);
+        var to = HolderOf(newPath);
+        if (from == to)
+            Dispatch(oldPath, () => RenameNow(oldPath, newPath, observed, ahead),
+                () => RenameNow(oldPath, newPath, observed: true, ahead));
+        else
+        {
+            Settle(oldPath);
+            Settle(newPath);
+        }
+    }
+
+    private void RenameNow(string oldPath, string newPath, bool observed, bool ahead)
+    {
         // What arrived, stated before the lock: the rename of a name
         // the index never knew - a folder made and renamed before its
         // create was read - is that name's arrival.
         var arrived = Stat(newPath);
+        // Something at the old name too, when the event is late: made
+        // there since, or put back. (A change of case finds itself.)
+        var remains = observed && Stat(oldPath) is not null
+            && !string.Equals(NormalizeDir(oldPath), NormalizeDir(newPath), StringComparison.OrdinalIgnoreCase);
+        var fill = false;
+        var oldFill = false;
         EnterWrite();
         try
         {
@@ -962,15 +1116,52 @@ public sealed class FileIndexService : IDisposable
             var (newParent, newName) = SplitPath(newPath);
             if (newParent is null)
                 return;
+            var strays = _late.TakeStrays(oldPath);
             if (FindNode(oldPath) is not { } index)
             {
-                if (arrived is not null)
-                    fill = AddPath(newPath, arrived is DirectoryInfo, arrived);
+                if (arrived is null)
+                    return;
+                fill = AddPath(newPath, arrived is DirectoryInfo, arrived);
+                // There already, and not by a move we were told of: it may
+                // be some other folder that the index has there.
+                if ((strays || (observed && !ahead)) && FindNode(newPath) is { } known)
+                    fill |= Owe(known);
+                return;
+            }
+            // Moved back since, or moved on and the name used again.
+            if (remains && arrived is null)
+            {
+                oldFill = Owe(index);
+                return;
+            }
+            // Both are there, and the index has both: which of them it
+            // moved already can't be told, so each is looked into.
+            if (remains && FindNode(newPath) is { } both && _nodes[both].Parent >= 0)
+            {
+                oldFill = Owe(index);
+                fill = Owe(both);
                 return;
             }
             var node = _nodes[index];
             var fromPath = PathOf(index)!;
-            if (string.Equals(oldParent, newParent, StringComparison.OrdinalIgnoreCase))
+            var displaced = false;
+            // Browsing got to the new name first, and listed it with
+            // nothing above it: what is moved here takes its place.
+            var newKey = NormalizeDir(newPath);
+            if (DirectoryAt(newKey) is { } early && early != index
+                && _nodes[early].Parent < 0 && !_fullRoots.Contains(newKey))
+            {
+                RemoveSubtree(early, newKey);
+                displaced = true;
+            }
+            var beside = string.Equals(oldParent, newParent, StringComparison.OrdinalIgnoreCase);
+            if (beside && node.Parent < 0 && DirectoryAt(NormalizeDir(newParent)) is null)
+            {
+                // A fragment browsing listed, with nothing above it: its
+                // name is its whole path.
+                RepathDirectory(index, fromPath, NormalizeDir(newPath), node);
+            }
+            else if (beside && node.Parent >= 0)
             {
                 // As for a move: whatever the index still holds under
                 // the new name is stale (the disk has one thing there,
@@ -978,7 +1169,10 @@ public sealed class FileIndexService : IDisposable
                 // leave the map naming the wrong one.
                 if (node.Parent >= 0 && FindChild(node.Parent, newName) is { } occupant
                     && occupant != index)
+                {
                     RemoveSubtree(occupant, Path.Combine(newParent, _nodes[occupant].Name));
+                    displaced = true;
+                }
                 if (node.IsDirectory)
                     RepathDirectory(index, fromPath, newName, node);
                 else
@@ -1010,7 +1204,10 @@ public sealed class FileIndexService : IDisposable
                 // A stale occupant of the destination name (a fragment
                 // browsed before the name was reused) gives way.
                 if (FindChild(newParentIndex, newName) is { } occupant && occupant != index)
+                {
                     RemoveSubtree(occupant, PathOf(occupant)!);
+                    displaced = true;
+                }
                 if (node.IsDirectory)
                     RemoveDirKeys(index, fromPath);
                 if (node.Parent >= 0)
@@ -1026,22 +1223,55 @@ public sealed class FileIndexService : IDisposable
                     AddDirKeys(index, PathOf(index)!);
             }
             if (node.IsDirectory)
-            {
                 RepathInFlight(fromPath, PathOf(index)!);
+            if (arrived is not null && arrived is DirectoryInfo != node.IsDirectory)
+                // Not what the index had under the old name.
+                fill = AddPath(newPath, arrived is DirectoryInfo, arrived);
+            else
+            {
+                if (arrived is not null)
+                    node.Take(arrived);
                 // A fill queued under the old path finds nothing there,
                 // and a subtree arriving from shallow coverage may have
                 // holes: under a full root either is re-queued here.
-                // Within one, a whole subtree queues nothing.
-                fill = IsCoveredUnlocked(NormalizeDir(newParent)) && !FullyEnumerated(index);
+                // Within one, a whole subtree queues nothing. With the
+                // old name in use again, what was heard of the contents
+                // before now was looked for in the wrong folder.
+                if (strays || displaced || remains || !Settled(index))
+                    fill = Owe(index);
             }
         }
         finally
         {
             ExitWrite();
-            // Here, not after: the arrival above returns early.
+            // Here, not after: some of the above returns early.
             if (fill)
                 QueueSubtreeFill(newPath);
+            if (oldFill)
+                QueueSubtreeFill(oldPath);
+            if (remains)
+            {
+                SettleNow(oldPath);
+                SettleNow(newPath);
+            }
         }
+    }
+
+    /// <summary>Note that a directory's contents are to be walked in.
+    /// True when the caller must queue it: one outside every full root
+    /// is filled by browsing. Under the write lock.</summary>
+    private bool Owe(int index)
+    {
+        var node = _nodes[index];
+        if (!node.IsDirectory || node.IsReparse || PathOf(index) is not { } path || !IsCoveredUnlocked(NormalizeDir(path)))
+            return false;
+        node.Owed = true;
+        // One already running may have been past what this is owed for.
+        lock (_inFlight)
+            foreach (var fill in _inFlight)
+                if (string.Equals(fill.Prefix, NormalizeDir(path), StringComparison.OrdinalIgnoreCase))
+                    fill.Stale = true;
+        return true;
     }
 
     public void Dispose()
@@ -1198,23 +1428,34 @@ public sealed class FileIndexService : IDisposable
 
     private IndexOutcome RunRecovery(string root)
     {
+        // Before the walk, not after: an error of the watcher armed
+        // below is of events this walk may have missed, and is a
+        // recovery of its own.
+        lock (_recovering)
+            _recovering.Remove(root);
+        if (!IsFullRoot(root))
+            return IndexOutcome.Cancelled;
+        // The old watcher is failed or stale either way; the
+        // fresh one arms before the rewalk, buffering like a
+        // first index.
+        DisposeWatcher(root);
+        var pending = Watch(root, out var watchTrouble);
+        var walk = Walk(root, CancellationToken.None);
+        WalkLandedForTest?.Invoke(root);
+        if (_disposed)
+        {
+            DisposeWatcher(root);
+            return IndexOutcome.Cancelled;
+        }
+        var dropped = Refusable(walk);
+        var hadOld = false;
+        var removed = false;
+        EnterWrite();
         try
         {
-            // The old watcher is failed or stale either way; the
-            // fresh one arms before the rewalk, buffering like a
-            // first index.
-            DisposeWatcher(root);
-            var pending = Watch(root, out var watchTrouble);
-            var walk = Walk(root, CancellationToken.None);
-            if (_disposed)
-            {
-                DisposeWatcher(root);
-                return IndexOutcome.Cancelled;
-            }
-            var dropped = Refusable(walk);
-            var hadOld = false;
-            EnterWrite();
-            try
+            // Taken off the list while it was walked: nothing lands.
+            removed = !_fullRoots.Contains(NormalizeDir(root));
+            if (!removed)
             {
                 if (_directories.TryGetValue(NormalizeDir(root), out var oldIndex))
                 {
@@ -1227,31 +1468,42 @@ public sealed class FileIndexService : IDisposable
                 else
                     Splice(walk.Nodes, walk.Directories);
             }
-            finally
-            {
-                ExitWrite();
-            }
-            if (dropped)
-            {
-                DisposeWatcher(root);
-                _log?.Invoke(
-                    $"dropped {DisplayRoot(root)} - unreadable after a watcher error: " +
-                    string.Join(" | ", walk.ErrorSamples));
-                if (hadOld)
-                    _announcements.Enqueue($"{DisplayRoot(root)} was dropped.");
-                return IndexOutcome.Refused;
-            }
-            _log?.Invoke(LogLine("recovered after a watcher error", root, walk));
-            AnnounceWatchTrouble(root, watchTrouble);
-            pending?.Deliver();
-            return IndexOutcome.Indexed;
         }
         finally
         {
-            lock (_recovering)
-            {
-                _recovering.Remove(root);
-            }
+            ExitWrite();
+        }
+        if (removed)
+        {
+            DisposeWatcher(root);
+            return IndexOutcome.Cancelled;
+        }
+        if (dropped)
+        {
+            DisposeWatcher(root);
+            _log?.Invoke(
+                $"dropped {DisplayRoot(root)} - unreadable after a watcher error: " +
+                string.Join(" | ", walk.ErrorSamples));
+            if (hadOld)
+                _announcements.Enqueue($"{DisplayRoot(root)} was dropped.");
+            return IndexOutcome.Refused;
+        }
+        _log?.Invoke(LogLine("recovered after a watcher error", root, walk));
+        AnnounceWatchTrouble(root, watchTrouble);
+        pending?.Deliver();
+        return IndexOutcome.Indexed;
+    }
+
+    private bool IsFullRoot(string root)
+    {
+        _lock.EnterReadLock();
+        try
+        {
+            return _fullRoots.Contains(NormalizeDir(root));
+        }
+        finally
+        {
+            _lock.ExitReadLock();
         }
     }
 
@@ -1266,7 +1518,7 @@ public sealed class FileIndexService : IDisposable
     /// longer be trusted: queue a silent rebuild. Only a root that
     /// stopped existing altogether says anything. Duplicate triggers
     /// for a root already queued are dropped.</summary>
-    private void BeginRecovery(string root)
+    internal void BeginRecovery(string root)
     {
         if (_disposed)
             return;
@@ -1321,105 +1573,188 @@ public sealed class FileIndexService : IDisposable
     /// <summary>Walk a directory that landed by write-through and
     /// splice its contents under its node. The walk runs detached,
     /// outside the lock; a pen registered first holds every mutation
-    /// under the directory (and of it) until the splice, then replays
-    /// them - so what browsing or an earlier event put below the node
-    /// is a subset of what the walk saw and is replaced, and what
-    /// changed since lands on top. The node is re-found by path at
-    /// splice time: a rename of it or any ancestor meanwhile moved the
-    /// pen's prefix with it, and a deletion ends the fill.</summary>
+    /// inside the directory until the splice, then replays them - so
+    /// what browsing or an earlier event put below the node is a subset
+    /// of what the walk saw and is replaced, and what changed since
+    /// lands on top. A rename of the directory or one above it applies
+    /// at once, and the walk, which went by the old path, is done again
+    /// by the new one; a removal ends the fill.</summary>
     private IndexOutcome RunSubtreeFill(string path)
     {
         var key = NormalizeDir(path);
+        // The directory this is a fill of, whatever it comes to be
+        // called, and whatever comes to have its name.
+        Node node;
+        InFlightFill fill;
         _lock.EnterReadLock();
         try
         {
             if (!_directories.TryGetValue(key, out var index) || _nodes[index].Deleted)
                 return IndexOutcome.Cancelled;
-            if (FullyEnumerated(index))
+            node = _nodes[index];
+            // An ancestor's walk brought it.
+            if (!node.Owed)
                 return IndexOutcome.AlreadyCovered;
+            // Before the lock goes: a rename must find it.
+            fill = new InFlightFill { Prefix = key, Pen = new PendingEvents() };
+            lock (_inFlight)
+                _inFlight.Add(fill);
         }
         finally
         {
             _lock.ExitReadLock();
         }
 
-        var fill = new InFlightFill { Prefix = key, Pen = new PendingEvents() };
-        lock (_inFlight)
-        {
-            _inFlight.Add(fill);
-        }
         try
         {
-            var walk = Walk(path, CancellationToken.None);
-            SubtreeWalkedForTest?.Invoke(path);
-            if (_disposed)
-                return IndexOutcome.Cancelled;
-            if (walk.Errors > 0)
-                _log?.Invoke(LogLine("filled", path, walk));
-            EnterWrite();
-            try
+            while (true)
             {
-                var prefix = fill.Prefix;
-                if (DirectoryAt(prefix) is not { } index)
-                    return IndexOutcome.Cancelled;
-                var node = _nodes[index];
-                if (node.Children is { } stale)
-                    foreach (var child in stale)
-                        RemoveDescendants(child, Path.Combine(prefix, _nodes[child].Name));
-                // The walk's own root is redundant: its children move
-                // under the existing node and it is tombstoned. Keys
-                // are derived afresh from the node's current path, so
-                // the walk's own (walk-time) keys are not spliced.
-                var offset = _nodes.Count;
-                Splice(walk.Nodes, new Dictionary<string, int>());
-                var walkRoot = _nodes[offset];
-                node.Children = walkRoot.Children ?? new List<int>();
-                foreach (var child in node.Children)
-                    _nodes[child].Parent = index;
-                node.Enumerated = walkRoot.Enumerated;
-                walkRoot.Children = null;
-                walkRoot.Deleted = true;
-                _dead++;
-                AddDirKeys(index, prefix);
-                Bump(index);
-                CompactIfMostlyDead();
-                return IndexOutcome.Indexed;
-            }
-            finally
-            {
-                ExitWrite();
+                if (FillOnce(fill, node) is not { } outcome)
+                    continue;
+                // Replayed before the pen goes: what arrives meanwhile is
+                // later than what is in it, and must not pass it.
+                fill.Pen.Deliver();
+                lock (_inFlight)
+                {
+                    // Moved between the landing and here, what was held
+                    // told of paths that were gone.
+                    if (!fill.Stale)
+                        return outcome;
+                    if (outcome == IndexOutcome.Indexed)
+                    {
+                        fill.Pen = new PendingEvents();
+                        continue;
+                    }
+                }
+                // This one is gone, and what was held was of another that
+                // had taken its name.
+                OweWhatIsAt(fill.Prefix);
+                return outcome;
             }
         }
         finally
         {
             lock (_inFlight)
-            {
                 _inFlight.Remove(fill);
-            }
+            // Empty unless the walk threw.
             fill.Pen.Deliver();
         }
     }
 
-    /// <summary>Apply a mutation now, or hold it in the pen of the
-    /// in-flight fill whose directory contains (or is) the path.</summary>
-    private void Dispatch(string path, Action apply)
+    private void OweWhatIsAt(string path)
     {
-        var key = NormalizeDir(path);
-        InFlightFill? holder = null;
+        var owed = false;
+        EnterWrite(names: false);
+        try
+        {
+            owed = DirectoryAt(path) is { } index && Owe(index);
+        }
+        finally
+        {
+            ExitWrite();
+        }
+        if (owed)
+            QueueSubtreeFill(path);
+    }
+
+    /// <summary>One walk of a fill, or null when the directory moved
+    /// under it and it is to be done again.</summary>
+    private IndexOutcome? FillOnce(InFlightFill fill, Node node)
+    {
+        string path;
         lock (_inFlight)
         {
-            foreach (var fill in _inFlight)
-                if (string.Equals(key, fill.Prefix, StringComparison.OrdinalIgnoreCase)
-                    || IsInside(key, fill.Prefix))
-                {
-                    holder = fill;
-                    break;
-                }
+            path = fill.Prefix;
+            fill.Stale = false;
+            // The walk to come sees all that these tell of, and they
+            // tell it by the old name.
+            fill.Pen.Forget();
         }
-        if (holder is null)
-            apply();
+        var walk = Walk(path, CancellationToken.None);
+        SubtreeWalkedForTest?.Invoke(path);
+        if (_disposed)
+            return IndexOutcome.Cancelled;
+        EnterWrite();
+        try
+        {
+            if (node.Deleted)
+                return IndexOutcome.Cancelled;
+            if (fill.Stale)
+                return null;
+            var prefix = fill.Prefix;
+            if (DirectoryAt(prefix) is not { } index || _nodes[index] != node)
+                return IndexOutcome.Cancelled;
+            KeepIds(node, _nodes, walk.Nodes[0], walk.Nodes);
+            if (node.Children is { } stale)
+                foreach (var child in stale)
+                    RemoveDescendants(child, Path.Combine(prefix, _nodes[child].Name));
+            // The walk's own root is redundant: its children move
+            // under the existing node and it is tombstoned. Keys
+            // are derived afresh from the node's current path, so
+            // the walk's own (walk-time) keys are not spliced.
+            var offset = _nodes.Count;
+            Splice(walk.Nodes, new Dictionary<string, int>());
+            var walkRoot = _nodes[offset];
+            node.Children = walkRoot.Children ?? new List<int>();
+            foreach (var child in node.Children)
+                _nodes[child].Parent = index;
+            node.Enumerated = walkRoot.Enumerated;
+            node.Owed = false;
+            walkRoot.Children = null;
+            walkRoot.Deleted = true;
+            _dead++;
+            AddDirKeys(index, prefix);
+            Bump(index);
+            CompactIfMostlyDead();
+        }
+        finally
+        {
+            ExitWrite();
+        }
+        if (walk.Errors > 0)
+            _log?.Invoke(LogLine("filled", path, walk));
+        return IndexOutcome.Indexed;
+    }
+
+    /// <summary>Give what a walk found the identity of what the index
+    /// had there by the same name, so that a pane browsing a folder when
+    /// its walk lands keeps its cursor and marks.</summary>
+    private static void KeepIds(Node old, List<Node> olds, Node walked, List<Node> walkeds)
+    {
+        if (old.Children is not { Count: > 0 } had || walked.Children is not { Count: > 0 } has)
+            return;
+        var byName = new Dictionary<string, Node>(StringComparer.OrdinalIgnoreCase);
+        foreach (var child in had)
+            if (!olds[child].Deleted)
+                byName[olds[child].Name] = olds[child];
+        foreach (var child in has)
+            if (byName.TryGetValue(walkeds[child].Name, out var same) && same.IsDirectory == walkeds[child].IsDirectory)
+            {
+                walkeds[child].Id = same.Id;
+                KeepIds(same, olds, walkeds[child], walkeds);
+            }
+    }
+
+    /// <summary>Apply a mutation now, or hold it in the pen of the
+    /// in-flight fill whose directory contains the path. Guarded either
+    /// way: a held one runs on the builder thread, where a throw would
+    /// lose the rest of the pen.</summary>
+    /// <param name="late">What to do instead once it has been held, for
+    /// one whose caller is taken at its word: by then that is as old as
+    /// any event of the watcher's.</param>
+    private void Dispatch(string path, Action apply, Action? late = null)
+    {
+        if (HolderOf(path) is { } holder)
+            holder.Pen.Dispatch(() => Guarded(late ?? apply));
         else
-            holder.Pen.Dispatch(apply);
+            Guarded(apply);
+    }
+
+    private InFlightFill? HolderOf(string path)
+    {
+        var key = NormalizeDir(path);
+        lock (_inFlight)
+            return _inFlight.Find(fill => IsInside(key, fill.Prefix));
     }
 
     /// <summary>A directory moved or was renamed: any fill in flight
@@ -1431,28 +1766,28 @@ public sealed class FileIndexService : IDisposable
         lock (_inFlight)
         {
             foreach (var fill in _inFlight)
-            {
-                if (string.Equals(fill.Prefix, from, StringComparison.OrdinalIgnoreCase))
-                    fill.Prefix = to;
-                else if (IsInside(fill.Prefix, from))
+                if (string.Equals(fill.Prefix, from, StringComparison.OrdinalIgnoreCase)
+                    || IsInside(fill.Prefix, from))
+                {
                     fill.Prefix = to + fill.Prefix[from.Length..];
-            }
+                    fill.Stale = true;
+                }
         }
     }
 
     /// <summary>Whether every directory under the node (and the node)
-    /// has its children listed, junctions excepted. Under either
-    /// lock.</summary>
-    private bool FullyEnumerated(int index)
+    /// has its children listed and no walk owed, junctions excepted.
+    /// Under either lock.</summary>
+    private bool Settled(int index)
     {
         var node = _nodes[index];
         if (!node.IsDirectory || node.IsReparse)
             return true;
-        if (!node.Enumerated)
+        if (!node.Enumerated || node.Owed)
             return false;
         if (node.Children is { } children)
             foreach (var child in children)
-                if (!_nodes[child].Deleted && !FullyEnumerated(child))
+                if (!_nodes[child].Deleted && !Settled(child))
                     return false;
         return true;
     }
@@ -1631,6 +1966,12 @@ public sealed class FileIndexService : IDisposable
         {
             if (!_directories.TryGetValue(key, out var index) || _nodes[index].Deleted)
             {
+                // Under a full root, it is one the watcher has yet to
+                // tell of. Kept, it would be a second tree for the first
+                // to trip over; the listing is served and forgotten.
+                if (IsCoveredUnlocked(key))
+                    return entries.Select(e => new IndexHit(Path.Combine(directory, e.Name), e.Name, IsDirectoryEntry(e),
+                        e is FileInfo file ? file.Length : null, e.LastWriteTimeUtc, e.CreationTimeUtc)).ToList();
                 // Unknown to the forest: a free-standing shallow root.
                 // If browsing later fills its parent, the fill links
                 // this fragment back in.
@@ -1886,8 +2227,7 @@ public sealed class FileIndexService : IDisposable
     /// events buffer here, and <see cref="Deliver"/> replays the
     /// backlog in arrival order once the forest is in, then switches
     /// to direct dispatch. Replay is safe against what the walk
-    /// already saw: a create of a known path is a no-op, a remove or
-    /// rename of an unknown one likewise.</summary>
+    /// already saw: each looks at the disk again.</summary>
     private sealed class PendingEvents
     {
         private readonly object _gate = new();
@@ -1906,6 +2246,13 @@ public sealed class FileIndexService : IDisposable
                 }
             }
             apply();
+        }
+
+        /// <summary>Drop what is held, and go on holding.</summary>
+        public void Forget()
+        {
+            lock (_gate)
+                _backlog?.Clear();
         }
 
         /// <summary>Replay the backlog and switch to direct dispatch.
@@ -2064,7 +2411,7 @@ public sealed class FileIndexService : IDisposable
             // into one restat per path per quarter second.
             watcher.Changed += (_, e) => _changes.Note(e.FullPath, pending);
             watcher.Deleted += (_, e) => pending.Dispatch(() => Guarded(() =>
-                ApplyRemove(e.FullPath)));
+                ObserveRemove(e.FullPath)));
             watcher.Renamed += (_, e) => pending.Dispatch(() => Guarded(() =>
                 ObserveRename(e.OldFullPath, e.FullPath, e.OldName, e.Name)));
             watcher.Error += (_, _) => BeginRecovery(root);
@@ -2256,8 +2603,9 @@ public sealed class FileIndexService : IDisposable
     /// knows and nothing more. A directory arrives unenumerated - its
     /// contents are a walk's to bring, and the answer says whether one
     /// is owed: true when the parent sits under a full root. A path
-    /// whose parent is unknown is outside the forest and is ignored;
-    /// one already present is left as it is.</summary>
+    /// whose parent is unknown is outside the forest and is ignored.
+    /// One already present takes the figures, unless what is known now
+    /// is of the other kind: then it is a different thing.</summary>
     private bool AddPath(string path, bool isDirectory, FileSystemInfo? info)
     {
         var (parent, name) = SplitPath(path);
@@ -2266,8 +2614,18 @@ public sealed class FileIndexService : IDisposable
         var parentKey = NormalizeDir(parent);
         if (DirectoryAt(parentKey) is not { } parentIndex)
             return false;
-        if (FindChild(parentIndex, name) is not null)
-            return false;
+        if (FindChild(parentIndex, name) is { } present)
+        {
+            if (info is null)
+                return false;
+            if (_nodes[present].IsDirectory == isDirectory)
+            {
+                _nodes[present].Take(info);
+                Bump(parentIndex);
+                return false;
+            }
+            RemoveSubtree(present, PathOf(present)!);
+        }
         var key = NormalizeDir(path);
         // A free-standing fragment browsed at this path before it was
         // reused describes a directory that no longer exists there.
@@ -2293,7 +2651,7 @@ public sealed class FileIndexService : IDisposable
         if (!isDirectory)
             return false;
         _directories[key] = index;
-        return !node.IsReparse && IsCoveredUnlocked(parentKey);
+        return Owe(index);
     }
 
     private void RemoveSubtree(int index, string path)

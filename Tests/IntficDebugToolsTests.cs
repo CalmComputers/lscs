@@ -364,7 +364,9 @@ public sealed class IntficDebugToolsTests
     public void CompileImageAsksForTheLibrary()
     {
         using var bench = new Bench();
-        File.WriteAllText(bench.Sandbox.Path("mine.cai"), "use stdlib.cai\n");
+        // Listed now, not when the watcher gets to it: Enter on a name
+        // the dialog has not heard of opens nothing.
+        bench.Sandbox.Index.ApplyCreate(bench.Sandbox.File("mine.cai", "use stdlib.cai\n"), isDirectory: false);
         bench.Ui.Shell.AppCommandsOf(bench.Ui.Shell.Active!)!.Commands.Single(c => c.Name == "Compile Image").Execute();
         bench.Ui.Until(() => bench.Ui.Shell.Active!.App.FocusedWidget is DirectoryPane, "the file dialog");
         ((DirectoryPane)bench.Ui.Shell.Active!.App.FocusedWidget!).NavigateTo(bench.Sandbox.Root);

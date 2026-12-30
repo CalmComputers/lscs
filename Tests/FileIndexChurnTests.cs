@@ -131,6 +131,23 @@ public sealed class FileIndexChurnTests : IDisposable
     }
 
     [Fact]
+    public void EventsLostDuringARewalkAreARewalkOfTheirOwn()
+    {
+        // The buffer overflows again while the first overflow is being
+        // put right: what this walk missed, nothing else will tell of.
+        var walks = 0;
+        _index.WalkLandedForTest = root =>
+        {
+            if (++walks > 1) return;
+            _sandbox.File("docs/missed.txt", "x");
+            _index.BeginRecovery(root);
+        };
+        _index.BeginRecovery(_sandbox.Root);
+        Poll.Until(() => Found("missed").Length == 1, "the second rewalk");
+        Assert.Equal(P("docs/missed.txt"), Found("missed").Single());
+    }
+
+    [Fact]
     public void TombstonesDoNotOutgrowTheLiving()
     {
         // A build directory filled and emptied all day: every removal

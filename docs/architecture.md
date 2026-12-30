@@ -1346,8 +1346,13 @@ thrown bug rather than a frozen UI. The write-throughs are therefore
 pure in-memory patches: a created directory lands unenumerated and,
 under a full root, queues a subtree fill on the builder thread - a
 detached walk spliced under the node afterwards, with an in-flight pen
-holding every mutation under that directory until the splice and
+holding every mutation inside that directory until the splice and
 replaying it after, as a root's pen does while its forest lands. A
+rename or removal of the directory itself does not wait, since the user
+sees that name: a rename has the walk done again by the new path, a
+removal ends it. What the walk finds keeps the identity of what browsing
+had listed there. A walk that is due is marked on the node (`Owed`),
+apart from its being listed, which browsing does one level at a time. A
 move within the forest re-parents the node it already has and re-keys
 its subtree; no walk. Outside a full root nothing is filled: the
 shallow fill answers when browsing asks.
@@ -1384,13 +1389,24 @@ away is refreshed without F5.
 
 The watcher reports late: by the time an event is applied the disk
 may have moved on, and a build moves fastest (`Tests/FileIndexChurnTests.cs`,
-from a cargo build under an indexed folder). So a create is typed
-by the disk at apply time and lands nothing if the name is already
-gone - its rename, applied next, brings the new name in, and a
-rename of a name the index never knew is that name's arrival; if a
-gone name's ancestor is gone too, that ancestor was renamed (rustc's
-"-working" session folders), and is marked unlisted so its rename
-walks the new name in. A rename with one side outside the watched
+from a cargo build under an indexed folder). So an event says which path
+to look at, and the disk says what is there (`SettleNow`): the last event
+for a path comes after the last change to it, so the last look is right,
+whatever came between. The file operations' own `Apply` calls are taken
+at their word, unless one had to wait in a pen, when it is as late as an
+event. A look can fail to say anything when the folder is gone as well.
+Then the folder was renamed (rustc's "-working" session folders), so it
+is remembered as astray, and its rename has the new name walked. A folder
+moved by a file operation is remembered until the watcher gets to that
+move, because the events before it are still under the old name
+(`LateNames` has both). Where it can't be told which of two folders is
+which, both are walked. Browsing a folder under a root before the watcher
+has told of it stores nothing. `Tests/FileIndexConvergenceTests.cs` holds
+all of this to the disk: random changes, late events, walks landing in
+the middle, and at the end the index must say what the disk says. It runs
+a few dozen seeds; run thousands (`INDEX_SEEDS=0+3000`) after changing
+any of this, since some of what it found took that many. A rename with
+one side outside the watched
 tree arrives with that side's name empty and its full path the root
 itself: it is an arrival or a departure (`ObserveRename`). Taken
 literally it once moved the root under its own descendant - a parent
