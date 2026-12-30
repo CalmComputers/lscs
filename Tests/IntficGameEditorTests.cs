@@ -546,6 +546,19 @@ public sealed class IntficGameEditorTests
     }
 
     [Fact]
+    public void ALineOfOnlyIndentationIsBlank()
+    {
+        using var bench = new Bench();
+        var ui = bench.Ui;
+        ui.Host.Verbosity.Indent = IndentReading.Speech;
+        ui.Spawn("Intfic", bench.Project("Cave", "Before:\n\tstop;\n\t\t\n\t\t\nAfter."));
+        ui.Press("down"); ui.Expect("tab stop;");
+        ui.Press("down"); ui.Expect("2 tab blank");
+        ui.Press("down"); ui.Expect("blank");
+        ui.Press("down"); ui.Expect("no tab After.");
+    }
+
+    [Fact]
     public void SelectingLinesFromTheirTextTakesTheirIndentation()
     {
         using var bench = new Bench();
