@@ -538,10 +538,11 @@ public sealed class IntficGameEditorTests
         Goes("home", 1, 0); Goes("home", 1, 1);
         Goes("end", 1, 7); Goes("home", 1, 1);
 
-        // Further in, the column is kept, and only indentation moves it.
-        Goes("right", 1, 2); Goes("down", 2, 2); Goes("up", 1, 2); Goes("up", 0, 2);
-        Goes("home", 0, 0); Goes("right", 0, 1); Goes("down", 1, 1); Goes("down", 2, 2);
-        Goes("up", 1, 1); Goes("up", 0, 1);
+        // From further in too, but back on the line it left, where it was.
+        Goes("end", 1, 7); Goes("down", 2, 2); Goes("down", 3, 2); Goes("down", 4, 0);
+        Goes("up", 3, 2); Goes("up", 2, 2); Goes("up", 1, 7); Goes("up", 0, 0); Goes("down", 1, 7);
+        // Not once something else has been done.
+        Goes("down", 2, 2); Goes("right", 2, 3); Goes("up", 1, 1); Goes("down", 2, 3);
     }
 
     [Fact]

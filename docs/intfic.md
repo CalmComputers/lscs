@@ -345,7 +345,8 @@ of tabs is said when one of these changes it, whatever Settings' "Report
 indentation" is, and counts as heard, so the next line at that depth does
 not report it again. Up, Down, and Home land at a line's text, after its
 indentation, and Shift+Up and Shift+Down from there select whole lines
-(SRUI's `EditBox.SkipIndentation`). "Autoindent" on the Settings screen, on by default, turns off what Enter does here, in every
+(SRUI's `EditBox.SkipIndentation`). Up and Down back to the line they set
+out from, with nothing else done in between, land where the cursor was on it. "Autoindent" on the Settings screen, on by default, turns off what Enter does here, in every
 language and at once in a box already open: Enter is then a line break and
 nothing else, and Ctrl+] and Ctrl+[ stay. A new game's template then has no
 indentation either (`GameTemplate.Unindented`). In Inform 7 it means
