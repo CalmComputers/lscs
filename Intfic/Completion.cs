@@ -131,12 +131,20 @@ internal sealed partial class CompletionItem(string name, string description, in
     public Call? Call { get; init; }
     public string? About { get; init; }
 
+    /// <summary>The words and places of a Dialog predicate.</summary>
+    public IReadOnlyList<Part>? Head { get; init; }
+
     [Field] public string Value => $"{name}, {description}";
 
     /// <summary>By the name alone, and by what is likely here among those
     /// that match as well.</summary>
     public int? Score(string query) => Fuzzy.FuzzyScore(query, name) is { } score ? score + (3 - Math.Min(rank, 3)) * 2_000 : null;
 }
+
+/// <summary>What putting a name in does to a text: what is replaced, by
+/// what, and what is selected after, or where the cursor is when the two
+/// are one.</summary>
+internal readonly record struct Insertion(int From, int To, string Text, int SelectFrom, int SelectTo);
 
 internal sealed class CompletionList : FilterListBox<CompletionItem>
 {
@@ -195,6 +203,37 @@ internal abstract class Completer
         while (start > 0 && IsName(text[start - 1])) start--;
         if (start < at) while (end < text.Length && IsName(text[end])) end++;
         return (start, end);
+    }
+
+    /// <summary>What a name chosen at a place would replace, from where it
+    /// starts. It ends at the place when that is at the end of it.</summary>
+    public virtual (int Start, int End) Target(string text, int at) => WordAt(text, at);
+
+    /// <summary>Whether enough is typed to offer names unasked.</summary>
+    public virtual bool Worth(string typed) => typed.Length >= 3 && !char.IsAsciiDigit(typed[0]);
+
+    /// <summary>Whether a name goes on from what is typed.</summary>
+    public virtual bool Matches(CompletionItem item, string typed) =>
+        item.Name.StartsWith(typed, StringComparison.OrdinalIgnoreCase) && item.Name.Length > typed.Length;
+
+    /// <summary>Whether all of a name is typed.</summary>
+    public virtual bool Whole(CompletionItem item, string typed) => Same(item.Name, typed);
+
+    /// <summary>What to search the list of names for.</summary>
+    public virtual string Query(string typed) => typed;
+
+    /// <summary>What is said of the first name offered: the rest of it,
+    /// since what they have typed they know.</summary>
+    public virtual string Hint(CompletionItem item, string typed) => item.Name[typed.Length..];
+
+    /// <summary>Put a name in a line. One that is called gets its
+    /// parentheses, with the cursor between them if it takes anything.</summary>
+    public virtual Insertion Insert(CompletionItem item, string line, int start, int cursor)
+    {
+        var opened = line[cursor..].StartsWith('(');
+        var text = item.Name + (item.Call is null || opened ? "" : "()");
+        var at = start + item.Name.Length + (item.Call is null ? 0 : item.Call.Parameter is not null || opened ? 1 : 2);
+        return new(start, cursor, text, at, at);
     }
 
     /// <summary>Whether a place is in a string or a comment, where what
@@ -262,11 +301,11 @@ internal abstract class Completer
     }
 
     /// <summary>Read the libraries before they are asked about.</summary>
-    public void Warm(CompletionRequest request) => Load(request);
+    public virtual void Warm(CompletionRequest request) => Load(request);
 
     // ── Names ──
 
-    public List<CompletionItem> Complete(CompletionRequest request)
+    public virtual List<CompletionItem> Complete(CompletionRequest request)
     {
         var files = Load(request);
         var supers = new Dictionary<string, List<string>>(Names);
@@ -355,6 +394,8 @@ internal abstract class Completer
         var file = request.Files[request.Current];
         if (InText(file.Text, request.Cursor)) return [];
         var items = Complete(request);
+        // Dialog leaves what is being written out of its names by itself.
+        if (this is DialogCompleter) return items;
         var (start, end) = WordAt(file.Text, request.Cursor);
         var word = file.Text[start..end];
         if (!items.Any(i => Same(i.Name, word))) return items;

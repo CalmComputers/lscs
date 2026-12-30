@@ -30,7 +30,7 @@ internal sealed class SourceBox : EditBox, ICommandOwner
         _lock = keys;
         SkipIndentation = true;
         Commands = new CommandSet(bindings, "Game Creator");
-        if (language.Completer is { } completer) Suggestions = new Suggestions(this, () => Offered?.Invoke(completer), completer.Same);
+        if (language.Completer is { } completer) Suggestions = new Suggestions(this, () => Offered?.Invoke(completer), completer);
     }
 
     /// <summary>What can be written at the cursor, or null while nothing
@@ -1428,8 +1428,9 @@ internal sealed class GameEditor
     private void CompleteDialog(Completer completer)
     {
         var file = Current;
-        var (start, end) = Completer.WordAt(file.Box.Text, file.Box.CursorPosition);
-        var typed = file.Box.Text[start..Math.Min(end, file.Box.CursorPosition)];
+        var cursor = file.Box.CursorPosition;
+        var (start, end) = completer.Target(file.Box.Text, cursor);
+        var typed = completer.Query(file.Box.Text[start..Math.Min(end, cursor)]);
         var items = completer.Complete(Completing());
         if (!items.Any(i => i.Score(typed) is not null)) { App.Announce(typed.Length == 0 ? "No names" : $"No names match {typed}"); return; }
         var dialog = Track(App.OpenDialog());
@@ -1437,8 +1438,20 @@ internal sealed class GameEditor
         list.Activated += () =>
         {
             if (list.SelectedItem is not { } chosen) return;
-            file.Box.ReplaceRange(start, end, chosen.Name);
-            file.Box.CursorPosition = start + chosen.Name.Length;
+            // Dialog puts in by the line; the others replace the word.
+            if (chosen.Head is null)
+            {
+                file.Box.ReplaceRange(start, end, chosen.Name);
+                file.Box.CursorPosition = start + chosen.Name.Length;
+            }
+            else
+            {
+                var line = file.Box.LineStartAt(cursor);
+                var put = completer.Insert(chosen, file.Box.LineTextAt(cursor), start - line, cursor - line);
+                file.Box.ReplaceRange(line + put.From, line + put.To, put.Text);
+                file.Box.CursorPosition = line + put.SelectTo;
+                if (put.SelectFrom != put.SelectTo) file.Box.Selection = (line + put.SelectFrom, line + put.SelectTo);
+            }
             SetDirty(file);
             dialog.Close();
         };

@@ -701,7 +701,7 @@ goes to the next one along.
 
 ### 9.6 Completion
 
-Shift+Space, in Inform 6 and TADS 3, lists the names that can go at the
+Shift+Space, in Inform 6, TADS 3, and Dialog, lists the names that can go at the
 cursor, each with what it is and where it is from: "location, global variable
 in parser.h", "contType, inherited property of Container in extras.t". A name
 from the file in view has no file. The list is filtered by what has been
@@ -752,9 +752,27 @@ routines, in code, but not in `print (name)`. Inform 6 writes a routine's
 parameters and its local variables alike, so the first "parameter" may be a
 local variable. Shift+Space puts in only the name.
 
-Inform 7, Dialog, and CalmAdventure have none: `GameLanguage.Completer` is
-null, and the command is not there. A name in Dialog is a whole phrase with
-its values among the words, which this does not know how to complete.
+Inform 7 and CalmAdventure have none: `GameLanguage.Completer` is null, and
+the command is not there.
+
+Dialog (`DialogCompleter.cs`) offers three things by place. After `#`,
+objects. After `$`, the variables of the rule around the cursor, which is from
+one line at the margin to the next. Inside an open parenthesis, predicates,
+whole: a name there is a phrase with its arguments among the words. Outside
+parentheses is prose, where Shift+Space is a space.
+
+A predicate is known by what heads a rule, what `(interface ...)` or
+`(global variable ...)` declares, and what `(now)` sets; a query alone defines
+nothing. The language's own are a list in the completer. A place is named as
+the interface names it, else as the first rule that does, else `$`. What is
+typed matches any run of a name's words, the last in part, with arguments
+where the name has places: `(#door is cl` finds `($Obj is closed)`. Choosing
+it replaces from the parenthesis, keeps the arguments written, and selects the
+first place still to be filled, so that typing replaces it. Unasked, it is
+offered from three letters of the words, or `#` or `$` and two characters, and
+the whole predicate is said. The game's own predicates come before the
+library's and the language's. Traits are not followed, so `(open` does not
+narrow the objects to those that open.
 
 ### 9.7 Dialog
 

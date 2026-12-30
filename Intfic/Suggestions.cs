@@ -11,15 +11,14 @@ internal sealed class KeyLock
 
 /// <summary>The names offered in a source box as they are typed. The focus
 /// stays in the box: this sees its keys first and speaks through it. A
-/// list is of one word, and is up while the cursor is at the end of that
-/// word and three or more characters of it are there.</summary>
+/// list is of one word, or of one Dialog predicate, and is up while the
+/// cursor is at the end of what is typed of it and that is enough.</summary>
 /// <param name="offer">What can be written at the cursor, or null while
 /// nothing is to be offered at all.</param>
-/// <param name="same">Whether two names are one, to the language.</param>
-internal sealed class Suggestions(SourceBox box, Func<List<CompletionItem>?> offer, Func<string, string, bool> same)
+/// <param name="language">What a name is in this language, and how one
+/// goes in.</param>
+internal sealed class Suggestions(SourceBox box, Func<List<CompletionItem>?> offer, Completer language)
 {
-    private const int Shortest = 3;
-
     // The word the names were asked for, by where it starts, and all of
     // them; what is typed after that only narrows them.
     private int _start = -1;
@@ -73,20 +72,17 @@ internal sealed class Suggestions(SourceBox box, Func<List<CompletionItem>?> off
         box.Say(edge + _shown[_at].Value);
     }
 
-    /// <summary>Put the name in. One that is called gets its parentheses,
-    /// with the cursor between them if it takes anything.</summary>
     private void Accept()
     {
         var item = _shown[_at];
         var cursor = box.CursorPosition;
         var line = box.LineStartAt(cursor);
-        var opened = box.LineTextAt(cursor)[(cursor - line)..].StartsWith('(');
-        var inside = item.Call?.Parameter is not null;
-        var start = _start;
+        var put = language.Insert(item, box.LineTextAt(cursor), _start - line, cursor - line);
+        var closed = item.Call?.Parameter is not null && put.Text.EndsWith("()", StringComparison.Ordinal);
         Close();
-        box.Put(start, cursor, item.Name + (item.Call is null || opened ? "" : "()"),
-            start + item.Name.Length + (item.Call is null ? 0 : inside || opened ? 1 : 2));
-        _called = inside && !opened ? line : null;
+        box.Put(line + put.From, line + put.To, put.Text, line + put.SelectTo);
+        if (put.SelectFrom != put.SelectTo) box.Selection = (line + put.SelectFrom, line + put.SelectTo);
+        _called = closed ? line : null;
         box.Say(string.Join(", ", new[] { item.Name, item.Call?.Parameter, item.Call is null ? null : item.About }.Where(s => !string.IsNullOrEmpty(s))));
     }
 
@@ -115,9 +111,9 @@ internal sealed class Suggestions(SourceBox box, Func<List<CompletionItem>?> off
         if (_dismissed is not null) return;
 
         var text = box.LineTextAt(cursor);
-        var (start, end) = Completer.WordAt(text, cursor - line);
+        var (start, end) = language.Target(text, cursor - line);
         var word = text[start..end];
-        if (line + end != cursor || word.Length < Shortest || char.IsAsciiDigit(word[0])) return;
+        if (line + end != cursor || !language.Worth(word)) return;
         if (_start != line + start)
         {
             // Taking a character off an old word is not writing one.
@@ -125,11 +121,10 @@ internal sealed class Suggestions(SourceBox box, Func<List<CompletionItem>?> off
             (_start, _names) = (line + start, names);
         }
         // With all of a name there, the arrows are for the lines again.
-        if (_names.Exists(n => same(n.Name, word))) return;
-        _shown = _names.FindAll(n => n.Name.StartsWith(word, StringComparison.OrdinalIgnoreCase) && n.Name.Length > word.Length);
+        if (_names.Exists(n => language.Whole(n, word))) return;
+        _shown = _names.FindAll(n => language.Matches(n, word));
         _at = 0;
         _place = (cursor, box.Length);
-        // What they have typed they know.
-        if (_shown.Count > 0) box.Say(_shown[0].Name[word.Length..]);
+        if (_shown.Count > 0) box.Say(language.Hint(_shown[0], word));
     }
 }
