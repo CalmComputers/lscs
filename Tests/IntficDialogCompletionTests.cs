@@ -52,7 +52,7 @@ public sealed class IntficDialogCompletionTests
         Assert.Equal("($Obj has been bitten), predicate", Said(predicates, "($Obj has been bitten)"));
         Assert.Equal("($Obj is closed), predicate in stdlib.dg", Said(predicates, "($Obj is closed)"));
         Assert.Equal("($Obj is open), predicate in stdlib.dg", Said(predicates, "($Obj is open)"));
-        Assert.Equal("(par), predicate in the language", Said(predicates, "(par)"));
+        Assert.Equal("(par), intrinsic", Said(predicates, "(par)"));
         // The game's own come first.
         Assert.True(predicates.FindIndex(i => i.Name == "($Obj has been bitten)") < predicates.FindIndex(i => i.Name == "($Obj is closed)"));
         Assert.Equal("Whether it has a bite out.", predicates.Find(i => i.Name == "($Obj has been bitten)")!.About);
@@ -76,6 +76,21 @@ public sealed class IntficDialogCompletionTests
     [Fact]
     public void APlaceAfterAnArgumentIsSelected() =>
         Assert.Equal("(from #hall go [$Dir] to room $Obj)", Put("(from #hall go|", "(from $Room go $Dir to room $Obj)"));
+
+    [Theory]
+    [InlineData("(glob|", "(global variable ($))", "(global variable ([$]))")]
+    [InlineData("(interf|)", "(interface ($))", "(interface ([$]))")]
+    [InlineData("(gener|", "(generate $Count ($))", "(generate [$Count] ($))")]
+    [InlineData("(generate 5|", "(generate $Count ($))", "(generate 5 ([$]))")]
+    [InlineData("(style|", "(style class @name)", "(style class @[name])")]
+    [InlineData("(remov|", "(removable word endings)", "(removable word endings)[]")]
+    public void ADeclarationIsAnIntrinsicOfferedOnlyAtTheMargin(string marked, string name, string expected)
+    {
+        Assert.Equal(name + ", intrinsic", Said(At(marked), name));
+        Assert.Equal(expected, Put(marked, name));
+        Assert.Null(Said(At("(foo)\n\t" + marked), name));
+        Assert.Null(Said(At("(foo " + marked), name));
+    }
 
     [Theory]
     [InlineData("Some te|", true)]

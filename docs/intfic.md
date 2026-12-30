@@ -764,7 +764,9 @@ parentheses is prose, where Shift+Space is a space.
 
 A predicate is known by what heads a rule, what `(interface ...)` or
 `(global variable ...)` declares, and what `(now)` sets; a query alone defines
-nothing. The language's own are a list in the completer. A place is named as
+nothing. What the compiler itself defines is a list in the completer, and is
+said to be an "intrinsic". Its declarations, such as `(global variable ...)`,
+are another, offered only at the margin. A place is named as
 the interface names it, else as the first rule that does, else `$`. What is
 typed matches any run of a name's words, the last in part, with arguments
 where the name has places: `(#door is cl` finds `($Obj is closed)`. Choosing
@@ -772,7 +774,7 @@ it replaces from the parenthesis, keeps the arguments written, and selects the
 first place still to be filled, so that typing replaces it. Unasked, it is
 offered from three letters of the words, or `#` or `$` and two characters, and
 the whole predicate is said. The game's own predicates come before the
-library's and the language's. Traits are not followed, so `(open` does not
+library's and the intrinsics. Traits are not followed, so `(open` does not
 narrow the objects to those that open.
 
 ### 9.7 Dialog

@@ -209,7 +209,10 @@ internal sealed partial class DialogCompleter : Completer
             if (i > 0) text.Append(' ');
             var from = start + text.Length;
             text.Append(filled[i] ?? head[i].Text);
-            if (head[i].Slot && filled[i] is null) empty ??= (from, start + text.Length);
+            if (!head[i].Slot || filled[i] is not null) continue;
+            // Of "($)" and "@name", only what is to be typed over.
+            var place = head[i].Text;
+            empty ??= (from + (place[0] is '(' or '@' ? 1 : 0), start + text.Length - (place[0] == '(' ? 1 : 0));
         }
         text.Append(')');
         var to = cursor < line.Length && line[cursor] == ')' ? cursor + 1 : cursor;
@@ -358,6 +361,13 @@ internal sealed partial class DialogCompleter : Completer
         "(program entry point)", "(error $Number entry point)", "(story title)", "(story author)", "(story noun)",
         "(story blurb)", "(story release $Number)", "(story ifid)"));
 
+    /// <summary>The compiler's declarations, which are only for the margin.
+    /// Not parsed as a source is, where they stand for what they
+    /// declare.</summary>
+    private static readonly List<Head> Declarations =
+        [.. new[] { "global variable ($)", "interface ($)", "generate $Count ($)", "style class @name", "removable word endings" }
+            .Select(inside => new Head(Parts(inside), null, Named: true))];
+
     // ── Names ──
 
     public override void Warm(CompletionRequest request)
@@ -379,7 +389,7 @@ internal sealed partial class DialogCompleter : Completer
         var items = new List<CompletionItem>();
         if (sigil == '$' || bare) items.AddRange(Variables(text, start, end));
         if (sigil == '#' || bare) items.AddRange(Objects(files.Select(f => (f.Read, f.Name)), request.Current, start));
-        if (sigil == '\0') items.AddRange(Predicates(files));
+        if (sigil == '\0') items.AddRange(Predicates(files, margin: !bare && (start == 0 || text[start - 1] == '\n')));
         items.Sort((a, b) => a.Rank != b.Rank ? a.Rank.CompareTo(b.Rank) : string.Compare(a.Name, b.Name, StringComparison.OrdinalIgnoreCase));
         return items;
     }
@@ -443,10 +453,11 @@ internal sealed partial class DialogCompleter : Completer
 
     /// <summary>Each name once, as declared if it is, with the game's own
     /// ahead of the library's and the language's.</summary>
-    private static IEnumerable<CompletionItem> Predicates(IEnumerable<(Read Read, string? Where, bool Library)> files)
+    private static IEnumerable<CompletionItem> Predicates(IEnumerable<(Read Read, string? Where, bool Library)> files, bool margin)
     {
-        var all = files.SelectMany(f => f.Read.Heads.Select(h => (Head: h, f.Where, f.Library)))
-            .Concat(Language.Heads.Select(h => (Head: h, Where: (string?)"the language", Library: true)));
+        var all = files.SelectMany(f => f.Read.Heads.Select(h => (Head: h, f.Where, f.Library, Intrinsic: false)))
+            .Concat(Language.Heads.Concat(margin ? Declarations : [])
+                .Select(h => (Head: h, Where: (string?)null, Library: true, Intrinsic: true)));
         foreach (var same in all.GroupBy(h => string.Join(' ', h.Head.Parts.Select(p => p.Slot ? "$" : p.Text)), StringComparer.OrdinalIgnoreCase))
         {
             var rules = same.ToList();
@@ -457,7 +468,7 @@ internal sealed partial class DialogCompleter : Completer
             var own = rules.FindIndex(r => !r.Library);
             var from = own >= 0 ? rules[own] : rules[0];
             var name = "(" + string.Join(' ', parts.Select(p => p.Text)) + ")";
-            var said = "predicate" + (from.Where is null ? "" : $" in {from.Where}");
+            var said = from.Intrinsic ? "intrinsic" : "predicate" + (from.Where is null ? "" : $" in {from.Where}");
             yield return new CompletionItem(name, said, own >= 0 ? 0 : 1)
                 { Kind = SymbolKind.Function, Head = parts, About = best.About };
         }
