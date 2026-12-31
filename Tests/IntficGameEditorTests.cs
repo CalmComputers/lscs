@@ -92,7 +92,7 @@ public sealed class IntficGameEditorTests
             ui.Press("enter");
             // A new game asks what it starts from; Escape is the first.
             ui.Expect("list Standard Rules");
-            ui.Press("escape"); ui.Expect("Source edit multi line \"Untitled\" with help");
+            ui.Press("escape"); ui.Expect("story.ni edit multi line \"Untitled\" with help");
         }
         var here = ui.Spawn("Intfic");
         FromPalette();
@@ -162,7 +162,7 @@ public sealed class IntficGameEditorTests
         foreach (var path in new[] { project, InformProject.SourceOf(project) })
         {
             ui.Spawn("Intfic", path);
-            ui.Expect("Cave, Intfic", "Source edit multi line \"Cave\" by Viv with help");
+            ui.Expect("Cave, Intfic", "story.ni edit multi line \"Cave\" by Viv with help");
             ui.Wait(200); ui.ExpectNoSpeech();
         }
         Assert.Empty(bench.Compiler.Requests);
@@ -239,14 +239,15 @@ public sealed class IntficGameEditorTests
         Assert.Equal(Cave, File.ReadAllText(InformProject.SourceOf(project)));
         bench.Stories[0].Turn(1, "Welcome.");
         ui.Wait(10); ui.Expect("Welcome.");
-        // Tab goes round: the output, the source, and the input again.
-        ui.Press("tab"); ui.Press("tab"); ui.Expect("Source edit multi line \"Cave\" by Viv with help");
+        // Tab goes round: the output, the files, the source, and the input again.
+        ui.Press("tab"); ui.Press("tab"); ui.Expect("Files list story.ni with help");
+        ui.Press("tab"); ui.Expect("story.ni edit multi line \"Cave\" by Viv with help");
         bench.Compiler.Results.Enqueue(Errors(new Problem(5, "That did not make sense."), new Problem(null, "Nor did this.")));
         ui.Press("f5");
         ui.UntilHeard(s => s.Contains("error"), "the errors");
         ui.Expect("2 errors edit read only multi line Line 5: That did not make sense.");
         ui.Press("down"); ui.Expect("Nor did this.");
-        ui.Press("escape"); ui.Expect("Source edit multi line Instead of jumping: with help");
+        ui.Press("escape"); ui.Expect("story.ni edit multi line Instead of jumping: with help");
         Assert.False(bench.Stories[0].Disposed);
         Assert.Single(bench.Stories);
         // The old game is still there to play.
@@ -265,7 +266,7 @@ public sealed class IntficGameEditorTests
         bench.Compiler.Results.Enqueue(Errors(new Problem(3, "One."), new Problem(5, "Two.")));
         ui.Press("f5");
         ui.UntilHeard(s => s.Contains("error"), "the errors");
-        ui.Press("escape"); ui.Expect("Source edit multi line The Lab is a room. with help");
+        ui.Press("escape"); ui.Expect("story.ni edit multi line The Lab is a room. with help");
         // A line put in above both moves them down.
         ui.Press("ctrl+home"); ui.Press("enter");
         ui.Press("f8"); ui.Expect("Line 5: Two.", "Instead of jumping:");
@@ -338,7 +339,7 @@ public sealed class IntficGameEditorTests
         ui.Spawn("Intfic", bench.Sandbox.Path("Other.inform"));
         ui.Press("ctrl+shift+s");
         ui.Press("tab"); ui.Expect("File name edit selected Other");
-        ui.Type("Cave"); ui.Press("enter"); ui.Expect("Saved.", "Source edit multi line \"Cave\" by Viv with help");
+        ui.Type("Cave"); ui.Press("enter"); ui.Expect("Saved.", "story.ni edit multi line \"Cave\" by Viv with help");
         Assert.Equal(Cave, File.ReadAllText(InformProject.SourceOf(bench.Sandbox.Path("Cave.inform"))));
         Assert.True(File.Exists(bench.Sandbox.Path("Cave.inform\\uuid.txt")));
         Assert.Equal("Cave, Intfic", ui.Shell.Active!.Name);
@@ -411,7 +412,7 @@ public sealed class IntficGameEditorTests
         ui.Type("Guess");
         ui.Press("tab"); ui.Type("Viv");
         ui.Press("tab"); ui.Press("down"); ui.Expect("Glulx, .ulx");
-        ui.Press("enter"); ui.Expect("Source edit multi line \"Guess\" by Viv with help");
+        ui.Press("enter"); ui.Expect("story.ni edit multi line \"Guess\" by Viv with help");
         Assert.Equal("\"Guess\" by Viv" + new Inform7Language().Templates[1].Source["\"Untitled\"".Length..], bench.Source.Text);
         Assert.Equal("Untitled, Intfic", ui.Shell.Active!.Name);
         ui.Press("f5");
@@ -459,7 +460,7 @@ public sealed class IntficGameEditorTests
         ui.Spawn("Intfic", bench.Project("Cave", Cave));
         ui.Press("f6");
         ui.Press("tab"); ui.Expect("File name edit selected Cave.gblorb");
-        ui.Press("enter"); ui.Expect("Exporting", "Source edit multi line \"Cave\" by Viv with help");
+        ui.Press("enter"); ui.Expect("Exporting", "story.ni edit multi line \"Cave\" by Viv with help");
         ui.UntilHeard(s => s.StartsWith("Exported"), "the export");
         ui.Expect("Exported Cave.gblorb.");
         Assert.Equal(bench.Sandbox.Path("Cave.gblorb"), bench.Compiler.Requests[0].Export);
@@ -479,7 +480,7 @@ public sealed class IntficGameEditorTests
         ui.Type("Viv & Co");
         ui.Press("tab"); ui.Press("down"); ui.Expect("Glulx, .ulx");
         ui.Press("tab"); ui.Press("space"); ui.Expect("checked");
-        ui.Press("enter"); ui.Expect("Source edit multi line \"Deep Cave\" by \"Viv & Co\" with help");
+        ui.Press("enter"); ui.Expect("story.ni edit multi line \"Deep Cave\" by \"Viv & Co\" with help");
         Assert.Equal("*Cave, Intfic", ui.Shell.Active!.Name);
         Assert.Equal(new GameSettings { Blorb = false, FixedRandom = true }, InformProject.ReadSettings(project));
         ui.Press("ctrl+z");
@@ -634,13 +635,13 @@ public sealed class IntficGameEditorTests
         using var bench = new Bench();
         var ui = bench.Ui;
         ui.Spawn("Intfic", bench.Project("Cave", "\"Cave\"\n\nChapter 1 - Above\n\nThe Lab is a room.\n\nPart of the lab is a lamp.\nMore.\n\nSection 2 - Below\n\nThe Pit is a room."));
-        ui.Press("ctrl+f"); ui.Type("room"); ui.Press("enter"); ui.Expect("1 of 2, The Lab is a room.", "Source edit multi line selected room with help");
+        ui.Press("ctrl+f"); ui.Type("room"); ui.Press("enter"); ui.Expect("1 of 2, The Lab is a room.", "story.ni edit multi line selected room with help");
         ui.Press("f3"); ui.Expect("2 of 2, The Pit is a room.");
         ui.Press("f3"); ui.Expect("wrapped, 1 of 2, The Lab is a room.");
         ui.Press("ctrl+h"); ui.Expect("list Chapter 1 - Above");
         ui.Press("down"); ui.Expect("Section 2 - Below");
-        ui.Press("enter"); ui.Expect("Source edit multi line Section 2 - Below with help");
-        ui.Press("ctrl+g"); ui.Type("5"); ui.Press("enter"); ui.Expect("Source edit multi line The Lab is a room. with help");
+        ui.Press("enter"); ui.Expect("story.ni edit multi line Section 2 - Below with help");
+        ui.Press("ctrl+g"); ui.Type("5"); ui.Press("enter"); ui.Expect("story.ni edit multi line The Lab is a room. with help");
     }
 
     [Fact]

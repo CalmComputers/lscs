@@ -143,8 +143,14 @@ internal static partial class InformProject
         }
     }
 
-    private static string Materials(string project) =>
+    public static string Materials(string project) =>
         Path.Combine(Path.GetDirectoryName(project) ?? "", NameOf(project) + ".materials");
+
+    /// <summary>The project whose materials have a part of its story, or
+    /// null for one that is in none.</summary>
+    public static string? WithMaterial(string path) =>
+        Path.GetDirectoryName(Path.GetDirectoryName(Path.GetFullPath(path))) is { } materials && materials.EndsWith(".materials", StringComparison.OrdinalIgnoreCase)
+        && Path.ChangeExtension(materials, Extension) is var project && File.Exists(SourceOf(project)) ? project : null;
 
     /// <summary>The project's sounds and the numbers the compiler gave
     /// them, which it writes for the Inform apps at every build.</summary>

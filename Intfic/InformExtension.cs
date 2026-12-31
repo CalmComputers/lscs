@@ -61,6 +61,14 @@ internal static partial class InformExtension
     /// number of lines when there is none.</summary>
     private static int Documentation(string[] lines) => Array.FindIndex(lines, l => DocumentationLine().IsMatch(l)) is >= 0 and var at ? at : lines.Length;
 
+    /// <summary>What Inform compiles of a source: all of it, less the
+    /// documentation of one that has any.</summary>
+    public static string WithoutDocumentation(string source)
+    {
+        var lines = source.Split('\n');
+        return Documentation(lines) is var at && at == lines.Length ? source : string.Join('\n', lines[..at]);
+    }
+
     /// <summary>The examples that can be run: the ones with source that
     /// is marked to be pasted, which is how Inform tells it from what is
     /// only shown.</summary>
@@ -235,9 +243,9 @@ internal sealed class Inform7ExtensionLanguage : Inform7Language
 
     public override string BuildHelp =>
         "F5 saves the extension and starts one of the examples in its documentation: the one the cursor is in, or else the last one you ran, or the first. With no examples, you get an empty room. Shift+F5 does the same and then repeats the commands from your last session.\n"
-        + "F6 installs the extension, so that all of your games can include it. F7 changes its title and author.\n";
+        + "F6 installs the extension, for all of your games or for one. F7 changes its title and author.\n";
 
-    public override string KeyHelp => base.KeyHelp.TrimEnd('.') + " and the examples.\n"
+    public override string KeyHelp => IndentHelp.TrimEnd('.') + " and the examples.\n"
         + "An example starts with a line such as Example: * My Title. The game in it is indented by a tab, and its first line starts with a star and a colon.";
 
     /// <summary>A paragraph of an example is a tab in.</summary>
@@ -250,15 +258,8 @@ internal sealed class Inform7ExtensionLanguage : Inform7Language
     public override bool Opens(string path) => InformExtension.IsSource(path);
     public override string? Locate(string path) => Path.GetFullPath(path);
 
-    /// <summary>Old ones may be in Latin-1. Inform wants UTF-8, so that is
-    /// what they are saved in.</summary>
-    public override string Read(string path) => Inform6Language.Text(File.ReadAllBytes(path));
-
-    public override void Write(string project, string source)
-    {
-        Directory.CreateDirectory(Path.GetDirectoryName(project)!);
-        InformProject.Replace(project, source);
-    }
+    /// <summary>It is one file, whatever it includes.</summary>
+    public override GameContents Survey(string project, string text, Func<string, string?> open, Func<string?> library) => new([project], []);
 
     public override void Moved(string from, string to) { }
     public override void Named(string draft, string project) { }

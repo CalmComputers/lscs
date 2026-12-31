@@ -336,7 +336,8 @@ What differs between the languages is a `GameLanguage`
 (`GameLanguage.cs`): where a source is kept, its settings, its outline,
 its templates, and the words that describe them. The rest of this section
 is Inform 7 where it names one; 9.2 is what Inform 6 does otherwise,
-9.3 TADS 3, 9.4 CalmAdventure, 9.7 Dialog, and 9.8 Inform 7's extensions.
+9.3 TADS 3, 9.4 CalmAdventure, 9.7 Dialog, 9.8 Inform 7's extensions, and
+9.9 its games of several files.
 
 A new game starts from a template (`GameTemplate`): a dialog with no title
 opens over the empty box, the list of the language's templates first and
@@ -415,8 +416,8 @@ a release: we make a blorb of the story and the sounds in `manifest.plist`,
 which the compiler writes at every build. Inform 7 plays none on the
 Z-machine. Nothing here puts sounds in an Inform 6 game.
 
-In every language but Inform 7 a game may be several files, and before the
-source box comes a list of them (`GameLanguage.HasFiles`): an SRUI tab
+In every language a game may be several files, and before the
+source box comes a list of them: an SRUI tab
 control under another role, with a box per file, and the box of the file
 under the cursor is the one that shows. Enter or Tab goes to it;
 Ctrl+Page Down and Ctrl+Page Up go to the next file's and the last's from
@@ -445,6 +446,7 @@ includes the file. A new game may share its folder with others, so files
 that nothing includes are not listed, and a Save As or first save that
 would write over another game's file asks first. Save As in the same folder
 leaves both games using the same files; to another folder, it copies them.
+Inform 7 is an `IncludingLanguage` too, with its files kept elsewhere (9.9).
 
 "Start games quietly" on the Settings screen, off by default, leaves out
 "Compiling" and the console's own announcement, so that the first thing
@@ -922,8 +924,8 @@ An extension is one `.i7x` file, and the third of Inform 7's templates makes
 one (`InformExtension.cs`). It is a `GameLanguage` of its own,
 `Inform7ExtensionLanguage`, with Inform 7's launch argument. Two languages with
 the same argument share an editor and a command, so the editor goes from one to
-the other when the template is chosen, or when Ctrl+O opens the other kind
-(`GameEditor.Adopt`). `GameTemplate.Language` says that a template is in
+the other when the template is chosen, or when Ctrl+O opens the other kind.
+Its list of files has only itself in it. `GameTemplate.Language` says that a template is in
 another language than the list it is in.
 
 An extension is not a game, so F5 tries it in one of the examples from its
@@ -940,10 +942,10 @@ finds the others there, by `-nest`. Errors in either file are put on the
 extension's own lines, since the example is part of it
 (`GameCompiler.Problems`).
 
-F6 is Install Extension: it copies the file to
+F6 is Install Extension. For all of your games, it copies the file to
 `Documents\Inform\Extensions\<author>\<title>.i7x`, where the Inform apps
-install them too and where every compile here looks, and asks before it
-replaces one. F7 has only the title and author, and both are required. A change
+install them too and where every compile here looks; for one game, to that
+game's materials. It asks before it replaces one. F7 has only the title and author, and both are required. A change
 of either is made where the extension begins, where it ends, and where its
 examples include it. There is nowhere in an extension to keep other settings:
 it is tried in Glulx, unless its first line says "(for Z-machine only)" or the
@@ -959,6 +961,46 @@ the like beside its source. Opening the `.i7x` in its `Source` folder works,
 and F5 and F6 then copy the whole folder. The folder itself can't be opened,
 there is no template for one, and examples in its `Examples` folder aren't
 found.
+
+### 9.9 Inform 7 games of several files
+
+A game's files are its story, then the parts of it that are in files of
+their own, and the extensions that belong to it alone. All but the story are
+in the materials folder beside the project (`Inform7Language`):
+
+- `Cave.inform\Source\story.ni`, listed as "story.ni".
+- `Cave.materials\Source\kitchen.i7`, listed as "kitchen.i7". A heading
+  brings it in: `Part 1 - Kitchen (see "kitchen.i7")`. The compiler also takes
+  it without the quotes or the brackets.
+- `Cave.materials\Extensions\Viv\Lamps.i7x`, listed as "Lamps by Viv", as
+  `Include Lamps by Viv.` names it.
+
+The compiler's rules for a part: the file starts with the same heading,
+without the "see"; it has no other heading of that level or a higher one; and
+in the story, what follows it needs a heading of that level or higher. So a
+new part goes at the end of the story. Its level is that of the story's last
+part, or else the highest the story uses, or else Part, which leaves room for
+chapters and sections. A part may name parts and include extensions itself.
+
+Ctrl+N with a plain name makes a part, and with one that ends in `.i7x`, an
+extension, by the author typed ("Lamps by Viv.i7x") or else the story's. A
+part that a heading names is made at the next save, with that heading in it.
+An extension never is, since one that isn't in the materials may be the
+library's or installed. For the same reason only an extension that is included
+is listed. Add Existing File copies a file from elsewhere into the materials,
+unless the game has a different one of that name.
+
+An error in one of these files is on its own line there, and F8 goes to it.
+Opening a part opens its game; opening an extension opens that alone, to run
+its examples (9.8).
+
+An extension is looked for in the game's materials, then in
+`Documents\Inform`, then beside the extension being tried (9.8), then in
+"Extra Inform 7 extension folders" on the Settings screen
+(`IntficSettings.ExtensionFolders`), and in the compiler's library. The first
+two win even over a newer version. An extra folder is one with an `Extensions`
+folder in it, which is what `-nest` wants; picking the `Extensions` folder
+itself lists the one it is in.
 
 ## 10. Verification
 
@@ -996,6 +1038,9 @@ game played, and exports.
 `IntficExtensionTests` is Inform 7 extensions, all on the real compiler: which
 example is run, the lines errors are on, which copy is used, and installing,
 to a folder that is not the real one (`InformExtension.Home`).
+`IntficInformFilesTests` is Inform 7 games of several files, on the real
+compiler too: what is found, made, and copied, the errors, and the extra
+folders.
 
 `IntficTadsEditorTests` is the same for TADS 3: the project file, the list
 and the files in it, and the real t3make and library, down to the line given

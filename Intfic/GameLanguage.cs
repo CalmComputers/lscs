@@ -154,10 +154,6 @@ internal abstract class GameLanguage
 
     public abstract bool Opens(string path);
 
-    /// <summary>Whether a game may be several files. Then
-    /// <see cref="Read"/> and <see cref="Write"/> are of one file.</summary>
-    public virtual bool HasFiles => false;
-
     /// <summary>Whether the project is a file that names the sources
     /// (<see cref="ListingLanguage"/>), and not the main one of them
     /// (<see cref="IncludingLanguage"/>). The settings are read from its
@@ -176,6 +172,19 @@ internal abstract class GameLanguage
     /// null.</param>
     public virtual GameContents Survey(string project, string text, Func<string, string?> open, Func<string?> library) => new([project], []);
 
+    /// <summary>The main source of a project: itself, unless that is a
+    /// folder.</summary>
+    public virtual string MainOf(string project) => project;
+
+    /// <summary>What a game's file is called in the list of them: where
+    /// it is from the project's folder.</summary>
+    public virtual string FileName(string project, string path) => Path.GetRelativePath(Path.GetDirectoryName(project)!, path);
+
+    /// <summary>Where the file of that name is in a project, or null for
+    /// one that is outside it.</summary>
+    public virtual string? FilePath(string project, string name) =>
+        name.StartsWith("..", StringComparison.Ordinal) || Path.IsPathRooted(name) ? null : Path.Combine(Path.GetDirectoryName(project)!, name);
+
     /// <summary>Where a project saved by this name goes.</summary>
     public virtual string Place(string path) => path;
 
@@ -190,7 +199,7 @@ internal abstract class GameLanguage
     public virtual string OpenedBy(string project) => project;
 
     /// <summary>What a file added to a game starts with, given the
-    /// game's first.</summary>
+    /// game's first, or in Inform 7 the text of them all.</summary>
     public virtual string NewFile(string path, string first) => "";
 
     /// <summary>The project a path is, or is the source of. Null for a
@@ -258,13 +267,169 @@ internal abstract class GameLanguage
     public abstract List<(int Line, string Text)> Outline(string source);
 }
 
-internal class Inform7Language : GameLanguage
+/// <summary>Inform 7: a game is a project folder with its story in it,
+/// and in the materials folder beside that, any files that headings of
+/// the story name, and extensions of the game's own.</summary>
+internal partial class Inform7Language : IncludingLanguage
 {
+    // ── Files ──
+
+    private const string Story = "story.ni";
+
+    /// <summary>A part of the story in a file of its own, named by a
+    /// heading: Chapter 1 - The Kitchen (see "kitchen.i7").</summary>
+    private const string Part = ".i7";
+
+    public override IReadOnlyList<string> FileExtensions => [Part, InformExtension.Extension];
+
+    private static bool IsPart(string path) => Path.GetExtension(path).Equals(Part, StringComparison.OrdinalIgnoreCase);
+
+    private static string PartsOf(string project) => Path.Combine(InformProject.Materials(project), "Source");
+    private static string ExtensionsOf(string project) => Path.Combine(InformProject.Materials(project), "Extensions");
+
+    public override string MainOf(string project) => InformProject.IsProject(project) ? InformProject.SourceOf(project) : project;
+
+    /// <summary>A part by its file, and an extension as a story includes
+    /// it, "Lamps by Viv". One anywhere else is by where it is in the
+    /// materials.</summary>
+    public override string FileName(string project, string path)
+    {
+        if (!InformProject.IsProject(project)) return base.FileName(project, path);
+        if (path.Equals(InformProject.SourceOf(project), StringComparison.OrdinalIgnoreCase)) return Story;
+        if (IsPart(path) && PartsOf(project).Equals(Path.GetDirectoryName(path), StringComparison.OrdinalIgnoreCase)) return Path.GetFileName(path);
+        return InformExtension.IsSource(path) && Path.GetDirectoryName(path) is { } author && ExtensionsOf(project).Equals(Path.GetDirectoryName(author), StringComparison.OrdinalIgnoreCase)
+            ? $"{Path.GetFileNameWithoutExtension(path)} by {Path.GetFileName(author)}" : Path.GetRelativePath(InformProject.Materials(project), path);
+    }
+
+    public override string? FilePath(string project, string name)
+    {
+        if (!InformProject.IsProject(project)) return base.FilePath(project, name);
+        if (name == Story) return InformProject.SourceOf(project);
+        if (name.Contains('\\')) return Path.Combine(InformProject.Materials(project), name);
+        return !IsPart(name) && name.LastIndexOf(" by ", StringComparison.Ordinal) is > 0 and var by
+            ? Path.Combine(ExtensionsOf(project), name[(by + 4)..], name[..by] + InformExtension.Extension) : Path.Combine(PartsOf(project), name);
+    }
+
+    protected override string From(string project, string file) => PartsOf(project);
+
+    /// <summary>An extension may have its version in its name, or be a
+    /// folder.</summary>
+    protected override string? Resolve(string project, string file, string name)
+    {
+        if (name.IndexOfAny(Path.GetInvalidFileNameChars()) >= 0 || FilePath(project, name) is not { } path) return null;
+        if (!InformExtension.IsSource(path) || File.Exists(path) || Path.GetDirectoryName(path) is not { } author || !Directory.Exists(author)) return path;
+        var title = Path.GetFileNameWithoutExtension(path);
+        return Directory.EnumerateFiles(author, $"{title}-v*{InformExtension.Extension}").Where(InformExtension.IsSource).Order(StringComparer.OrdinalIgnoreCase).LastOrDefault()
+            ?? Directory.EnumerateDirectories(author, $"{title}-v*.i7xd").Order(StringComparer.OrdinalIgnoreCase)
+                .Select(f => Path.Combine(f, "Source", title + InformExtension.Extension)).LastOrDefault(File.Exists) ?? path;
+    }
+
+    /// <summary>The parts and the extensions a source names. An extension
+    /// that is not the game's own is the library's, or installed.</summary>
+    protected override IEnumerable<Inclusion> Inclusions(string text)
+    {
+        text = InformExtension.WithoutDocumentation(text);
+        return PartHeading().Matches(text).Select(m => new Inclusion(m.Groups["name"].Value, m.Index, m.Index + m.Length))
+            .Concat(IncludeSentence().Matches(text).Where(m => m.Groups["title"].Success)
+                .Select(m => new Inclusion($"{m.Groups["title"].Value} by {m.Groups["author"].Value}", m.Index, m.Index + m.Length)))
+            .OrderBy(i => i.Start);
+    }
+
+    /// <summary>Only a part is ours to make: an extension that isn't
+    /// there may be installed.</summary>
+    protected override bool CanMake(string project, string path) => IsPart(path);
+    protected override IReadOnlyList<string> LibrariesOf(string project, string main, Func<string?> library) => [];
+
+    /// <summary>What a file of the game starts with: for a part, the
+    /// heading that the story has for it, or is to have.</summary>
+    public override string NewFile(string path, string first)
+    {
+        var name = Path.GetFileNameWithoutExtension(path);
+        if (InformExtension.IsSource(path)) return $"Version 1 of {name} by {Path.GetFileName(Path.GetDirectoryName(path))} begins here.\n\n\n\n{name} ends here.\n";
+        var named = PartHeading().Matches(first).FirstOrDefault(m => m.Groups["name"].Value.Equals(Path.GetFileName(path), StringComparison.OrdinalIgnoreCase));
+        return (named?.Groups["heading"].Value.Trim() ?? $"{LevelFor(first)} - {char.ToUpperInvariant(name[0])}{name[1..]}") + "\n\n";
+    }
+
+    private static readonly string[] Levels = ["Volume", "Book", "Part", "Chapter", "Section"];
+
+    /// <summary>The level of heading a new part gets: that of the last
+    /// one, or the highest in the story. A part can only have lower ones
+    /// in it, so with neither to go by, it is one with room.</summary>
+    private static string LevelFor(string story)
+    {
+        static string? LevelOf(string heading) => Levels.FirstOrDefault(l => heading.TrimStart().StartsWith(l, StringComparison.OrdinalIgnoreCase));
+        return PartHeading().Matches(story).Select(m => LevelOf(m.Value)).LastOrDefault()
+            ?? InformProject.Headings(story).Select(h => LevelOf(h.Text)).OfType<string>().MinBy(l => Array.IndexOf(Levels, l)) ?? "Part";
+    }
+
+    public override string With(string main, string name) => With(main, name, NewFile(name, main));
+
+    /// <summary>A part at the end, under the heading its file has; an
+    /// extension after the last that is included, or the title.</summary>
+    public override string With(string main, string name, string text)
+    {
+        if (IsPart(name)) return $"{main.TrimEnd()}\n\n{HeadingOf(text)} (see \"{name}\")\n";
+        var (title, author) = InformExtension.TitleOf(text);
+        var line = $"Include {title} by {author}.";
+        var at = Inclusions(main).LastOrDefault(i => !IsPart(i.Name))?.End ?? InformProject.TitleOf(main).Length;
+        return at == 0 ? $"{line}\n\n{main}" : $"{main[..at]}\n\n{line}{main[at..]}";
+    }
+
+    /// <summary>The heading a part starts with, or null.</summary>
+    private static string? HeadingOf(string text) =>
+        text.TrimStart().Split('\n')[0].Trim() is var line && InformProject.Headings(line).Count == 1 ? line : null;
+
+    /// <summary>Where a new file asked for by a name goes, or why it
+    /// can't be made.</summary>
+    public static (string? Path, string? Refusal) PlaceNew(string project, string typed, string story)
+    {
+        if (!InformExtension.IsSource(typed)) return (Path.Combine(PartsOf(project), IsPart(typed) ? typed : typed + Part), null);
+        var name = Path.GetFileNameWithoutExtension(typed);
+        var by = name.LastIndexOf(" by ", StringComparison.OrdinalIgnoreCase);
+        var (title, author) = by > 0 ? (name[..by].Trim(), name[(by + 4)..].Trim()) : (name.Trim(), InformProject.TitleOf(story).Author);
+        if (author.Length == 0) return (null, "Type the author as well, such as Lamps by Viv.i7x.");
+        return Inform7ExtensionLanguage.Instance.Refusal(title, author) is { } refusal ? (null, refusal)
+            : (Path.Combine(ExtensionsOf(project), author, title + InformExtension.Extension), null);
+    }
+
+    /// <summary>Copy a file from anywhere to where the game can have it.
+    /// Gives where it is then, or why it can't be used.</summary>
+    public (string? Path, string? Refusal) BringIn(string project, string path)
+    {
+        path = Path.GetFullPath(path);
+        if (path.StartsWith(PartsOf(project) + "\\", StringComparison.OrdinalIgnoreCase) || path.StartsWith(ExtensionsOf(project) + "\\", StringComparison.OrdinalIgnoreCase))
+            return Usable(path) is { } why ? (null, why) : (path, null);
+        if (Usable(path) is { } refusal) return (null, refusal);
+        var text = Read(path);
+        var materials = InformProject.Materials(project);
+        var target = IsPart(path) ? Path.Combine(PartsOf(project), Path.GetFileName(path)) : InformExtension.PlaceIn(materials, path, text);
+        if (Directory.Exists(target) || (File.Exists(target) && Read(target) != text)) return (null, $"This game already has a different {FileName(project, target)}.");
+        if (!IsPart(path)) return (InformExtension.CopyTo(materials, path, text), null);
+        Directory.CreateDirectory(PartsOf(project));
+        File.Copy(path, target, overwrite: true);
+        return (target, null);
+    }
+
+    private string? Usable(string path) => IsPart(path)
+        ? HeadingOf(Read(path)) is null ? $"{Path.GetFileName(path)} has to start with a heading, such as Part - Kitchen." : null
+        : InformExtension.TitleOf(Read(path)).Title.Length == 0 ? $"{Path.GetFileName(path)} has to start with a line such as: Version 1 of Lamps by Viv begins here." : null;
+
+    [GeneratedRegex("""^(?<heading>[ \t]*(?:volume|book|part|chapter|section)\b[^\n]*?)[ \t]*(?:-[ \t]*)?\(?[ \t]*\bsee[ \t]+"?(?<name>[^"\n()\\/:*?<>|]+\.i7)"?[ \t]*\)?[ \t]*$""", RegexOptions.IgnoreCase | RegexOptions.Multiline)]
+    private static partial Regex PartHeading();
+
+    /// <summary>A sentence that includes an extension, or what might have
+    /// one in it that is not one: a comment, text, or Inform 6.</summary>
+    [GeneratedRegex("""\[[^\]]*\]|"[^"]*"|\(-.*?-\)|(?<!\w)Include\s+(?:version\s+\S+\s+of\s+)?(?<title>[^\n."()]+?)\s+by\s+(?<author>[^\n"]+?)[ \t]*[.;](?=\s|\z)""", RegexOptions.IgnoreCase | RegexOptions.Singleline)]
+    private static partial Regex IncludeSentence();
+
     public override string Name => "Inform 7";
     public override string Argument => "ide:inform7";
     public override string CommandDescription =>
         "Write your own interactive fiction in Inform 7, which reads much like plain English. You get an editor for your source text, and the console beside it plays the game each time you press F5. Start from a template: the Standard Rules, Basic Inform alone, or an extension for other games to use.";
     public override string KeyHelp =>
+        "Control+N adds a new file to the game, with a heading for it at the end of your story. You can also write a heading such as Part - Kitchen (see \"kitchen.i7\"), and the file is made when you save. A name that ends in .i7x makes an extension for this game alone. Control+Page Down and Control+Page Up move to the next and previous file, and Shift+Tab goes to the list of files.\n"
+        + IndentHelp;
+    protected static string IndentHelp =>
         "Inform uses tabs to show what belongs to a rule. Enter keeps the current indentation, and adds a tab after a colon, unless you turn that off in Settings. "
         + "Control with the right and left brackets adds or removes a tab.\nControl+H lists the headings.";
     public override string OpenDescription =>
@@ -387,10 +552,22 @@ internal class Inform7Language : GameLanguage
 
     public override string Extension => InformProject.Extension;
     public override bool IsFolder => true;
-    public override bool Opens(string path) => InformProject.IsProject(path) || InformProject.IsSource(path);
-    public override string? Locate(string path) => InformProject.Locate(path);
-    public override string Read(string path) => File.ReadAllText(InformProject.IsProject(path) ? InformProject.SourceOf(path) : path);
-    public override void Write(string project, string source) => InformProject.Write(project, source);
+    public override bool Opens(string path) => InformProject.IsProject(path) || InformProject.IsSource(path) || IsPart(path);
+    public override string? Locate(string path) => IsPart(path) ? InformProject.WithMaterial(path) : InformProject.Locate(path);
+
+    /// <summary>Old extensions may be in Latin-1. Inform wants UTF-8, so
+    /// that is what they are saved in.</summary>
+    public override string Read(string path) => Inform6Language.Text(File.ReadAllBytes(MainOf(path)));
+
+    public override void Write(string project, string source)
+    {
+        if (InformProject.IsProject(project) || InformProject.IsSource(project)) InformProject.Write(InformProject.Locate(project) ?? project, source);
+        else
+        {
+            Directory.CreateDirectory(Path.GetDirectoryName(project)!);
+            InformProject.Replace(project, source);
+        }
+    }
     public override void Moved(string from, string to) => InformProject.CopyMaterials(from, to);
     public override void Named(string draft, string project) => InformProject.CopyId(draft, project);
     public override string BuildFolder(string project, string data) => Path.Combine(project, "Build");

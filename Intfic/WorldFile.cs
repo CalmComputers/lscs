@@ -109,6 +109,11 @@ internal sealed class IntficSettings
     public string Aavm { get; set; } = "";
     public string CalmAdventure { get; set; } = "";
 
+    /// <summary>More folders for Inform 7 to look for extensions in, each
+    /// with an Extensions folder in it. The list is replaced and never
+    /// changed, since a build may be reading it.</summary>
+    public IReadOnlyList<string> ExtensionFolders { get; set; } = [];
+
     /// <summary>The aliases and triggers for every world, under each
     /// world's own.</summary>
     public RuleSet Everywhere { get; set; } = new();

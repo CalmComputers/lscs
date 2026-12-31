@@ -29,7 +29,7 @@ public static class IntficProgram
         Name = ProgramName,
         Tagline = "Text adventure creation and interpreter kit with MUD support",
         SettingsKey = "intfic",
-        Capabilities = [new Capability.OpensFiles(["mud", "ni", "i7x", "inf", "t3m", "t", "dg", "cas", ..Interpreters.StoryExtensions]),
+        Capabilities = [new Capability.OpensFiles(["mud", "ni", "i7", "i7x", "inf", "t3m", "t", "dg", "cas", ..Interpreters.StoryExtensions]),
             new Capability.OpensFolderTypes(["inform"]), new Capability.DeclaresSettings(DeclareSettings)],
         Build = context => _ = new Instance(context, index, connect,
             launch ?? Launcher(context.Settings(IntficJson.Default.IntficSettings)),
@@ -81,12 +81,36 @@ public static class IntficProgram
                 Get: () => s.QuietRun,
                 Set: on => { s.QuietRun = on; return null; })
             { Keywords = ["intfic", "compiling", "run", "f5", "console", "quiet", "silent", "speech", "editor"] },
+            new SettingDescriptor.PathList(
+                "Extra Inform 7 extension folders",
+                "More places to look for the extensions your Inform 7 games include. Each folder needs an Extensions folder in it, with a folder for each author. A game's own extensions are used first, then the ones in the Inform folder in your documents, and then these.",
+                Get: () => s.ExtensionFolders,
+                Add: path => AddExtensionFolder(s, path),
+                Remove: path =>
+                {
+                    s.ExtensionFolders = [.. s.ExtensionFolders.Where(f => !f.Equals(path, StringComparison.OrdinalIgnoreCase))];
+                    return $"Removed {path}";
+                })
+            { Keywords = ["intfic", "inform", "extensions", "i7x", "folders", "nest", "include"] },
             InterpreterPath("CalmAdventure",Interpreters.CalmAdventure, "compiles and plays CalmAdventure games", () => s.CalmAdventure, p => s.CalmAdventure = p),
             InterpreterPath("Bocfel", "bocfel.exe", "plays Z-code stories", () => s.Bocfel, p => s.Bocfel = p),
             InterpreterPath("Git", Interpreters.Git, "plays Glulx stories", () => s.Git, p => s.Git = p),
             InterpreterPath("Tadsr", "tadsr.exe", "plays TADS stories", () => s.Tadsr, p => s.Tadsr = p),
             InterpreterPath("Aavm", "aavm.exe", "plays Dialog stories made for the Å-machine", () => s.Aavm, p => s.Aavm = p),
         ];
+    }
+
+    /// <summary>List another folder for Inform 7's extensions: one with
+    /// an Extensions folder in it, or that folder itself.</summary>
+    private static (bool Accepted, string Message) AddExtensionFolder(IntficSettings settings, string typed)
+    {
+        if (GameFiles.Placed("", typed.Trim().Trim('"')) is not { } path || !Path.IsPathRooted(typed.Trim().Trim('"')) || !Directory.Exists(path)) return (false, "Not a folder");
+        path = Path.TrimEndingDirectorySeparator(path);
+        if (Path.GetFileName(path).Equals("Extensions", StringComparison.OrdinalIgnoreCase)) path = Path.GetDirectoryName(path)!;
+        if (!Directory.Exists(Path.Combine(path, "Extensions"))) return (false, "There is no Extensions folder in it");
+        if (settings.ExtensionFolders.Contains(path, StringComparer.OrdinalIgnoreCase)) return (false, "Already listed");
+        settings.ExtensionFolders = [.. settings.ExtensionFolders, path];
+        return (true, $"Added {path}");
     }
 
     /// <summary>How many lines a buffer keeps; the oldest go first.</summary>

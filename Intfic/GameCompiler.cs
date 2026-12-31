@@ -89,7 +89,8 @@ internal sealed partial class GameCompiler(string data, IntficSettings? settings
                 : DialogProject.IsProject(request.Project) ? DialogCompiler.Compile(request, cancel)
                 : CalmAdventureLanguage.IsSource(request.Project) ? CompileCalm(request, cancel)
                 : Inform6Language.IsSource(request.Project) ? Compile6(request, cancel)
-                : InformExtension.IsSource(request.Project) ? CompileExtension(request, cancel) : Compile(request, cancel, said => Problems(said));
+                : InformExtension.IsSource(request.Project) ? CompileExtension(request, cancel)
+                : Compile(request, cancel, said => Problems(said, materials: InformProject.Materials(request.Project)));
         }
         catch (Exception e) when (e is IOException or UnauthorizedAccessException or InvalidDataException
             or System.ComponentModel.Win32Exception or InvalidOperationException)
@@ -128,6 +129,7 @@ internal sealed partial class GameCompiler(string data, IntficSettings? settings
         List<string> arguments = ["-internal", Library(), "-locale", "shell=utf-8", "-locale", "console=utf-8",
             "-no-progress", "-no-index", "-silence", settings.Glulx ? "-format=Inform6/32" : "-format=Inform6/16"];
         if (request.Nest is { } nest) arguments.AddRange(["-nest", nest]);
+        foreach (var folder in _settings.ExtensionFolders.Where(Directory.Exists)) arguments.AddRange(["-nest", folder]);
         if (Directory.Exists(InformExtension.Home)) arguments.AddRange(["-external", InformExtension.Home]);
         // Basic Inform alone: the project's metadata can say so too, but
         // it holds the title, and refuses a project whose title changed.
@@ -365,7 +367,9 @@ internal sealed partial class GameCompiler(string data, IntficSettings? settings
     /// that have a place.</param>
     /// <param name="example">Where the lines of the game it is tried in
     /// are in it, from 0, if they are.</param>
-    internal static List<Problem> Problems(string output, string? extension = null, IReadOnlyList<int?>? example = null)
+    /// <param name="materials">A game's materials folder: a problem in a
+    /// file there is in one of the game's own.</param>
+    internal static List<Problem> Problems(string output, string? extension = null, IReadOnlyList<int?>? example = null, string? materials = null)
     {
         int? Placed(int line) => example is not null && line > 0 && line <= example.Count ? example[line - 1] + 1 : null;
         var problems = new List<Problem>();
@@ -391,6 +395,15 @@ internal sealed partial class GameCompiler(string data, IntficSettings? settings
                         continue;
                     }
                 }
+                // It puts the project's path in front of the file's.
+                if (at is not null && materials is not null && match.Groups["path"].Value is var whole
+                    && whole.LastIndexOf(materials + "\\", StringComparison.OrdinalIgnoreCase) is >= 0 and var start)
+                {
+                    var own = whole[start..];
+                    text = text.Replace($" ({own}, line {at})", "", StringComparison.OrdinalIgnoreCase).Replace($" (source text, line {at})", "");
+                    problems.Add(new Problem(at, text, own));
+                    continue;
+                }
                 if (at is not null && !isStory)
                 {
                     text = $"{file}, line {at}: {text}";
@@ -409,7 +422,7 @@ internal sealed partial class GameCompiler(string data, IntficSettings? settings
     [GeneratedRegex(@"^\s*(?:(?<path>.+):(?<line>\d+):\s+)?problem:\s+(?<text>.*)$")]
     private static partial Regex ProblemLine();
 
-    [GeneratedRegex(@"^ ?In (?:.+ in )?the (?:main source text|extension .+):$")]
+    [GeneratedRegex(@"^ ?In (?:(?:.+ in )?the (?:main source text|extension .+)|(?:Volume|Book|Part|Chapter|Section)\b.*):$", RegexOptions.IgnoreCase)]
     private static partial Regex ProblemPart();
 
     [GeneratedRegex(@" \(source text, line (?<line>\d+)\)")]

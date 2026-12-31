@@ -112,7 +112,6 @@ internal static class GameFiles
 /// edit of that file's text.</summary>
 internal abstract class ListingLanguage : GameLanguage
 {
-    public override bool HasFiles => true;
     public override bool HasProjectFile => true;
 
     /// <summary>What the order of the files does, for the list's help.</summary>
@@ -164,13 +163,20 @@ internal abstract class ListingLanguage : GameLanguage
 /// which is the project, and what that includes.</summary>
 internal abstract class IncludingLanguage : GameLanguage
 {
-    public override bool HasFiles => true;
-
     /// <summary>The files a source includes, in order.</summary>
     protected abstract IEnumerable<Inclusion> Inclusions(string text);
 
     /// <summary>The folder the names in a file are looked up from.</summary>
     protected abstract string From(string project, string file);
+
+    /// <summary>The file a name in another is of, or null when it can't
+    /// be one.</summary>
+    protected virtual string? Resolve(string project, string file, string name) => GameFiles.Placed(From(project, file), name);
+
+    /// <summary>Whether a file that is named and isn't there is one to
+    /// make, by its place and its kind.</summary>
+    protected virtual bool CanMake(string project, string path) =>
+        FileExtensions.Contains(Path.GetExtension(path), StringComparer.OrdinalIgnoreCase) && GameFiles.IsInside(Path.GetDirectoryName(project)!, path);
 
     /// <summary>The folders with the library's files, given the project,
     /// its text, and what fetches the language's own copy; or null when
@@ -185,13 +191,15 @@ internal abstract class IncludingLanguage : GameLanguage
     /// <param name="name">From the game's folder, with forward slashes.</param>
     public abstract string With(string main, string name);
 
+    /// <param name="text">What is in the file.</param>
+    public virtual string With(string main, string name, string text) => With(main, name);
+
     /// <summary>A source of the game with nothing in it that includes
     /// the file at a path.</summary>
     public string Without(string project, string file, string text, string path)
     {
-        var folder = From(project, file);
         foreach (var inclusion in Inclusions(text).Reverse())
-            if (path.Equals(GameFiles.Placed(folder, inclusion.Name), StringComparison.OrdinalIgnoreCase))
+            if (path.Equals(Resolve(project, file, inclusion.Name), StringComparison.OrdinalIgnoreCase))
                 text = GameFiles.Cut(text, inclusion.Start, inclusion.End);
         return text;
     }
@@ -201,14 +209,14 @@ internal abstract class IncludingLanguage : GameLanguage
     public override GameContents Survey(string project, string text, Func<string, string?> open, Func<string?> library)
     {
         var home = Path.GetDirectoryName(project)!;
-        var contents = new GameContents([project], []);
-        var seen = new HashSet<string>(StringComparer.OrdinalIgnoreCase) { project };
+        var first = MainOf(project);
+        var contents = new GameContents([first], []);
+        var seen = new HashSet<string>(StringComparer.OrdinalIgnoreCase) { first };
         void Follow(string file, string source)
         {
-            var folder = From(project, file);
             foreach (var inclusion in Inclusions(source))
             {
-                if (GameFiles.Placed(folder, inclusion.Name) is not { } path || seen.Contains(path)) continue;
+                if (Resolve(project, file, inclusion.Name) is not { } path || seen.Contains(path)) continue;
                 var there = open(path);
                 if (there is not null || File.Exists(path))
                 {
@@ -216,9 +224,9 @@ internal abstract class IncludingLanguage : GameLanguage
                     contents.Files.Add(path);
                     Follow(path, there ?? TextOf(path));
                 }
-                // One that is in the main folder was meant, and named
-                // wrongly from here, which is for the compiler to say.
-                else if (FileExtensions.Contains(Path.GetExtension(path), StringComparer.OrdinalIgnoreCase) && GameFiles.IsInside(home, path)
+                else if (CanMake(project, path)
+                    // One that is in the main folder was meant, and named
+                    // wrongly from here, which is for the compiler to say.
                     && !(GameFiles.Placed(home, inclusion.Name) is { } main && (open(main) is not null || File.Exists(main)))
                     && LibrariesOf(project, text, library) is { } libraries && Completer.Find(libraries, inclusion.Name) is null)
                 {
@@ -227,7 +235,7 @@ internal abstract class IncludingLanguage : GameLanguage
                 }
             }
         }
-        Follow(project, text);
+        Follow(first, text);
         return contents;
     }
 

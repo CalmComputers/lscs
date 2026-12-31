@@ -190,7 +190,7 @@ public sealed class IntficLockTests
         // From the palette too, it is the lock of the box that was left.
         void Palette() { ui.Press("ctrl+shift+p"); ui.Type("Lock Keys"); ui.Press("enter"); }
         ui.Press("alt+s");
-        Palette(); ui.Expect("Lock", "Source edit multi line \tsay 1; with help");
+        Palette(); ui.Expect("Lock", "story.ni edit multi line \tsay 1; with help");
         ui.Press("tab"); ui.Expect("2 tabs");
         ui.Press("alt+i");
         Palette(); ui.Expect("Release", "input blank");

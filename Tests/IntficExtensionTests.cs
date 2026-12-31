@@ -176,7 +176,7 @@ public sealed class IntficExtensionTests : IDisposable
         _ui.Press("tab"); _ui.Expect("Create button");
         _ui.Press("enter"); _ui.Expect("Enter an author.");
         _ui.Press("shift+tab"); _ui.Type("Viv Test");
-        _ui.Press("enter"); _ui.Expect("Source edit multi line Version 1 of Lamps by Viv Test begins here. with help");
+        _ui.Press("enter"); _ui.Expect("Untitled.i7x edit multi line Version 1 of Lamps by Viv Test begins here. with help");
         Assert.Contains("\nLamps ends here.\n", Source.Text);
         Assert.Contains("\tInclude Lamps by Viv Test.\n", Source.Text);
         _ui.Press("f5");
@@ -188,7 +188,7 @@ public sealed class IntficExtensionTests : IDisposable
     public void TheExampleAtTheCursorIsRunAndThenAgain()
     {
         _ui.Spawn("Intfic", Write(Text));
-        _ui.Expect("Lamps, Intfic", "Source edit multi line Version 2 of Lamps by Viv Test begins here. with help");
+        _ui.Expect("Lamps, Intfic", "Lamps.i7x edit multi line Version 2 of Lamps by Viv Test begins here. with help");
         _ui.Press("f5");
         _ui.UntilHeard(s => s.Contains("A brass den."), "the first example", timeoutMs: 30000);
         _ui.Press("alt+s");
@@ -207,20 +207,30 @@ public sealed class IntficExtensionTests : IDisposable
         var path = Write(Text);
         var installed = _sandbox.Path("Inform\\Extensions\\Viv Test\\Lamps.i7x");
         _ui.Spawn("Intfic", path); _ui.Drain();
-        _ui.Press("f6"); _ui.Expect("Installed Lamps by Viv Test.");
+        _ui.Press("f6"); _ui.Expect("Install for list All of your games");
+        _ui.Press("enter"); _ui.Expect("Installed Lamps by Viv Test.", "Lamps.i7x edit multi line Version 2 of Lamps by Viv Test begins here. with help");
         Assert.Equal(File.ReadAllText(path), File.ReadAllText(installed));
         var game = _sandbox.Path("Cave.inform");
         InformProject.Write(game, "\"Cave\"\n\nInclude Lamps by Viv Test.\n\nThe Lab is a room. The torch is a lamp in the Lab.\n");
         Assert.NotNull(_compiler.Build(new BuildRequest(game, new GameSettings(), Path.Combine(game, "Build")), default).Story);
 
         _ui.Press("ctrl+end"); _ui.Type("More."); _ui.Drain();
-        _ui.Press("f6"); _ui.Expect("Lamps by Viv Test is already installed. Replace it? Yes button alt y");
+        _ui.Press("f6"); _ui.Expect("Install for list All of your games");
+        _ui.Press("enter"); _ui.Expect("Lamps by Viv Test is already installed. Replace it? Yes button alt y");
         Assert.DoesNotContain("More.", File.ReadAllText(installed));
-        _ui.Press("enter"); _ui.Expect("Installed Lamps by Viv Test.", "Source edit multi line More. with help");
+        _ui.Press("enter"); _ui.Expect("Installed Lamps by Viv Test.", "Lamps.i7x edit multi line More. with help");
         Assert.EndsWith("More.", File.ReadAllText(installed));
 
+        // In the materials of one game.
+        _sandbox.Index.ApplyCreate(game, isDirectory: true);
+        _ui.Press("f6"); _ui.Press("down"); _ui.Expect("One game");
+        _ui.Press("enter"); _ui.Type("Cave.inform"); _ui.Drain();
+        _ui.Press("enter"); _ui.Expect("Installed Lamps by Viv Test in Cave.", "Lamps.i7x edit multi line More. with help");
+        Assert.True(File.Exists(_sandbox.Path("Cave.materials\\Extensions\\Viv Test\\Lamps.i7x")));
+
         _ui.Spawn("Intfic", installed); _ui.Drain();
-        _ui.Press("f6"); _ui.Expect("This is the installed copy.");
+        _ui.Press("f6"); _ui.Drain();
+        _ui.Press("enter"); _ui.Expect("This is the installed copy.", "Lamps.i7x edit multi line Version 2 of Lamps by Viv Test begins here. with help");
     }
 
     [Fact]
