@@ -802,6 +802,34 @@ public sealed class IntficGameEditorTests
     }
 
     [Fact]
+    public void AClosingBraceGoesBackToTheLineThatOpenedIt()
+    {
+        using var bench = new Bench();
+        var ui = bench.Ui;
+        ui.Spawn("Intfic", Source6(bench, "Cave", "    if (x) {"));
+        ui.Press("end");
+        ui.Press("enter"); ui.Expect("new line", "8 spaces");
+        ui.Type("}"); ui.Expect("right brace", "4 spaces");
+        Assert.Equal("    if (x) {\n    }", bench.Source.Text);
+        // Undo takes back the move, and leaves the brace.
+        ui.Press("ctrl+z");
+        Assert.Equal("    if (x) {\n        }", bench.Source.Text);
+        ui.Press("backspace");
+        ui.Shell.Settings.Get("intfic", IntficJson.Default.IntficSettings).AutoIndent = false;
+        ui.Type("}");
+        Assert.Equal("    if (x) {\n        }", bench.Source.Text);
+    }
+
+    [Fact]
+    public void BracesInTextAndCommentsAreNotCounted()
+    {
+        Assert.Equal(0, new Inform6Language().Opened("{ ! }\n\"}\" '}'\n}"));
+        Assert.Equal(0, new CalmAdventureLanguage().Opened("{ // }\n\"}\"\n}"));
+        Assert.Equal(0, new DialogLanguage().Opened("{ %% }\n\\}\n}"));
+        Assert.Null(new Inform6Language().Opened("{\n\"text }"));
+    }
+
+    [Fact]
     public void AnOldInform6SourceStaysInLatin1()
     {
         using var sandbox = new IndexSandbox();

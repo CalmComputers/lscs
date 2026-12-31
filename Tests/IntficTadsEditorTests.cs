@@ -160,6 +160,59 @@ public sealed class IntficTadsEditorTests
     }
 
     [Fact]
+    public void ObjectsAndBlocksIndentAndTheirEndsGoBack()
+    {
+        using var bench = new Bench();
+        var ui = bench.Ui;
+        ui.Spawn("Intfic", bench.Write("cave.t", ""));
+        bench.Source.Text = "";
+        ui.Type("lab: Room 'Lab'");
+        ui.Press("enter"); ui.Expect("new line", "1 tab");
+        ui.Type("\"A } here; \"");
+        ui.Press("enter"); ui.Expect("new line");
+        ui.Type("roomBeforeAction()");
+        ui.Press("enter"); ui.Expect("new line");
+        ui.Type("{");
+        ui.Press("enter"); ui.Expect("new line", "2 tabs");
+        // In a block, a semicolon is only a statement.
+        ui.Type(";");
+        ui.Press("enter"); ui.Expect("new line");
+        ui.Type("}"); ui.Expect("right brace", "1 tab");
+        ui.Press("enter"); ui.Expect("new line");
+        ui.Type(";"); ui.Expect("semicolon", "No tabs");
+        ui.Press("enter"); ui.Expect("new line");
+        // The whole of one on a line has nothing to go under it.
+        ui.Type("+ Thing 'lamp';");
+        ui.Press("enter"); ui.Expect("new line");
+        ui.Type("+ me: Actor");
+        ui.Press("enter"); ui.Expect("Actor new line", "1 tab");
+        ui.Type(";"); ui.Expect("semicolon", "No tabs");
+        Assert.Equal("lab: Room 'Lab'\n\t\"A } here; \"\n\troomBeforeAction()\n\t{\n\t\t;\n\t}\n;\n+ Thing 'lamp';\n+ me: Actor\n;", bench.Source.Text);
+        Assert.Equal(bench.Source.Length, bench.Source.CursorPosition);
+    }
+
+    [Theory]
+    [InlineData("lab: Room", true)]
+    [InlineData("+ Thing 'lamp'", true)]
+    [InlineData("class Lamp: Thing // lit", true)]
+    [InlineData("modify Thing", true)]
+    [InlineData("replace foo(x)", false)]
+    [InlineData("default:", false)]
+    [InlineData("// lab: Room", false)]
+    [InlineData("lab: Room;", false)]
+    [InlineData("\tname = 'x'", false)]
+    public void AnObjectsFirstLineIsKnown(string line, bool begins) => Assert.Equal(begins, new Tads3Language().Begins("x;\n" + line));
+
+    [Theory]
+    [InlineData("a()\n{\n\t'}'; // }\n\t}", 4)]
+    [InlineData("a()\n{\n\t\"text }", null)]
+    [InlineData("}", null)]
+    [InlineData("lab: Room\n\t;", 0)]
+    [InlineData("lab: Room\n;\n\t;", null)]
+    [InlineData(";", null)]
+    public void AnEndFindsWhatItEnds(string source, int? opened) => Assert.Equal(opened, new Tads3Language().Opened(source));
+
+    [Fact]
     public void EachFileKeepsItsOwnTextAndOnlyWhatChangedIsWritten()
     {
         using var bench = new Bench();

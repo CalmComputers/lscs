@@ -169,7 +169,14 @@ internal sealed class SourceBox : EditBox, ICommandOwner
     /// <summary>What a key does that is neither a command nor the lock's.</summary>
     private bool Write(in InputEvent input)
     {
-        if (input.Kind != InputKind.Activate || Selection is not null || !_autoIndent()) return base.OnInput(input);
+        if (Selection is not null || !_autoIndent()) return base.OnInput(input);
+        if (input.Kind == InputKind.TypeChar)
+        {
+            if (!base.OnInput(input)) return false;
+            if (_language.Closers.Contains((char)input.Ch)) Close();
+            return true;
+        }
+        if (input.Kind != InputKind.Activate) return base.OnInput(input);
         var line = LineTextAt(CursorPosition);
         var start = LineStartAt(CursorPosition);
         var before = line[..Math.Min(CursorPosition - start, line.Length)];
@@ -182,11 +189,25 @@ internal sealed class SourceBox : EditBox, ICommandOwner
             ReplaceRange(start, start + line.Length, "");
             indent = "";
         }
-        else if (_language.Openers.Any(o => before.TrimEnd().EndsWith(o, StringComparison.Ordinal))) indent += Step(was);
+        else if (_language.Begins(Text[..CursorPosition])) indent += Step(was);
         if (!base.OnInput(input)) return false;
         Begin(indent);
         if (indent != was) Tell(indent);
         return true;
+    }
+
+    /// <summary>Line up what was just typed, if it is first on its line
+    /// and ends a block, with the line that opened the block.</summary>
+    private void Close()
+    {
+        var start = LineStartAt(CursorPosition);
+        var source = Text[..CursorPosition];
+        var was = source[start..^1];
+        if (!string.IsNullOrWhiteSpace(was) || _language.Opened(source) is not { } opened) return;
+        var indent = IndentOf(LineTextAt(opened));
+        if (indent == was) return;
+        Put(start, start + was.Length, indent, start + indent.Length + 1);
+        Tell(indent);
     }
 
     /// <summary>One step more or less on the cursor's line, or on every

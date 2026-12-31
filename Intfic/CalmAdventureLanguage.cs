@@ -27,7 +27,7 @@ internal sealed partial class CalmAdventureLanguage : IncludingLanguage
         "Write your own interactive fiction in CalmAdventure, a new language where rooms, objects, and rules are written much like English, and you can add patterns of your own. It is in very early pre-alpha: it changes often, and a new version may not run games written for an older one. You get an editor for your game's source code, and the console beside it plays the game each time you press F5.";
     public override string KeyHelp =>
         "Control+N adds a new file to the game. You can also write a line such as use maze.cai, and the file is made when you save. Control+Page Down and Control+Page Up move to the next and previous file, and Shift+Tab goes to the list of files.\n"
-        + "Enter keeps the current indentation, and adds to it after an opening brace, unless you turn that off in Settings. "
+        + "Enter keeps the current indentation, and adds to it after an opening brace, and a closing brace at the start of a line takes it back, unless you turn that off in Settings. "
         + "Control with the right and left brackets adds or removes a tab.\nControl+H lists the rooms, objects, rules, and definitions in this file.\n"
         + "Control+D shows or hides the debug tools, which come after the console. Show them before you press F5 to see every pattern in your game.\n"
         + "Open Standard Library, in the command palette, shows the files that define the language.";
@@ -44,6 +44,10 @@ internal sealed partial class CalmAdventureLanguage : IncludingLanguage
     public override string OutlineDescription => "List the rooms, objects, rules, and definitions in your source code, and go to the one you choose";
     public override string IndentDescription => "Add a tab to the start of this line, or of every selected line";
     public override IReadOnlyList<string> Openers => ["{"];
+    protected override Regex NotCode => TextOrComment();
+
+    [GeneratedRegex("""//[^\n]*|"[^"]*"?""")]
+    private static partial Regex TextOrComment();
 
     public override IReadOnlyList<GameTemplate> Templates { get; } =
     [

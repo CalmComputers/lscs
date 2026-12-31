@@ -14,7 +14,7 @@ internal sealed partial class Tads3Language : ListingLanguage
         "Write your own interactive fiction in TADS 3, a programming language made for text adventures with detailed worlds and characters. You get a list of your game's files with an editor for each one, and the console beside it plays the game each time you press F5. A new game starts from a template: the standard library adv3, the lighter adv3Lite, or no library at all.";
     public override string KeyHelp =>
         "Control+N adds a new file to the game. You can also write an #include line with the file's name in quotes, and the file is made when you save. Control+Page Down and Control+Page Up move to the next and previous file, and Shift+Tab goes to the list of files.\n"
-        + "Enter keeps the current indentation, and adds to it after an opening brace, unless you turn that off in Settings. "
+        + "Enter keeps the current indentation, and adds to it after an opening brace or the first line of an object. A closing brace, or the semicolon that ends an object, takes it back when it is at the start of a line. You can turn all of that off in Settings. "
         + "Control with the right and left brackets adds or removes a tab.\nControl+H lists the objects, classes, and functions in this file. "
         + "Shift+Space lists the names you can use where the cursor is, starting from what you have typed of one.\n"
         + "Customize Library, in the command palette, gives your game its own copy of adv3 or adv3Lite to change, and Open Library File opens any file of it. To use a library you already have, choose Add Existing File and pick the file of it that ends in .tl.";
@@ -31,6 +31,46 @@ internal sealed partial class Tads3Language : ListingLanguage
     public override string OutlineDescription => "List the objects, classes, and functions in this file, and go to the one you choose";
     public override string IndentDescription => "Add a tab to the start of this line, or of every selected line";
     public override IReadOnlyList<string> Openers => ["{"];
+    public override string Closers => "};";
+    protected override string Code(string source) => Blanked(source);
+
+    /// <summary>After an object's first line too, unless all of it is
+    /// there.</summary>
+    public override bool Begins(string source)
+    {
+        if (base.Begins(source)) return true;
+        var code = Code(source);
+        var line = code[(code.LastIndexOf('\n') + 1)..];
+        return ObjectHead().IsMatch(line) && line.IndexOfAny(['{', ';']) < 0;
+    }
+
+    /// <summary>A semicolon ends the object it is in, but in a block it
+    /// is only a statement.</summary>
+    public override int? Opened(string source)
+    {
+        var code = Code(source);
+        if (!code.EndsWith(';')) return base.Opened(source);
+        var depth = 0;
+        for (var (i, end) = (code.Length - 2, code.Length - 1); i >= -1; i--)
+        {
+            var c = i < 0 ? '\n' : code[i];
+            if (c == '}') depth++;
+            else if (c == '{' && --depth < 0) return null;
+            else if (c == ';' && depth == 0) return null;
+            else if (c == '\n')
+            {
+                if (depth == 0 && ObjectHead().IsMatch(code[(i + 1)..end])) return i + 1;
+                end = Math.Max(i, 0);
+            }
+        }
+        return null;
+    }
+
+    /// <summary>The first line of an object or a class, which is at the
+    /// margin (<see cref="Outline"/>). A function may be modified or
+    /// replaced too, and has its parentheses.</summary>
+    [GeneratedRegex(@"^(?:(?:\+\s*)+(?:\w+\s*:\s*)?\w+|(?:transient\s+)?(?!default\b)\w+\s*:\s*(?:\w|$)|class\s+\w+|(?:modify|replace)\s+\w+\b(?!\s*\())")]
+    private static partial Regex ObjectHead();
 
     /// <summary>The first source of a new game, unless its template
     /// says otherwise.</summary>

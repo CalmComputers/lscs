@@ -13,7 +13,7 @@ internal sealed partial class DialogLanguage : ListingLanguage
     public override string CommandDescription =>
         "Write your own interactive fiction in Dialog, a language of short rules that the game tries in order, much like Prolog, with your text written straight into them. You get a list of your game's files with an editor for each one, and the console beside it plays the game each time you press F5. A new game starts from a template: the standard library, or no library at all.";
     public override string KeyHelp =>
-        "In Dialog, a line at the margin starts a new rule, and the lines that belong to it are indented. Enter keeps the current indentation, and adds to it after then, else, select, or, or an opening brace, unless you turn that off in Settings. "
+        "In Dialog, a line at the margin starts a new rule, and the lines that belong to it are indented. Enter keeps the current indentation, and adds to it after then, else, select, or, or an opening brace, and a closing brace at the start of a line takes it back, unless you turn that off in Settings. "
         + "Control with the right and left brackets adds or removes a tab.\n"
         + "Control+N adds a new file to the game. Control+Page Down and Control+Page Up move to the next and previous file, and Shift+Tab goes to the list of files.\n"
         + "Control+H lists the objects and rules in this file.\n"
@@ -34,6 +34,10 @@ internal sealed partial class DialogLanguage : ListingLanguage
     public override string OutlineDescription => "List the objects and rules in this file, and go to the one you choose";
     public override string IndentDescription => "Add a tab to the start of this line, or of every selected line. Dialog uses indentation to show which lines belong to a rule.";
     public override IReadOnlyList<string> Openers => ["(then)", "(else)", "(select)", "(or)", "{"];
+    protected override Regex NotCode => EscapeOrComment();
+
+    [GeneratedRegex(@"%%[^\n]*|\\.")]
+    private static partial Regex EscapeOrComment();
 
     // ── Templates ──
 

@@ -73,6 +73,41 @@ internal abstract class GameLanguage
     /// <summary>What a line may end with when the next belongs to it.</summary>
     public abstract IReadOnlyList<string> Openers { get; }
 
+    /// <summary>Whether a line made here belongs to the one before it.</summary>
+    /// <param name="source">The source up to the cursor.</param>
+    public virtual bool Begins(string source)
+    {
+        var line = source[(source.LastIndexOf('\n') + 1)..].TrimEnd();
+        return Openers.Any(o => line.EndsWith(o, StringComparison.Ordinal));
+    }
+
+    /// <summary>The characters that, first on a line, may end a block.</summary>
+    public virtual string Closers => Openers.Contains("{") ? "}" : "";
+
+    /// <summary>Where the line begins that opened what a closer ends, or
+    /// null when it ends nothing.</summary>
+    /// <param name="source">The source up to the closer, and with it.</param>
+    public virtual int? Opened(string source)
+    {
+        var code = Code(source);
+        if (!code.EndsWith('}')) return null;
+        var depth = 0;
+        for (var i = code.Length - 1; i >= 0; i--)
+        {
+            if (code[i] == '}') depth++;
+            else if (code[i] == '{' && --depth == 0) return code.LastIndexOf('\n', i) + 1;
+        }
+        return null;
+    }
+
+    /// <summary>The source with its comments and strings blanked, each
+    /// character in its place, so that no brace in one is counted.</summary>
+    protected virtual string Code(string source) => NotCode is not { } text ? source
+        : text.Replace(source, m => string.Concat(m.Value.Select(c => c == '\n' ? '\n' : ' ')));
+
+    /// <summary>A comment or a string, ended or not.</summary>
+    protected virtual Regex? NotCode => null;
+
     /// <summary>Whether a tab here separates the columns of a table.</summary>
     /// <param name="lines">The line and those above it, nearest first.</param>
     public virtual bool InTable(IEnumerable<string> lines) => false;
@@ -483,7 +518,7 @@ internal sealed partial class Inform6Language : IncludingLanguage
         "Write your own interactive fiction in Inform 6, a programming language made for text adventures. You get an editor for your game's source code, and the console beside it plays the game each time you press F5. A new game starts from a template: the standard library, PunyInform, or no library at all.";
     public override string KeyHelp =>
         "Control+N adds a new file to the game. You can also write an Include line, and the file is made when you save. Control+Page Down and Control+Page Up move to the next and previous file, and Shift+Tab goes to the list of files.\n"
-        + "Enter keeps the current indentation, and adds to it after an opening brace, unless you turn that off in Settings. "
+        + "Enter keeps the current indentation, and adds to it after an opening brace, and a closing brace at the start of a line takes it back, unless you turn that off in Settings. "
         + "Control with the right and left brackets adds or removes a tab.\nControl+H lists the objects and routines in this file. "
         + "Shift+Space lists the names you can use where the cursor is, starting from what you have typed of one.\n"
         + "To use a library of your own, put its folder in your game's folder and name it at the very top of the main file, in a line such as !% ++include_path=mylib. Open Library File, in the command palette, opens any of its files.";
@@ -501,6 +536,10 @@ internal sealed partial class Inform6Language : IncludingLanguage
     public override string OutlineDescription => "List the objects, classes, and routines in your source code, and go to the one you choose";
     public override string IndentDescription => "Add a tab to the start of this line, or of every selected line";
     public override IReadOnlyList<string> Openers => ["{"];
+    protected override Regex NotCode => TextOrComment();
+
+    [GeneratedRegex("""![^\n]*|"[^"]*"?|'[^'\n]*'""")]
+    private static partial Regex TextOrComment();
 
     public override IReadOnlyList<GameTemplate> Templates { get; } =
     [

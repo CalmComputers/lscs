@@ -358,6 +358,14 @@ source indented with spaces gets spaces from all of these, as many as its
 blocks most often go in by (`SourceBox.Step`). Several selected lines are
 indented as one edit.
 
+In the languages with braces, Enter adds one after an opening brace, and a
+closing brace typed first on its line goes to the indentation of the line
+its opening brace is on (`GameLanguage.Opened`). In TADS 3 Enter also adds
+one after an object's first line, and the semicolon that ends the object,
+first on its line, goes back to the margin; in a block it stays where it is.
+Braces and semicolons in strings and comments don't count. The move is an
+edit of its own, so one undo takes it back and leaves the character.
+
 While the source's keys are locked, Tab and Shift+Tab indent and outdent when the
 cursor is at or before the start of the line's text, or when there is a
 selection. Further along they make a new line below, one step further in or
@@ -369,7 +377,7 @@ Up, Down, and Home land at a line's text, after its
 indentation, and Shift+Up and Shift+Down from there select whole lines
 (SRUI's `EditBox.SkipIndentation`). Up and Down back to the line they set
 out from, with nothing else done in between, land where the cursor was on it.
-A line of nothing but its indentation reads as "blank". "Autoindent" on the Settings screen, on by default, turns off what Enter does here, in every
+A line of nothing but its indentation reads as "blank". "Autoindent" on the Settings screen, on by default, turns off what Enter and closing braces do here, in every
 language and at once in a box already open: Enter is then a line break and
 nothing else, and Ctrl+] and Ctrl+[ stay. A new game's template then has no
 indentation either (`GameTemplate.Unindented`). In Inform 7 it means
