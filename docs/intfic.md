@@ -8,7 +8,7 @@ between worlds through Lightspeed's task switcher. Opening a story file
 (`.z1` to `.z8`, `.zblorb`, `.zlb`, `.ulx`, `.gblorb`, `.glb`,
 `.blorb`, `.blb`, TADS's `.gam` and `.t3`, Dialog's `.aastory`, and
 CalmAdventure's `.cax`) plays it; opening a `.mud` world file connects to it;
-opening an Inform 7 project, an Inform 6 source (`.inf`), a TADS 3 project or
+opening an Inform 7 project or extension (`.i7x`), an Inform 6 source (`.inf`), a TADS 3 project or
 source (`.t3m`, `.t`), a Dialog source (`.dg`), or a CalmAdventure source
 (`.cas`) opens it in the game creator.
 Launching Intfic by name opens an empty console, where the palette's
@@ -336,7 +336,7 @@ What differs between the languages is a `GameLanguage`
 (`GameLanguage.cs`): where a source is kept, its settings, its outline,
 its templates, and the words that describe them. The rest of this section
 is Inform 7 where it names one; 9.2 is what Inform 6 does otherwise,
-9.3 TADS 3, 9.4 CalmAdventure, and 9.7 Dialog.
+9.3 TADS 3, 9.4 CalmAdventure, 9.7 Dialog, and 9.8 Inform 7's extensions.
 
 A new game starts from a template (`GameTemplate`): a dialog with no title
 opens over the empty box, the list of the language's templates first and
@@ -916,6 +916,50 @@ does the reading, the refusing, and the end of the game. Neither counts the
 guesses, as the other languages' games do: adding 1 to a global variable
 takes three lines in Dialog, and would hide the rest.
 
+### 9.8 Inform 7 extensions
+
+An extension is one `.i7x` file, and the third of Inform 7's templates makes
+one (`InformExtension.cs`). It is a `GameLanguage` of its own,
+`Inform7ExtensionLanguage`, with Inform 7's launch argument. Two languages with
+the same argument share an editor and a command, so the editor goes from one to
+the other when the template is chosen, or when Ctrl+O opens the other kind
+(`GameEditor.Adopt`). `GameTemplate.Language` says that a template is in
+another language than the list it is in.
+
+An extension is not a game, so F5 tries it in one of the examples from its
+documentation: the one the cursor is in, or else the last one run, or the
+first. The source of an example is what Inform would paste from it: the text
+a tab in after `*:` (or the older `{*}`), and after any `{**}`. An example with
+no such mark is only to be read, and isn't run. If the one chosen doesn't
+include the extension, we add that; if there are none, it is an empty room.
+
+The game is a project called Test among the extension's builds, with a copy
+of the extension in its materials. Inform takes that copy over any other, even
+a newer version that is installed. An extension that is in a game's materials
+finds the others there, by `-nest`. Errors in either file are put on the
+extension's own lines, since the example is part of it
+(`GameCompiler.Problems`).
+
+F6 is Install Extension: it copies the file to
+`Documents\Inform\Extensions\<author>\<title>.i7x`, where the Inform apps
+install them too and where every compile here looks, and asks before it
+replaces one. F7 has only the title and author, and both are required. A change
+of either is made where the extension begins, where it ends, and where its
+examples include it. There is nowhere in an extension to keep other settings:
+it is tried in Glulx, unless its first line says "(for Z-machine only)" or the
+like, and an example that needs fixed random numbers can seed the generator
+itself.
+
+Ctrl+H lists the documentation's chapters, sections, and examples after the
+headings. Enter on a blank line in an example starts the next paragraph a tab
+in (`GameLanguage.Margin`). With Autoindent off, the template has no example.
+
+An extension may also be a folder, `Lamps-v1.i7xd`, with Inform 6 kits and
+the like beside its source. Opening the `.i7x` in its `Source` folder works,
+and F5 and F6 then copy the whole folder. The folder itself can't be opened,
+there is no template for one, and examples in its `Examples` folder aren't
+found.
+
 ## 10. Verification
 
 `dotnet test Lightspeed.slnx` includes Intfic protocol, transcript, persistence,
@@ -948,6 +992,10 @@ are covered, and not a SOUND tag in a real game. The test of what we give Git,
 `IntficGameEditorTests` drives the game creator with a fake compiler and
 interpreter, and once for each language with the real ones: errors, a
 game played, and exports.
+
+`IntficExtensionTests` is Inform 7 extensions, all on the real compiler: which
+example is run, the lines errors are on, which copy is used, and installing,
+to a folder that is not the real one (`InformExtension.Home`).
 
 `IntficTadsEditorTests` is the same for TADS 3: the project file, the list
 and the files in it, and the real t3make and library, down to the line given

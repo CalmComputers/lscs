@@ -13,7 +13,7 @@ internal sealed class SourceBox : EditBox, ICommandOwner
 {
     public CommandSet Commands { get; }
 
-    private readonly GameLanguage _language;
+    private GameLanguage _language;
     private readonly Func<bool> _autoIndent;
     private readonly KeyLock _lock;
 
@@ -32,6 +32,9 @@ internal sealed class SourceBox : EditBox, ICommandOwner
         Commands = new CommandSet(bindings, "Game Creator");
         if (language.Completer is { } completer) Suggestions = new Suggestions(this, () => Offered?.Invoke(completer), () => Wanted?.Invoke(completer), completer);
     }
+
+    /// <summary>Go over to a language that shares this one's editor.</summary>
+    public void Adopt(GameLanguage language) => _language = language;
 
     /// <summary>What can be written at the cursor, or null while nothing
     /// is to be offered.</summary>
@@ -181,7 +184,7 @@ internal sealed class SourceBox : EditBox, ICommandOwner
         if (line.Length > 0 && string.IsNullOrWhiteSpace(line))
         {
             (from, to) = (start, start + line.Length);
-            indent = "";
+            indent = _language.Margin(Text[..start]);
         }
         else if (_language.Begins(Text[..CursorPosition])) indent += Step(was);
         else if (_language.Ended(Text[..CursorPosition]) is { } ended) indent = IndentOf(LineTextAt(ended));
@@ -313,7 +316,7 @@ internal sealed class GameEditor
     private readonly FileDialogs _files;
     private readonly IntficSettings _settings;
     private readonly IGameCompiler _compiler;
-    private readonly GameLanguage _language;
+    private GameLanguage _language;
     private readonly ConsolePane _console;
     private readonly Action<string, string, bool> _play;
     private readonly KeyLock _lock = new();
@@ -335,6 +338,10 @@ internal sealed class GameEditor
     private int _dialogs;
     private Task<BuildResult>? _building;
     private string _find = "";
+
+    /// <summary>The title of the example an extension was last tried
+    /// in.</summary>
+    private string? _example;
 
     /// <summary>The last build's problems, each with the text of its
     /// line then, which finds it again once the lines have moved.</summary>
@@ -414,7 +421,21 @@ internal sealed class GameEditor
     }
 
     /// <summary>A template's settings before anything is chosen.</summary>
-    private GameSettings Defaults(GameTemplate template) => _language.Settings(null, template.Source) with { Basic = template.Basic };
+    private GameSettings Defaults(GameTemplate template) => (template.Language ?? _language).Settings(null, template.Source) with { Basic = template.Basic };
+
+    private bool IsExtension => _language is Inform7ExtensionLanguage;
+
+    /// <summary>Go over to a language that shares this one's editor.</summary>
+    private void Adopt(GameLanguage language)
+    {
+        if (language == _language) return;
+        _language = language;
+        foreach (var file in _sources)
+        {
+            file.Box.Adopt(language);
+            file.Box.KeyHelp = Help;
+        }
+    }
 
     /// <summary>A template's source as this author indents.</summary>
     private string SourceOf(GameTemplate template) => _settings.AutoIndent ? template.Source : template.Unindented;
@@ -422,6 +443,7 @@ internal sealed class GameEditor
     /// <summary>Begin a new game from a template, with its source as given.</summary>
     private void Start(GameTemplate template, string source, GameSettings build)
     {
+        Adopt(template.Language ?? _language);
         if (Listing is { } listing)
         {
             var files = listing.Begin("Untitled", template, source);
@@ -433,6 +455,13 @@ internal sealed class GameEditor
         WarmCompletion();
     }
 
+    private string Help => _language.BuildHelp
+        + "F8 and Shift+F8 move through the errors or warnings from the last compile.\n"
+        + "Tab moves to the console, and Tab or Shift+Tab brings you back.\n"
+        + "Control+Shift+Space locks the keys, so that Tab and Shift+Tab indent instead, and releases them again. From inside a line's text they start a new line, one step further in or out. While the keys are locked, Alt with the arrow keys or a letter still moves you around. The console has a lock of its own.\n"
+        + (_language.Completer is null ? "" : "Shift+Space lists the names you can use. F1 on a name, or inside a call's parentheses, reads about it; anywhere else, it opens this help.\n")
+        + _language.KeyHelp;
+
     /// <summary>A file's box, and its line in the list.</summary>
     private SourceFile Make(string name, string? path, string text, int at)
     {
@@ -441,13 +470,7 @@ internal sealed class GameEditor
         {
             Offered = Offer,
             Wanted = Want,
-            KeyHelp = "F5 saves the game, compiles it, and starts it in the console. A new game runs without being saved until you save it yourself. Shift+F5 does the same and then repeats the commands from your last session.\n"
-                + "F6 exports a finished game. F7 opens the project's settings.\n"
-                + "F8 and Shift+F8 move through the errors or warnings from the last compile.\n"
-                + "Tab moves to the console, and Tab or Shift+Tab brings you back.\n"
-                + "Control+Shift+Space locks the keys, so that Tab and Shift+Tab indent instead, and releases them again. From inside a line's text they start a new line, one step further in or out. While the keys are locked, Alt with the arrow keys or a letter still moves you around. The console has a lock of its own.\n"
-                + (_language.Completer is null ? "" : "Shift+Space lists the names you can use. F1 on a name, or inside a call's parentheses, reads about it; anywhere else, it opens this help.\n")
-                + _language.KeyHelp,
+            KeyHelp = Help,
         };
         var file = new SourceFile(box, tab, name, path);
         box.Changed += () => SetDirty(file);
@@ -504,14 +527,18 @@ internal sealed class GameEditor
     {
         if (_list is not null) FileCommands(_list);
         // From the console too, where the last build is being played.
-        void Project(string name, Action execute, KeyCombo binding, string description) =>
-            _context.AppCommands.Add(new Command { Name = name, Category = "Game Creator", Execute = execute, Binding = binding, Description = description, Enabled = () => !InDialog });
+        void Project(string name, Action execute, KeyCombo binding, string description, Func<string>? label = null) =>
+            _context.AppCommands.Add(new Command { Name = name, Label = label, Category = "Game Creator", Execute = execute, Binding = binding, Description = description, Enabled = () => !InDialog });
+        var extensions = _language is Inform7Language;
         Project("Run", () => Run(replay: false), KeyCombo.Plain(Key.F(5)),
-            "Save your game, compile it, and start it in the console. If there are errors, they are listed and the last version that worked stays loaded. A new game runs without being saved until you save it yourself.");
+            "Save your game, compile it, and start it in the console. If there are errors, they are listed and the last version that worked stays loaded. A new game runs without being saved until you save it yourself."
+            + (extensions ? " For an extension, this starts the example the cursor is in, or else the last one you ran, or the first." : ""));
         Project("Run and Replay", () => Run(replay: true), KeyCombo.WithShift(Key.F(5)),
             _language.ReplayDescription);
-        Project("Export", Export, KeyCombo.Plain(Key.F(6)),
-            "Create a finished game file to give to other people. The testing commands are left out unless Project Settings says to keep them.");
+        Project("Export", () => { if (IsExtension) WithSource(Install); else Export(); }, KeyCombo.Plain(Key.F(6)),
+            "Create a finished game file to give to other people. The testing commands are left out unless Project Settings says to keep them."
+            + (extensions ? " For an extension, this installs a copy in the Inform folder in your documents, where all of your games can include it." : ""),
+            () => IsExtension ? "Install Extension" : "Export");
         Project("Project Settings", SettingsDialog, KeyCombo.Plain(Key.F(7)),
             _language.SettingsDescription);
         Project("Next Error", () => ErrorStep(1), KeyCombo.Plain(Key.F(8)),
@@ -751,8 +778,15 @@ internal sealed class GameEditor
         void Ask() => Track(PickProject(_files, StartFolder(), path =>
         {
             if (GameLanguage.Of(path) is not { } language) App.Announce("Not the source of a game.");
-            else if (language != _language) _context.Shell.Spawn(IntficProgram.ProgramName, path);
-            else if (Open(path) is { } failure) App.Announce(failure);
+            else if (language.Argument != _language.Argument) _context.Shell.Spawn(IntficProgram.ProgramName, path);
+            else
+            {
+                var was = _language;
+                Adopt(language);
+                if (Open(path) is not { } failure) return;
+                Adopt(was);
+                App.Announce(failure);
+            }
         }));
         if (_dirty) Track(App.Confirm($"Discard unsaved changes to {Name}?", Ask));
         else Ask();
@@ -1221,7 +1255,7 @@ internal sealed class GameEditor
             var quiet = _settings.QuietRun;
             if (!quiet) App.Announce("Compiling");
             var folder = BuildFolder(project);
-            Build(new BuildRequest(project, _build, folder) { Debug = Debugging() }, story =>
+            Build(new BuildRequest(project, _build, folder) { Debug = Debugging(), Example = IsExtension ? ExampleHere() : null }, story =>
             {
                 // When it is done, not now: a build that fails leaves the
                 // user in the source, under its errors.
@@ -1234,6 +1268,42 @@ internal sealed class GameEditor
                 _play(story, Path.Combine(folder, Name + Path.GetExtension(story)), replay);
             });
         });
+    }
+
+    /// <summary>The example to try an extension in: the one the cursor is
+    /// in, or else the last one.</summary>
+    private string? ExampleHere()
+    {
+        var line = Source.LineColumnAt(Source.CursorPosition).Line;
+        return _example = InformExtension.Examples(Source.Text).Find(e => line >= e.Start && line <= e.End)?.Title ?? _example;
+    }
+
+    /// <summary>Put a copy of an extension where every game's compile
+    /// looks for them.</summary>
+    private void Install(string path)
+    {
+        var text = Source.Text;
+        var (title, author) = _language.Details(text);
+        if (_language.Refusal(title, author) is not null)
+        {
+            App.Announce("The first line needs a title and an author, such as: Version 1 of My Title by My Name begins here.");
+            return;
+        }
+        var home = InformExtension.Home;
+        if (InformExtension.IsIn(home, path, text)) { App.Announce("This is the installed copy."); return; }
+        void Copy()
+        {
+            try
+            {
+                InformExtension.CopyTo(home, path, text);
+                var target = InformExtension.PlaceIn(home, path, text);
+                _index.ApplyCreate(target, isDirectory: Directory.Exists(target));
+                App.Announce($"Installed {title} by {author}.");
+            }
+            catch (Exception e) when (FileError(e)) { App.Announce($"Couldn't install the extension: {e.Message}"); }
+        }
+        if (Path.Exists(InformExtension.PlaceIn(home, path, text))) Track(App.Confirm($"{title} by {author} is already installed. Replace it?", Copy));
+        else Copy();
     }
 
     private void Export()
@@ -1395,19 +1465,30 @@ internal sealed class GameEditor
         { FixedRandom = fields.Random is { Checked: true }, TestingCommands = fields.Testing is { Checked: true }, Basic = now.Basic };
 
     /// <summary>A source with the fields' title and line, and its
-    /// settings, in it; or null, said why, when it needs a title and has none.</summary>
-    private string? Apply(SettingsFields fields, string? project, string source, GameSettings build)
+    /// settings, in it; or null, said why, when it can't have that title.</summary>
+    private string? Apply(SettingsFields fields, string? project, string source, GameSettings build, GameLanguage language)
     {
-        if (fields.Title.Text.Trim().Length == 0 && _language.NeedsTitle) { App.Announce("Enter a title."); return null; }
-        try { return Titling(fields, _language.Change(project, source, build)); }
+        if (Refused(fields, language)) return null;
+        try { return Titling(fields, language.Change(project, source, build), language); }
         catch (Exception e) when (FileError(e)) { App.Announce($"Couldn't save settings: {e.Message}"); return null; }
     }
 
-    private string Titling(SettingsFields fields, string source)
+    private static (string Title, string Second) Typed(SettingsFields fields) =>
+        (fields.Title.Text.Trim(), fields.Second.Text.ReplaceLineEndings("\n").Trim());
+
+    /// <summary>Whether the title can't be used, having said why.</summary>
+    private bool Refused(SettingsFields fields, GameLanguage language)
     {
-        var title = fields.Title.Text.Trim();
-        var second = fields.Second.Text.ReplaceLineEndings("\n").Trim();
-        return (title, second) == _language.Details(source) ? source : _language.ChangeDetails(source, title, second);
+        var (title, second) = Typed(fields);
+        if (language.Refusal(title, second) is not { } refusal) return false;
+        App.Announce(refusal);
+        return true;
+    }
+
+    private static string Titling(SettingsFields fields, string source, GameLanguage language)
+    {
+        var (title, second) = Typed(fields);
+        return (title, second) == language.Details(source) ? source : language.ChangeDetails(source, title, second);
     }
 
     private void SettingsDialog()
@@ -1426,14 +1507,14 @@ internal sealed class GameEditor
             var build = Chosen(fields, _build);
             if (file == titled)
             {
-                if (Apply(fields, _project, file.Box.Text, build) is not { } text) return;
+                if (Apply(fields, _project, file.Box.Text, build, _language) is not { } text) return;
                 Become(file, text);
             }
             else
             {
-                if (fields.Title.Text.Trim().Length == 0 && _language.NeedsTitle) { App.Announce("Enter a title."); return; }
+                if (Refused(fields, _language)) return;
                 Become(file, _language.Change(_project, file.Box.Text, build));
-                Become(titled, Titling(fields, titled.Box.Text));
+                Become(titled, Titling(fields, titled.Box.Text, _language));
             }
             _build = build;
             dialog.Close();
@@ -1461,7 +1542,13 @@ internal sealed class GameEditor
             if (list.SelectedIndex == shown) return;
             shown = list.SelectedIndex;
             var template = Template();
-            ShowFormats(fields, template.Source, Chosen(fields, Defaults(template)));
+            // An extension has none of these, and they keep what was
+            // chosen in case it isn't to be one after all.
+            var language = template.Language ?? _language;
+            if (fields.Format is { } format) format.Hidden = template.Language is not null;
+            if (fields.Random is { } random) random.Hidden = !language.HasFixedRandom;
+            if (fields.Testing is { } testing) testing.Hidden = !language.HasTestingCommands;
+            if (template.Language is null) ShowFormats(fields, template.Source, Chosen(fields, Defaults(template)));
         }
         var follow = App.StartTicker(50);
         follow.Tick += Follow;
@@ -1472,8 +1559,8 @@ internal sealed class GameEditor
         {
             Follow();
             var template = Template();
-            var build = Chosen(fields, Defaults(template));
-            if (Apply(fields, null, SourceOf(template), build) is not { } source) return;
+            var build = template.Language is null ? Chosen(fields, Defaults(template)) : Defaults(template);
+            if (Apply(fields, null, SourceOf(template), build, template.Language ?? _language) is not { } source) return;
             Start(template, source, build);
             Source.Focus();
             dialog.Close();

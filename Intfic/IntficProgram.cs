@@ -29,7 +29,7 @@ public static class IntficProgram
         Name = ProgramName,
         Tagline = "Text adventure creation and interpreter kit with MUD support",
         SettingsKey = "intfic",
-        Capabilities = [new Capability.OpensFiles(["mud", "ni", "inf", "t3m", "t", "dg", "cas", ..Interpreters.StoryExtensions]),
+        Capabilities = [new Capability.OpensFiles(["mud", "ni", "i7x", "inf", "t3m", "t", "dg", "cas", ..Interpreters.StoryExtensions]),
             new Capability.OpensFolderTypes(["inform"]), new Capability.DeclaresSettings(DeclareSettings)],
         Build = context => _ = new Instance(context, index, connect,
             launch ?? Launcher(context.Settings(IntficJson.Default.IntficSettings)),
@@ -239,7 +239,7 @@ public static class IntficProgram
                 description: "Play the story again from the beginning. This is available once the story has ended; to start over before then, type restart.");
             Add("Status Line", ReadStatus, () => true, KeyCombo.WithCtrl(Key.Char('i')), "World",
                 "Read the line a story keeps at the top of its screen. It usually gives your location, and often your score and the number of turns you have taken.");
-            foreach (var language in GameLanguage.All)
+            foreach (var language in GameLanguage.All.DistinctBy(l => l.Argument))
                 Add(language.CommandName, () => ShowEditor(language), () => true, category: "Game Creator", description: language.CommandDescription);
             Add("Debug Tools", ToggleTools, () => true, KeyCombo.WithCtrl(Key.Char('d')), "Game Creator",
                 "Show or hide the debug tools for a CalmAdventure game, after the console. The Information Changer lists everything in the game and lets you change it, the Opcode Log says what your last turn did, the Mock Command Parser says how the game would read a command, and the Executor runs a line of code.");
@@ -376,7 +376,7 @@ public static class IntficProgram
         /// nothing in it, else in one of its own.</summary>
         private void ShowEditor(GameLanguage language)
         {
-            if (_editor?.Language == language) _editor.Source.Focus();
+            if (_editor?.Language.Argument == language.Argument) _editor.Source.Focus();
             else if (IsEmpty)
                 // Once the palette that asked has closed: a widget made
                 // under a dialog is its, and goes with it.

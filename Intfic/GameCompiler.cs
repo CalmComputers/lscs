@@ -27,6 +27,13 @@ internal sealed record BuildRequest(string Project, GameSettings Settings, strin
     /// <summary>Whether a CalmAdventure game being tested keeps what play
     /// can't reach, for the debug tools to show.</summary>
     public bool Debug { get; init; }
+
+    /// <summary>For an Inform 7 extension, the example to try it in, by
+    /// its title, or null for the first.</summary>
+    public string? Example { get; init; }
+
+    /// <summary>For Inform 7, a folder with more extensions, or null.</summary>
+    public string? Nest { get; init; }
 }
 
 /// <summary>How a build went: the story made, with any warnings; or the
@@ -81,7 +88,8 @@ internal sealed partial class GameCompiler(string data, IntficSettings? settings
             return TadsProject.IsProject(request.Project) ? TadsCompiler.Compile(request, cancel)
                 : DialogProject.IsProject(request.Project) ? DialogCompiler.Compile(request, cancel)
                 : CalmAdventureLanguage.IsSource(request.Project) ? CompileCalm(request, cancel)
-                : Inform6Language.IsSource(request.Project) ? Compile6(request, cancel) : Compile(request, cancel);
+                : Inform6Language.IsSource(request.Project) ? Compile6(request, cancel)
+                : InformExtension.IsSource(request.Project) ? CompileExtension(request, cancel) : Compile(request, cancel, said => Problems(said));
         }
         catch (Exception e) when (e is IOException or UnauthorizedAccessException or InvalidDataException
             or System.ComponentModel.Win32Exception or InvalidOperationException)
@@ -90,7 +98,27 @@ internal sealed partial class GameCompiler(string data, IntficSettings? settings
         }
     }
 
-    private BuildResult Compile(BuildRequest request, CancellationToken cancel)
+    /// <summary>An Inform 7 extension, tried in a game made for it among
+    /// its builds, with a copy of the extension in its materials: Inform
+    /// takes that one over any other, whatever version is installed.</summary>
+    private BuildResult CompileExtension(BuildRequest request, CancellationToken cancel)
+    {
+        var (path, settings, build, _) = request;
+        var text = Inform7ExtensionLanguage.Instance.Read(path).ReplaceLineEndings("\n");
+        if (InformExtension.TitleOf(text).Title.Length == 0)
+            return new BuildResult(null, [new Problem(1, "An extension has to start with a line such as: Version 1 of My Title by My Name begins here.")]);
+        var project = Path.Combine(build, "Test" + InformProject.Extension);
+        var materials = Path.Combine(build, "Test.materials");
+        // It may have had another title.
+        if (Directory.Exists(materials)) Directory.Delete(materials, recursive: true);
+        var copy = InformExtension.CopyTo(materials, path, text);
+        var test = InformExtension.Test(text, request.Example);
+        InformProject.Write(project, test.Source);
+        return Compile(new BuildRequest(project, settings, Path.Combine(project, "Build")) { Nest = InformExtension.Nest(path) }, cancel,
+            said => Problems(said, copy, test.Lines));
+    }
+
+    private BuildResult Compile(BuildRequest request, CancellationToken cancel, Func<string, List<Problem>> read)
     {
         var (project, settings, build, export) = request;
         InformProject.EnsureId(project);
@@ -99,9 +127,8 @@ internal sealed partial class GameCompiler(string data, IntficSettings? settings
         File.Delete(code);
         List<string> arguments = ["-internal", Library(), "-locale", "shell=utf-8", "-locale", "console=utf-8",
             "-no-progress", "-no-index", "-silence", settings.Glulx ? "-format=Inform6/32" : "-format=Inform6/16"];
-        // Where the Inform apps put the extensions they install.
-        var external = Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.MyDocuments), "Inform");
-        if (Directory.Exists(external)) arguments.AddRange(["-external", external]);
+        if (request.Nest is { } nest) arguments.AddRange(["-nest", nest]);
+        if (Directory.Exists(InformExtension.Home)) arguments.AddRange(["-external", InformExtension.Home]);
         // Basic Inform alone: the project's metadata can say so too, but
         // it holds the title, and refuses a project whose title changed.
         if (settings.Basic) arguments.Add("-basic");
@@ -111,7 +138,7 @@ internal sealed partial class GameCompiler(string data, IntficSettings? settings
         if (export is not null && testing) arguments.Add("-debug");
         arguments.AddRange(["-project", project]);
         var (exit, said) = Run("inform7.exe", arguments, build, cancel);
-        var problems = Problems(said);
+        var problems = read(said);
         if (problems.Count > 0) return new BuildResult(null, problems);
         if (exit != 0 || !File.Exists(code)) return new BuildResult(null, [], Said("Inform 7", exit, said));
 
@@ -333,17 +360,38 @@ internal sealed partial class GameCompiler(string data, IntficSettings? settings
     /// a line, "path:line: problem: text", with any lines under it that
     /// are indented. One in an extension names the file instead of
     /// giving a line the source does not have.</summary>
-    internal static List<Problem> Problems(string output)
+    /// <param name="extension">The extension being written, where it was
+    /// compiled, when it is one and not a game: its lines are the ones
+    /// that have a place.</param>
+    /// <param name="example">Where the lines of the game it is tried in
+    /// are in it, from 0, if they are.</param>
+    internal static List<Problem> Problems(string output, string? extension = null, IReadOnlyList<int?>? example = null)
     {
+        int? Placed(int line) => example is not null && line > 0 && line <= example.Count ? example[line - 1] + 1 : null;
         var problems = new List<Problem>();
         foreach (var line in Colour().Replace(output, "").ReplaceLineEndings("\n").Split('\n'))
         {
+            // The part of the source that the next ones are in.
+            if (ProblemPart().IsMatch(line)) continue;
             if (ProblemLine().Match(line) is { Success: true } match)
             {
                 var text = match.Groups["text"].Value.Trim();
                 int? at = int.TryParse(match.Groups["line"].Value, out var number) ? number : null;
-                if (at is not null && Path.GetFileName(match.Groups["path"].Value) is var file
-                    && !file.Equals("story.ni", StringComparison.OrdinalIgnoreCase))
+                var file = Path.GetFileName(match.Groups["path"].Value);
+                var isStory = file.Equals("story.ni", StringComparison.OrdinalIgnoreCase);
+                if (extension is not null)
+                {
+                    // Both are the one file to the author, so both are only lines.
+                    text = SourceLine().Replace(text, m => Placed(int.Parse(m.Groups["line"].Value)) is { } there ? $" (line {there})" : "");
+                    text = Regex.Replace(text, $@" \({Regex.Escape(extension)}, line (?<line>\d+)\)", " (line ${line})", RegexOptions.IgnoreCase);
+                    if (isStory) at = Placed(number);
+                    if (at is not null && (isStory || file.Equals(Path.GetFileName(extension), StringComparison.OrdinalIgnoreCase)))
+                    {
+                        problems.Add(new Problem(at, text.Replace($" (line {at})", "")));
+                        continue;
+                    }
+                }
+                if (at is not null && !isStory)
                 {
                     text = $"{file}, line {at}: {text}";
                     at = null;
@@ -360,6 +408,12 @@ internal sealed partial class GameCompiler(string data, IntficSettings? settings
 
     [GeneratedRegex(@"^\s*(?:(?<path>.+):(?<line>\d+):\s+)?problem:\s+(?<text>.*)$")]
     private static partial Regex ProblemLine();
+
+    [GeneratedRegex(@"^ ?In (?:.+ in )?the (?:main source text|extension .+):$")]
+    private static partial Regex ProblemPart();
+
+    [GeneratedRegex(@" \(source text, line (?<line>\d+)\)")]
+    private static partial Regex SourceLine();
 
     [GeneratedRegex(@"\x1B\[[0-9;]*m")]
     private static partial Regex Colour();

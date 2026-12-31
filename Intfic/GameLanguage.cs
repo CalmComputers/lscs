@@ -36,6 +36,10 @@ internal sealed record GameTemplate(string Name, string Source)
 
     /// <summary>Dialog: whether it is built on the standard library.</summary>
     public bool Dialog { get; init; }
+
+    /// <summary>What it is written in, when that is not the language
+    /// whose list it is in: an Inform 7 extension.</summary>
+    public GameLanguage? Language { get; init; }
 }
 
 /// <summary>A language the game creator writes in: where its source is
@@ -44,7 +48,9 @@ internal sealed record GameTemplate(string Name, string Source)
 /// for each.</summary>
 internal abstract class GameLanguage
 {
-    public static readonly IReadOnlyList<GameLanguage> All = [new Inform7Language(), new Inform6Language(), new Tads3Language(), new DialogLanguage(), new CalmAdventureLanguage()];
+    /// <summary>Every one, the first with an argument being the one whose
+    /// command it is.</summary>
+    public static readonly IReadOnlyList<GameLanguage> All = [new Inform7Language(), Inform7ExtensionLanguage.Instance, new Inform6Language(), new Tads3Language(), new DialogLanguage(), new CalmAdventureLanguage()];
 
     /// <summary>The language of a project or a source file, or null.</summary>
     public static GameLanguage? Of(string path) => All.FirstOrDefault(l => l.Opens(path));
@@ -52,11 +58,17 @@ internal abstract class GameLanguage
     public abstract string Name { get; }
 
     /// <summary>The launch argument that opens the game creator on a new
-    /// game in it.</summary>
+    /// game in it. Two that share one share an editor too, which goes
+    /// from one to the other.</summary>
     public abstract string Argument { get; }
 
     public string CommandName => $"IDE: {Name}";
     public abstract string CommandDescription { get; }
+
+    /// <summary>What F5, F6, and F7 do, for the source's help.</summary>
+    public virtual string BuildHelp =>
+        "F5 saves the game, compiles it, and starts it in the console. A new game runs without being saved until you save it yourself. Shift+F5 does the same and then repeats the commands from your last session.\n"
+        + "F6 exports a finished game. F7 opens the project's settings.\n";
     public abstract string KeyHelp { get; }
     public abstract string OpenDescription { get; }
     public abstract string SaveAsDescription { get; }
@@ -85,6 +97,10 @@ internal abstract class GameLanguage
     /// line with, since what that began is over, or null to stay.</summary>
     /// <param name="source">The source up to the cursor.</param>
     public virtual int? Ended(string source) => null;
+
+    /// <summary>The indentation a new paragraph has.</summary>
+    /// <param name="source">The source up to the cursor.</param>
+    public virtual string Margin(string source) => "";
 
     /// <summary>The characters that, first on a line, may end a block.</summary>
     public virtual string Closers => Openers.Contains("{") ? "}" : "";
@@ -230,6 +246,10 @@ internal abstract class GameLanguage
     /// or the headline. Blank when the source does not give them.</summary>
     public abstract (string Title, string Second) Details(string source);
     public virtual bool NeedsTitle => true;
+
+    /// <summary>Why a title and the line with it can't be used, or null
+    /// when they can.</summary>
+    public virtual string? Refusal(string title, string second) => title.Length == 0 && NeedsTitle ? "Enter a title." : null;
     public abstract string SecondName { get; }
     public virtual string SecondDescription => "";
     public abstract string ChangeDetails(string source, string title, string second);
@@ -238,24 +258,24 @@ internal abstract class GameLanguage
     public abstract List<(int Line, string Text)> Outline(string source);
 }
 
-internal sealed class Inform7Language : GameLanguage
+internal class Inform7Language : GameLanguage
 {
     public override string Name => "Inform 7";
     public override string Argument => "ide:inform7";
     public override string CommandDescription =>
-        "Write your own interactive fiction in Inform 7, which reads much like plain English. You get an editor for your game's source text, and the console beside it plays the game each time you press F5. A new game starts from a template: the Standard Rules, or Basic Inform alone.";
+        "Write your own interactive fiction in Inform 7, which reads much like plain English. You get an editor for your source text, and the console beside it plays the game each time you press F5. Start from a template: the Standard Rules, Basic Inform alone, or an extension for other games to use.";
     public override string KeyHelp =>
         "Inform uses tabs to show what belongs to a rule. Enter keeps the current indentation, and adds a tab after a colon, unless you turn that off in Settings. "
         + "Control with the right and left brackets adds or removes a tab.\nControl+H lists the headings.";
     public override string OpenDescription =>
-        "Open another project in place of this one. Choose the project's folder, which ends in .inform, or the story.ni file inside it. A game in another language opens in a new Intfic window.";
+        "Open another project in place of this one. Choose the project's folder, which ends in .inform, or the story.ni file inside it. For an extension, choose its file, which ends in .i7x. A game in another language opens in a new Intfic window.";
     public override string SaveAsDescription =>
-        "Save a copy of this project under another name, with its pictures, sounds, and extensions, and work on the copy from now on";
+        "Save a copy of this project under another name, with its pictures, sounds, and extensions, and work on the copy from now on. An extension is saved as a single file.";
     public override string ReplayDescription =>
         "Save, compile, and start your game, then repeat every command from your last session to bring you back to where you were. "
         + "If your game uses chance, turn on fixed random numbers in Project Settings so that it plays out the same way.";
     public override string SettingsDescription =>
-        "Change the title and author, choose the kind of file Export creates, and set how your game behaves while you test it";
+        "Change the title and author, choose the kind of file Export creates, and set how your game behaves while you test it. An extension only has a title and an author.";
     public override string OutlineName => "Headings";
     public override string OutlineDescription =>
         "List the volumes, books, parts, chapters, and sections in your source text, and go to the one you choose";
@@ -263,13 +283,18 @@ internal sealed class Inform7Language : GameLanguage
         "Add a tab to the start of this line, or of every selected line. Inform uses tabs to show which lines belong to a rule.";
     public override IReadOnlyList<string> Openers => [":"];
 
-    /// <summary>In a paragraph that begins "Table of".</summary>
+    /// <summary>In a paragraph that begins "Table of", which in an
+    /// extension's example is indented.</summary>
     public override bool InTable(IEnumerable<string> lines) =>
-        lines.TakeWhile(l => !string.IsNullOrWhiteSpace(l)).LastOrDefault()?.StartsWith("Table ", StringComparison.OrdinalIgnoreCase) == true;
-    public override IReadOnlyList<GameTemplate> Templates { get; } =
+        lines.TakeWhile(l => !string.IsNullOrWhiteSpace(l)).LastOrDefault()?.TrimStart('\t').StartsWith("Table ", StringComparison.OrdinalIgnoreCase) == true;
+    public override IReadOnlyList<GameTemplate> Templates => Offered;
+
+    // Not each instance's own: an extension's language is one of these.
+    private static readonly IReadOnlyList<GameTemplate> Offered =
     [
         new("Standard Rules", InformProject.NewSource),
         new("Basic Inform alone, guess the number", GuessTheNumber + Indented) { Basic = true, Flat = GuessTheNumberFlat },
+        Inform7ExtensionLanguage.Instance.Templates[0] with { Language = Inform7ExtensionLanguage.Instance },
     ];
 
     private static string GuessTheNumberFlat => new GameTemplate("", GuessTheNumber).Unindented + Flat;

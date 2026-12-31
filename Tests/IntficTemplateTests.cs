@@ -78,11 +78,13 @@ public sealed class IntficTemplateTests
         using var sandbox = new IndexSandbox();
         var compiler = new GameCompiler(sandbox.Path("data"));
         foreach (var language in GameLanguage.All)
-            foreach (var (template, i) in language.Templates.Select((t, i) => (t, i)))
+            // One in another language is in that one's list too.
+            foreach (var (template, i) in language.Templates.Where(t => t.Language is null).Select((t, i) => (t, i)))
             {
                 Assert.DoesNotContain(template.Unindented.Split('\n'), l => l.StartsWith(' ') || l.StartsWith('\t'));
-                var project = sandbox.Path($"{language.Name} {i}\\Game{language.Extension}");
-                if (language is ListingLanguage listing) project = Write(listing, sandbox.Path($"{language.Name} {i}\\Game"), template, template.Unindented);
+                var folder = $"{language.GetType().Name} {i}";
+                var project = sandbox.Path($"{folder}\\Game{language.Extension}");
+                if (language is ListingLanguage listing) project = Write(listing, sandbox.Path($"{folder}\\Game"), template, template.Unindented);
                 else language.Write(project, template.Unindented);
                 var settings = language.Settings(null, template.Unindented) with { Basic = template.Basic };
                 if (template.Basic)
