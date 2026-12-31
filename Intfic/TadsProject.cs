@@ -216,7 +216,8 @@ internal static partial class TadsProject
     /// <summary>The sources the makefile's modules and libraries come to,
     /// and the folders includes are looked for in.</summary>
     /// <param name="skip">Modules to pass over, by name.</param>
-    internal static (List<string> Files, List<string> Folders) Libraries(Parts parts, string? home, Func<string, bool> skip)
+    /// <param name="read">Given the library files these came from.</param>
+    internal static (List<string> Files, List<string> Folders) Libraries(Parts parts, string? home, Func<string, bool> skip, List<string>? read = null)
     {
         IEnumerable<string> Words(string option) => parts.Options.Where(o => o.Option == option).Select(o => o.Word).OfType<string>();
         var own = home is null ? new List<string>() : [home];
@@ -235,6 +236,7 @@ internal static partial class TadsProject
             if (Completer.Find(from, name) is not { } path) return;
             if (!library) { files.Add(path); return; }
             if (depth > 8) return;
+            read?.Add(path);
             var folder = Path.GetDirectoryName(path)!;
             folders.Add(folder);
             string[] lines;
@@ -250,6 +252,76 @@ internal static partial class TadsProject
         return (files, folders);
     }
 
+    /// <summary>The libraries in the game that are the author's: what
+    /// their files come to, and the headers beside those.</summary>
+    public static OwnLibrary Own(string project, string text)
+    {
+        var home = Path.GetDirectoryName(project)!;
+        var parts = Read(text);
+        var read = new List<string>();
+        var sources = Libraries(parts with { Modules = [.. parts.Modules.Where(m => m.Library)] }, home, _ => false, read).Files;
+        read.RemoveAll(TadsCompiler.IsOurs);
+        var same = StringComparer.OrdinalIgnoreCase;
+        var folders = read.Select(p => Path.GetDirectoryName(p)!).Distinct(same).ToList();
+        // One kept loose in the game's folder has the game's headers beside it.
+        var headers = folders.Where(f => !same.Equals(f, home)).SelectMany(f => Directory.EnumerateFiles(f, "*.h")).Where(IsHeader);
+        return new([.. read.Concat(sources.Where(s => !TadsCompiler.IsOurs(s))).Concat(headers).Distinct(same)], folders);
+    }
+
+    /// <summary>What it takes to give the game its own copy of any library
+    /// it uses of ours: the folders to copy into the game's, and the
+    /// makefile then. One at the root of t3make's folder, such as
+    /// "system", is no folder to copy.</summary>
+    public static (List<(string From, string Name)> Folders, string Text) Customized(string project, string text)
+    {
+        var home = Path.GetDirectoryName(project)!;
+        var parts = Read(text);
+        List<string> places = [home, .. parts.Options.Where(o => o.Option == "-Fs").Select(o => Path.Combine(home, o.Word ?? "")), .. TadsCompiler.LibraryFolders(parts)];
+        var folders = new List<(string From, string Name)>();
+        var changes = new List<(int Start, int End, string Word)>();
+        // The libraries first, which say what is copied; then a source
+        // from the same folder, an extension, comes from the copy too.
+        foreach (var module in parts.Modules.OrderBy(m => !m.Library))
+        {
+            var extension = module.Library ? ".tl" : ".t";
+            if (Completer.Find(places, module.Name.EndsWith(extension, StringComparison.OrdinalIgnoreCase) ? module.Name : module.Name + extension) is not { } path) continue;
+            if (!TadsCompiler.IsOurs(path)) continue;
+            var root = path.StartsWith(TadsCompiler.UserLibraryFolder + Path.DirectorySeparatorChar, StringComparison.OrdinalIgnoreCase)
+                ? TadsCompiler.UserLibraryFolder : TadsCompiler.LibraryFolder;
+            var name = Path.GetRelativePath(root, path).Replace('\\', '/');
+            if (name.IndexOf('/') is not (> 0 and var slash)) continue;
+            var folder = (Path.Combine(root, name[..slash]), name[..slash]);
+            if (!folders.Contains(folder))
+            {
+                if (!module.Library) continue;
+                folders.Add(folder);
+            }
+            if (!module.Name.EndsWith(extension, StringComparison.OrdinalIgnoreCase)) name = name[..^extension.Length];
+            if (!name.Equals(module.Name.Replace('\\', '/'), StringComparison.OrdinalIgnoreCase)) changes.Add((module.NameStart, module.End, Quoted(name)));
+        }
+        foreach (var (start, end, word) in changes.OrderByDescending(c => c.Start)) text = text[..start] + word + text[end..];
+        return (folders, text);
+    }
+
+    /// <summary>The makefile with a library put in place of those it can't
+    /// be used with, which are the ones with a source of the same name as
+    /// one of its own: the compiler takes only one of a name. Null when
+    /// there is none.</summary>
+    public static (string Old, string Text)? Replacing(string project, string text, string path)
+    {
+        var home = Path.GetDirectoryName(project)!;
+        var parts = Read(text);
+        var name = NameFor(project, path);
+        HashSet<string> Sources(string library) => Libraries(parts with { Modules = [new Module(library, true, 0, 0, 0)] }, home, _ => false).Files
+            .Select(f => Path.GetFileName(f)).ToHashSet(StringComparer.OrdinalIgnoreCase);
+        var sources = Sources(name);
+        var old = parts.Modules.Where(m => m.Library && Sources(m.Name).Overlaps(sources)).ToList();
+        if (old.Count == 0) return null;
+        foreach (var module in old.Skip(1).Reverse()) text = GameFiles.Cut(text, module.Start, module.End);
+        text = $"{text[..old[0].NameStart]}{Quoted(name)}{text[old[0].End..]}";
+        return (string.Join(", ", old.Select(m => m.Name)), text);
+    }
+
     [GeneratedRegex(@"^\s*(?<kind>source|library)\s*:\s*(?<name>\S+)")]
     private static partial Regex LibraryLine();
 
@@ -263,18 +335,22 @@ internal static partial class TadsProject
     private static partial Regex Included();
 
     /// <summary>The project a source belongs to: the one beside it, or a
-    /// folder up, that lists it. Failing that, the one it would have
+    /// folder up, that lists it, or one further up whose own library it
+    /// is in. Failing that, the one it would have
     /// under its own name, which need not be there yet; null when there
     /// is one of that name that does not list it.</summary>
     public static string? Locate(string path)
     {
         var full = Path.GetFullPath(path);
         if (IsProject(full)) return full;
-        var beside = Path.GetDirectoryName(full);
-        foreach (var folder in new[] { beside, Path.GetDirectoryName(beside) })
+        var folder = Path.GetDirectoryName(full);
+        for (var up = 0; up < 4 && folder is not null; up++, folder = Path.GetDirectoryName(folder))
             if (Directory.Exists(folder))
-                foreach (var project in Directory.EnumerateFiles(folder, "*" + Extension).Order(StringComparer.OrdinalIgnoreCase))
-                    if (Files(project, File.ReadAllText(project)).Contains(full, StringComparer.OrdinalIgnoreCase)) return project;
+                foreach (var project in Directory.EnumerateFiles(folder, "*" + Extension, new EnumerationOptions()).Order(StringComparer.OrdinalIgnoreCase))
+                {
+                    var text = File.ReadAllText(project);
+                    if ((up < 2 && Files(project, text).Contains(full, StringComparer.OrdinalIgnoreCase)) || Own(project, text).Has(full)) return project;
+                }
         var own = Path.ChangeExtension(full, Extension);
         return File.Exists(own) || !IsSource(full) ? null : own;
     }
@@ -316,14 +392,17 @@ internal static partial class TadsProject
     }
 
     /// <summary>The makefile for a project going from one place to
-    /// another: the game it makes takes the new name, and a source kept
-    /// outside the old folder is named in full.</summary>
+    /// another: the game it makes takes the new name, and a source, a
+    /// library, or a folder to look in that is kept outside the old folder
+    /// is named in full.</summary>
     public static string Moved(string from, string to, string text)
     {
         var parts = Read(text);
         var folder = Path.GetDirectoryName(from)!;
-        var changes = parts.Modules.Where(m => !m.Library && m.Name.Replace('\\', '/').StartsWith("../", StringComparison.Ordinal))
-            .Select(m => (m.NameStart, m.End, Quoted(Path.GetFullPath(Path.Combine(folder, m.Name)).Replace('\\', '/')))).ToList();
+        static bool IsOutside(string? name) => name is not null && $"{name.Replace('\\', '/')}/".StartsWith("../", StringComparison.Ordinal);
+        string InFull(string name) => Quoted(Path.GetFullPath(Path.Combine(folder, name)).Replace('\\', '/'));
+        var changes = parts.Modules.Where(m => IsOutside(m.Name)).Select(m => (m.NameStart, m.End, InFull(m.Name)))
+            .Concat(parts.Options.Where(o => o.Option is "-Fs" or "-I" && IsOutside(o.Word)).Select(o => (o.Start, o.End, $"{o.Option} {InFull(o.Word!)}"))).ToList();
         if (parts.Options.FirstOrDefault(o => o.Option == "-o") is { Word: { } made } output
             && Path.GetFileNameWithoutExtension(made).Equals(Path.GetFileNameWithoutExtension(from), StringComparison.OrdinalIgnoreCase))
             changes.Add((output.Start, output.End, $"-o {Quoted(Path.GetFileNameWithoutExtension(to) + ".t3")}"));

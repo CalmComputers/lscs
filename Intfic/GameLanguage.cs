@@ -155,6 +155,14 @@ internal abstract class GameLanguage
     /// Throws when it could not be made.</summary>
     public virtual string? Library(string data, IntficSettings settings) => null;
 
+    /// <summary>Whether a game can be told to use a library of the
+    /// author's, which <see cref="Own"/> then finds.</summary>
+    public virtual bool HasOwnLibrary => false;
+
+    /// <summary>The library of the author's that a game uses.</summary>
+    /// <param name="text">The project's, whichever file that is.</param>
+    public virtual OwnLibrary Own(string project, string text) => new([], []);
+
     // ── Settings ──
 
     public abstract GameSettings Settings(string? project, string source);
@@ -385,7 +393,65 @@ internal sealed partial class Inform6Language : IncludingLanguage
         }
     }
 
-    protected override string LibraryOf(string main, Func<string?> library) => GameCompiler.Library6For(main);
+    protected override IReadOnlyList<string> LibrariesOf(string project, string main, Func<string?> library) => IncludePath(main, Path.GetDirectoryName(project));
+
+    /// <summary>The folders the compiler looks for an included file in:
+    /// the source's and our library, with what the source's header does
+    /// to that. "+include_path=" gives others in their place, and
+    /// "++include_path=" puts others before them.</summary>
+    /// <param name="folder">The source's, or null when it has none yet,
+    /// and then only a path in full can be told.</param>
+    internal static List<string> IncludePath(string source, string? folder)
+    {
+        List<string> names = ["", GameCompiler.Library6For(source)];
+        foreach (var (line, _) in Header(source).Lines)
+            if (PathOf(line) is var (more, paths)) names = more ? [.. paths, .. names] : [.. paths];
+        return [.. names.Where(n => folder is not null || Path.IsPathRooted(n)).Select(n => GameFiles.Placed(folder ?? "", n)).OfType<string>()
+            .Select(Path.TrimEndingDirectorySeparator).Distinct(StringComparer.OrdinalIgnoreCase)];
+    }
+
+    /// <summary>What a header line does to the include path, if anything:
+    /// whether it adds to it, and the folders. A setting may be in
+    /// quotation marks, or part of one.</summary>
+    private static (bool More, string[] Paths)? PathOf(string line)
+    {
+        var word = HeaderWord().Match(line).Groups["word"].Value.Replace("\"", "").TrimEnd(';');
+        if (!word.StartsWith('+')) return null;
+        var more = word.StartsWith("++", StringComparison.Ordinal);
+        word = word[(more ? 2 : 1)..];
+        if (word.IndexOf('=') is >= 0 and var equals)
+        {
+            if (!word[..equals].Equals("include_path", StringComparison.OrdinalIgnoreCase)) return null;
+            word = word[(equals + 1)..];
+        }
+        return (more, word.Split(','));
+    }
+
+    public override bool HasOwnLibrary => true;
+
+    public override OwnLibrary Own(string project, string text)
+    {
+        var home = Path.GetDirectoryName(project)!;
+        var folders = IncludePath(text, home).Where(f => !f.Equals(home, StringComparison.OrdinalIgnoreCase) && !GameCompiler.IsOurs6(f) && Directory.Exists(f)).ToList();
+        return new([.. folders.SelectMany(f => Directory.EnumerateFiles(f)).Where(f => FileExtensions.Contains(Path.GetExtension(f), StringComparer.OrdinalIgnoreCase))], folders);
+    }
+
+    /// <summary>A library kept outside the folder it leaves is named in
+    /// full.</summary>
+    public override string Moved(string from, string to, string main)
+    {
+        var folder = Path.GetDirectoryName(from)!;
+        if (folder.Equals(Path.GetDirectoryName(to), StringComparison.OrdinalIgnoreCase)) return main;
+        var (lines, end) = Header(main);
+        var header = new StringBuilder();
+        foreach (var (line, _) in lines)
+        {
+            if (PathOf(line) is var (more, paths) && paths.Any(p => p.StartsWith("..", StringComparison.Ordinal)))
+                header.Append($"!% \"{(more ? "++" : "+")}include_path={string.Join(',', paths.Select(p => p.StartsWith("..", StringComparison.Ordinal) ? Path.GetFullPath(Path.Combine(folder, p)) : p))}\"\n");
+            else header.Append(line).Append('\n');
+        }
+        return lines.Count == 0 ? main : header + main[end..];
+    }
 
     /// <summary>After the library and the rest, but before its grammar,
     /// which has to come last; and in no part of the source that is only
@@ -419,12 +485,13 @@ internal sealed partial class Inform6Language : IncludingLanguage
         "Control+N adds a new file to the game. You can also write an Include line, and the file is made when you save. Control+Page Down and Control+Page Up move to the next and previous file, and Shift+Tab goes to the list of files.\n"
         + "Enter keeps the current indentation, and adds to it after an opening brace, unless you turn that off in Settings. "
         + "Control with the right and left brackets adds or removes a tab.\nControl+H lists the objects and routines in this file. "
-        + "Shift+Space lists the names you can use where the cursor is, starting from what you have typed of one.";
+        + "Shift+Space lists the names you can use where the cursor is, starting from what you have typed of one.\n"
+        + "To use a library of your own, put its folder in your game's folder and name it at the very top of the main file, in a line such as !% ++include_path=mylib. Open Library File, in the command palette, opens any of its files.";
     public override Completer Completer { get; } = new Inform6Completer();
     public override string OpenDescription =>
         "Open another game in place of this one. Choose its source file, which ends in .inf. A game in another language opens in a new Intfic window.";
     public override string SaveAsDescription =>
-        "Save your source code under another name, and work on the new file from now on. If you save it to another folder, the files it includes are copied there too.";
+        "Save your source code under another name, and work on the new file from now on. If you save it to another folder, the files it includes are copied there too, with its library if that is in the game's folder.";
     public override string ReplayDescription =>
         "Save, compile, and start your game, then repeat every command from your last session to bring you back to where you were. "
         + "If your game uses chance, type random as your first command so that it plays out the same way.";
@@ -702,6 +769,9 @@ internal sealed partial class Inform6Language : IncludingLanguage
 
     [GeneratedRegex(@"^!%\s*-(?<switches>[~A-Za-z0-9]+)\s*$")]
     private static partial Regex HeaderSwitches();
+
+    [GeneratedRegex("""^!%\s*(?<word>(?:"[^"]*"?|[^\s"])+)""")]
+    private static partial Regex HeaderWord();
 
     [GeneratedRegex(@"Cu|~?[A-Za-z]\d*")]
     private static partial Regex Switch();

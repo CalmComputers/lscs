@@ -69,6 +69,11 @@ internal sealed partial class GameCompiler(string data, IntficSettings? settings
     /// <summary>The library an Inform 6 source is compiled with.</summary>
     internal static string Library6For(string source) => Inform6Language.IsPuny(source) ? Puny : Library6;
 
+    /// <summary>Whether a path is one of our Inform 6 libraries, or in
+    /// one.</summary>
+    internal static bool IsOurs6(string path) =>
+        path.StartsWith(Library6, StringComparison.OrdinalIgnoreCase) || path.StartsWith(Puny, StringComparison.OrdinalIgnoreCase);
+
     public BuildResult Build(BuildRequest request, CancellationToken cancel)
     {
         try
@@ -267,7 +272,7 @@ internal sealed partial class GameCompiler(string data, IntficSettings? settings
             if (warning) text = $"Warning: {text}";
             int? at = int.TryParse(match.Groups["line"].Value, out var number) ? number : null;
             var file = at is null ? null : GameFiles.Placed(Path.GetDirectoryName(source)!, match.Groups["path"].Value);
-            if (file is not null && (file.StartsWith(Library6, StringComparison.OrdinalIgnoreCase) || file.StartsWith(Puny, StringComparison.OrdinalIgnoreCase)))
+            if (file is not null && IsOurs6(file))
             {
                 text = $"{Path.GetFileName(file)}, line {at}: {text}";
                 (at, file) = (null, null);

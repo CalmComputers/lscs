@@ -15,7 +15,7 @@ internal sealed partial class CalmAdventureLanguage : IncludingLanguage
     protected override string From(string project, string file) => Path.GetDirectoryName(file)!;
     protected override IEnumerable<Inclusion> Inclusions(string text) =>
         UsedFile().Matches(text).Select(m => new Inclusion(m.Groups["name"].Value, m.Index, m.Index + m.Length));
-    protected override string? LibraryOf(string main, Func<string?> library) => library();
+    protected override IReadOnlyList<string>? LibrariesOf(string project, string main, Func<string?> library) => library() is { } folder ? [folder] : null;
     public override string With(string main, string name) => Insert(main, $"use {name}\n");
 
     [GeneratedRegex(@"^[ \t]*use[ \t]+(?<name>[^\s/][^\r\n]*?)[ \t]*(?://[^\r\n]*)?(?=\r?$)", RegexOptions.IgnoreCase | RegexOptions.Multiline)]

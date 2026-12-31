@@ -41,12 +41,8 @@ internal sealed partial class Inform6Completer : Completer
 
     // ── Libraries ──
 
-    protected override (List<string> Files, List<string> Folders) Libraries(CompletionRequest request)
-    {
-        List<string> folders = request.Folder is null ? [] : [request.Folder];
-        folders.Add(GameCompiler.Library6For(request.Files[0].Text));
-        return ([], folders);
-    }
+    protected override (List<string> Files, List<string> Folders) Libraries(CompletionRequest request) =>
+        ([], Inform6Language.IncludePath(request.Files[0].Text, request.Folder));
 
     /// <summary>With ".h" when it names no extension, and without the
     /// "&gt;" that means beside the file including it. The library's word

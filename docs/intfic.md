@@ -525,6 +525,14 @@ A source that is not UTF-8 is read as Latin-1, as Inform 6 did for most of
 its life, and saved as it was found, unless something is typed into it that
 Latin-1 does not have. The compiler is told `-Cu` for a UTF-8 one.
 
+A game can use a library of the author's. One beside the source is found
+before ours, and is in the list like any other file. One in a folder is named
+in the header: `!% ++include_path=mylib` looks there first, and
+`+include_path=` there alone. `Inform6Language.IncludePath` reads those lines
+as the compiler does, for completion and for knowing which files are the
+library's and not to be created. Open Library File, F8, and Save As treat it
+as TADS's (9.3).
+
 ### 9.3 TADS 3
 
 A game is a project file, the `.t3m` makefile t3make and TADS Workbench
@@ -552,7 +560,8 @@ folders. What it creates is an `#include` in quotes of a `.t` or `.h`, or a
 
 The first save makes a folder of the name given, with `<name>.t3m` and the
 first source in it: `main.t`, or `start.t` on adv3Lite, which has a
-`main.t` of its own that a game's would collide with. Save As copies the sources and headers to another such
+`main.t` of its own that a game's would collide with. Save As copies the sources, headers, and
+any library in the folder to another such
 folder, but not what `-res` names.
 
 F7 edits the title and byline, in whichever source has `versionInfo`. There
@@ -593,6 +602,26 @@ in adv3's is, with the file's name, since there is nothing to go to. A
 source with no project gets one on the library it includes.
 The no-library template defines a `GameID` class of its own, so that the
 title and byline have the `versionInfo` F7 edits.
+
+A game can use a library of the author's in place of ours. t3make looks in
+the project's folder first, then in the `-Fs` ones, then where ours are, so
+`adv3\` in the game's folder is what `-lib adv3/adv3` means, and deleting it
+goes back to ours. There is no screen of compiler options: the project file
+is that. What the editor does about it:
+
+- **Customize Library**, in the palette, makes that copy
+  (`TadsProject.Customized`). Names that only our folders answer to, such as
+  `-lib adv3Lite` and `-source fueled`, are written out in full, so that they
+  mean the copy. A folder of that name that is there already is left alone.
+- **Open Library File** lists the files of a library that is the author's.
+  One that is opened joins the list of files until Delete takes it out
+  (`SourceFile.Library`), as does one with an error in it that F8 goes to.
+  Opening one from outside opens the game it belongs to.
+- **Add Existing File**, given a `.tl` with a source of the same name as one
+  in a library the game has, offers to replace that library, since the
+  compiler takes only one source of a name.
+- **Save As** takes the library along if it is in the game's folder, all of
+  it, and names it in full if it is not.
 
 ### 9.4 CalmAdventure
 

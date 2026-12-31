@@ -16,12 +16,13 @@ internal sealed partial class Tads3Language : ListingLanguage
         "Control+N adds a new file to the game. You can also write an #include line with the file's name in quotes, and the file is made when you save. Control+Page Down and Control+Page Up move to the next and previous file, and Shift+Tab goes to the list of files.\n"
         + "Enter keeps the current indentation, and adds to it after an opening brace, unless you turn that off in Settings. "
         + "Control with the right and left brackets adds or removes a tab.\nControl+H lists the objects, classes, and functions in this file. "
-        + "Shift+Space lists the names you can use where the cursor is, starting from what you have typed of one.";
+        + "Shift+Space lists the names you can use where the cursor is, starting from what you have typed of one.\n"
+        + "Customize Library, in the command palette, gives your game its own copy of adv3 or adv3Lite to change, and Open Library File opens any file of it. To use a library you already have, choose Add Existing File and pick the file of it that ends in .tl.";
     public override Completer Completer { get; } = new TadsCompleter();
     public override string OpenDescription =>
         "Open another game in place of this one. Choose its project file, which ends in .t3m, or one of its source files, which end in .t. A game in another language opens in a new Intfic window.";
     public override string SaveAsDescription =>
-        "Copy this game's project file and source files to a new folder with the name you give, and work on the copy from now on. Any pictures and sounds have to be copied over separately.";
+        "Copy this game's project file, source files, and any library in its folder to a new folder with the name you give, and work on the copy from now on. Any pictures and sounds have to be copied over separately.";
     public override string ReplayDescription =>
         "Save, compile, and start your game, then repeat every command from your last session to bring you back to where you were. "
         + "If your game leaves anything to chance, it may turn out differently each time.";
@@ -184,6 +185,10 @@ internal sealed partial class Tads3Language : ListingLanguage
         TadsProject.IsHeader(path) ? text : TadsProject.Add(text, TadsProject.NameFor(project, path), TadsProject.IsLibrary(path));
 
     public override string Remove(string project, string text, string path) => TadsProject.Remove(project, text, path);
+    public override (string Old, string Text)? Replacing(string project, string text, string path) =>
+        TadsProject.IsLibrary(path) ? TadsProject.Replacing(project, text, path) : null;
+    public override bool HasOwnLibrary => true;
+    public override OwnLibrary Own(string project, string text) => TadsProject.Own(project, text);
     public override string? Swap(string project, string text, string one, string other) => TadsProject.Swap(project, text, one, other);
 
     // ── On disk ──

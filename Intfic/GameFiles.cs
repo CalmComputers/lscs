@@ -17,9 +17,68 @@ internal sealed record LoadedFile(string Name, string? Path, string Text);
 /// file's name, extension and all, and the text that says so.</summary>
 internal sealed record Inclusion(string Name, int Start, int End);
 
+/// <summary>A library of the author's that a game uses in place of ours,
+/// or beside it: its files, and the folders they are in.</summary>
+internal sealed record OwnLibrary(List<string> Files, List<string> Folders)
+{
+    public bool Has(string path) => Files.Contains(path, StringComparer.OrdinalIgnoreCase);
+}
+
 /// <summary>What the languages with several files share.</summary>
 internal static class GameFiles
 {
+    /// <summary>Copy a folder and all that is in it, over what is there.
+    /// The files keep their dates.</summary>
+    public static void CopyFolder(string from, string to)
+    {
+        Directory.CreateDirectory(to);
+        foreach (var file in Directory.GetFiles(from, "*", SearchOption.AllDirectories))
+        {
+            var there = Path.Combine(to, Path.GetRelativePath(from, file));
+            Directory.CreateDirectory(Path.GetDirectoryName(there)!);
+            File.Copy(file, there, overwrite: true);
+        }
+    }
+
+    /// <summary>Copy a folder to a place with nothing there, all of it or
+    /// none.</summary>
+    public static void CopyWhole(string from, string to)
+    {
+        var part = to + ".copying";
+        try
+        {
+            if (Directory.Exists(part)) Directory.Delete(part, recursive: true);
+            CopyFolder(from, part);
+            Directory.Move(part, to);
+        }
+        catch (Exception e) when (e is IOException or UnauthorizedAccessException)
+        {
+            try { if (Directory.Exists(part)) Directory.Delete(part, recursive: true); }
+            catch (Exception also) when (also is IOException or UnauthorizedAccessException) { }
+            throw;
+        }
+    }
+
+    /// <summary>Bring along what a game keeps of its own library in its
+    /// folder, when it is saved in another.</summary>
+    public static void CopyLibrary(OwnLibrary library, string from, string to)
+    {
+        if (from.Equals(to, StringComparison.OrdinalIgnoreCase)) return;
+        var copied = new List<string>();
+        foreach (var folder in library.Folders.Where(f => !f.Equals(from, StringComparison.OrdinalIgnoreCase) && IsInside(from, f)).OrderBy(f => f.Length))
+        {
+            if (copied.Any(c => folder.StartsWith(c + Path.DirectorySeparatorChar, StringComparison.OrdinalIgnoreCase))) continue;
+            copied.Add(folder);
+            CopyFolder(folder, Path.Combine(to, Path.GetRelativePath(from, folder)));
+        }
+        foreach (var file in library.Files.Where(f => IsInside(from, f) && !copied.Any(c => f.StartsWith(c + Path.DirectorySeparatorChar, StringComparison.OrdinalIgnoreCase))))
+        {
+            var there = Path.Combine(to, Path.GetRelativePath(from, file));
+            Directory.CreateDirectory(Path.GetDirectoryName(there)!);
+            File.Copy(file, there, overwrite: true);
+        }
+    }
+
     /// <summary>A name in full, or null when it is not one.</summary>
     public static string? Placed(string folder, string name)
     {
@@ -91,6 +150,11 @@ internal abstract class ListingLanguage : GameLanguage
     public abstract string Add(string project, string text, string path);
     public abstract string Remove(string project, string text, string path);
 
+    /// <summary>The project file with a library in place of what it can't
+    /// be used with, and what that is called there; or null when it can go
+    /// in beside the rest.</summary>
+    public virtual (string Old, string Text)? Replacing(string project, string text, string path) => null;
+
     /// <summary>Exchange the places of two files, or null when they can't
     /// be.</summary>
     public abstract string? Swap(string project, string text, string one, string other);
@@ -108,10 +172,14 @@ internal abstract class IncludingLanguage : GameLanguage
     /// <summary>The folder the names in a file are looked up from.</summary>
     protected abstract string From(string project, string file);
 
-    /// <summary>The folder with the library's files, given the main
-    /// source and what fetches the language's own copy; or null when it
-    /// can't be had, and so nothing is known to be missing.</summary>
-    protected abstract string? LibraryOf(string main, Func<string?> library);
+    /// <summary>The folders with the library's files, given the project,
+    /// its text, and what fetches the language's own copy; or null when
+    /// they can't be had, and so nothing is known to be missing.</summary>
+    protected abstract IReadOnlyList<string>? LibrariesOf(string project, string main, Func<string?> library);
+
+    /// <summary>The main source for a game going from one place to
+    /// another.</summary>
+    public virtual string Moved(string from, string to, string main) => main;
 
     /// <summary>The main source with another file included in it.</summary>
     /// <param name="name">From the game's folder, with forward slashes.</param>
@@ -152,7 +220,7 @@ internal abstract class IncludingLanguage : GameLanguage
                 // wrongly from here, which is for the compiler to say.
                 else if (FileExtensions.Contains(Path.GetExtension(path), StringComparer.OrdinalIgnoreCase) && GameFiles.IsInside(home, path)
                     && !(GameFiles.Placed(home, inclusion.Name) is { } main && (open(main) is not null || File.Exists(main)))
-                    && LibraryOf(text, library) is { } folderOfLibrary && Completer.Find([folderOfLibrary], inclusion.Name) is null)
+                    && LibrariesOf(project, text, library) is { } libraries && Completer.Find(libraries, inclusion.Name) is null)
                 {
                     seen.Add(path);
                     contents.Missing.Add(path);

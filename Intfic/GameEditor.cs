@@ -268,6 +268,10 @@ internal sealed class SourceFile(SourceBox box, Tab? tab, string name, string? p
     public string Newline { get; set; } = "\n";
     public bool Dirty { get; set; }
 
+    /// <summary>One of the library's, in the list because it was asked
+    /// for, and until it is taken out.</summary>
+    public bool Library { get; set; }
+
     /// <summary>What we put in it, for one we made because the game named
     /// it, until it is written.</summary>
     public string? Made { get; set; }
@@ -334,7 +338,7 @@ internal sealed class GameEditor
     private SourceFile Configured => _language.HasProjectFile ? Makefile : Main;
 
     /// <summary>The file the title is in, or is to go in.</summary>
-    private SourceFile Titled => _sources.FirstOrDefault(s => _language.Details(s.Box.Text).Title.Length > 0) ?? _sources[0];
+    private SourceFile Titled => _sources.FirstOrDefault(s => !s.Library && _language.Details(s.Box.Text).Title.Length > 0) ?? _sources[0];
 
     /// <summary>Whether a dialog of ours is open.</summary>
     public bool InDialog => _dialogs > 0;
@@ -488,6 +492,14 @@ internal sealed class GameEditor
             "Go to the line with the next error or warning from the last compile, and read what is wrong with it");
         Project("Previous Error", () => ErrorStep(-1), KeyCombo.WithShift(Key.F(8)),
             "Go to the line with the previous error or warning from the last compile, and read what is wrong with it");
+        void Library(string name, Action execute, string description) =>
+            _context.AppCommands.Add(new Command { Name = name, Category = "Game Creator", Execute = () => WithProject(execute), Description = description, Enabled = () => !InDialog });
+        if (_language is Tads3Language)
+            Library("Customize Library", CustomizeLibrary,
+                "Copy adv3 or adv3Lite, whichever this game uses, into the game's folder, and use the copy from now on. You can change anything in it, and it stays the same when Intfic is updated. To go back to the original, delete the copy.");
+        if (_language.HasOwnLibrary)
+            Library("Open Library File", OpenLibraryFile,
+                "Choose a file from this game's own library, to read or change it. It joins the list of files, and Delete there closes it again.");
         if (_language is CalmAdventureLanguage)
             _context.AppCommands.Add(new Command
             {
@@ -506,6 +518,84 @@ internal sealed class GameEditor
         {
             App.Announce($"Couldn't open the library: {e.Message}");
         }
+    }
+
+    // ── A library of the game's own ──
+
+    private OwnLibrary OwnLibrary => _project is { } project ? _language.Own(project, Configured.Box.Text) : new([], []);
+
+    private void CustomizeLibrary()
+    {
+        var home = Path.GetDirectoryName(_project)!;
+        try
+        {
+            var (folders, text) = TadsProject.Customized(_project!, Makefile.Box.Text);
+            if (folders.Count == 0)
+            {
+                App.Announce(OwnLibrary.Files.Count > 0 ? "This game already has its own library." : "This game doesn't use a library that can be copied.");
+                return;
+            }
+            // What is there may be anything, and is not ours to replace.
+            if (folders.Find(f => Path.Exists(Path.Combine(home, f.Name))) is { Name: { } taken })
+            {
+                App.Announce($"There is already something called {taken} in the game's folder.");
+                return;
+            }
+            foreach (var (from, name) in folders)
+            {
+                GameFiles.CopyWhole(from, Path.Combine(home, name));
+                _index.ApplyCreate(Path.Combine(home, name), isDirectory: true);
+            }
+            Remake(text);
+            WarmCompletion();
+            App.Announce($"Copied {string.Join(", ", folders.Select(f => f.Name))} to the game's folder.");
+        }
+        catch (Exception e) when (FileError(e)) { App.Announce($"Couldn't copy the library: {e.Message}"); }
+    }
+
+    private void OpenLibraryFile()
+    {
+        List<string> files;
+        try { files = [.. OwnLibrary.Files.OrderBy(f => NameOf(_project!, f), StringComparer.OrdinalIgnoreCase)]; }
+        catch (Exception e) when (FileError(e)) { App.Announce($"Couldn't read the library: {e.Message}"); return; }
+        if (files.Count == 0)
+        {
+            App.Announce(_language is Tads3Language ? "This game doesn't have its own library. Customize Library can make one." : "This game doesn't have its own library.");
+            return;
+        }
+        var dialog = Track(App.OpenDialog());
+        // By the file's own name first, since typing goes to that.
+        var list = new ListBox(dialog, "", files.Select(f => Path.GetFileName(f) is var name && Path.GetDirectoryName(NameOf(_project!, f)) is { Length: > 0 } folder
+            ? $"{name}, {folder}" : name).ToList(), activateItems: true);
+        list.Activated += () =>
+        {
+            if (Reveal(files[list.SelectedIndex]) is { } file) Show(file);
+            else App.Announce("Couldn't open the file.");
+            dialog.Close();
+        };
+        dialog.AnnounceOpened();
+    }
+
+    private void Show(SourceFile file)
+    {
+        _list!.ActiveTab = file.Tab;
+        Source.Focus();
+    }
+
+    /// <summary>A file in the list, put there if it is one of the game's
+    /// own library's, or null when it is neither or can't be read.</summary>
+    private SourceFile? Reveal(string path)
+    {
+        if (FileAt(path) is { } there) return there;
+        try
+        {
+            if (_project is not { } project || _list is null || !OwnLibrary.Has(path)) return null;
+            var file = Make(NameOf(project, path), path, _language.Read(path), PartCount);
+            file.Library = true;
+            _sources.Insert(PartCount, file);
+            return file;
+        }
+        catch (Exception e) when (FileError(e)) { return null; }
     }
 
     private Dialog Track(Dialog dialog)
@@ -568,6 +658,7 @@ internal sealed class GameEditor
             _draft = null;
             _build = _language.Settings(project, Configured.Box.Text);
             _dirty = project is null || _sources.Any(s => s.Dirty);
+            if (Listing is not null && project is not null && Reveal(Path.GetFullPath(path)) is { } asked && asked != Makefile) _list!.ActiveTab = asked.Tab;
             WarmCompletion();
             NameTask();
             if (project is not null) Remember(project);
@@ -604,7 +695,6 @@ internal sealed class GameEditor
         var text = _language.Read(project);
         Load([.. _language.Survey(project, text, _ => null, () => null).Files.Select(f => new LoadedFile(NameOf(project, f), f, _language.Read(f))),
             new(Path.GetFileName(project), project, text)]);
-        if (FileAt(full) is { } asked && asked != Makefile) _list!.ActiveTab = asked.Tab;
     }
 
     private static string NameOf(string project, string path) => Path.GetRelativePath(Path.GetDirectoryName(project)!, path);
@@ -865,6 +955,8 @@ internal sealed class GameEditor
             var named = Configured;
             var makefile = Listing?.Moved(_project ?? _language.Place(Path.GetFullPath("Untitled" + _language.Extension)), project, Makefile.Box.Text);
             Directory.CreateDirectory(Path.GetDirectoryName(project)!);
+            // What is changed in the boxes is written over the copy.
+            if (_project is not null) GameFiles.CopyLibrary(OwnLibrary, Path.GetDirectoryName(_project)!, Path.GetDirectoryName(project)!);
             foreach (var file in Parts.Where(f => f != named))
             {
                 var was = file.Path ?? DraftOf(file);
@@ -882,12 +974,14 @@ internal sealed class GameEditor
                 file.Path = path;
             }
             if (makefile is not null) Become(named, makefile.Value.Text);
+            else if (_project is not null && _language is IncludingLanguage including) Become(named, including.Moved(_project, project, named.Box.Text));
             Write(named, project);
             named.Path = project;
             Rename(named, Path.GetFileName(project));
             return;
         }
-        foreach (var file in _sources.Where(s => s.Dirty || !File.Exists(s.Path))) Write(file, file.Path!);
+        // One of a library that was deleted is not to be brought back.
+        foreach (var file in _sources.Where(s => s.Dirty || (!s.Library && !File.Exists(s.Path)))) Write(file, file.Path!);
     }
 
     private void Write(SourceFile file, string path)
@@ -913,7 +1007,7 @@ internal sealed class GameEditor
         if (_project is not { } project || Survey(project) is not { Known: true, Files: var wanted }) return;
         foreach (var (name, path, text) in ReadAll(project, wanted.Where(p => FileAt(p) is null)))
             _sources.Insert(PartCount, Make(name, path, text, PartCount));
-        foreach (var gone in Parts.Where(s => !s.Dirty && !wanted.Contains(s.Path!, StringComparer.OrdinalIgnoreCase)).ToList())
+        foreach (var gone in Parts.Where(s => !s.Dirty && !(s.Library && File.Exists(s.Path)) && !wanted.Contains(s.Path!, StringComparer.OrdinalIgnoreCase)).ToList())
             Drop(gone);
         var order = Parts.OrderBy(s => wanted.FindIndex(p => p.Equals(s.Path, StringComparison.OrdinalIgnoreCase)) is >= 0 and var i ? i : int.MaxValue)
             .Concat(_sources.Skip(PartCount)).ToList();
@@ -987,8 +1081,24 @@ internal sealed class GameEditor
         if (path is null) return;
         var refusal = Listing is { } listing ? listing.Refusal(path)
             : IsPart(path) ? null : $"Choose a file that ends in {string.Join(" or ", _language.FileExtensions)}.";
-        if (refusal is null) Include(path);
-        else App.Announce(refusal);
+        if (refusal is not null) { App.Announce(refusal); return; }
+        try
+        {
+            // Of a library the game has already, there is nothing to add.
+            if (Listing is not null && FileAt(path) is null && Reveal(path) is { } library) { Show(library); return; }
+            if (Listing?.Replacing(_project!, Makefile.Box.Text, path) is var (old, text))
+            {
+                Track(App.Confirm($"{Path.GetFileName(path)} can't be used together with {old}. Replace {old}?", () =>
+                {
+                    Remake(text);
+                    Show(Makefile);
+                    WarmCompletion();
+                }));
+                return;
+            }
+        }
+        catch (Exception e) when (FileError(e)) { App.Announce($"Couldn't add the file: {e.Message}"); return; }
+        Include(path);
     }));
 
     /// <summary>Put a file in the game, and go to it.</summary>
@@ -1014,6 +1124,13 @@ internal sealed class GameEditor
     private void RemoveFile()
     {
         var file = Current;
+        if (file.Library)
+        {
+            try { if (file.Dirty) Write(file, file.Path!); }
+            catch (Exception e) when (FileError(e)) { App.Announce($"Couldn't save {file.Name}: {e.Message}"); return; }
+            Drop(file);
+            return;
+        }
         if (_language is IncludingLanguage including)
         {
             if (file == Main) { App.Announce("A game has to have its main file."); return; }
@@ -1188,7 +1305,8 @@ internal sealed class GameEditor
     /// it did, nearest to where it was, since lines have come and gone.</summary>
     private void GoTo((Problem Problem, string? Text) error)
     {
-        if (error.Problem.Line is not { } line || BoxOf(error.Problem) is not { } box) return;
+        // One in the game's own library may not be open yet.
+        if (error.Problem.Line is not { } line || (BoxOf(error.Problem) ?? Reveal(error.Problem.File!)?.Box) is not { } box) return;
         if (_list is not null) _list.ActiveTab = _sources.First(s => s.Box == box).Tab;
         var at = line - 1;
         if (error.Text is { } text)

@@ -35,6 +35,12 @@ internal static partial class TadsCompiler
         return folders;
     }
 
+    /// <summary>Whether a file is in one of the libraries that come with
+    /// Intfic, which nobody is to change.</summary>
+    internal static bool IsOurs(string path) =>
+        path.StartsWith(Home + Path.DirectorySeparatorChar, StringComparison.OrdinalIgnoreCase)
+        || path.StartsWith(Libraries + Path.DirectorySeparatorChar, StringComparison.OrdinalIgnoreCase);
+
     private static string[] Adv3LiteFolders => [Path.Combine(Libraries, "adv3Lite"), Path.Combine(Libraries, "adv3Lite", "extensions")];
 
     /// <summary>What the game's start-up code writes when the compiler
@@ -115,7 +121,7 @@ internal static partial class TadsCompiler
                 before.Clear();
                 int? at = int.TryParse(match.Groups["line"].Value, out var number) ? number : null;
                 string? file = at is null ? null : Path.GetFullPath(Path.Combine(folder, match.Groups["path"].Value));
-                if (file is not null && (file.StartsWith(Home, StringComparison.OrdinalIgnoreCase) || file.StartsWith(Libraries, StringComparison.OrdinalIgnoreCase)))
+                if (file is not null && IsOurs(file))
                 {
                     text = $"{Path.GetFileName(file)}, line {at}: {text}";
                     (at, file) = (null, null);
