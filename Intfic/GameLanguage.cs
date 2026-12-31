@@ -81,8 +81,18 @@ internal abstract class GameLanguage
         return Openers.Any(o => line.EndsWith(o, StringComparison.Ordinal));
     }
 
+    /// <summary>Where the line begins that a line made here goes back in
+    /// line with, since what that began is over, or null to stay.</summary>
+    /// <param name="source">The source up to the cursor.</param>
+    public virtual int? Ended(string source) => null;
+
     /// <summary>The characters that, first on a line, may end a block.</summary>
     public virtual string Closers => Openers.Contains("{") ? "}" : "";
+
+    /// <summary>Whether a character just typed may put its line in line
+    /// with another, which <see cref="Opened"/> then finds.</summary>
+    /// <param name="line">The line up to the character, and with it.</param>
+    public virtual bool Closes(string line) => line.Trim() is [var only] && Closers.Contains(only);
 
     /// <summary>Where the line begins that opened what a closer ends, or
     /// null when it ends nothing.</summary>
@@ -518,7 +528,7 @@ internal sealed partial class Inform6Language : IncludingLanguage
         "Write your own interactive fiction in Inform 6, a programming language made for text adventures. You get an editor for your game's source code, and the console beside it plays the game each time you press F5. A new game starts from a template: the standard library, PunyInform, or no library at all.";
     public override string KeyHelp =>
         "Control+N adds a new file to the game. You can also write an Include line, and the file is made when you save. Control+Page Down and Control+Page Up move to the next and previous file, and Shift+Tab goes to the list of files.\n"
-        + "Enter keeps the current indentation, and adds to it after an opening brace, and a closing brace at the start of a line takes it back, unless you turn that off in Settings. "
+        + "Enter keeps the current indentation, and adds to it after the first line of an object or routine, after with, after an action's name and colon, and after an opening brace. A closing brace or bracket at the start of a line takes it back, as do has and the semicolon that ends an object. You can turn all of that off in Settings. "
         + "Control with the right and left brackets adds or removes a tab.\nControl+H lists the objects and routines in this file. "
         + "Shift+Space lists the names you can use where the cursor is, starting from what you have typed of one.\n"
         + "To use a library of your own, put its folder in your game's folder and name it at the very top of the main file, in a line such as !% ++include_path=mylib. Open Library File, in the command palette, opens any of its files.";
@@ -540,6 +550,104 @@ internal sealed partial class Inform6Language : IncludingLanguage
 
     [GeneratedRegex("""![^\n]*|"[^"]*"?|'[^'\n]*'""")]
     private static partial Regex TextOrComment();
+
+    // ── Indentation ──
+    // A directive's first line, "with", and what a bracket or a label
+    // opens each have the lines after them a step in.
+
+    public override string Closers => "}]";
+
+    public override bool Closes(string line) => base.Closes(line) || line.EndsWith(':') || ClauseTyped().IsMatch(line);
+
+    /// <summary>Where the brackets still open at the end of some code
+    /// are, where the directive it ends in begins (or its end, between
+    /// two), and its lines, each with the bracket it is in, or -1.</summary>
+    private static (List<int> Open, int Directive, List<(int Start, int In)> Lines) Scan(string code)
+    {
+        var open = new List<int>();
+        var lines = new List<(int, int)>();
+        var directive = 0;
+        for (var i = 0; i < code.Length; i++)
+        {
+            if (i == 0 || code[i - 1] == '\n')
+            {
+                // These are never inside anything, so that a bracket
+                // left open does not spoil the rest of the file.
+                if (Margin().IsMatch(code, i)) { open.Clear(); directive = i; }
+                lines.Add((i, open.Count == 0 ? -1 : open[^1]));
+            }
+            if (code[i] is '[' or '{') open.Add(i);
+            else if (code[i] is ']' or '}') { if (open.Count > 0) open.RemoveAt(open.Count - 1); }
+            else if (code[i] == ';' && open.Count == 0) directive = i + 1;
+        }
+        while (directive < code.Length && char.IsWhiteSpace(code[directive])) directive++;
+        return (open, directive, lines);
+    }
+
+    private static int LineOf(string code, int at) => at == 0 ? 0 : code.LastIndexOf('\n', at - 1) + 1;
+
+    public override bool Begins(string source)
+    {
+        var code = Code(source);
+        var start = LineOf(code, code.Length);
+        code = code.TrimEnd();
+        if (code.Length <= start) return false;
+        var (open, directive, _) = Scan(code);
+        if (open.Count > 0) return open[^1] >= start || Label().Match(code[start..]) is { Success: true } label && start + label.Length == code.Length;
+        if (directive >= code.Length) return false;
+        if (directive >= start) return true;
+        // The end of a routine is the end of the line it began on.
+        if (code[start..].TrimStart()[0] == ']' && Scan(code[..code.IndexOf(']', start)]).Open is [.., var from]) start = LineOf(code, from);
+        return With().IsMatch(code[start..]);
+    }
+
+    /// <summary>A semicolon outside any routine ends a directive.</summary>
+    public override int? Ended(string source)
+    {
+        var code = Code(source);
+        var start = LineOf(code, code.Length);
+        code = code.TrimEnd();
+        if (code.Length <= start || code[^1] != ';') return null;
+        var (open, directive, _) = Scan(code[..^1]);
+        return open.Count == 0 ? LineOf(code, directive) : null;
+    }
+
+    /// <summary>A bracket goes with the one it closes, a label with the
+    /// one before it in its block, and "has" and its like with the one
+    /// before it in its object.</summary>
+    public override int? Opened(string source)
+    {
+        var code = Code(source);
+        if (code.Length == 0) return null;
+        var start = LineOf(code, code.Length);
+        var (open, directive, lines) = Scan(code[..^1]);
+        var last = code[^1];
+        if (last is ']' or '}') return open.Count > 0 && code[open[^1]] == (last == ']' ? '[' : '{') ? LineOf(code, open[^1]) : null;
+        var before = lines.Where(l => l.Start < start && l.In == (open.Count == 0 ? -1 : open[^1]));
+        if (last == ':' && open.Count > 0 && Label().IsMatch(code[start..])) before = before.Where(l => Label().IsMatch(LineAt(l.Start)));
+        else if (last == ' ' && open.Count == 0 && ClauseTyped().IsMatch(code[start..])) before = before.Where(l => l.Start > directive && Clause().IsMatch(LineAt(l.Start)));
+        else return null;
+        return before.Select(l => (int?)l.Start).LastOrDefault();
+
+        string LineAt(int at) => code[at..(code.IndexOf('\n', at) is >= 0 and var end ? end : code.Length)];
+    }
+
+    [GeneratedRegex(@"\G(?:\[[ \t]*\w|(?:Object|Class|Nearby)\b)")]
+    private static partial Regex Margin();
+
+    /// <summary>An action, or a value in a switch; a character of it is
+    /// blanked.</summary>
+    [GeneratedRegex(@"^[\w \t,#$-]*:")]
+    private static partial Regex Label();
+
+    [GeneratedRegex(@"^[ \t]*(?:with|private)\b", RegexOptions.IgnoreCase)]
+    private static partial Regex With();
+
+    [GeneratedRegex(@"^[ \t]*(?:with|private|has|class)\b", RegexOptions.IgnoreCase)]
+    private static partial Regex Clause();
+
+    [GeneratedRegex(@"^[ \t]*(?:with|private|has|class) \z", RegexOptions.IgnoreCase)]
+    private static partial Regex ClauseTyped();
 
     public override IReadOnlyList<GameTemplate> Templates { get; } =
     [

@@ -820,6 +820,55 @@ public sealed class IntficGameEditorTests
         Assert.Equal("    if (x) {\n        }", bench.Source.Text);
     }
 
+    /// <summary>Typed with no key for indentation at all.</summary>
+    [Fact]
+    public void Inform6ObjectsAndRoutinesIndentThemselves()
+    {
+        using var bench = new Bench();
+        var ui = bench.Ui;
+        const string source = "Object lamp \"lamp\"\n\twith name 'lamp',\n\t\tbefore [;\n\t\t\tTake, Drop:\n\t\t\t\tif (x) {\n\t\t\t\t\ty();\n\t\t\t\t}\n\t\t\t\t\"No: [ never.\";\n\t\t\tRub: \"Ow.\";\n\t\t],\n\t\tcapacity 3,\n\thas light;\n"
+            + "[ Foo;\n\tbar();\n];\nVerb 'foo'\n\t* noun -> Foo;\nConstant X;\n";
+        ui.Spawn("Intfic", Source6(bench, "Cave", ""));
+        foreach (var line in source.Split('\n')[..^1])
+        {
+            ui.Type(line.TrimStart('\t'));
+            ui.Press("enter");
+        }
+        Assert.Equal(source, bench.Source.Text);
+        ui.Type("Class Room");
+        ui.Press("enter"); ui.Expect("Room new line", "1 tab");
+        ui.Type("with a 1,");
+        ui.Press("enter"); ui.Expect("new line", "2 tabs");
+        ui.Type("has"); ui.Type(" "); ui.Expect("has space", "1 tab");
+        ui.Type("light;");
+        ui.Press("enter"); ui.Expect("new line", "No tabs");
+    }
+
+    /// <summary>Every line of the templates goes where Enter and the keys
+    /// after it would put it.</summary>
+    [Fact]
+    public void Inform6TemplatesAreIndentedAsTyped()
+    {
+        foreach (var template in new Inform6Language().Templates.Take(2))
+        {
+            using var bench = new Bench();
+            var ui = bench.Ui;
+            ui.Spawn("Intfic", Source6(bench, "Cave", ""));
+            foreach (var line in template.Source.Split('\n')[..^1])
+            {
+                ui.Type(line.TrimStart('\t'));
+                ui.Press("enter");
+            }
+            Assert.Equal(template.Source, bench.Source.Text);
+        }
+    }
+
+    [Theory]
+    [InlineData("Object x; ! [\n[ Foo;\n\tx = \"[\";", null)]
+    [InlineData("[ Broken; {\nObject x\n\thas light;", 12)]
+    [InlineData("Object x;\n", null)]
+    public void Inform6KnowsWhereADirectiveEnds(string source, int? ended) => Assert.Equal(ended, new Inform6Language().Ended(source));
+
     [Fact]
     public void BracesInTextAndCommentsAreNotCounted()
     {

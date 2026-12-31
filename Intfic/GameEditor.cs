@@ -173,7 +173,7 @@ internal sealed class SourceBox : EditBox, ICommandOwner
         if (input.Kind == InputKind.TypeChar)
         {
             if (!base.OnInput(input)) return false;
-            if (_language.Closers.Contains((char)input.Ch)) Close();
+            Close();
             return true;
         }
         if (input.Kind != InputKind.Activate) return base.OnInput(input);
@@ -190,23 +190,25 @@ internal sealed class SourceBox : EditBox, ICommandOwner
             indent = "";
         }
         else if (_language.Begins(Text[..CursorPosition])) indent += Step(was);
+        else if (_language.Ended(Text[..CursorPosition]) is { } ended) indent = IndentOf(LineTextAt(ended));
         if (!base.OnInput(input)) return false;
         Begin(indent);
         if (indent != was) Tell(indent);
         return true;
     }
 
-    /// <summary>Line up what was just typed, if it is first on its line
-    /// and ends a block, with the line that opened the block.</summary>
+    /// <summary>Line up the line, if what was just typed ends a block,
+    /// with the one that opened the block.</summary>
     private void Close()
     {
-        var start = LineStartAt(CursorPosition);
-        var source = Text[..CursorPosition];
-        var was = source[start..^1];
-        if (!string.IsNullOrWhiteSpace(was) || _language.Opened(source) is not { } opened) return;
+        var cursor = CursorPosition;
+        var start = LineStartAt(cursor);
+        var line = LineTextAt(cursor)[..(cursor - start)];
+        if (!_language.Closes(line) || _language.Opened(Text[..cursor]) is not { } opened) return;
+        var was = IndentOf(line);
         var indent = IndentOf(LineTextAt(opened));
         if (indent == was) return;
-        Put(start, start + was.Length, indent, start + indent.Length + 1);
+        Put(start, start + was.Length, indent, cursor - was.Length + indent.Length);
         Tell(indent);
     }
 
