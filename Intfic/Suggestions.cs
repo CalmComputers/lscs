@@ -106,17 +106,23 @@ internal sealed class Suggestions(SourceBox box, Func<List<CompletionItem>?> off
         box.Say(edge + _shown[_at].Value);
     }
 
-    private void Accept(CompletionItem item)
+    private void Accept(CompletionItem item) => Accept(item, _start, box.CursorPosition, item.Name);
+
+    /// <summary>Put a name in place of what is typed of it, and say what it
+    /// takes.</summary>
+    /// <param name="name">The name, to say it first, or null where the line
+    /// it is in is about to be read.</param>
+    public void Accept(CompletionItem item, int start, int end, string? name)
     {
-        var cursor = box.CursorPosition;
-        var line = box.LineStartAt(cursor);
-        var put = language.Insert(item, box.LineTextAt(cursor), _start - line, cursor - line);
+        var line = box.LineStartAt(start);
+        var put = language.Insert(item, box.LineTextAt(start), start - line, end - line);
         var closed = item.Call?.Parameters.Count > 0 && put.Text.EndsWith("()", StringComparison.Ordinal);
         Close();
         box.Put(line + put.From, line + put.To, put.Text, line + put.SelectTo);
         if (put.SelectFrom != put.SelectTo) box.Selection = (line + put.SelectFrom, line + put.SelectTo);
         _called = closed ? line : null;
-        box.Say(string.Join(", ", new[] { item.Name, item.Call?.Spoken, item.About }.Where(s => !string.IsNullOrEmpty(s))));
+        var said = string.Join(", ", new[] { name, item.Call?.Spoken, item.About }.Where(s => !string.IsNullOrEmpty(s)));
+        if (said.Length > 0) box.Say(said);
     }
 
     /// <summary>Whether this types the parenthesis we put in already,
@@ -128,6 +134,13 @@ internal sealed class Suggestions(SourceBox box, Func<List<CompletionItem>?> off
         var text = box.LineTextAt(line);
         var column = box.CursorPosition - line;
         return line == _called && column < text.Length && text[column] == ')' && text.Count(c => c == '(') == text.Count(c => c == ')');
+    }
+
+    /// <summary>A key has acted while the keys are not locked, when only a
+    /// call from the list of names is still of interest.</summary>
+    public void Unlocked()
+    {
+        if (_called != box.LineStartAt(box.CursorPosition)) _called = null;
     }
 
     /// <summary>Whether a key has put the cursor where a call wants

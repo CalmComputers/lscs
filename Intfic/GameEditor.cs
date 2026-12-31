@@ -105,10 +105,9 @@ internal sealed class SourceBox : EditBox, ICommandOwner
             Suggestions?.Commanded();
             return true;
         }
-        if (!_lock.On) return Write(input);
-        if (Suggestions?.Take(input) == true) return true;
+        if (_lock.On && Suggestions?.Take(input) == true) return true;
         var handled = true;
-        if (input.Kind is InputKind.NavigateNext or InputKind.NavigatePrev) TabKey(input.Kind == InputKind.NavigateNext ? 1 : -1);
+        if (_lock.On && input.Kind is (InputKind.NavigateNext or InputKind.NavigatePrev)) TabKey(input.Kind == InputKind.NavigateNext ? 1 : -1);
         else if (Suggestions?.Closes(input) == true)
         {
             var at = CursorPosition - LineStartAt(CursorPosition);
@@ -117,9 +116,13 @@ internal sealed class SourceBox : EditBox, ICommandOwner
             Suppress(Fields.Value, Fields.SelectedText);
         }
         else handled = Write(input);
-        Suggestions?.Follow(input);
+        if (_lock.On) Suggestions?.Follow(input);
+        else Suggestions?.Unlocked();
         return handled;
     }
+
+    /// <summary>Put in a name chosen from the list of them.</summary>
+    public void PutName(CompletionItem item, int start, int end) => Suggestions?.Accept(item, start, end, null);
 
     /// <summary>Tab, or Shift+Tab, while the keys are locked. Up to the
     /// start of a line's text it changes the indent of the line; past it,
@@ -1479,20 +1482,9 @@ internal sealed class GameEditor
         list.Activated += () =>
         {
             if (list.SelectedItem is not { } chosen) return;
-            // Dialog puts in by the line; the others replace the word.
-            if (chosen.Head is null)
-            {
-                file.Box.ReplaceRange(start, end, chosen.Name);
-                file.Box.CursorPosition = start + chosen.Name.Length;
-            }
-            else
-            {
-                var line = file.Box.LineStartAt(cursor);
-                var put = completer.Insert(chosen, file.Box.LineTextAt(cursor), start - line, cursor - line);
-                file.Box.ReplaceRange(line + put.From, line + put.To, put.Text);
-                file.Box.CursorPosition = line + put.SelectTo;
-                if (put.SelectFrom != put.SelectTo) file.Box.Selection = (line + put.SelectFrom, line + put.SelectTo);
-            }
+            // A Dialog predicate takes in what is before the cursor; the
+            // others replace the word around it.
+            file.Box.PutName(chosen, start, chosen.Head is null ? end : cursor);
             SetDirty(file);
             dialog.Close();
         };

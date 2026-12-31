@@ -145,7 +145,7 @@ public sealed class IntficTadsEditorTests
         ui.Press("escape");
         Assert.Equal(Rooms.Replace("\n;", "\n\troomDark\n;"), bench.Source.Text);
         ui.Press("shift+space"); ui.Press("down"); ui.Press("enter");
-        ui.Expect("rooms.t edit multi line \troomDarkName with help");
+        ui.Expect("our interior room name when we're in the dark", "rooms.t edit multi line \troomDarkName with help");
         Assert.Equal(Rooms.Replace("\n;", "\n\troomDarkName\n;"), bench.Source.Text);
         Assert.Equal("*Cave, Intfic", ui.Shell.Active!.Name);
         // One undo takes it back, and typing goes on after it.

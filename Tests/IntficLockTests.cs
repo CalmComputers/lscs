@@ -359,6 +359,29 @@ public sealed class IntficLockTests
     }
 
     [Fact]
+    public void TheListOfNamesPutsInACallAsTabDoes()
+    {
+        using var bench = new Bench();
+        var ui = bench.Open("a.inf", Parser6
+            + "! Weighs a thing.\n[ WeighAll thing;\n];\n[ WeighNone;\n];\n[ Main;\n|\n];\n");
+        ui.Press("ctrl+shift+space");
+        ui.Type("weighall"); ui.Press("shift+space"); ui.Press("enter");
+        ui.Expect("thing, Weighs a thing.", "a.inf edit multi line WeighAll() with help");
+        ui.Type("x"); ui.Type(")"); ui.Expect("x right paren");
+        ui.Type("; weighn"); ui.Press("shift+space"); ui.Press("enter");
+        ui.Expect("a.inf edit multi line WeighAll(x); WeighNone() with help");
+        ui.Type(";");
+        Assert.Contains("[ Main;\nWeighAll(x); WeighNone();\n", bench.Source.Text);
+        // From inside a name that has its parentheses, only the name goes.
+        for (var i = 0; i < 6; i++) ui.Press("left");
+        ui.Press("shift+space"); ui.Press("enter");
+        Assert.Contains("[ Main;\nWeighAll(x); WeighNone();\n", bench.Source.Text);
+        // A parenthesis of their own is typed as ever.
+        ui.Press("home"); ui.Type("(y)");
+        Assert.Contains("[ Main;\n(y)WeighAll(x); WeighNone();\n", bench.Source.Text);
+    }
+
+    [Fact]
     public void TheListGoesWithTheFocus()
     {
         using var bench = new Bench();

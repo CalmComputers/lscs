@@ -752,8 +752,9 @@ paragraph of the comment directly above its definition, if there is one
 past it. `Completer.Calling` says what is called: in TADS functions, and
 methods and macros that take something, but nothing after `&`; in Inform 6
 routines, in code, but not in `print (name)`, and after a full stop
-properties that are routines and take something. Shift+Space puts in only the
-name.
+properties that are routines and take something. Enter in the Shift+Space list
+does the same, locked or not, but leaves the name to the line that is read as
+the list closes.
 
 Parameters are said and not read out as written (`Completer.Parameters`):
 TADS's `radix?` is "optional radix", and `...` "any number of values". Inform 6
