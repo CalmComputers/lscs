@@ -272,6 +272,8 @@ internal abstract class GameLanguage
 /// the story name, and extensions of the game's own.</summary>
 internal partial class Inform7Language : IncludingLanguage
 {
+    public override Completer Completer { get; } = new InformCompleter();
+
     // ── Files ──
 
     private const string Story = "story.ni";

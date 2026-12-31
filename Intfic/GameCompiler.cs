@@ -34,6 +34,12 @@ internal sealed record BuildRequest(string Project, GameSettings Settings, strin
 
     /// <summary>For Inform 7, a folder with more extensions, or null.</summary>
     public string? Nest { get; init; }
+
+    /// <summary>Where Inform 7 writes the index (<see cref="GameIndex"/>)
+    /// of a test build. A build with problems leaves the last one.</summary>
+    public string Index { get; init; } = IndexIn(Folder);
+
+    public static string IndexIn(string folder) => Path.Combine(folder, "index.json");
 }
 
 /// <summary>How a build went: the story made, with any warnings; or the
@@ -54,7 +60,7 @@ internal interface IGameCompiler
 /// TADS 3 compiler (<see cref="TadsCompiler"/>), or Dialog's
 /// (<see cref="DialogCompiler"/>), or CalmAdventure, which
 /// is also what plays it, and so is found where the settings say. The
-/// index is never made: nothing here shows it, and it is a third of the
+/// index is made as data and never as web pages, which are a third of the
 /// time on a small project.</summary>
 internal sealed partial class GameCompiler(string data, IntficSettings? settings = null) : IGameCompiler
 {
@@ -65,6 +71,7 @@ internal sealed partial class GameCompiler(string data, IntficSettings? settings
     internal static string Beside => Path.GetDirectoryName(typeof(GameCompiler).Assembly.Location)!;
 
     private static string Tools => Path.Combine(Beside, "inform");
+    internal static string InformTools => Tools;
 
     /// <summary>The Inform 6 library. Only ever read, so it is used
     /// where it is installed.</summary>
@@ -115,7 +122,7 @@ internal sealed partial class GameCompiler(string data, IntficSettings? settings
         var copy = InformExtension.CopyTo(materials, path, text);
         var test = InformExtension.Test(text, request.Example);
         InformProject.Write(project, test.Source);
-        return Compile(new BuildRequest(project, settings, Path.Combine(project, "Build")) { Nest = InformExtension.Nest(path) }, cancel,
+        return Compile(new BuildRequest(project, settings, Path.Combine(project, "Build")) { Nest = InformExtension.Nest(path), Index = request.Index }, cancel,
             said => Problems(said, copy, test.Lines));
     }
 
@@ -135,6 +142,7 @@ internal sealed partial class GameCompiler(string data, IntficSettings? settings
         // it holds the title, and refuses a project whose title changed.
         if (settings.Basic) arguments.Add("-basic");
         if (export is null && settings.FixedRandom) arguments.Add("-rng");
+        if (export is null) arguments.AddRange(["-index-data", request.Index]);
         if (export is not null) arguments.Add("-release");
         var testing = export is null || settings.TestingCommands;
         if (export is not null && testing) arguments.Add("-debug");
@@ -453,8 +461,13 @@ internal sealed partial class GameCompiler(string data, IntficSettings? settings
             var source = new DateTime(2026, 1, 1, 0, 0, 0, DateTimeKind.Utc);
             foreach (var path in Directory.EnumerateFiles(staging, "*", SearchOption.AllDirectories))
                 File.SetLastWriteTimeUtc(path, path.EndsWith(".interb", StringComparison.OrdinalIgnoreCase) ? source.AddDays(1) : source);
-            Directory.Move(staging, folder);
-            return library;
+            // A virus scanner may still have one of the new files open, and
+            // then the folder can't be moved for a moment.
+            for (var tries = 1; ; tries++)
+            {
+                try { Directory.Move(staging, folder); return library; }
+                catch (Exception e) when (e is IOException or UnauthorizedAccessException && tries < 50) { Thread.Sleep(100); }
+            }
         }
     }
 }

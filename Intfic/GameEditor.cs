@@ -348,6 +348,14 @@ internal sealed class GameEditor
     private List<(Problem Problem, string? Text)> _errors = [];
     private int _error = -1;
 
+    /// <summary>The lines of the game's files as they were in the build
+    /// the index is of, for the same.</summary>
+    private readonly Dictionary<string, string[]> _indexed = new(StringComparer.OrdinalIgnoreCase);
+
+    /// <summary>For an extension, where the lines of the game it was tried
+    /// in are in it.</summary>
+    private IReadOnlyList<int?> _exampleLines = [];
+
     private SruiApp App => _context.App;
 
     /// <summary>The box in view.</summary>
@@ -383,6 +391,13 @@ internal sealed class GameEditor
     /// <summary>Whether the debug tools are up, and so what they can show
     /// is to be kept in a build.</summary>
     public Func<bool> Debugging { get; init; } = () => false;
+
+    /// <summary>What Inform 7 knows of the game, from the last build that
+    /// worked, or null before there is one.</summary>
+    public GameIndex? Index { get; private set; }
+
+    /// <summary>There is a new index.</summary>
+    public event Action? Indexed;
 
     /// <summary>The folder the game being made is kept in.</summary>
     public string? Folder => Path.GetDirectoryName(_project);
@@ -455,7 +470,8 @@ internal sealed class GameEditor
         + "F8 and Shift+F8 move through the errors or warnings from the last compile.\n"
         + "Tab moves to the console, and Tab or Shift+Tab brings you back.\n"
         + "Control+Shift+Space locks the keys, so that Tab and Shift+Tab indent instead, and releases them again. From inside a line's text they start a new line, one step further in or out. While the keys are locked, Alt with the arrow keys or a letter still moves you around. The console has a lock of its own.\n"
-        + (_language.Completer is null ? "" : "Shift+Space lists the names you can use. F1 on a name, or inside a call's parentheses, reads about it; anywhere else, it opens this help.\n")
+        + (_language is Inform7Language ? "Once your game has compiled, Shift+Space lists the names and phrases you can use, F1 on one reads about it, and Control+D pops up the index, which has everything in your game.\n"
+            : _language.Completer is null ? "" : "Shift+Space lists the names you can use. F1 on a name, or inside a call's parentheses, reads about it; anywhere else, it opens this help.\n")
         + language.KeyHelp;
 
     /// <summary>A file's box, and its line in the list.</summary>
@@ -510,7 +526,7 @@ internal sealed class GameEditor
         if (_language.Completer is { } completer)
             Edit("Complete", () => CompleteDialog(completer), KeyCombo.WithShift(Key.Space),
                 "List the names you can use where the cursor is, from your game and its library, and put in the one you choose. Type to narrow the list.",
-                () => (!_language.HasProjectFile || Current != Makefile) && !completer.InText(Source.Text, Source.CursorPosition));
+                () => (!_language.HasProjectFile || Current != Makefile) && (_language is not Inform7Language || Index is not null) && !completer.InText(Source.Text, Source.CursorPosition));
         Edit("Indent", () => Source.Indent(1), KeyCombo.WithCtrl(Key.Char(']')), _language.IndentDescription);
         Edit("Outdent", () => Source.Indent(-1), KeyCombo.WithCtrl(Key.Char('[')),
             "Remove a tab from the start of this line, or of every selected line. Where your source is indented with spaces, both commands use spaces.");
@@ -703,6 +719,7 @@ internal sealed class GameEditor
             _project = project;
             _draft = null;
             _build = _language.Settings(project, Configured.Box.Text);
+            LoadIndex();
             _dirty = project is null || _sources.Any(s => s.Dirty);
             if (Listing is not null && project is not null && Reveal(Path.GetFullPath(path)) is { } asked && asked != Makefile) _list.ActiveTab = asked.Tab;
             // One of the parts of an Inform 7 story opens the game too.
@@ -1273,8 +1290,12 @@ internal sealed class GameEditor
             var quiet = _settings.QuietRun;
             if (!quiet) App.Announce("Compiling");
             var folder = BuildFolder(project);
-            Build(new BuildRequest(project, _build, folder) { Debug = Debugging(), Example = IsExtension ? ExampleHere() : null }, story =>
+            var example = IsExtension ? ExampleHere() : null;
+            var tried = IsExtension ? InformExtension.Test(Main.Box.Text, example).Lines : [];
+            Build(new BuildRequest(project, _build, folder) { Debug = Debugging(), Example = example }, story =>
             {
+                _exampleLines = tried;
+                LoadIndex();
                 // When it is done, not now: a build that fails leaves the
                 // user in the source, under its errors.
                 if (!InDialog)
@@ -1449,6 +1470,54 @@ internal sealed class GameEditor
             if (same.Count > 0) at = same.MinBy(i => Math.Abs(i - (line - 1)));
         }
         Source.CursorPosition = Source.PositionAt(at, 0);
+    }
+
+    // ── The index ──
+
+    /// <summary>Read the index of the last build that worked, which may
+    /// have been another day.</summary>
+    private void LoadIndex()
+    {
+        if (_language is not Inform7Language || (_project ?? _draft) is not { } project) return;
+        if (GameIndex.Load(BuildRequest.IndexIn(BuildFolder(project))) is not { } index) return;
+        Index = index;
+        _indexed.Clear();
+        foreach (var file in index.Files)
+            if (Own(new Place(file, 1)) is { File: var path } && BoxOf(new Problem(1, "", path)) is { } box) _indexed[path] = box.Text.Split('\n');
+        Indexed?.Invoke();
+        WarmCompletion();
+    }
+
+    /// <summary>A place as the author knows it: an extension is compiled
+    /// as a copy, in a game made from one of its examples. Null for a line
+    /// of that game which is not from the example.</summary>
+    private Place? Own(Place place)
+    {
+        if (!IsExtension || (_project ?? _draft) is not { } project) return place;
+        if (!place.File.StartsWith(Path.Combine(BuildFolder(project), "Test."), StringComparison.OrdinalIgnoreCase)) return place;
+        if (InformProject.IsSource(place.File)) return _exampleLines.ElementAtOrDefault(place.Line - 1) is { } line ? new Place(project, line + 1) : null;
+        return Path.GetFileName(place.File).Equals(Path.GetFileName(project), StringComparison.OrdinalIgnoreCase) ? place with { File = project } : place;
+    }
+
+    /// <summary>Go to a place in the source: in one of the game's files,
+    /// or, for anything else, in a box to read it in.</summary>
+    public void GoTo(Place place)
+    {
+        if (Own(place) is not { } own) { App.Announce("This isn't from your extension."); return; }
+        var problem = new Problem(own.Line, "", own.File);
+        if ((BoxOf(problem) ?? Reveal(own.File)?.Box) is not null)
+        {
+            GoTo((problem, _indexed.GetValueOrDefault(own.File)?.ElementAtOrDefault(own.Line - 1)));
+            Source.Focus();
+            return;
+        }
+        string text;
+        try { text = File.ReadAllText(own.File).ReplaceLineEndings("\n"); }
+        catch (Exception e) when (FileError(e)) { App.Announce($"Couldn't open {Path.GetFileName(own.File)}: {e.Message}"); return; }
+        var dialog = Track(App.OpenDialog());
+        var box = new EditBox(dialog, Path.GetFileNameWithoutExtension(own.File), text, multiline: true) { ReadOnly = true };
+        box.CursorPosition = box.PositionAt(own.Line - 1, 0);
+        dialog.AnnounceOpened();
     }
 
     // ── Settings ──
@@ -1690,7 +1759,7 @@ internal sealed class GameEditor
     {
         var files = Parts.ToList();
         return new CompletionRequest([.. files.Select(f => new GameText(f.Name, f.Path, f.Box.Text))],
-            Math.Max(0, files.IndexOf(Current)), Source.CursorPosition, Folder, _language.HasProjectFile ? Makefile.Box.Text : null);
+            Math.Max(0, files.IndexOf(Current)), Source.CursorPosition, Folder, _language.HasProjectFile ? Makefile.Box.Text : null, Index);
     }
 
     /// <summary>Read the libraries while nobody waits for them. A

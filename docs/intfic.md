@@ -492,9 +492,14 @@ It is our fork of Inform 7 (`..\inform7`, whose `fork\README.md` covers
 building it) with its Inform 6 and inblorb, in `Intfic\native\inform`.
 `native\build-inform.ps1` brings them from that checkout; run it and
 commit what it writes after changing the compiler. `GameCompiler.cs`
-runs them. It always passes `-no-index`: the index is a third of a small
-build and nothing here shows it. A small game takes about a second and a
-half.
+runs them. It always passes `-no-index`: Inform's own index is web pages, a
+third of a small build, and nothing here shows them. A test build passes
+`-index-data` as well, which is the fork's: the same facts as JSON, in no
+time worth measuring (9.10). A small game takes about a second and a half.
+
+`phrases.txt`, beside the compiler, is what Inform's manual says of each
+phrase, for F1. `native\build-phrasebook.ps1` makes it, and
+`build-inform.ps1` runs that.
 
 The compiler's library travels as one zip, unpacked to
 `data\intfic\inform\` on the first build. It cannot be used where it is
@@ -694,7 +699,8 @@ the console, where it can be read back.
 
 Ctrl+D pops up the debug tools for a CalmAdventure game, or packs them away
 (`DebugTools.cs`). They are after the console in the tab order, and before
-the source. They work on any `.cax`, not only one being written.
+the source. They work on any `.cax`, not only one being written. For an Inform
+7 game the same key has the index (9.10).
 
 - **Information Changer**, a tree. At the root are the Variable Pile (they
   are all global), the classes, with each inside the one it is a subclass
@@ -830,8 +836,8 @@ still offered after; in the Shift+Space list, about the one selected. In Dialog
 it is about an object, or the innermost predicate that is a known one. With
 nothing to explain, F1 is the box's own help.
 
-Inform 7 and CalmAdventure have none: `GameLanguage.Completer` is null, and
-the command is not there.
+CalmAdventure has none: `GameLanguage.Completer` is null, and the command is
+not there. Inform 7's is at the end of this section.
 
 Dialog (`DialogCompleter.cs`) offers three things by place. After `#`,
 objects. After `$`, the variables of the rule around the cursor, which is from
@@ -853,6 +859,35 @@ offered from three letters of the words, or `#` or `$` and two characters, and
 the whole predicate is said. The game's own predicates come before the
 library's and the intrinsics. Traits are not followed, so `(open` does not
 narrow the objects to those that open.
+
+Inform 7 (`InformCompleter.cs`) reads no source at all, since only Inform can.
+Its names are those in the index of the last build that worked (9.10,
+`InformNames.cs`), so a thing just written is not one until F5, and before the
+first build there are none and Shift+Space is a space. They are objects, kinds,
+values, variables, properties, adjectives, tables, relations, actions,
+rulebooks, activities, and named rules, and every phrase that is not
+deprecated.
+
+A name there is several words with nothing to mark the first. So what is typed
+is all since the last punctuation, and each name is matched with as many of
+the last words of that as go to it; the one that takes the most is first. A
+phrase's places take any words: `increase the oil of the lamp b` finds
+`increase (a stored value) by (value)`, and Tab keeps what is written, puts in
+the rest, and selects the first place still to be filled. Where a phrase has
+words to choose from (`in/from`) it goes in with the first, or the one typed.
+
+Phrases that do something are offered only at the start of a line of a rule,
+those that decide a value anywhere in a rule, and text substitutions only
+inside the square brackets of a text, which Tab closes. A rule is a paragraph with
+a colon, or one that starts like a rule and has a comma. Prose, comments,
+headings, Inform 6 inclusions, and an extension's documentation outside its
+examples have nothing. Unasked, a name needs three letters of its last word,
+or fewer after another word of it, and the commonest words ask for nothing. An
+action or a rulebook isn't offered for the first word of a sentence, or
+"Instead" would always be about the Instead rulebook.
+
+F1 is about the longest name the word at the cursor is in, or else the phrase
+around it, with what the manual says and the section that is from.
 
 ### 9.7 Dialog
 
@@ -1001,6 +1036,40 @@ An extension is looked for in the game's materials, then in
 two win even over a newer version. An extra folder is one with an `Extensions`
 folder in it, which is what `-nest` wants; picking the `Extensions` folder
 itself lists the one it is in.
+
+### 9.10 The Inform 7 index
+
+Ctrl+D pops up the index of an Inform 7 game or extension, or packs it away,
+and Alt+D goes to it (`IndexTree` in `GameIndex.cs`). It is one tree, after the
+console:
+
+- **World**: regions, the rooms in them, and what is in those, as the game
+  starts, with each room's exits. Everywhere has the backdrops that are, and
+  Nowhere what is out of play.
+- **Actions**: the game's own, then each extension's in its groups. In one are
+  its commands, then its rules by rulebook, in the order Inform follows them.
+- **Rules**: every rulebook with something in it, and the activities. Those
+  the author has added to are first.
+- **Kinds**: each inside the one it is a kind of, with what there is of it.
+- **Scenes**: when each begins and ends, and the rules for when it does.
+
+A rule is its name, or when it applies and what it starts with; in it are its
+conditions and its responses, by letter. Enter goes to the line something is from. That is in
+the source if it is one of the game's files, and follows it if lines have
+moved since the build, as a problem's does. Anything else, such as the
+Standard Rules, opens in a read-only box.
+
+It is of the last build that worked, kept as `index.json` in the build folder,
+so it is there when the game is opened again. A build with problems leaves it
+as it was. A new one keeps the cursor on the same thing, or the nearest around
+it that is still there. An extension is compiled inside one of its examples, so
+its places are put back to the `.i7x` (`GameEditor.Own`).
+
+The compiler writes the file; its format is described at the top of the fork's
+`inter\index-module\Chapter 3\Index Data.w`. Inform often has the wrong line
+for a named value, so one is only gone to if it is named there
+(`GameIndex.Checked`). Relations, tables, and phrases are in the file and not
+in the tree; completion uses them.
 
 ## 10. Verification
 

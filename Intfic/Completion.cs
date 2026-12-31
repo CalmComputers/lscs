@@ -117,7 +117,8 @@ internal sealed record GameText(string Name, string? Path, string Text);
 /// <param name="Current">The one the cursor is in.</param>
 /// <param name="Folder">Where the game is kept, once it is saved.</param>
 /// <param name="Makefile">The project file's text, for TADS 3.</param>
-internal sealed record CompletionRequest(IReadOnlyList<GameText> Files, int Current, int Cursor, string? Folder, string? Makefile);
+/// <param name="Index">What Inform 7 knew at its last build.</param>
+internal sealed record CompletionRequest(IReadOnlyList<GameText> Files, int Current, int Cursor, string? Folder, string? Makefile, GameIndex? Index = null);
 
 /// <summary>Where the cursor is, as far as names go.</summary>
 /// <param name="Rank">How likely a kind of name is here, 0 the most, or
@@ -127,7 +128,7 @@ internal sealed record CompletionRequest(IReadOnlyList<GameText> Files, int Curr
 internal sealed record CompletionContext(Func<Symbol, int?> Rank, string? Self, IReadOnlyList<string> Supers, IReadOnlyList<string> Locals);
 
 /// <summary>A line of the list: the name, then what it is.</summary>
-internal sealed partial class CompletionItem(string name, string description, int rank) : Element
+internal partial class CompletionItem(string name, string description, int rank) : Element
 {
     public string Name => name;
     public int Rank => rank;
@@ -139,7 +140,7 @@ internal sealed partial class CompletionItem(string name, string description, in
 
     /// <summary>The first paragraph of the comment, which is what is said
     /// of it in passing.</summary>
-    public string? About => Comment?.Split('\n')[0];
+    public virtual string? About => Comment?.Split('\n')[0];
 
     /// <summary>All there is to say of it, for a box of its own.</summary>
     /// <param name="here">The parameter the cursor is at, if it is at one.</param>
@@ -249,6 +250,10 @@ internal abstract class Completer
 
     /// <summary>Whether all of a name is typed.</summary>
     public virtual bool Whole(CompletionItem item, string typed) => Same(item.Name, typed);
+
+    /// <summary>How far a name that matches is from being the first to
+    /// offer, before how likely it is.</summary>
+    public virtual int Distance(CompletionItem item, string typed) => 0;
 
     /// <summary>What to search the list of names for.</summary>
     public virtual string Query(string typed) => typed;
@@ -422,7 +427,7 @@ internal abstract class Completer
     /// a string or a comment, or for the name of something being defined.
     /// The word is not itself one of the names unless it is also defined
     /// somewhere else.</summary>
-    public List<CompletionItem> Offer(CompletionRequest request)
+    public virtual List<CompletionItem> Offer(CompletionRequest request)
     {
         var file = request.Files[request.Current];
         if (InText(file.Text, request.Cursor)) return [];

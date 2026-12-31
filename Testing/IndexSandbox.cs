@@ -75,9 +75,18 @@ public sealed class IndexSandbox : IDisposable
     public void Dispose()
     {
         _index?.Dispose();
-        if (Directory.Exists(Root))
-            Directory.Delete(Root, recursive: true);
-        if (Directory.Exists(Root + "-cache"))
-            Directory.Delete(Root + "-cache", recursive: true);
+        Delete(Root);
+        Delete(Root + "-cache");
+    }
+
+    /// <summary>A program may still be reading a file on a worker when the
+    /// test ends, so give it a moment to finish.</summary>
+    private static void Delete(string folder)
+    {
+        for (var tries = 1; Directory.Exists(folder); tries++)
+        {
+            try { Directory.Delete(folder, recursive: true); }
+            catch (Exception e) when (e is IOException or UnauthorizedAccessException && tries < 50) { Thread.Sleep(100); }
+        }
     }
 }

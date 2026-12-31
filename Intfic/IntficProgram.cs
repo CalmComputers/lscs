@@ -140,6 +140,7 @@ public static class IntficProgram
         private readonly Func<ProgramContext, IGameCompiler> _compiler;
         private readonly ConsolePane _pane;
         private readonly DebugTools _tools;
+        private readonly IndexTree _indexTree;
         private readonly FileDialogs _files;
         private readonly IntficSettings _settings;
         // The MUD's details, from its file or the connect dialog, and
@@ -201,6 +202,7 @@ public static class IntficProgram
             Sounds = new SoundPlayer(context.OpenAudioChannel, () => App.Now,
                 () => (_settings.MasterVolume, VolumeOf(Volume.Music), VolumeOf(Volume.Effects)));
             _tools = new DebugTools(App, () => Story, () => _dialog || _editor is { InDialog: true }, () => _settings.AutoRetype);
+            _indexTree = new IndexTree(App, place => _editor?.GoTo(place));
             _files = new FileDialogs(App, index, context.Shell.Bindings);
             _pane.Submitted += Submit;
             _pane.RawInput += RawKey;
@@ -266,7 +268,9 @@ public static class IntficProgram
             foreach (var language in GameLanguage.All.DistinctBy(l => l.Argument))
                 Add(language.CommandName, () => ShowEditor(language), () => true, category: "Game Creator", description: language.CommandDescription);
             Add("Debug Tools", ToggleTools, () => true, KeyCombo.WithCtrl(Key.Char('d')), "Game Creator",
-                "Show or hide the debug tools for a CalmAdventure game, after the console. The Information Changer lists everything in the game and lets you change it, the Opcode Log says what your last turn did, the Mock Command Parser says how the game would read a command, and the Executor runs a line of code.");
+                "Show or hide the debug tools for a CalmAdventure game, after the console. The Information Changer lists everything in the game and lets you change it, the Opcode Log says what your last turn did, the Mock Command Parser says how the game would read a command, and the Executor runs a line of code. For an Inform 7 game, this shows or hides the index.");
+            Add("Go to Index", () => { if (!_indexTree.Hidden || PopUpIndex()) _indexTree.Focus(); }, () => _editor?.Language is Inform7Language, KeyCombo.WithAlt(Key.Char('d')), "Navigation",
+                "Go to the index of the Inform 7 game you are writing: a tree of its rooms, actions, rules, kinds, and scenes, where Enter goes to the source of each. This opens the index if it is packed away.");
             Add("Go to Input", () => _pane.Input.Focus(), () => true, KeyCombo.WithAlt(Key.Char('i')), "Navigation",
                 "Go to the box where you type commands");
             Add("Go to Output", () => _pane.Output.Focus(), () => true, KeyCombo.WithAlt(Key.Char('o')), "Navigation",
@@ -412,6 +416,7 @@ public static class IntficProgram
         {
             _editor = new GameEditor(_context, _index, _files, _settings, _compiler(_context), language, _pane, PlayBuild)
             { Debugging = () => _tools.Shown };
+            _editor.Indexed += () => { if (!_indexTree.Hidden) _indexTree.Show(_editor.Index!); };
             var failure = path is null ? null : _editor.Open(path);
             _editor.Source.Focus();
             if (failure is not null) App.Announce(failure);
@@ -444,8 +449,32 @@ public static class IntficProgram
             Story!.Start();
         }
 
+        /// <summary>Show the index, or say why not.</summary>
+        private bool PopUpIndex()
+        {
+            if (_editor?.Index is not { } index)
+            {
+                App.Announce("There is no index until your game has compiled. F5 compiles it.");
+                return false;
+            }
+            _indexTree.Show(index);
+            _indexTree.Hidden = false;
+            return true;
+        }
+
         private void ToggleTools()
         {
+            if (_editor?.Language is Inform7Language)
+            {
+                if (_indexTree.Hidden)
+                {
+                    if (PopUpIndex()) App.Announce("Popped up index");
+                    return;
+                }
+                _indexTree.Hidden = true;
+                App.Announce("Packed away index");
+                return;
+            }
             if (_tools.Shown)
             {
                 _tools.PackAway();
@@ -460,7 +489,7 @@ public static class IntficProgram
         {
             if (Story is { } story ? Interpreters.For(story.Story) != Interpreters.CalmAdventure : _editor?.Language is not CalmAdventureLanguage)
             {
-                App.Announce("The debug tools only work with CalmAdventure games.");
+                App.Announce("The debug tools only work with CalmAdventure and Inform 7 games.");
                 return false;
             }
             _tools.PopUp();

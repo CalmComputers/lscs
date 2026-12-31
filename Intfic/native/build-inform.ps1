@@ -6,6 +6,8 @@
 #   inblorb.exe  - a story file and its resources to a blorb
 #   library.zip  - the compiler's Internal folder: the Standard Rules,
 #                  the kits, and what a release is made from
+#   phrases.txt  - what the manual says of each phrase, by
+#                  build-phrasebook.ps1
 #
 # The compiler is built first, in its own repository (..\inform7, whose
 # fork\README.md says how). Run this after building it there, and commit
@@ -18,7 +20,8 @@
 # it to its data folder and sets the times itself (InformCompiler.cs).
 #
 #   INTFIC_INFORM7 - the fork's checkout (default ..\inform7 beside this repository)
-#   INTFIC_CLANG64 - the clang64 bin folder (default C:\msys64\clang64\bin)
+#   INTFIC_CLANG64 - the clang64 bin folder (default C:\msys64\clang64\bin).
+#                    mingw64 does as well, if clang and llvm-strip are in it
 
 $ErrorActionPreference = 'Stop'
 
@@ -62,5 +65,7 @@ if ($LASTEXITCODE -ne 0) { throw "tar failed ($LASTEXITCODE)" }
 
 Copy-Item -Force (Join-Path $inform 'LICENSE') (Join-Path $out 'inform7-licence.txt')
 Copy-Item -Force (Join-Path $inform 'inform6\Inform6\licence.txt') (Join-Path $out 'inform6-licence.txt')
+
+& (Join-Path $native 'build-phrasebook.ps1') | Out-Null
 
 Get-ChildItem $out | ForEach-Object { "{0}  {1:N0} bytes" -f $_.Name, $_.Length }

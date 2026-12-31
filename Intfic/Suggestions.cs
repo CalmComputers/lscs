@@ -187,7 +187,7 @@ internal sealed class Suggestions(SourceBox box, Func<List<CompletionItem>?> off
             _whole = whole.Where(n => n.Call is not null || n.Head is not null).MinBy(n => n.Head?.Count ?? 0);
             return;
         }
-        _shown = _names.FindAll(n => language.Matches(n, word));
+        _shown = [.. _names.FindAll(n => language.Matches(n, word)).OrderBy(n => language.Distance(n, word))];
         if (_shown.Count > 0) box.Say(language.Hint(_shown[0], word));
     }
 }
