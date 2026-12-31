@@ -1023,6 +1023,6 @@ public sealed class IntficGameEditorTests
         InformProject.Write(plain, Cave);
         var exported = compiler.Build(new BuildRequest(plain, new GameSettings(), Path.Combine(plain, "Build"), sandbox.Path("Cave.gblorb")), default);
         Assert.Null(exported.Failure);
-        Assert.Equal("glulxe.exe", Interpreters.For(exported.Story!));
+        Assert.Equal("glulx-git.exe",Interpreters.For(exported.Story!));
     }
 }

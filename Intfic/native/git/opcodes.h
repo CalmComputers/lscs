@@ -1,10 +1,7 @@
-/* opcodes.h: The big list of opcode values for Glulxe.
-    Designed by Andrew Plotkin <erkyrath@eblong.com>
-    http://eblong.com/zarf/glulx/index.html
-*/
+#ifndef OPCODES_H
+#define OPCODES_H
 
-#ifndef _OPCODES_H
-#define _OPCODES_H
+// Glulx opcodes.
 
 #define op_nop          (0x00)
 
@@ -140,6 +137,7 @@
 #define op_jfge         (0x1C5)
 #define op_jisnan       (0x1C8)
 #define op_jisinf       (0x1C9)
+
 #define op_numtod       (0x200)
 #define op_dtonumz      (0x201)
 #define op_dtonumn      (0x202)
@@ -173,5 +171,4 @@
 #define op_jdisnan      (0x238)
 #define op_jdisinf      (0x239)
 
-#endif /* _OPCODES_H */
-
+#endif // OPCODES_H

@@ -31,12 +31,19 @@ A story is played by an interpreter in a process of its own, linked
 against RemGlk, which reports the story's windows as JSON on its output
 and reads input as JSON (`StoryProcess.cs`, `StoryWorld.cs`; the
 protocol is `Intfic\native\remglk\docs.html`). Bocfel plays Z-code and
-Glulxe plays Glulx; a `.blorb` is played by whichever its executable
-chunk names. tadsr, Gargoyle's Glk port of TADS, plays TADS 2 and TADS 3.
+Git plays Glulx (`glulx-git.exe`, since `git.exe` is something else); a
+`.blorb` is played by whichever its executable chunk names. tadsr, Gargoyle's Glk port of TADS, plays TADS 2 and TADS 3.
 It is the one that is not MIT-licensed: it is GPL 2, and a program of its
 own. They are built from source in `Intfic\native` and ship
 beside the assembly in `interpreters\`; `native\PATCHES.md` says what
 was changed and why.
+
+Git is the fast Glulx interpreter: it translates a story's code into a form
+of its own as it runs. We give it 16 megabytes for that and 128 for undo, which
+in a game as big as Counterfeit Monkey is about a thousand turns. It uses the
+undo memory only as turns are taken (`native\PATCHES.md` has the measurements).
+Its saves and those of Glulxe, which we had before it, are interchangeable. It
+can't play games made with old versions of Superglus.
 
 aavm plays `.aastory` files, which are for the Å-machine, and is ours
 (`native\aamachine\aavm.c`), written to the specification. The Å-machine is
@@ -935,7 +942,8 @@ the `tests` folder of github.com/tads-intfic/tads-runner.
 sounds, the files they come from, and the volumes, with a fake interpreter;
 then the real ones on small stories made with the real compilers. The audio
 is a fake throughout. TADS 2 has no compiler here, so only its resource files
-are covered, and not a SOUND tag in a real game.
+are covered, and not a SOUND tag in a real game. The test of what we give Git,
+500 turns of undo and a fatal error said after its turn's text, is there too.
 
 `IntficGameEditorTests` drives the game creator with a fake compiler and
 interpreter, and once for each language with the real ones: errors, a

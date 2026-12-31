@@ -3,8 +3,18 @@
     http://eblong.com/zarf/glulx/index.html
 */
 
+#define glulx_malloc malloc
+#define glulx_free free
+
+#ifndef TRUE
+#define TRUE 1
+#endif
+#ifndef FALSE
+#define FALSE 0
+#endif
+
 #include "glk.h"
-#include "glulxe.h"
+#include "git.h"
 
 typedef struct heapblock_struct {
   glui32 addr;
@@ -21,7 +31,7 @@ static int alloc_count = 0;
    free and allocated. It is kept in address order. It should be
    complete -- that is, the first block starts at heap_start, and each
    block ends at the beginning of the next block, until the last one,
-   which ends at endmem.
+   which ends at gEndMem.
 
    (Heap_start is never the same as end_mem; if there is no heap space,
    then the heap is inactive and heap_start is zero.)
@@ -51,10 +61,9 @@ void heap_clear()
   heap_tail = NULL;
 
   if (heap_start) {
-    glui32 res = change_memsize(heap_start, TRUE);
+    glui32 res = resizeMemory(heap_start, 1);
     if (res)
-      fatal_error_i("Unable to revert memory size when deactivating heap.",
-        heap_start);
+      fatalError("Unable to revert memory size when deactivating heap.");
   }
 
   heap_start = 0;
@@ -78,20 +87,14 @@ glui32 heap_get_start() {
 
 /* heap_alloc(): 
    Allocate a block. If necessary, activate the heap and/or extend memory.
-   This may not be available at all; #define FIXED_MEMSIZE if you want
-   the interpreter to unconditionally refuse.
    Returns the memory address of the block, or 0 if the operation failed.
 */
 glui32 heap_alloc(glui32 len)
 {
   heapblock_t *blo, *newblo;
 
-#ifdef FIXED_MEMSIZE
-  return 0;
-#else /* FIXED_MEMSIZE */
-
   if (len <= 0)
-    fatal_error("Heap allocation length must be positive.");
+    fatalError("Heap allocation length must be positive.");
 
   blo = heap_head;
   while (blo) {
@@ -134,11 +137,11 @@ glui32 heap_alloc(glui32 len)
        length requested -- whichever is greatest. */
     glui32 res;
     glui32 extension;
-    glui32 oldendmem = endmem;
+    glui32 oldendmem = gEndMem;
 
     extension = 0;
     if (heap_start)
-      extension = endmem - heap_start;
+      extension = gEndMem - heap_start;
     if (extension < len)
       extension = len;
     if (extension < 256)
@@ -146,7 +149,7 @@ glui32 heap_alloc(glui32 len)
     /* And it must be rounded up to a multiple of 256. */
     extension = (extension + 0xFF) & (~(glui32)0xFF);
 
-    res = change_memsize(endmem+extension, TRUE);
+    res = resizeMemory(gEndMem+extension, 1);
     if (res)
       return 0;
 
@@ -163,7 +166,7 @@ glui32 heap_alloc(glui32 len)
       /* Append the new space to the block list, as a new block. */
       newblo = glulx_malloc(sizeof(heapblock_t));
       if (!newblo)
-        fatal_error("Unable to allocate record for heap block.");
+        fatalError("Unable to allocate record for heap block.");
       newblo->addr = oldendmem;
       newblo->len = extension;
       newblo->isfree = TRUE;
@@ -200,7 +203,7 @@ glui32 heap_alloc(glui32 len)
   else {
     newblo = glulx_malloc(sizeof(heapblock_t));
     if (!newblo)
-      fatal_error("Unable to allocate record for heap block.");
+      fatalError("Unable to allocate record for heap block.");
     newblo->isfree = TRUE;
     newblo->addr = blo->addr + len;
     newblo->len = blo->len - len;
@@ -218,8 +221,6 @@ glui32 heap_alloc(glui32 len)
   alloc_count++;
   /* heap_sanity_check(); */
   return blo->addr;
-
-#endif /* FIXED_MEMSIZE */
 }
 
 /* heap_free():
@@ -234,7 +235,7 @@ void heap_free(glui32 addr)
       break;
   };
   if (!blo || blo->isfree)
-    fatal_error_i("Attempt to free unallocated address from heap.", addr);
+    fatalError("Attempt to free unallocated address from heap.");
 
   blo->isfree = TRUE;
   alloc_count--;
@@ -292,7 +293,7 @@ int heap_get_summary(glui32 *valcount, glui32 **summary)
   }
 
   if (pos != len)
-    fatal_error("Wrong number of active blocks in heap");
+    fatalError("Wrong number of active blocks in heap");
 
   *valcount = len;
   *summary = arr;
@@ -313,16 +314,12 @@ int heap_apply_summary(glui32 valcount, glui32 *summary)
   glui32 lx, jx, lastend;
 
   if (heap_start)
-    fatal_error("Heap active when heap_apply_summary called");
+    fatalError("Heap active when heap_apply_summary called");
 
   if (valcount == 0 || summary == NULL)
     return 0;
   if (valcount == 2 && summary[0] == 0 && summary[1] == 0)
     return 0;
-
-#ifdef FIXED_MEMSIZE
-  return 1;
-#else /* FIXED_MEMSIZE */
 
   lx = 0;
   heap_start = summary[lx++];
@@ -330,21 +327,21 @@ int heap_apply_summary(glui32 valcount, glui32 *summary)
 
   for (jx=lx; jx+2<valcount; jx+=2) {
     if (summary[jx] >= summary[jx+2])
-      fatal_error("Heap block summary is out of order.");
+      fatalError("Heap block summary is out of order.");
   }
 
   lastend = heap_start;
 
-  while (lx < valcount || lastend < endmem) {
+  while (lx < valcount || lastend < gEndMem) {
     heapblock_t *blo;
 
     blo = glulx_malloc(sizeof(heapblock_t));
     if (!blo)
-      fatal_error("Unable to allocate record for heap block.");
+      fatalError("Unable to allocate record for heap block.");
 
     if (lx >= valcount) {
       blo->addr = lastend;
-      blo->len = endmem - lastend;
+      blo->len = gEndMem - lastend;
       blo->isfree = TRUE;
     }
     else {
@@ -379,103 +376,5 @@ int heap_apply_summary(glui32 valcount, glui32 *summary)
   /* heap_sanity_check(); */
 
   return 0;
-#endif /* FIXED_MEMSIZE */
 }
-
-#if 0
-#include <stdio.h>
-
-static void heap_dump(void);
-
-/* heap_dump():
-   Print out the heap list (using printf). This exists for debugging,
-   which is why it's ifdeffed out.
-*/
-static void heap_dump()
-{
-  heapblock_t *blo;
-
-  if (heap_start == 0) {
-    printf("# Heap is inactive.\n");
-    return;    
-  }
-
-  printf("# Heap active: %d outstanding blocks\n", alloc_count);
-  printf("# Heap start: %ld\n", heap_start);
-
-  for (blo = heap_head; blo; blo = blo->next) {
-    printf("#  %s at %ld..%ld, len %ld\n", 
-      (blo->isfree ? " free" : "*used"),
-      blo->addr, blo->addr+blo->len, blo->len);
-  }
-
-  printf("# Heap end: %ld\n", endmem);
-}
-
-/* heap_sanity_check():
-   Check the validity of the heap. Throw a fatal error if anything is
-   wrong.
-*/
-void heap_sanity_check()
-{
-  heapblock_t *blo, *last;
-  int livecount;
-
-  heap_dump();
-
-  if (heap_start == 0) {
-    if (heap_head || heap_tail)
-      fatal_error("Heap sanity: nonempty list when heap is inactive.");
-    if (alloc_count)
-      fatal_error_i("Heap sanity: outstanding blocks when heap is inactive.",
-        alloc_count);
-    return;
-  }
-
-#ifdef FIXED_MEMSIZE
-  fatal_error("Heap sanity: heap is active, but interpreter is compiled with no allocation.");
-#endif /* FIXED_MEMSIZE */
-
-  /* When the heap is active there may, briefly, be no heapblocks on the
-     list. */
-
-  last = NULL;
-  livecount = 0;
-
-  for (blo = heap_head; blo; last = blo, blo = blo->next) {
-    glui32 lastend;
-
-    if (blo->prev != last)
-      fatal_error("Heap sanity: prev pointer mismatch.");
-    if (!last) 
-      lastend = heap_start;
-    else
-      lastend = last->addr + last->len;
-    if (lastend != blo->addr)
-      fatal_error("Heap sanity: addr+len mismatch.");
-
-    if (!blo->isfree)
-      livecount++;
-  }
-
-  if (!last) {
-    if (heap_start != endmem)
-      fatal_error_i("Heap sanity: empty list, but endmem is not heap start.",
-        heap_start);
-    if (heap_tail)
-      fatal_error("Heap sanity: empty list, but heap tail exists.");
-  }
-  else {
-    if (last->addr + last->len != endmem)
-      fatal_error_i("Heap sanity: last block does not end at endmem.",
-        last->addr + last->len);
-    if (last != heap_tail)
-      fatal_error("Heap sanity: heap tail points wrong.");
-  }
-
-  if (livecount != alloc_count)
-    fatal_error_i("Heap sanity: wrong number of live blocks.", livecount);
-}
-
-#endif /* 0 */
 

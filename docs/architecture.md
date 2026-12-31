@@ -187,7 +187,7 @@ CalmComputers' private `guidelines\licensing.md` says why.
   `ConsolePane`. A world (`World.cs`) is a story file played by an
   interpreter in a child process (`StoryWorld`), or a MUD over Telnet
   (`MudWorld`); the instance keeps the console, buffers, sounds, and
-  aliases and triggers. The interpreters - Bocfel for Z-code, Glulxe
+  aliases and triggers. The interpreters - Bocfel for Z-code, Git
   for Glulx, tadsr for TADS 2 and 3, and our own aavm for Dialog's
   Å-machine, all on RemGlk, which speaks JSON over stdin and stdout -
   are in `Intfic\native`, the others vendored and patched, built by its

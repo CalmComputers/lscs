@@ -104,7 +104,7 @@ internal sealed class IntficSettings
     // Where to find each interpreter in place of ours: its folder, or
     // the program itself. Blank is ours. Interpreters.Locate reads them.
     public string Bocfel { get; set; } = "";
-    public string Glulxe { get; set; } = "";
+    public string Git { get; set; } = "";
     public string Tadsr { get; set; } = "";
     public string Aavm { get; set; } = "";
     public string CalmAdventure { get; set; } = "";

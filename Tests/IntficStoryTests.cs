@@ -325,8 +325,8 @@ public sealed class IntficStoryTests
         Assert.Equal("bocfel.exe", Interpreters.For("a.z5"));
         Assert.Equal("bocfel.exe", Interpreters.For("a.Z8"));
         Assert.Equal("bocfel.exe", Interpreters.For("a.zblorb"));
-        Assert.Equal("glulxe.exe", Interpreters.For("a.gblorb"));
-        Assert.Equal("glulxe.exe", Interpreters.For("a.ulx"));
+        Assert.Equal("glulx-git.exe", Interpreters.For("a.gblorb"));
+        Assert.Equal("glulx-git.exe", Interpreters.For("a.ulx"));
         Assert.Equal("tadsr.exe", Interpreters.For("a.gam"));
         Assert.Equal("tadsr.exe", Interpreters.For("a.T3"));
         Assert.Equal("aavm.exe", Interpreters.For("a.aastory"));
@@ -338,7 +338,7 @@ public sealed class IntficStoryTests
         using var sandbox = new IndexSandbox();
         var blorb = sandbox.Path("story.blorb");
         File.WriteAllBytes(blorb, Blorb("GLUL"));
-        Assert.Equal("glulxe.exe", Interpreters.For(blorb));
+        Assert.Equal("glulx-git.exe", Interpreters.For(blorb));
         File.WriteAllBytes(blorb, Blorb("ZCOD"));
         Assert.Equal("bocfel.exe", Interpreters.For(blorb));
         File.WriteAllText(blorb, "not a blorb");

@@ -22,7 +22,7 @@ internal interface IStoryProcess : IDisposable
 }
 
 /// <summary>Which interpreter plays a story file, by what the file
-/// is: Bocfel for Z-code, Glulxe for Glulx, tadsr for TADS 2 and 3, aavm
+/// is: Bocfel for Z-code, Git for Glulx, tadsr for TADS 2 and 3, aavm
 /// for the Å-machine, which is Dialog's, and ca for CalmAdventure. A blorb says which in its executable chunk, so its
 /// extension does not have to.</summary>
 internal static class Interpreters
@@ -35,6 +35,10 @@ internal static class Interpreters
     /// build and the package lay it out.</summary>
     public static string Folder => Path.Combine(Path.GetDirectoryName(typeof(Interpreters).Assembly.Location)!, "interpreters");
 
+    /// <summary>Git, the Glulx interpreter: not called git.exe, which is
+    /// something else.</summary>
+    public const string Git = "glulx-git.exe";
+
     /// <summary>The CalmAdventure program, which compiles as well.</summary>
     public const string CalmAdventure = "ca.exe";
 
@@ -46,7 +50,7 @@ internal static class Interpreters
         var custom = name switch
         {
             "bocfel.exe" => settings.Bocfel,
-            "glulxe.exe" => settings.Glulxe,
+            Git => settings.Git,
             "tadsr.exe" => settings.Tadsr,
             "aavm.exe" => settings.Aavm,
             CalmAdventure => settings.CalmAdventure,
@@ -79,7 +83,7 @@ internal static class Interpreters
     {
         var extension = Path.GetExtension(path).TrimStart('.').ToLowerInvariant();
         if (extension is ['z', >= '1' and <= '8'] or "zblorb" or "zlb") return "bocfel.exe";
-        if (extension is "ulx" or "gblorb" or "glb") return "glulxe.exe";
+        if (extension is "ulx" or "gblorb" or "glb") return Git;
         if (extension is "gam" or "t3") return "tadsr.exe";
         if (extension is "aastory") return "aavm.exe";
         if (extension is "cax") return CalmAdventure;
@@ -88,7 +92,7 @@ internal static class Interpreters
             return BlorbExecutable(path) switch
             {
                 "ZCOD" => "bocfel.exe",
-                "GLUL" => "glulxe.exe",
+                "GLUL" => Git,
                 _ => null,
             };
         }

@@ -334,7 +334,7 @@ public sealed class IntficSoundTests
     }
 
     [Fact]
-    public void GlulxePlaysABlorbsSoundAndHearsThatItEnded()
+    public void GitPlaysABlorbsSoundAndHearsThatItEnded()
     {
         using var sandbox = new IndexSandbox();
         var story = Built(sandbox, new Inform6Language(), sandbox.Path("Song.inf"), """
@@ -359,6 +359,44 @@ public sealed class IntficSoundTests
         Assert.Equal("theme", File.ReadAllText(ui.Audio.Channel!.Loaded[0]));
         ui.Audio.Channel.AtEnd = true;
         ui.UntilHeard(l => l == "Ended 3 7", "the game to hear that it ended");
+    }
+
+    /// <summary>Not sound, but it needs the same real compiler and
+    /// interpreter: what our startup code gives Git, which is undo for
+    /// hundreds of turns, and a fatal error after the text of its
+    /// turn.</summary>
+    [Fact]
+    public void GitUndoesHundredsOfTurnsAndShowsAFatalErrorAfterItsTurnsText()
+    {
+        using var sandbox = new IndexSandbox();
+        var story = Built(sandbox, new Inform6Language(), sandbox.Path("Undo.inf"), """
+            !% -G
+            Global turn;
+            [ Main win i r;
+              @setiosys 2 0;
+              win = glk($0023, 0, 0, 0, 3, 0);
+              glk($002F, win);
+              for (i=1 : i<=500 : i++) {
+                turn = i;
+                @saveundo r;
+                if (r == -1) {
+                  if (i ~= turn) print "Turn ", turn, " came back as ", i, "^";
+                  if (i == 1) jump Start;
+                  break;
+                }
+              }
+              @restoreundo r;
+              print "No undo past turn ", i, "^";
+              .Start;
+              print "Back at turn ", turn, "^";
+              r = $7FFFFFF0;
+              @aload r 0 r;
+              print "Not reached", r, "^";
+            ];
+            """);
+        using var ui = Real(sandbox, story);
+        ui.UntilHeard(l => l == "The story has ended.", "the end");
+        ui.Expect("Back at turn 1", "Git fatal error: Out-of-bounds memory access", "The story has ended.");
     }
 
     [Theory]

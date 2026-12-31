@@ -4,7 +4,10 @@
 */
 
 #include "glk.h"
-#include "glulxe.h"
+#include "git.h"
+
+#define ARGS_REVERSED
+#define glulx_malloc malloc
 
 /* Git passes along function arguments in reverse order. To make our lives
    more interesting. */
@@ -50,7 +53,6 @@ static glui32 cpv__start = 0;        /* array of common prop defaults */
 
 typedef struct accelentry_struct {
     glui32 addr;
-    glui32 index;
     acceleration_func func;
     struct accelentry_struct *next;
 } accelentry_t;
@@ -101,25 +103,6 @@ acceleration_func accel_get_func(glui32 addr)
     return NULL;
 }
 
-/* Iterate the entire acceleration table, calling the callback for
-   each (non-NULL) entry. This is used only for autosave. */
-void accel_iterate_funcs(void (*func)(glui32 index, glui32 addr))
-{
-    int bucknum;
-    accelentry_t *ptr;
-
-    if (!accelentries)
-        return;
-
-    for (bucknum=0; bucknum<ACCEL_HASH_SIZE; bucknum++) {
-        for (ptr = accelentries[bucknum]; ptr; ptr = ptr->next) {
-            if (ptr->func) {
-                func(ptr->index, ptr->addr);
-            }
-        }
-    }
-}
-
 void accel_set_func(glui32 index, glui32 addr)
 {
     int bucknum;
@@ -128,22 +111,21 @@ void accel_set_func(glui32 index, glui32 addr)
     acceleration_func new_func = NULL;
 
     /* Check the Glulx type identifier byte. */
-    functype = Mem1(addr);
+    functype = memRead8(addr);
     if (functype != 0xC0 && functype != 0xC1) {
-        fatal_error_i("Attempt to accelerate non-function.", addr);
+        fatalError("Attempt to accelerate non-function.");
     }
 
     if (!accelentries) {
         accelentries = (accelentry_t **)glulx_malloc(ACCEL_HASH_SIZE 
             * sizeof(accelentry_t *));
         if (!accelentries) 
-            fatal_error("Cannot malloc acceleration table.");
+            fatalError("Cannot malloc acceleration table.");
         for (bucknum=0; bucknum<ACCEL_HASH_SIZE; bucknum++)
             accelentries[bucknum] = NULL;
     }
 
     new_func = accel_find_func(index);
-    /* Might be NULL, if the index is zero or not recognized. */
 
     bucknum = (addr % ACCEL_HASH_SIZE);
     for (ptr = accelentries[bucknum]; ptr; ptr = ptr->next) {
@@ -156,15 +138,13 @@ void accel_set_func(glui32 index, glui32 addr)
         }
         ptr = (accelentry_t *)glulx_malloc(sizeof(accelentry_t));
         if (!ptr)
-            fatal_error("Cannot malloc acceleration entry.");
+            fatalError("Cannot malloc acceleration entry.");
         ptr->addr = addr;
-        ptr->index = 0;
         ptr->func = NULL;
         ptr->next = accelentries[bucknum];
         accelentries[bucknum] = ptr;
     }
 
-    ptr->index = index;
     ptr->func = new_func;
 }
 
@@ -183,48 +163,20 @@ void accel_set_param(glui32 index, glui32 val)
     }
 }
 
-/* This is used only for autosave. */
-glui32 accel_get_param_count()
-{
-    return 9;
-}
-
-/* This is used only for autosave. */
-glui32 accel_get_param(glui32 index)
-{
-    switch (index) {
-        case 0: return classes_table;
-        case 1: return indiv_prop_start;
-        case 2: return class_metaclass;
-        case 3: return object_metaclass;
-        case 4: return routine_metaclass;
-        case 5: return string_metaclass;
-        case 6: return self;
-        case 7: return num_attr_bytes;
-        case 8: return cpv__start;
-        default: return 0;
-    }
-}
-
 static void accel_error(char *msg)
 {
-    glui32 mode, rock;
-    stream_get_iosys(&mode, &rock);
-    if (mode == 2) { /* iosys_Glk */
+    if (gIoMode == 2) { /* iosys_Glk */
         glk_put_char('\n');
         glk_put_string(msg);
         glk_put_char('\n');
     }
-    /* If we're in iosys_Filter, there's no way to validly call the filter
-       function, and the Glk printing path might throw a fatal error.
-       Just give up. */
 }
 
 static int obj_in_class(glui32 obj)
 {
     /* This checks whether obj is contained in Class, not whether
        it is a member of Class. */
-    return (Mem4(obj + 13 + num_attr_bytes) == class_metaclass);
+    return (memRead32(obj + 13 + num_attr_bytes) == class_metaclass);
 }
 
 /* Look up a property entry. */
@@ -235,7 +187,7 @@ static glui32 get_prop(glui32 obj, glui32 id)
     glui32 call_argv[2];
 
     if (id & 0xFFFF0000) {
-        cla = Mem4(classes_table+((id & 0xFFFF) * 4));
+        cla = memRead32(classes_table+((id & 0xFFFF) * 4));
         ARG(call_argv, 2, 0) = obj;
         ARG(call_argv, 2, 1) = cla;
         if (func_5_oc__cl(2, call_argv) == 0)
@@ -256,8 +208,8 @@ static glui32 get_prop(glui32 obj, glui32 id)
             return 0;
     }
 
-    if (Mem4(self) != obj) {
-        if (Mem1(prop + 9) & 1)
+    if (memRead32(self) != obj) {
+        if (memRead8(prop + 9) & 1)
             return 0;
     }
     return prop;
@@ -274,7 +226,7 @@ static glui32 get_prop_new(glui32 obj, glui32 id)
     glui32 call_argv[2];
 
     if (id & 0xFFFF0000) {
-        cla = Mem4(classes_table+((id & 0xFFFF) * 4));
+        cla = memRead32(classes_table+((id & 0xFFFF) * 4));
         ARG(call_argv, 2, 0) = obj;
         ARG(call_argv, 2, 1) = cla;
         if (func_11_oc__cl(2, call_argv) == 0)
@@ -295,8 +247,8 @@ static glui32 get_prop_new(glui32 obj, glui32 id)
             return 0;
     }
 
-    if (Mem4(self) != obj) {
-        if (Mem1(prop + 9) & 1)
+    if (memRead32(self) != obj) {
+        if (memRead8(prop + 9) & 1)
             return 0;
     }
     return prop;
@@ -313,17 +265,17 @@ static glui32 func_1_z__region(glui32 argc, glui32 *argv)
     addr = ARG(argv, argc, 0);
     if (addr < 36)
         return 0;
-    if (addr >= endmem)
+    if (addr >= gEndMem)
         return 0;
 
-    tb = Mem1(addr);
+    tb = memRead8(addr);
     if (tb >= 0xE0) {
         return 3;
     }
     if (tb >= 0xC0) {
         return 2;
     }
-    if (tb >= 0x70 && tb <= 0x7F && addr >= ramstart) {
+    if (tb >= 0x70 && tb <= 0x7F && addr >= gRamStart) {
         return 1;
     }
     return 0;
@@ -348,14 +300,14 @@ static glui32 func_2_cp__tab(glui32 argc, glui32 *argv)
         return 0;
     }
 
-    otab = Mem4(obj + 16);
+    otab = memRead32(obj + 16);
     if (!otab)
         return 0;
 
-    max = Mem4(otab);
+    max = memRead32(otab);
     otab += 4;
     /* @binarysearch id 2 otab 10 max 0 0 res; */
-    return binary_search(id, 2, otab, 10, max, 0, 0);
+    return git_binary_search(id, 2, otab, 10, max, 0, 0);
 }
 
 static glui32 func_3_ra__pr(glui32 argc, glui32 *argv)
@@ -371,7 +323,7 @@ static glui32 func_3_ra__pr(glui32 argc, glui32 *argv)
     if (prop == 0)
         return 0;
 
-    return Mem4(prop + 4);
+    return memRead32(prop + 4);
 }
 
 static glui32 func_4_rl__pr(glui32 argc, glui32 *argv)
@@ -387,7 +339,7 @@ static glui32 func_4_rl__pr(glui32 argc, glui32 *argv)
     if (prop == 0)
         return 0;
 
-    return 4 * Mem2(prop + 2);
+    return 4 * memRead16(prop + 2);
 }
 
 static glui32 func_5_oc__cl(glui32 argc, glui32 *argv)
@@ -445,13 +397,13 @@ static glui32 func_5_oc__cl(glui32 argc, glui32 *argv)
     if (prop == 0)
        return 0;
 
-    inlist = Mem4(prop + 4);
+    inlist = memRead32(prop + 4);
     if (inlist == 0)
        return 0;
 
-    inlistlen = Mem2(prop + 2);
+    inlistlen = memRead16(prop + 2);
     for (jx = 0; jx < inlistlen; jx++) {
-        if (Mem4(inlist + (4 * jx)) == cla)
+        if (memRead32(inlist + (4 * jx)) == cla)
             return 1;
     }
     return 0;
@@ -468,13 +420,13 @@ static glui32 func_6_rv__pr(glui32 argc, glui32 *argv)
 
     if (addr == 0) {
         if ((id > 0) && (id < indiv_prop_start))
-            return Mem4(cpv__start + (4 * id));
+            return memRead32(cpv__start + (4 * id));
 
         accel_error("[** Programming error: tried to read (something) **]");
         return 0;
     }
 
-    return Mem4(addr);
+    return memRead32(addr);
 }
 
 static glui32 func_7_op__pr(glui32 argc, glui32 *argv)
@@ -528,14 +480,14 @@ static glui32 func_8_cp__tab(glui32 argc, glui32 *argv)
         return 0;
     }
 
-    otab = Mem4(obj + 4*(3+(int)(num_attr_bytes/4)));
+    otab = memRead32(obj + 4*(3+(int)(num_attr_bytes/4)));
     if (!otab)
         return 0;
 
-    max = Mem4(otab);
+    max = memRead32(otab);
     otab += 4;
     /* @binarysearch id 2 otab 10 max 0 0 res; */
-    return binary_search(id, 2, otab, 10, max, 0, 0);
+    return git_binary_search(id, 2, otab, 10, max, 0, 0);
 }
 
 static glui32 func_9_ra__pr(glui32 argc, glui32 *argv)
@@ -551,7 +503,7 @@ static glui32 func_9_ra__pr(glui32 argc, glui32 *argv)
     if (prop == 0)
         return 0;
 
-    return Mem4(prop + 4);
+    return memRead32(prop + 4);
 }
 
 static glui32 func_10_rl__pr(glui32 argc, glui32 *argv)
@@ -567,7 +519,7 @@ static glui32 func_10_rl__pr(glui32 argc, glui32 *argv)
     if (prop == 0)
         return 0;
 
-    return 4 * Mem2(prop + 2);
+    return 4 * memRead16(prop + 2);
 }
 
 static glui32 func_11_oc__cl(glui32 argc, glui32 *argv)
@@ -625,13 +577,13 @@ static glui32 func_11_oc__cl(glui32 argc, glui32 *argv)
     if (prop == 0)
        return 0;
 
-    inlist = Mem4(prop + 4);
+    inlist = memRead32(prop + 4);
     if (inlist == 0)
        return 0;
 
-    inlistlen = Mem2(prop + 2);
+    inlistlen = memRead16(prop + 2);
     for (jx = 0; jx < inlistlen; jx++) {
-        if (Mem4(inlist + (4 * jx)) == cla)
+        if (memRead32(inlist + (4 * jx)) == cla)
             return 1;
     }
     return 0;
@@ -648,13 +600,13 @@ static glui32 func_12_rv__pr(glui32 argc, glui32 *argv)
 
     if (addr == 0) {
         if ((id > 0) && (id < indiv_prop_start))
-            return Mem4(cpv__start + (4 * id));
+            return memRead32(cpv__start + (4 * id));
 
         accel_error("[** Programming error: tried to read (something) **]");
         return 0;
     }
 
-    return Mem4(addr);
+    return memRead32(addr);
 }
 
 static glui32 func_13_op__pr(glui32 argc, glui32 *argv)

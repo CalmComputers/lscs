@@ -1,7 +1,6 @@
-/* glkop.c: Glulxe code for Glk API dispatching.
-    Designed by Andrew Plotkin <erkyrath@eblong.com>
-    http://eblong.com/zarf/glulx/index.html
-*/
+// glkop.c: Glulxe code for Glk API dispatching.
+//  Designed by Andrew Plotkin <erkyrath@eblong.com>
+//  http://www.eblong.com/zarf/glulx/index.html
 
 /* This code is actually very general; it could work for almost any
    32-bit VM which remotely resembles Glulxe or the Z-machine in design.
@@ -43,14 +42,34 @@
      To work this code over for a new VM, just diddle the macros.
 */
 
+#define Stk1(sp)   \
+  (*((unsigned char *)(sp)))
+#define Stk2(sp)   \
+  (*((glui16 *)(sp)))
+#define Stk4(sp)   \
+  (*((glui32 *)(sp)))
+
+#define StkW1(sp, vl)   \
+  (*((unsigned char *)(sp)) = (unsigned char)(vl))
+#define StkW2(sp, vl)   \
+  (*((glui16 *)(sp)) = (glui16)(vl))
+#define StkW4(sp, vl)   \
+  (*((glui32 *)(sp)) = (glui32)(vl))
+
+
 #define ReadMemory(addr)  \
     (((addr) == 0xffffffff) \
-      ? (stackptr -= 4, Stk4(stackptr)) \
-      : (Mem4(addr)))
-#define WriteMemory(addr, val)  \
-    (((addr) == 0xffffffff) \
-      ? (StkW4(stackptr, (val)), stackptr += 4) \
-      : (MemW4((addr), (val))))
+      ? (gStackPointer -= 1, Stk4(gStackPointer)) \
+      : (memRead32(addr)))
+#define WriteMemory(addr, val)                          \
+  do {                                                  \
+    if ((addr) == 0xffffffff) {                         \
+      StkW4(gStackPointer, (val));                      \
+      gStackPointer += 1;                               \
+    } else {                                            \
+      memWrite32((addr), (val));                        \
+    }                                                   \
+  } while (0)
 #define CaptureCArray(addr, len, passin)  \
     (grab_temp_c_array(addr, len, passin))
 #define ReleaseCArray(ptr, addr, len, passout)  \
@@ -65,25 +84,103 @@
     (release_temp_ptr_array(ptr, addr, len, objclass, passout))
 #define ReadStructField(addr, fieldnum)  \
     (((addr) == 0xffffffff) \
-      ? (stackptr -= 4, Stk4(stackptr)) \
-      : (Mem4((addr)+(fieldnum)*4)))
-#define WriteStructField(addr, fieldnum, val)  \
-    (((addr) == 0xffffffff) \
-      ? (StkW4(stackptr, (val)), stackptr += 4) \
-      : (MemW4((addr)+(fieldnum)*4, (val))))
-#define DecodeVMString(addr)  \
-    (make_temp_string(addr))
-#define ReleaseVMString(ptr)  \
-    (free_temp_string(ptr))
-#define DecodeVMUstring(addr)  \
-    (make_temp_ustring(addr))
-#define ReleaseVMUstring(ptr)  \
-    (free_temp_ustring(ptr))
+      ? (gStackPointer -= 1, Stk4(gStackPointer)) \
+      : (memRead32((addr)+(fieldnum)*4)))
+#define WriteStructField(addr, fieldnum, val)           \
+  do {                                                  \
+    if ((addr) == 0xffffffff) {                         \
+      StkW4(gStackPointer, (val));                      \
+      gStackPointer += 1;                               \
+    } else {                                            \
+      memWrite32((addr)+(fieldnum)*4, (val));           \
+    }                                                   \
+  } while (0)
+
+#define glulx_malloc malloc
+#define glulx_free free
+
+#ifndef TRUE
+#define TRUE 1
+#endif
+#ifndef FALSE
+#define FALSE 0
+#endif
 
 #include <time.h>
 #include "glk.h"
-#include "glulxe.h"
+#include "git.h"
 #include "gi_dispa.h"
+
+static char * DecodeVMString (git_uint32 addr)
+{
+    glui32 end;
+    char * data;
+    char * c;
+    
+    // The string must be a C string.
+    if (memRead8(addr) != 0xE0)
+    {
+        fatalError ("Illegal string type passed to Glk function");
+    }
+    addr += 1;
+    
+    end = addr;
+    while (memRead8(end) != 0)
+        ++end;
+    
+    data = glulx_malloc (end - addr + 1);
+    if (data == NULL)
+        fatalError ("Couldn't allocate string");
+
+    c = data;
+    while (addr < end)
+        *c++ = memRead8(addr++);
+    *c = 0;
+    
+    return data;
+}
+
+static glui32 * DecodeVMUstring (git_uint32 addr)
+{
+    glui32 end;
+    glui32 * data;
+    glui32 * c;
+    
+    // The string must be a Unicode string.
+    if (memRead8(addr) != 0xE2)
+    {
+        fatalError ("Illegal string type passed to Glk function");
+    }
+    addr += 4;
+    
+    end = addr;
+    while (memRead32(end) != 0)
+        end += 4;
+    
+    data = glulx_malloc (end - addr + 4);
+    if (data == NULL)
+        fatalError ("Couldn't allocate string");
+
+    c = data;
+    while (addr < end)
+    {
+        *c++ = memRead32(addr);
+        addr += 4;
+    }
+    *c = 0;
+    
+    return data;
+}
+
+static void ReleaseVMString (char * ptr)
+{
+    glulx_free (ptr);
+}
+
+static void ReleaseVMUstring (glui32 * ptr)
+{
+    glulx_free (ptr);
+}
 
 typedef struct dispatch_splot_struct {
   int numwanted;
@@ -128,31 +225,23 @@ typedef struct classtable_struct {
   classref_t *bucket[CLASSHASH_SIZE];
 } classtable_t;
 
-/* The list of hash tables, for the classes. */
+/* The list of hash tables, for the git_classes. */
 static int num_classes = 0;
-classtable_t **classes = NULL;
+classtable_t **git_classes = NULL;
 
 static classtable_t *new_classtable(glui32 firstid);
 static void *classes_get(int classid, glui32 objid);
 static classref_t *classes_put(int classid, void *obj, glui32 origid);
 static void classes_remove(int classid, void *obj);
 
-static gidispatch_rock_t glulxe_classtable_register(void *obj, 
+static gidispatch_rock_t git_classtable_register(void *obj,
   glui32 objclass);
-static void glulxe_classtable_unregister(void *obj, glui32 objclass, 
+static void git_classtable_unregister(void *obj, glui32 objclass,
   gidispatch_rock_t objrock);
-static gidispatch_rock_t glulxe_retained_register(void *array,
+static gidispatch_rock_t git_retained_register(void *array,
   glui32 len, char *typecode);
-static void glulxe_retained_unregister(void *array, glui32 len, 
+static void git_retained_unregister(void *array, glui32 len,
   char *typecode, gidispatch_rock_t objrock);
-static long glulxe_array_locate(void *array, glui32 len,
-  char *typecode, gidispatch_rock_t objrock, int *elemsizeref);
-static gidispatch_rock_t glulxe_array_restore(long bufkey,
-  glui32 len, char *typecode, void **arrayref);
-
-/* This is only needed for autorestore. */
-extern gidispatch_rock_t glulxe_classtable_register_existing(void *obj,
-  glui32 objclass, glui32 dispid);
 
 /* The library_select_hook is called every time the VM blocks for input.
    The app might take this opportunity to autosave, for example. */
@@ -171,19 +260,19 @@ static void parse_glk_args(dispatch_splot_t *splot, char **proto, int depth,
 static void unparse_glk_args(dispatch_splot_t *splot, char **proto, int depth,
   int *argnumptr, glui32 subaddress, int subpassout);
 
-static char *get_game_id(void);
+static maybe_unused char *get_game_id(void);
 
-/* init_dispatch():
+/* git_init_dispatch():
    Set up the class hash tables and other startup-time stuff.
 */
-int init_dispatch()
+int git_init_dispatch()
 {
   int ix;
   int randish;
-  
+
   /* What with one thing and another, this *could* be called more than
      once. We only need to allocate the tables once. */
-  if (classes)
+  if (git_classes)
       return TRUE;
   
   /* Set up the game-ID hook. (This is ifdeffed because not all Glk
@@ -194,39 +283,32 @@ int init_dispatch()
     
   /* Allocate the class hash tables. */
   num_classes = gidispatch_count_classes();
-  classes = (classtable_t **)glulx_malloc(num_classes 
+  git_classes = (classtable_t **)glulx_malloc(num_classes 
     * sizeof(classtable_t *));
-  if (!classes)
+  if (!git_classes)
     return FALSE;
 
   randish = time(NULL) % 101;
   for (ix=0; ix<num_classes; ix++) {
-    classes[ix] = new_classtable(1+120*ix+randish);
-    if (!classes[ix])
+    git_classes[ix] = new_classtable(1+120*ix+randish);
+    if (!git_classes[ix])
       return FALSE;
   }
     
   /* Set up the two callbacks. */
-  gidispatch_set_object_registry(&glulxe_classtable_register, 
-    &glulxe_classtable_unregister);
-  gidispatch_set_retained_registry(&glulxe_retained_register, 
-    &glulxe_retained_unregister);
-  
-  /* If the library supports autorestore callbacks, set those up too.
-     (These are only used in iosglk and remglk, currently.) */
-#ifdef GIDISPATCH_AUTORESTORE_REGISTRY
-  gidispatch_set_autorestore_registry(&glulxe_array_locate,
-    &glulxe_array_restore);
-#endif /* GIDISPATCH_AUTORESTORE_REGISTRY */
-  
+  gidispatch_set_object_registry(&git_classtable_register,
+    &git_classtable_unregister);
+  gidispatch_set_retained_registry(&git_retained_register,
+    &git_retained_unregister);
+
   return TRUE;
 }
 
-/* perform_glk():
+/* git_perform_glk():
    Turn a list of Glulx arguments into a list of Glk arguments,
    dispatch the function call, and return the result. 
 */
-glui32 perform_glk(glui32 funcnum, glui32 numargs, glui32 *arglist)
+glui32 git_perform_glk(glui32 funcnum, glui32 numargs, glui32 *arglist)
 {
   glui32 retval = 0;
 
@@ -238,12 +320,12 @@ glui32 perform_glk(glui32 funcnum, glui32 numargs, glui32 *arglist)
   case 0x0047: /* stream_set_current */
     if (numargs != 1)
       goto WrongArgNum;
-    glk_stream_set_current(find_stream_by_id(arglist[0]));
+    glk_stream_set_current(git_find_stream_by_id(arglist[0]));
     break;
   case 0x0048: /* stream_get_current */
     if (numargs != 0)
       goto WrongArgNum;
-    retval = find_id_for_stream(glk_stream_get_current());
+    retval = git_find_id_for_stream(glk_stream_get_current());
     break;
   case 0x0062: /* fileref_create_by_prompt */
     /* call a library hook on every glk_fileref_create_by_prompt(),
@@ -261,7 +343,7 @@ glui32 perform_glk(glui32 funcnum, glui32 numargs, glui32 *arglist)
   case 0x0081: /* put_char_stream */
     if (numargs != 2)
       goto WrongArgNum;
-    glk_put_char_stream(find_stream_by_id(arglist[0]), arglist[1] & 0xFF);
+    glk_put_char_stream(git_find_stream_by_id(arglist[0]), arglist[1] & 0xFF);
     break;
   case 0x00C0: /* select */
     /* call a library hook on every glk_select() */
@@ -288,11 +370,11 @@ glui32 perform_glk(glui32 funcnum, glui32 numargs, glui32 *arglist)
   case 0x012B: /* put_char_stream_uni */
     if (numargs != 2)
       goto WrongArgNum;
-    glk_put_char_stream_uni(find_stream_by_id(arglist[0]), arglist[1]);
+    glk_put_char_stream_uni(git_find_stream_by_id(arglist[0]), arglist[1]);
     break;
 
   WrongArgNum:
-    fatal_error_i("Wrong number of arguments to Glk function.", funcnum);
+    fatalErrorI("Wrong number of arguments to Glk function.", funcnum);
     break;
 
   FullDispatcher:
@@ -305,7 +387,7 @@ glui32 perform_glk(glui32 funcnum, glui32 numargs, glui32 *arglist)
     /* Grab the string. */
     proto = gidispatch_prototype(funcnum);
     if (!proto)
-      fatal_error_i("Unknown Glk function.", funcnum);
+      fatalErrorI("Unknown Glk function.", funcnum);
 
     splot.varglist = arglist;
     splot.numvargs = numargs;
@@ -333,7 +415,7 @@ glui32 perform_glk(glui32 funcnum, glui32 numargs, glui32 *arglist)
     cx = proto;
     unparse_glk_args(&splot, &cx, 0, &argnum2, 0, 0);
     if (argnum != argnum2)
-      fatal_error("Argument counts did not match.");
+      fatalError("Argument counts did not match.");
 
     break;
   }
@@ -466,17 +548,17 @@ static void prepare_glk_args(glui32 funcnum, char *proto, dispatch_splot_t *splo
       }
     }
     else {
-      fatal_error("Illegal format string.");
+      fatalError("Illegal format string.");
     }
   }
 
   if (*cx != ':' && *cx != '\0')
-    fatal_error("Illegal format string.");
+    fatalError("Illegal format string.");
 
   splot->maxargs = maxargs;
 
   if (splot->numvargs != numvargswanted)
-    fatal_error_i("Wrong number of arguments to Glk function.", funcnum);
+    fatalErrorI("Wrong number of arguments to Glk function.", funcnum);
 
   if (garglist && garglist_size < maxargs) {
     glulx_free(garglist);
@@ -489,7 +571,7 @@ static void prepare_glk_args(glui32 funcnum, char *proto, dispatch_splot_t *splo
       * sizeof(gluniversal_t));
   }
   if (!garglist)
-    fatal_error("Unable to allocate storage for Glk arguments.");
+    fatalError("Unable to allocate storage for Glk arguments.");
 
   splot->garglist = garglist;
 }
@@ -533,7 +615,7 @@ static void parse_glk_args(dispatch_splot_t *splot, char **proto, int depth,
     if (isref) {
       if (!isreturn && varglist[ix] == 0) {
         if (!nullok)
-          fatal_error("Zero passed invalidly to Glk function.");
+          fatalError("Zero passed invalidly to Glk function.");
         garglist[gargnum].ptrflag = FALSE;
         gargnum++;
         skipval = TRUE;
@@ -556,18 +638,13 @@ static void parse_glk_args(dispatch_splot_t *splot, char **proto, int depth,
 
         switch (typeclass) {
         case 'C':
-          /* This test checks for a giant array length, which is 
-             deprecated. It displays a warning and cuts it down to
-             something reasonable. Future releases of this interpreter
-             may remove this test and go on to verify_array_addresses(),
-             which treats this case as a fatal error. */
-          if (varglist[ix+1] > endmem
-              || varglist[ix]+varglist[ix+1] > endmem) {
-              nonfatal_warning_i("Memory access was much too long -- perhaps a print_to_array call with only one argument", varglist[ix+1]);
-              varglist[ix+1] = endmem - varglist[ix];
-          }
-          verify_array_addresses(varglist[ix], varglist[ix+1], 1);
-          garglist[gargnum].array = CaptureCArray(varglist[ix], varglist[ix+1], passin);
+          /* This test checks for a giant array length, and cuts it down to
+             something reasonable. Future releases of this interpreter may
+             treat this case as a fatal error. */
+          if (varglist[ix+1] > gEndMem || varglist[ix]+varglist[ix+1] > gEndMem)
+            varglist[ix+1] = gEndMem - varglist[ix];
+
+          garglist[gargnum].array = (void*) CaptureCArray(varglist[ix], varglist[ix+1], passin);
           gargnum++;
           ix++;
           garglist[gargnum].uint = varglist[ix];
@@ -576,12 +653,9 @@ static void parse_glk_args(dispatch_splot_t *splot, char **proto, int depth,
           break;
         case 'I':
           /* See comment above. */
-          if (varglist[ix+1] > endmem/4
-              || varglist[ix+1] > (endmem-varglist[ix])/4) {
-              nonfatal_warning_i("Memory access was much too long -- perhaps a print_to_array call with only one argument", varglist[ix+1]);
-              varglist[ix+1] = (endmem - varglist[ix]) / 4;
-          }
-          verify_array_addresses(varglist[ix], varglist[ix+1], 4);
+          if (varglist[ix+1] > gEndMem/4 || varglist[ix+1] > (gEndMem-varglist[ix])/4)
+            varglist[ix+1] = (gEndMem - varglist[ix]) / 4;
+
           garglist[gargnum].array = CaptureIArray(varglist[ix], varglist[ix+1], passin);
           gargnum++;
           ix++;
@@ -590,10 +664,6 @@ static void parse_glk_args(dispatch_splot_t *splot, char **proto, int depth,
           cx++;
           break;
         case 'Q':
-          /* This case was added after the giant arrays were deprecated,
-             so we don't bother to allow for that case. We just verify
-             the length. */
-          verify_array_addresses(varglist[ix], varglist[ix+1], 4);
           garglist[gargnum].array = CapturePtrArray(varglist[ix], varglist[ix+1], (*cx-'a'), passin);
           gargnum++;
           ix++;
@@ -602,7 +672,7 @@ static void parse_glk_args(dispatch_splot_t *splot, char **proto, int depth,
           cx++;
           break;
         default:
-          fatal_error("Illegal format string.");
+          fatalError("Illegal format string.");
           break;
         }
       }
@@ -636,7 +706,7 @@ static void parse_glk_args(dispatch_splot_t *splot, char **proto, int depth,
           else if (*cx == 's')
             garglist[gargnum].sint = (glsi32)(thisval);
           else
-            fatal_error("Illegal format string.");
+            fatalError("Illegal format string.");
           gargnum++;
           cx++;
           break;
@@ -644,7 +714,7 @@ static void parse_glk_args(dispatch_splot_t *splot, char **proto, int depth,
           if (thisval) {
             opref = classes_get(*cx-'a', thisval);
             if (!opref) {
-              fatal_error("Reference to nonexistent Glk object.");
+              fatalError("Reference to nonexistent Glk object.");
             }
           }
           else {
@@ -662,7 +732,7 @@ static void parse_glk_args(dispatch_splot_t *splot, char **proto, int depth,
           else if (*cx == 'n')
             garglist[gargnum].ch = (char)(thisval);
           else
-            fatal_error("Illegal format string.");
+            fatalError("Illegal format string.");
           gargnum++;
           cx++;
           break;
@@ -677,7 +747,7 @@ static void parse_glk_args(dispatch_splot_t *splot, char **proto, int depth,
           break;
 #endif /* GLK_MODULE_UNICODE */
         default:
-          fatal_error("Illegal format string.");
+          fatalError("Illegal format string.");
           break;
         }
       }
@@ -713,12 +783,12 @@ static void parse_glk_args(dispatch_splot_t *splot, char **proto, int depth,
 
   if (depth > 0) {
     if (*cx != ']')
-      fatal_error("Illegal format string.");
+      fatalError("Illegal format string.");
     cx++;
   }
   else {
     if (*cx != ':' && *cx != '\0')
-      fatal_error("Illegal format string.");
+      fatalError("Illegal format string.");
   }
   
   *proto = cx;
@@ -763,7 +833,7 @@ static void unparse_glk_args(dispatch_splot_t *splot, char **proto, int depth,
     if (isref) {
       if (!isreturn && varglist[ix] == 0) {
         if (!nullok)
-          fatal_error("Zero passed invalidly to Glk function.");
+          fatalError("Zero passed invalidly to Glk function.");
         garglist[gargnum].ptrflag = FALSE;
         gargnum++;
         skipval = TRUE;
@@ -807,7 +877,7 @@ static void unparse_glk_args(dispatch_splot_t *splot, char **proto, int depth,
           cx++;
           break;
         default:
-          fatal_error("Illegal format string.");
+          fatalError("Illegal format string.");
           break;
         }
       }
@@ -829,7 +899,7 @@ static void unparse_glk_args(dispatch_splot_t *splot, char **proto, int depth,
             else if (*cx == 's')
               thisval = (glui32)garglist[gargnum].sint;
             else
-              fatal_error("Illegal format string.");
+              fatalError("Illegal format string.");
           }
           gargnum++;
           cx++;
@@ -858,7 +928,7 @@ static void unparse_glk_args(dispatch_splot_t *splot, char **proto, int depth,
             else if (*cx == 'n')
               thisval = (glui32)garglist[gargnum].ch;
             else
-              fatal_error("Illegal format string.");
+              fatalError("Illegal format string.");
           }
           gargnum++;
           cx++;
@@ -876,7 +946,7 @@ static void unparse_glk_args(dispatch_splot_t *splot, char **proto, int depth,
           break;
 #endif /* GLK_MODULE_UNICODE */
         default:
-          fatal_error("Illegal format string.");
+          fatalError("Illegal format string.");
           break;
         }
 
@@ -925,23 +995,23 @@ static void unparse_glk_args(dispatch_splot_t *splot, char **proto, int depth,
 
   if (depth > 0) {
     if (*cx != ']')
-      fatal_error("Illegal format string.");
+      fatalError("Illegal format string.");
     cx++;
   }
   else {
     if (*cx != ':' && *cx != '\0')
-      fatal_error("Illegal format string.");
+      fatalError("Illegal format string.");
   }
   
   *proto = cx;
   *argnumptr = gargnum;
 }
 
-/* find_stream_by_id():
+/* git_find_stream_by_id():
    This is used by some interpreter code which has to, well, find a Glk
    stream given its ID. 
 */
-strid_t find_stream_by_id(glui32 objid)
+strid_t git_find_stream_by_id(glui32 objid)
 {
   if (!objid)
     return NULL;
@@ -950,10 +1020,10 @@ strid_t find_stream_by_id(glui32 objid)
   return classes_get(gidisp_Class_Stream, objid);
 }
 
-/* find_id_for_window():
+/* git_find_id_for_window():
    Return the ID of a given Glk window.
 */
-glui32 find_id_for_window(winid_t win)
+glui32 git_find_id_for_window(winid_t win)
 {
   gidispatch_rock_t objrock;
 
@@ -966,10 +1036,10 @@ glui32 find_id_for_window(winid_t win)
   return ((classref_t *)objrock.ptr)->id;
 }
 
-/* find_id_for_stream():
+/* git_find_id_for_stream():
    Return the ID of a given Glk stream.
 */
-glui32 find_id_for_stream(strid_t str)
+glui32 git_find_id_for_stream(strid_t str)
 {
   gidispatch_rock_t objrock;
 
@@ -982,10 +1052,10 @@ glui32 find_id_for_stream(strid_t str)
   return ((classref_t *)objrock.ptr)->id;
 }
 
-/* find_id_for_fileref():
+/* git_find_id_for_fileref():
    Return the ID of a given Glk fileref.
 */
-glui32 find_id_for_fileref(frefid_t fref)
+glui32 git_find_id_for_fileref(frefid_t fref)
 {
   gidispatch_rock_t objrock;
 
@@ -998,10 +1068,10 @@ glui32 find_id_for_fileref(frefid_t fref)
   return ((classref_t *)objrock.ptr)->id;
 }
 
-/* find_id_for_schannel():
+/* git_find_id_for_schannel():
    Return the ID of a given Glk schannel.
 */
-glui32 find_id_for_schannel(schanid_t schan)
+glui32 git_find_id_for_schannel(schanid_t schan)
 {
   gidispatch_rock_t objrock;
 
@@ -1037,7 +1107,7 @@ static void *classes_get(int classid, glui32 objid)
   classref_t *cref;
   if (classid < 0 || classid >= num_classes)
     return NULL;
-  ctab = classes[classid];
+  ctab = git_classes[classid];
   cref = ctab->bucket[objid % CLASSHASH_SIZE];
   for (; cref; cref = cref->next) {
     if (cref->id == objid)
@@ -1055,7 +1125,7 @@ static classref_t *classes_put(int classid, void *obj, glui32 origid)
   classref_t *cref;
   if (classid < 0 || classid >= num_classes)
     return NULL;
-  ctab = classes[classid];
+  ctab = git_classes[classid];
   cref = (classref_t *)glulx_malloc(sizeof(classref_t));
   if (!cref)
     return NULL;
@@ -1085,7 +1155,7 @@ static void classes_remove(int classid, void *obj)
   gidispatch_rock_t objrock;
   if (classid < 0 || classid >= num_classes)
     return;
-  ctab = classes[classid];
+  ctab = git_classes[classid];
   objrock = gidispatch_get_objrock(obj, classid);
   cref = objrock.ptr;
   if (!cref)
@@ -1094,9 +1164,6 @@ static void classes_remove(int classid, void *obj)
   for (; *crefp; crefp = &((*crefp)->next)) {
     if ((*crefp) == cref) {
       *crefp = cref->next;
-      if (!cref->obj) {
-        nonfatal_warning("attempt to free NULL object!");
-      }
       cref->obj = NULL;
       cref->id = 0;
       cref->next = NULL;
@@ -1110,7 +1177,7 @@ static void classes_remove(int classid, void *obj)
 /* The object registration/unregistration callbacks that the library calls
     to keep the hash tables up to date. */
     
-static gidispatch_rock_t glulxe_classtable_register(void *obj, 
+static gidispatch_rock_t git_classtable_register(void *obj,
   glui32 objclass)
 {
   classref_t *cref;
@@ -1120,20 +1187,10 @@ static gidispatch_rock_t glulxe_classtable_register(void *obj,
   return objrock;
 }
 
-static void glulxe_classtable_unregister(void *obj, glui32 objclass, 
+static void git_classtable_unregister(void *obj, glui32 objclass,
   gidispatch_rock_t objrock)
 {
   classes_remove(objclass, obj);
-}
-
-gidispatch_rock_t glulxe_classtable_register_existing(void *obj,
-  glui32 objclass, glui32 dispid)
-{
-  classref_t *cref;
-  gidispatch_rock_t objrock;
-  cref = classes_put(objclass, obj, dispid);
-  objrock.ptr = cref;
-  return objrock;
 }
 
 static char *grab_temp_c_array(glui32 addr, glui32 len, int passin)
@@ -1146,7 +1203,7 @@ static char *grab_temp_c_array(glui32 addr, glui32 len, int passin)
     arr = (char *)glulx_malloc(len * sizeof(char));
     arref = (arrayref_t *)glulx_malloc(sizeof(arrayref_t));
     if (!arr || !arref) 
-      fatal_error("Unable to allocate space for array argument to Glk call.");
+      fatalError("Unable to allocate space for array argument to Glk call.");
 
     arref->array = arr;
     arref->addr = addr;
@@ -1158,7 +1215,7 @@ static char *grab_temp_c_array(glui32 addr, glui32 len, int passin)
 
     if (passin) {
       for (ix=0, addr2=addr; ix<len; ix++, addr2+=1) {
-        arr[ix] = Mem1(addr2);
+        arr[ix] = memRead8(addr2);
       }
     }
   }
@@ -1179,9 +1236,9 @@ static void release_temp_c_array(char *arr, glui32 addr, glui32 len, int passout
     }
     arref = *aptr;
     if (!arref)
-      fatal_error("Unable to re-find array argument in Glk call.");
+      fatalError("Unable to re-find array argument in Glk call.");
     if (arref->addr != addr || arref->len != len)
-      fatal_error("Mismatched array argument in Glk call.");
+      fatalError("Mismatched array argument in Glk call.");
 
     if (arref->retained) {
       return;
@@ -1193,7 +1250,7 @@ static void release_temp_c_array(char *arr, glui32 addr, glui32 len, int passout
     if (passout) {
       for (ix=0, addr2=addr; ix<len; ix++, addr2+=1) {
         val = arr[ix];
-        MemW1(addr2, val);
+        memWrite8(addr2, val);
       }
     }
     glulx_free(arr);
@@ -1211,7 +1268,7 @@ static glui32 *grab_temp_i_array(glui32 addr, glui32 len, int passin)
     arr = (glui32 *)glulx_malloc(len * sizeof(glui32));
     arref = (arrayref_t *)glulx_malloc(sizeof(arrayref_t));
     if (!arr || !arref) 
-      fatal_error("Unable to allocate space for array argument to Glk call.");
+      fatalError("Unable to allocate space for array argument to Glk call.");
 
     arref->array = arr;
     arref->addr = addr;
@@ -1223,7 +1280,7 @@ static glui32 *grab_temp_i_array(glui32 addr, glui32 len, int passin)
 
     if (passin) {
       for (ix=0, addr2=addr; ix<len; ix++, addr2+=4) {
-        arr[ix] = Mem4(addr2);
+        arr[ix] = memRead32(addr2);
       }
     }
   }
@@ -1244,9 +1301,9 @@ static void release_temp_i_array(glui32 *arr, glui32 addr, glui32 len, int passo
     }
     arref = *aptr;
     if (!arref)
-      fatal_error("Unable to re-find array argument in Glk call.");
+      fatalError("Unable to re-find array argument in Glk call.");
     if (arref->addr != addr || arref->len != len)
-      fatal_error("Mismatched array argument in Glk call.");
+      fatalError("Mismatched array argument in Glk call.");
 
     if (arref->retained) {
       return;
@@ -1258,7 +1315,7 @@ static void release_temp_i_array(glui32 *arr, glui32 addr, glui32 len, int passo
     if (passout) {
       for (ix=0, addr2=addr; ix<len; ix++, addr2+=4) {
         val = arr[ix];
-        MemW4(addr2, val);
+        memWrite32(addr2, val);
       }
     }
     glulx_free(arr);
@@ -1276,7 +1333,7 @@ static void **grab_temp_ptr_array(glui32 addr, glui32 len, int objclass, int pas
     arr = (void **)glulx_malloc(len * sizeof(void *));
     arref = (arrayref_t *)glulx_malloc(sizeof(arrayref_t));
     if (!arr || !arref) 
-      fatal_error("Unable to allocate space for array argument to Glk call.");
+      fatalError("Unable to allocate space for array argument to Glk call.");
 
     arref->array = arr;
     arref->addr = addr;
@@ -1288,7 +1345,7 @@ static void **grab_temp_ptr_array(glui32 addr, glui32 len, int objclass, int pas
 
     if (passin) {
       for (ix=0, addr2=addr; ix<len; ix++, addr2+=4) {
-        glui32 thisval = Mem4(addr2);
+        glui32 thisval = memRead32(addr2);
         if (thisval)
           arr[ix] = classes_get(objclass, thisval);
         else
@@ -1313,9 +1370,9 @@ static void release_temp_ptr_array(void **arr, glui32 addr, glui32 len, int objc
     }
     arref = *aptr;
     if (!arref)
-      fatal_error("Unable to re-find array argument in Glk call.");
+      fatalError("Unable to re-find array argument in Glk call.");
     if (arref->addr != addr || arref->len != len)
-      fatal_error("Mismatched array argument in Glk call.");
+      fatalError("Mismatched array argument in Glk call.");
 
     if (arref->retained) {
       return;
@@ -1335,7 +1392,7 @@ static void release_temp_ptr_array(void **arr, glui32 addr, glui32 len, int objc
         else {
           val = 0;
         }
-        MemW4(addr2, val);
+        memWrite32(addr2, val);
       }
     }
     glulx_free(arr);
@@ -1343,7 +1400,7 @@ static void release_temp_ptr_array(void **arr, glui32 addr, glui32 len, int objc
   }
 }
 
-static gidispatch_rock_t glulxe_retained_register(void *array,
+static gidispatch_rock_t git_retained_register(void *array,
   glui32 len, char *typecode)
 {
   gidispatch_rock_t rock;
@@ -1367,9 +1424,9 @@ static gidispatch_rock_t glulxe_retained_register(void *array,
   }
   arref = *aptr;
   if (!arref)
-    fatal_error("Unable to re-find array argument in Glk call.");
+    fatalError("Unable to re-find array argument in Glk call.");
   if (arref->elemsize != elemsize || arref->len != len)
-    fatal_error("Mismatched array argument in Glk call.");
+    fatalError("Mismatched array argument in Glk call.");
 
   arref->retained = TRUE;
 
@@ -1377,7 +1434,7 @@ static gidispatch_rock_t glulxe_retained_register(void *array,
   return rock;
 }
 
-static void glulxe_retained_unregister(void *array, glui32 len,
+static void git_retained_unregister(void *array, glui32 len,
   char *typecode, gidispatch_rock_t objrock)
 {
   arrayref_t *arref = NULL;
@@ -1399,14 +1456,17 @@ static void glulxe_retained_unregister(void *array, glui32 len,
       break;
   }
   arref = *aptr;
-  if (!arref)
-    fatal_error("Unable to re-find array argument in Glk call.");
+  if (!arref) {
+    if (objrock.num == 0)
+      return;
+    fatalError("Unable to re-find array argument in Glk call.");
+  }
   if (arref != objrock.ptr)
-    fatal_error("Mismatched array reference in Glk call.");
+    fatalError("Mismatched array reference in Glk call.");
   if (!arref->retained)
-    fatal_error("Unretained array reference in Glk call.");
+    fatalError("Unretained array reference in Glk call.");
   if (arref->elemsize != elemsize || arref->len != len)
-    fatal_error("Mismatched array argument in Glk call.");
+    fatalError("Mismatched array argument in Glk call.");
 
   *aptr = arref->next;
   arref->next = NULL;
@@ -1414,84 +1474,18 @@ static void glulxe_retained_unregister(void *array, glui32 len,
   if (elemsize == 1) {
     for (ix=0, addr2=arref->addr; ix<arref->len; ix++, addr2+=1) {
       val = ((char *)array)[ix];
-      MemW1(addr2, val);
+      memWrite8(addr2, val);
     }
   }
   else if (elemsize == 4) {
     for (ix=0, addr2=arref->addr; ix<arref->len; ix++, addr2+=4) {
       val = ((glui32 *)array)[ix];
-      MemW4(addr2, val);
+      memWrite32(addr2, val);
     }
   }
 
   glulx_free(array);
   glulx_free(arref);
-}
-
-static long glulxe_array_locate(void *array, glui32 len,
-  char *typecode, gidispatch_rock_t objrock, int *elemsizeref)
-{
-  arrayref_t *arref = NULL;
-  arrayref_t **aptr;
-  int elemsize = 0;
-
-  if (typecode[4] == 'C')
-    elemsize = 1;
-  else if (typecode[4] == 'I')
-    elemsize = 4;
-
-  if (!elemsize || array == NULL) {
-    *elemsizeref = 0; /* No need to save the array separately */
-    return (unsigned char *)array - memmap;
-  }
-  
-  for (aptr=(&arrays); (*aptr); aptr=(&((*aptr)->next))) {
-    if ((*aptr)->array == array)
-      break;
-  }
-  arref = *aptr;
-  if (!arref)
-    fatal_error("Unable to re-find array argument in array_locate.");
-  if (arref != objrock.ptr)
-    fatal_error("Mismatched array reference in array_locate.");
-  if (!arref->retained)
-    fatal_error("Unretained array reference in array_locate.");
-  if (arref->elemsize != elemsize || arref->len != len)
-    fatal_error("Mismatched array argument in array_locate.");
-  
-  *elemsizeref = arref->elemsize;
-  return arref->addr;
-}
-
-static gidispatch_rock_t glulxe_array_restore(long bufkey,
-  glui32 len, char *typecode, void **arrayref)
-{
-  gidispatch_rock_t rock;
-  int elemsize = 0;
-
-  if (typecode[4] == 'C')
-    elemsize = 1;
-  else if (typecode[4] == 'I')
-    elemsize = 4;
-
-  if (!elemsize) {
-    unsigned char *buf = memmap + bufkey;
-    *arrayref = buf;
-    rock.ptr = NULL;
-    return rock;
-  }
-
-  if (elemsize == 1) {
-    char *cbuf = grab_temp_c_array(bufkey, len, FALSE);
-    rock = glulxe_retained_register(cbuf, len, typecode);
-    *arrayref = cbuf;
-  }
-  else {
-    glui32 *ubuf = grab_temp_i_array(bufkey, len, FALSE);
-    rock = glulxe_retained_register(ubuf, len, typecode);
-    *arrayref = ubuf;
-  }
-  return rock;
 }
 
 void set_library_select_hook(void (*func)(glui32, glui32, glui32, glui32))
@@ -1509,11 +1503,11 @@ static char *get_game_id()
   static char buf[2*64+2];
   int ix, jx;
 
-  if (!memmap)
+  if (!gInitMem)
     return NULL;
 
   for (ix=0, jx=0; ix<64; ix++) {
-    char ch = memmap[ix];
+    char ch = gInitMem[ix];
     int val = ((ch >> 4) & 0x0F);
     buf[jx++] = ((val < 10) ? (val + '0') : (val + 'A' - 10));
     val = (ch & 0x0F);

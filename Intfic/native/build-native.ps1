@@ -1,7 +1,8 @@
 # Builds the story interpreters into native/out/, which is committed so
 # that a plain `dotnet build` needs no C compiler:
 #
-#   glulxe.exe - Glulx (.ulx, .gblorb), Andrew Plotkin's Glulxe
+#   glulx-git.exe - Glulx (.ulx, .gblorb), Iain Merrick's Git, which is
+#                not the version control one, hence the name
 #   bocfel.exe - Z-code (.z1 to .z8, .zblorb), Chris Spiegel's Bocfel
 #   tadsr.exe  - TADS 2 and 3 (.gam, .t3), Michael Roberts' TADS in
 #                Gargoyle's Glk port
@@ -18,9 +19,9 @@
 # mingw64's clang does as well, and uses msvcrt.dll, part of every Windows.
 #
 #   INTFIC_CLANG64 - the clang64 bin folder (default C:\msys64\clang64\bin)
-#   -Only glulxe, bocfel, tadsr, aavm - build just these
+#   -Only glulx-git, bocfel, tadsr, aavm - build just these
 
-param([string[]]$Only = @('glulxe', 'bocfel', 'tadsr', 'aavm'))
+param([string[]]$Only = @('glulx-git','bocfel', 'tadsr', 'aavm'))
 
 $ErrorActionPreference = 'Stop'
 
@@ -65,15 +66,15 @@ if ($Only -contains 'aavm') {
         (Join-Path $native 'aamachine\aavm.c')) + $link + @('-o', (Join-Path $out 'aavm.exe')))
 }
 
-# Glulxe.
-if ($Only -contains 'glulxe') {
-$glulxe = Join-Path $native 'glulxe'
-$sources = foreach ($name in 'main', 'files', 'vm', 'exec', 'funcs', 'operand', 'string', 'glkop',
-        'heap', 'serial', 'search', 'accel', 'float', 'gestalt', 'osdepend', 'profile', 'debugger',
-        'unixstrt', 'unixautosave') {
-    Join-Path $glulxe "$name.c"
+# Git. Direct threading, which clang can do, is most of its speed.
+if ($Only -contains 'glulx-git') {
+$git = Join-Path $native 'git'
+$sources = foreach ($name in 'startup', 'git', 'memory', 'compiler', 'opcodes', 'operands', 'peephole',
+        'terp', 'glkop', 'search', 'savefile', 'saveundo', 'gestalt', 'heap', 'accel') {
+    Join-Path $git "$name.c"
 }
-Run clang ($common + @('-DOS_UNIX', "-I$remglk") + $sources + $link + @('-o', (Join-Path $out 'glulxe.exe')))
+Run clang ($common + @('-O3', '-DUSE_DIRECT_THREADING', '-DUSE_INLINE', "-I$remglk") + $sources + $link +
+    @('-o', (Join-Path $out 'glulx-git.exe')))
 }
 
 # Bocfel.

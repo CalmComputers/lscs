@@ -83,7 +83,7 @@ public static class IntficProgram
             { Keywords = ["intfic", "compiling", "run", "f5", "console", "quiet", "silent", "speech", "editor"] },
             InterpreterPath("CalmAdventure",Interpreters.CalmAdventure, "compiles and plays CalmAdventure games", () => s.CalmAdventure, p => s.CalmAdventure = p),
             InterpreterPath("Bocfel", "bocfel.exe", "plays Z-code stories", () => s.Bocfel, p => s.Bocfel = p),
-            InterpreterPath("Glulxe", "glulxe.exe", "plays Glulx stories", () => s.Glulxe, p => s.Glulxe = p),
+            InterpreterPath("Git", Interpreters.Git, "plays Glulx stories", () => s.Git, p => s.Git = p),
             InterpreterPath("Tadsr", "tadsr.exe", "plays TADS stories", () => s.Tadsr, p => s.Tadsr = p),
             InterpreterPath("Aavm", "aavm.exe", "plays Dialog stories made for the Å-machine", () => s.Aavm, p => s.Aavm = p),
         ];

@@ -1,7 +1,7 @@
 # Vendored Interpreters
 
 Built by `build-native.ps1` into `out/`, which is committed. RemGlk,
-Glulxe, and Bocfel are MIT-licensed; each folder keeps its upstream
+Git, and Bocfel are MIT-licensed; each folder keeps its upstream
 `LICENSE`. TADS is under the GPL, version 2 (`tads/COPYING`): its own
 `LICENSE.TXT` files are stricter, and upstream's `README.md` records the
 permission given to Gargoyle, which this copy descends from. It is only ever
@@ -10,7 +10,7 @@ a program of its own, never linked into anything of ours.
 | Folder    | Upstream                                  | Commit                                     |
 |-----------|-------------------------------------------|--------------------------------------------|
 | `remglk/` | github.com/erkyrath/remglk                | `7d53a46a9d40d2e569b154e4740e8ac4eee67cb8` |
-| `glulxe/` | github.com/erkyrath/glulxe                | `56ab8743bab565de307bd892c555d8d8897ed517` |
+| `git/`    | github.com/DavidKinder/Git                | `a38d16fc9695404716a5bb8a1c70a5dc7d229ad0` |
 | `bocfel/` | github.com/garglk/garglk, `terps/bocfel`  | `5dae68538b4d6661c04e93d6f54e9ebf706fcd35` |
 | `tads/`   | github.com/tads-intfic/tads-runner        | `a12dedef9afcbd508be7a2e99a3e16f39734c332` |
 
@@ -18,12 +18,12 @@ a program of its own, never linked into anything of ours.
 to the specification at github.com/dialog-if/aamachine, version 1.1, and
 checked against that project's own engine. Its `LICENSE` has their terms, BSD
 with two clauses. `build-native.ps1 -Only aavm` builds it alone, and the same
-goes for the others by name. The `aavm.exe` here was built with MSYS2's
-mingw64, by setting `INTFIC_CLANG64` to its `bin` folder; the others were
-built with clang64.
+goes for the others by name. The `aavm.exe` and `glulx-git.exe` here were
+built with MSYS2's mingw64, by setting `INTFIC_CLANG64` to its `bin` folder;
+the others were built with clang64.
 
-Upstream's tracked files, less what is not built: Glulxe's iOS and Mac
-startup, `glulxdump.c`, and its profiler script; RemGlk's
+Upstream's tracked files, less what is not built: Git's Unix and Windows
+startup, its Makefile, and its Windows project; RemGlk's
 `jsonvalidate.py`. Bocfel is the source files and the licence alone,
 since Gargoyle builds it with CMake from the folder above. TADS is the files
 its Glk port compiles and the headers they read, by `clang -MM`, with its
@@ -93,7 +93,24 @@ window alone: the log has a copy of every tag. In `glk/osglk.c`, `oscls`
 cancels every sound, as HTML TADS does, and `os_get_sysinfo` says that WAV,
 MPEG, and Ogg can be played, and MIDI can't.
 
-## 6. New files
+## 6. Git: startup of our own
+
+No upstream file is edited. The commit is a little past 1.3.8, for its fixes to
+bugs that could crash it. `git/startup.c` is ours and replaces `git_unix.c`. A
+fatal error is shown in the story's window, after the text of its turn, which
+upstream loses. `--cache` and `--undo` set the two buffers, in megabytes:
+
+- The cache, of translated code, is 16; upstream's is a quarter of one. In 181
+  turns of Counterfeit Monkey, 1 took 0.89 seconds, and 4, 16, and 64 all took
+  about 0.71. Glulxe took 3.7 to 4.1. All of it is written at the start, so more
+  would cost memory and time for nothing.
+- Undo is 128; upstream's is 2. A turn of the same game takes something over a
+  tenth of a megabyte, and only when it is played. Glulxe kept 8 turns.
+
+It passes Andrew Plotkin's `glulxercise.ulx`, and each of Git and Glulxe loads
+the other's saves.
+
+## 7. New files
 
 - `winshim.h`, forced into every C file: POSIX names (`random`,
   `bzero`, `timegm`, the `_r` time functions) mapped onto the Windows
