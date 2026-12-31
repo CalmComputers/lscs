@@ -147,23 +147,16 @@ internal sealed class SourceBox : EditBox, ICommandOwner
     /// finishes, as the box does for one it types itself.</summary>
     private void Echo(string character, string before)
     {
-        var word = before[before.AsSpan().TrimEnd(before.Where(char.IsLetterOrDigit).Distinct().ToArray()).Length..];
+        var from = before.Length;
+        while (from > 0 && (char.IsLetterOrDigit(before[from - 1]) || before[from - 1] == '_')) from--;
+        // An underscore at the end has had the word said already.
+        var word = before.EndsWith('_') ? "" : before[from..];
         Promulgate(new AccessibilityEvent.Typing(this, character, word.Length == 0 ? null : word, TypingKind.Insert));
     }
 
     private IEnumerable<string> LinesUp()
     {
         for (var line = LineColumnAt(CursorPosition).Line; line >= 0; line--) yield return LineTextAt(PositionAt(line, 0));
-    }
-
-    /// <summary>Indent the line just made.</summary>
-    private void Begin(string indent)
-    {
-        if (indent.Length == 0) return;
-        // A splice at the cursor leaves the cursor before it.
-        var at = CursorPosition;
-        ReplaceRange(at, at, indent);
-        CursorPosition = at + indent.Length;
     }
 
     /// <summary>What a key does that is neither a command nor the lock's.</summary>
@@ -182,17 +175,27 @@ internal sealed class SourceBox : EditBox, ICommandOwner
         var before = line[..Math.Min(CursorPosition - start, line.Length)];
         var was = IndentOf(before);
         var indent = was;
+        var (from, to) = (CursorPosition, CursorPosition);
         // Enter on a line of nothing but its indent ends the paragraph,
         // as a blank line does in Inform.
         if (line.Length > 0 && string.IsNullOrWhiteSpace(line))
         {
-            ReplaceRange(start, start + line.Length, "");
+            (from, to) = (start, start + line.Length);
             indent = "";
         }
         else if (_language.Begins(Text[..CursorPosition])) indent += Step(was);
         else if (_language.Ended(Text[..CursorPosition]) is { } ended) indent = IndentOf(LineTextAt(ended));
-        if (!base.OnInput(input)) return false;
-        Begin(indent);
+        if (indent.Length == 0 && from == to)
+        {
+            // A line break alone is typing, and is undone with the rest of it.
+            if (!base.OnInput(input)) return false;
+        }
+        else
+        {
+            // The line and its indent as one edit, for one undo.
+            Echo("\n", before);
+            Put(from, to, "\n" + indent, from + 1 + indent.Length);
+        }
         if (indent != was) Tell(indent);
         return true;
     }

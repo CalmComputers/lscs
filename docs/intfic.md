@@ -363,6 +363,7 @@ closing brace typed first on its line goes to the indentation of the line
 its opening brace is on (`GameLanguage.Opened`). In TADS 3 Enter also adds
 one after an object's first line, and the semicolon that ends the object,
 first on its line, goes back to the margin; in a block it stays where it is.
+At the end of a longer line, the Enter after it goes back.
 Inform 6 is laid out as our templates are: Enter adds one after a
 directive's first line, a line that begins with `with`, an open bracket, and
 a label such as `Take:`, and goes back to the directive's own after the
@@ -370,7 +371,8 @@ semicolon that ends it (`GameLanguage.Ended`). A closing bracket goes to the
 line that opened it, a label to the one before it in its block, and `has`,
 at the space after it, to its object's `with`.
 Braces and semicolons in strings and comments don't count. The move is an
-edit of its own, so one undo takes it back and leaves the character.
+edit of its own, so one undo takes it back and leaves the character. A line
+Enter makes and its indentation are one edit.
 
 While the source's keys are locked, Tab and Shift+Tab indent and outdent when the
 cursor is at or before the start of the line's text, or when there is a

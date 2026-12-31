@@ -14,7 +14,7 @@ internal sealed partial class Tads3Language : ListingLanguage
         "Write your own interactive fiction in TADS 3, a programming language made for text adventures with detailed worlds and characters. You get a list of your game's files with an editor for each one, and the console beside it plays the game each time you press F5. A new game starts from a template: the standard library adv3, the lighter adv3Lite, or no library at all.";
     public override string KeyHelp =>
         "Control+N adds a new file to the game. You can also write an #include line with the file's name in quotes, and the file is made when you save. Control+Page Down and Control+Page Up move to the next and previous file, and Shift+Tab goes to the list of files.\n"
-        + "Enter keeps the current indentation, and adds to it after an opening brace or the first line of an object. A closing brace, or the semicolon that ends an object, takes it back when it is at the start of a line. You can turn all of that off in Settings. "
+        + "Enter keeps the current indentation, and adds to it after an opening brace or the first line of an object. A closing brace, or a semicolon on its own that ends an object, takes it back, and so does Enter after an object that ends at the end of a line. You can turn all of that off in Settings. "
         + "Control with the right and left brackets adds or removes a tab.\nControl+H lists the objects, classes, and functions in this file. "
         + "Shift+Space lists the names you can use where the cursor is, starting from what you have typed of one.\n"
         + "Customize Library, in the command palette, gives your game its own copy of adv3 or adv3Lite to change, and Open Library File opens any file of it. To use a library you already have, choose Add Existing File and pick the file of it that ends in .tl.";
@@ -42,6 +42,14 @@ internal sealed partial class Tads3Language : ListingLanguage
         var code = Code(source);
         var line = code[(code.LastIndexOf('\n') + 1)..];
         return ObjectHead().IsMatch(line) && line.IndexOfAny(['{', ';']) < 0;
+    }
+
+    /// <summary>After a semicolon that ends an object from the end of a
+    /// line.</summary>
+    public override int? Ended(string source)
+    {
+        var code = Code(source).TrimEnd();
+        return code.EndsWith(';') && code.Length > source.LastIndexOf('\n') + 1 ? Opened(code) : null;
     }
 
     /// <summary>A semicolon ends the object it is in, but in a block it

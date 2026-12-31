@@ -820,6 +820,29 @@ public sealed class IntficGameEditorTests
         Assert.Equal("    if (x) {\n        }", bench.Source.Text);
     }
 
+    [Fact]
+    public void ALineAndItsIndentAreUndoneTogether()
+    {
+        using var bench = new Bench();
+        var ui = bench.Ui;
+        const string text = "[ Foo;\n\tx = my_word";
+        ui.Spawn("Intfic", Source6(bench, "Cave", text));
+        ui.Press("ctrl+end");
+        ui.Press("enter"); ui.Expect("my_word new line");
+        Assert.Equal(text + "\n\t", bench.Source.Text);
+        // One that clears its line is one too.
+        ui.Press("enter"); ui.Expect("new line", "No tabs");
+        Assert.Equal(text + "\n\n", bench.Source.Text);
+        ui.Press("ctrl+z");
+        Assert.Equal(text + "\n\t", bench.Source.Text);
+        ui.Press("ctrl+z");
+        Assert.Equal(text, bench.Source.Text);
+        Assert.Equal(text.Length, bench.Source.CursorPosition);
+        ui.Press("ctrl+z"); ui.Expect("Nothing to undo");
+        ui.Press("ctrl+y");
+        Assert.Equal(text + "\n\t", bench.Source.Text);
+    }
+
     /// <summary>Typed with no key for indentation at all.</summary>
     [Fact]
     public void Inform6ObjectsAndRoutinesIndentThemselves()

@@ -191,6 +191,26 @@ public sealed class IntficTadsEditorTests
         Assert.Equal(bench.Source.Length, bench.Source.CursorPosition);
     }
 
+    [Fact]
+    public void AnObjectThatEndsAtTheEndOfALineGoesBackAtEnter()
+    {
+        using var bench = new Bench();
+        var ui = bench.Ui;
+        ui.Spawn("Intfic", bench.Write("cave.t", ""));
+        bench.Source.Text = "";
+        ui.Type("+ lamp: Thing 'lamp'");
+        ui.Press("enter"); ui.Expect("new line", "1 tab");
+        ui.Type("dobjFor(Take) {");
+        ui.Press("enter"); ui.Expect("new line", "2 tabs");
+        ui.Type("x();");
+        ui.Press("enter"); ui.Expect("new line");
+        ui.Type("}"); ui.Expect("right brace", "1 tab");
+        ui.Press("enter"); ui.Expect("new line");
+        ui.Type("\"It's lit; for now. \"; // the end");
+        ui.Press("enter"); ui.Expect("end new line", "No tabs");
+        Assert.Equal("+ lamp: Thing 'lamp'\n\tdobjFor(Take) {\n\t\tx();\n\t}\n\t\"It's lit; for now. \"; // the end\n", bench.Source.Text);
+    }
+
     [Theory]
     [InlineData("lab: Room", true)]
     [InlineData("+ Thing 'lamp'", true)]
