@@ -24,6 +24,10 @@ internal sealed partial class DialogCompleter : Completer
     protected override CompletionContext Context(FileSymbols file, string text, int start, IReadOnlyDictionary<string, List<string>> supers) =>
         new(_ => null, null, [], []);
     protected override Func<Symbol, Call?> Calling(FileSymbols file, string text, int start) => _ => null;
+    protected override IReadOnlyList<string> Parameters(string takes) => [];
+
+    // A predicate has its places named in it as it goes in.
+    public override string? Wanted(CompletionRequest request) => null;
 
     // ── The place ──
 
@@ -470,8 +474,40 @@ internal sealed partial class DialogCompleter : Completer
             var name = "(" + string.Join(' ', parts.Select(p => p.Text)) + ")";
             var said = from.Intrinsic ? "intrinsic" : "predicate" + (from.Where is null ? "" : $" in {from.Where}");
             yield return new CompletionItem(name, said, own >= 0 ? 0 : 1)
-                { Kind = SymbolKind.Function, Head = parts, About = best.About };
+                { Kind = SymbolKind.Function, Head = parts, Comment = best.About ?? rules.Select(r => r.Head.About).FirstOrDefault(a => a is not null) };
         }
+    }
+
+    /// <summary>The object at a place, or the innermost predicate around it
+    /// that is a known one, and which of its places the cursor is in. One
+    /// still being written is known once all its words are there.</summary>
+    public override string? Explain(CompletionRequest request)
+    {
+        var text = request.Files[request.Current].Text;
+        var at = request.Cursor;
+        var from = at == 0 ? 0 : text.LastIndexOf('\n', at - 1) + 1;
+        if (CommentAt(text[from..at]) < at - from) return null;
+        var files = request.Files.Select((f, i) => (Read: ReadOf(f), Name: i == request.Current ? null : f.Name,
+            Library: Path.GetFileName(f.Name) is DialogProject.Library or DialogProject.Debugging)).ToList();
+        // On the sigil is on the name.
+        if (SigilAt(text, at < text.Length && text[at] is '#' ? at + 1 : at) is var (start, end) && text[start] == '#'
+            && Objects(files.Select(f => (f.Read, f.Name)), request.Current, -1).FirstOrDefault(o => Same(o.Name, text[start..end])) is { } thing)
+            return thing.Explained();
+
+        var stop = text.IndexOf('\n', at);
+        var line = text[from..(stop < 0 ? text.Length : stop)];
+        List<CompletionItem>? known = null;
+        for (var open = at < text.Length && text[at] == '(' ? at : OpenAt(text, at); open >= 0; open = OpenAt(text, open))
+        {
+            var typed = Parts(Group(line, open - from)?.Inside ?? text[(open + 1)..Math.Max(at, open + 1)]);
+            known ??= Predicates(files, margin: true).ToList();
+            var found = known.Find(p => p.Head!.Count == typed.Count && Fit(p.Head, typed, open: false) == 0);
+            if (found is null) continue;
+            var place = at <= open ? -1 : Parts(text[(open + 1)..at]).Count - 1;
+            var here = place >= 0 && place < found.Head!.Count && found.Head[place] is { Slot: true, Text.Length: > 1 } slot ? slot.Text : null;
+            return found.Explained(here);
+        }
+        return null;
     }
 
     [GeneratedRegex(@"(?<![\\\w])#[\w-]+")]

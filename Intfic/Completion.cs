@@ -11,14 +11,17 @@ internal enum SymbolKind { Local, Keyword, Directive, Handler, Member, Attribute
 /// <param name="Owner">For a property or a method, what defines it, or
 /// null for one that is only declared.</param>
 /// <param name="Takes">Its parameters, as written.</param>
-/// <param name="About">What the comment above it says, for one that is called.</param>
-internal sealed record Symbol(string Name, SymbolKind Kind, string What, string? Owner = null, string? Takes = null, string? About = null);
+/// <param name="Comment">What the comment above it says, a paragraph to a line.</param>
+internal sealed record Symbol(string Name, SymbolKind Kind, string What, string? Owner = null, string? Takes = null, string? Comment = null);
 
 /// <summary>How a name is written where it is called: with parentheses
 /// after it.</summary>
-/// <param name="Parameter">The first thing it takes, empty when that has
-/// no name we know, or null when it takes nothing.</param>
-internal sealed record Call(string? Parameter);
+/// <param name="Parameters">What it takes, each as it is said: "optional
+/// radix". Empty when it takes nothing.</param>
+internal sealed record Call(IReadOnlyList<string> Parameters)
+{
+    public string Spoken => string.Join(", ", Parameters);
+}
 
 internal enum ScopeKind { Object, Attributes, Handler, Code }
 
@@ -57,8 +60,8 @@ internal sealed class FileSymbols
 
     public static readonly FileSymbols None = new();
 
-    /// <summary>The first paragraph of the comment that ends on the line
-    /// above a definition, or null. For once <see cref="Texts"/> is whole.</summary>
+    /// <summary>The comment that ends on the line above a definition, a
+    /// paragraph to a line, or null. For once <see cref="Texts"/> is whole.</summary>
     public string? Above(string text, int at)
     {
         int LineOf(int place) => place == 0 ? 0 : text.LastIndexOf('\n', place - 1) + 1;
@@ -85,17 +88,20 @@ internal sealed class FileSymbols
             if (piece.StartsWith("/*", StringComparison.Ordinal)) break;
         }
         if (comment.Length == 0) return null;
-        var paragraph = new List<string>();
+        var paragraphs = new List<string>();
+        var going = false;
         var lines = comment.TrimEnd().Split('\n');
         // Under a rule, it is a heading for all that follows.
         if (lines[^1].Count(c => c is '-' or '=') > 10) return null;
         foreach (var line in lines)
         {
             var words = line.Trim().TrimStart('/', '*', '!').TrimEnd('*', '/').Trim();
-            if (words.Any(char.IsLetterOrDigit)) paragraph.Add(words);
-            else if (paragraph.Count > 0) break;
+            var said = words.Any(char.IsLetterOrDigit);
+            if (said && going) paragraphs[^1] += " " + words;
+            else if (said) paragraphs.Add(words);
+            going = said;
         }
-        return paragraph.Count == 0 ? null : string.Join(' ', paragraph);
+        return paragraphs.Count == 0 ? null : string.Join('\n', paragraphs);
     }
 }
 
@@ -129,7 +135,16 @@ internal sealed partial class CompletionItem(string name, string description, in
 
     /// <summary>How it is called, or null for one that is not, here.</summary>
     public Call? Call { get; init; }
-    public string? About { get; init; }
+    public string? Comment { get; init; }
+
+    /// <summary>The first paragraph of the comment, which is what is said
+    /// of it in passing.</summary>
+    public string? About => Comment?.Split('\n')[0];
+
+    /// <summary>All there is to say of it, for a box of its own.</summary>
+    /// <param name="here">The parameter the cursor is at, if it is at one.</param>
+    public string Explained(string? here = null) =>
+        string.Join('\n', new[] { Value, here is null ? null : $"Now at: {here}", Comment }.OfType<string>());
 
     /// <summary>The words and places of a Dialog predicate.</summary>
     public IReadOnlyList<Part>? Head { get; init; }
@@ -154,8 +169,16 @@ internal sealed class CompletionList : FilterListBox<CompletionItem>
         Filter = typed.ToLowerInvariant();
     }
 
+    /// <summary>F1 on a name.</summary>
+    public Action<CompletionItem>? Explain { get; init; }
+
     protected override bool OnInput(in InputEvent input)
     {
+        if (input.Is(Key.F(1)) && SelectedItem is { } item && Explain is { } explain)
+        {
+            Post(() => explain(item));
+            return true;
+        }
         if (input.Kind != InputKind.Activate || SelectedItem is null) return base.OnInput(input);
         PostActivated();
         return true;
@@ -189,6 +212,14 @@ internal abstract class Completer
 
     /// <summary>How each name would be called at a place.</summary>
     protected abstract Func<Symbol, Call?> Calling(FileSymbols file, string text, int start);
+
+    /// <summary>What a symbol takes, each parameter as it is said.</summary>
+    protected abstract IReadOnlyList<string> Parameters(string takes);
+
+    protected Call CallOf(Symbol symbol) => new(symbol.Takes is { } takes ? Parameters(takes) : []);
+
+    /// <summary>"...", which has no name, as it is said.</summary>
+    protected static string Rest(bool first) => first ? "any number of values" : "any number more";
 
     /// <summary>Whether two names are one, to the language.</summary>
     public bool Same(string a, string b) => Names.Equals(a, b);
@@ -232,7 +263,7 @@ internal abstract class Completer
     {
         var opened = line[cursor..].StartsWith('(');
         var text = item.Name + (item.Call is null || opened ? "" : "()");
-        var at = start + item.Name.Length + (item.Call is null ? 0 : item.Call.Parameter is not null || opened ? 1 : 2);
+        var at = start + item.Name.Length + (item.Call is null ? 0 : item.Call.Parameters.Count > 0 || opened ? 1 : 2);
         return new(start, cursor, text, at, at);
     }
 
@@ -307,10 +338,12 @@ internal abstract class Completer
 
     public virtual List<CompletionItem> Complete(CompletionRequest request)
     {
-        var files = Load(request);
+        var text = Closed(request.Files[request.Current].Text, request.Cursor);
+        var sources = request.Files.ToList();
+        sources[request.Current] = sources[request.Current] with { Text = text };
+        var files = Load(request with { Files = sources });
         var supers = new Dictionary<string, List<string>>(Names);
         foreach (var (name, from) in files.SelectMany(f => f.Symbols.Supers)) supers.TryAdd(name, from);
-        var text = request.Files[request.Current].Text;
         var start = WordAt(text, request.Cursor).Start;
         var context = Context(files[request.Current].Symbols, text, start, supers);
         var calling = Calling(files[request.Current].Symbols, text, start);
@@ -323,10 +356,10 @@ internal abstract class Completer
                 + (symbol.Owner is null ? "" : $" of {symbol.Owner}")
                 + (others == 0 ? "" : $" and {others} more")
                 + (where is null ? "" : $" in {where}")
-                + (symbol.Takes is null ? "" : $", takes {symbol.Takes}");
+                + (symbol.Takes is null ? "" : $", takes {CallOf(symbol).Spoken}");
             // Its own properties before the ones it doesn't have.
             items.Add(new CompletionItem(symbol.Name, said, near || symbol.Kind != SymbolKind.Member ? rank : rank + 1)
-                { Kind = symbol.Kind, Call = calling(symbol), About = symbol.About });
+                { Kind = symbol.Kind, Call = calling(symbol), Comment = symbol.Comment });
         }
 
         var taken = new HashSet<string>(Names);
@@ -364,7 +397,7 @@ internal abstract class Completer
             {
                 var best = ours[0];
                 // One that says nothing of itself is as the one it overrides.
-                var mine = best.Symbol with { About = ours.Select(m => m.Symbol.About).FirstOrDefault(a => a is not null) };
+                var mine = best.Symbol with { Comment = ours.Select(m => m.Symbol.Comment).FirstOrDefault(a => a is not null) };
                 Add(mine, best.Where, inherited: !Names.Equals(mine.Owner, context.Self), near: true);
                 continue;
             }
@@ -406,6 +439,102 @@ internal abstract class Completer
         // a value or a verb. The rest are new.
         return items.Any(i => Same(i.Name, word) && i.Kind is not (SymbolKind.Member or SymbolKind.Action)) ? []
             : items.FindAll(i => !Same(i.Name, word));
+    }
+
+    // ── Calls ──
+
+    /// <summary>Where the code around a place starts: in TADS it may be
+    /// inside a string.</summary>
+    protected virtual int CodeFrom(string text, int at) => 0;
+
+    /// <summary>A text with the parentheses closed that are open around a
+    /// place and that nothing after it closes, where a call half typed
+    /// would hide what is defined below it. All up to the place is as it
+    /// was.</summary>
+    protected virtual string Closed(string text, int at) => text;
+
+    /// <summary>What to look a called name up as, when it is not by its
+    /// own: a text, and the place in it where the name ends. Null when
+    /// there is nothing to look up.</summary>
+    protected virtual (string Text, int End)? Callee(string text, int end) => (text, end);
+
+    /// <summary>The parentheses and brackets open at a place, the innermost
+    /// first: where the name before each ends, or -1 when it has none, and
+    /// how many commas are between it and the place.</summary>
+    protected List<(int End, int Argument, char Bracket)> Open(string text, int at)
+    {
+        var open = new List<(int, int, char)>();
+        var from = CodeFrom(text, at);
+        var texts = Scan(text[from..at]).Texts;
+        var (next, depth, commas) = (texts.Count - 1, 0, 0);
+        for (var i = at - 1; i >= from; i--)
+        {
+            while (next >= 0 && from + texts[next].Start > i) next--;
+            if (next >= 0 && i < from + texts[next].End) { i = from + texts[next].Start; continue; }
+            var c = text[i];
+            if (c is ')' or ']' or '}') depth++;
+            else if (c is '(' or '[' or '{')
+            {
+                if (depth > 0) { depth--; continue; }
+                var end = i;
+                while (end > from && char.IsWhiteSpace(text[end - 1])) end--;
+                open.Add((c == '(' && end > from && IsName(text[end - 1]) ? end : -1, commas, c));
+                commas = 0;
+            }
+            else if (depth > 0) continue;
+            else if (c == ',') commas++;
+            else if (c == ';') break;
+        }
+        return open;
+    }
+
+    private CompletionItem? Called(CompletionRequest request, int end)
+    {
+        var file = request.Files[request.Current];
+        if (Callee(file.Text, end) is not var (text, at)) return null;
+        var own = text == file.Text;
+        var files = request.Files.ToList();
+        files[request.Current] = file with { Text = text };
+        var (start, _) = WordAt(text, at);
+        // One looked up as another is that of its class, or it is nothing.
+        return Complete(request with { Files = files, Cursor = at })
+            .Find(i => i.Call is not null && Same(i.Name, text[start..at]) && (own || i.Rank == 0));
+    }
+
+    /// <summary>What goes at a place in a call: just inside it, all that it
+    /// takes; after a comma, the next. Null when that is nothing, or
+    /// nothing new.</summary>
+    public virtual string? Wanted(CompletionRequest request)
+    {
+        var text = request.Files[request.Current].Text;
+        if (InText(text, request.Cursor)) return null;
+        if (Open(text, request.Cursor) is not [var (end, argument, _), ..] || end < 0) return null;
+        if (Called(request, end)?.Call is not { Parameters.Count: > 0 } call) return null;
+        return argument == 0 ? call.Spoken : call.Parameters.ElementAtOrDefault(argument);
+    }
+
+    /// <summary>What the name at a place is, and the call the place is in,
+    /// with their comments, or null when there is neither.</summary>
+    public virtual string? Explain(CompletionRequest request)
+    {
+        var text = request.Files[request.Current].Text;
+        var at = request.Cursor;
+        if (InText(text, at)) return null;
+        var parts = new List<string>();
+        var (start, end) = WordAt(text, at < text.Length && IsName(text[at]) ? at + 1 : at);
+        if (start < end)
+        {
+            var same = Complete(request with { Cursor = end }).FindAll(i => Same(i.Name, text[start..end]));
+            if ((same.Find(i => i.Call is not null) ?? same.FirstOrDefault()) is { } item
+                && !same.Exists(i => i.Kind == SymbolKind.Local) && item.Kind != SymbolKind.Keyword) parts.Add(item.Explained());
+        }
+        foreach (var (name, argument, _) in Open(text, at))
+        {
+            if (name < 0 || Called(request, name) is not { } called) continue;
+            parts.Add(called.Explained(called.Call!.Parameters.ElementAtOrDefault(argument)));
+            break;
+        }
+        return parts.Count == 0 ? null : string.Join("\n\n", parts);
     }
 
     /// <summary>Classes and all they are made from, in the order a

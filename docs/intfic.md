@@ -736,22 +736,44 @@ the same names unasked while the source's keys are locked (`Suggestions.cs`). Fr
 the third character of a word, the best name that begins with it is said,
 without the part already typed. The focus stays in the source. Up and Down
 go through the names, each said whole with what it is; Tab puts one in and
-says it; Enter is still a new line. Escape ends it until the cursor has been
-on another line. A word that is a whole name closes the list, so that the
-arrows are for lines again, and typing more opens it. Nothing is offered in
+says it; Enter is still a new line. Backspace into any word offers the rest of
+it. Escape ends it for that word, until fewer than three characters of it are
+left. A word that is a whole name closes the list, so that the
+arrows are for lines again, and typing more opens it; Tab still finishes a
+whole name that is called. Nothing is offered in
 a string or a comment, inside a word, for a number, or for the name of
 something being defined (`Completer.Offer`). The names are looked up once
 for each word, then narrowed.
 
 Tab puts parentheses after a function, with the cursor between them if it
-takes anything, and says its first parameter and then the first paragraph of
-the comment directly above its definition, if there is one
+takes anything, and says its parameters. After any name it says the first
+paragraph of the comment directly above its definition, if there is one
 (`FileSymbols.Above`). A closing parenthesis typed over the one put in goes
 past it. `Completer.Calling` says what is called: in TADS functions, and
 methods and macros that take something, but nothing after `&`; in Inform 6
-routines, in code, but not in `print (name)`. Inform 6 writes a routine's
-parameters and its local variables alike, so the first "parameter" may be a
-local variable. Shift+Space puts in only the name.
+routines, in code, but not in `print (name)`, and after a full stop
+properties that are routines and take something. Shift+Space puts in only the
+name.
+
+Parameters are said and not read out as written (`Completer.Parameters`):
+TADS's `radix?` is "optional radix", and `...` "any number of values". Inform 6
+writes a routine's parameters and its local variables alike; they are taken to
+stop at the first that the code gives a value before it reads it, so one that
+is never used may be said as a parameter.
+
+The same setting and lock have a call say what goes in it (`Completer.Wanted`):
+all of it when an opening parenthesis is typed, or the cursor moves in between
+two with nothing in them, and the next one after a comma. The call may be over
+several lines. In TADS `new Fuse(` is its constructor, and `inherited(` the
+method it is in. A call still open is closed for the parser
+(`TadsCompleter.Closed`), or it would hide what is defined below it.
+
+F1 opens a read-only box about the name at the cursor and the call around it,
+with the whole comment above each (`Completer.Explain`), locked or not and
+whatever the setting. While a name is offered it is about that one, which is
+still offered after; in the Shift+Space list, about the one selected. In Dialog
+it is about an object, or the innermost predicate that is a known one. With
+nothing to explain, F1 is the box's own help.
 
 Inform 7 and CalmAdventure have none: `GameLanguage.Completer` is null, and
 the command is not there.

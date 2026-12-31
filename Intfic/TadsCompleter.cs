@@ -95,9 +95,72 @@ internal sealed partial class TadsCompleter : Completer
     {
         var before = text[Math.Max(0, start - 20)..start].TrimEnd();
         if (before.EndsWith('&') && !before.EndsWith("&&", StringComparison.Ordinal)) return _ => null;
-        return s => s.Kind == SymbolKind.Function || (s.Takes is not null && s.Kind is SymbolKind.Member or SymbolKind.Macro)
-            ? new(s.Takes?.Split(',')[0].Split('=')[0].Trim(' ', '?', '[', ']')) : null;
+        return s => s.Kind == SymbolKind.Function || (s.Takes is not null && s.Kind is SymbolKind.Member or SymbolKind.Macro) ? CallOf(s) : null;
     }
+
+    /// <summary>"x?" and "x = 5" may be left out, and "...", "[x]", and a
+    /// macro's "x..." are any number.</summary>
+    protected override IReadOnlyList<string> Parameters(string takes)
+    {
+        var all = new List<string>();
+        var (from, depth) = (0, 0);
+        for (var i = 0; i <= takes.Length; i++)
+        {
+            if (i < takes.Length && takes[i] is '(' or '[' or '{') depth++;
+            else if (i < takes.Length && takes[i] is ')' or ']' or '}') depth--;
+            if (i < takes.Length && (takes[i] != ',' || depth > 0)) continue;
+            var one = takes[from..i].Trim();
+            from = i + 1;
+            all.Add(one == "..." ? Rest(all.Count == 0)
+                : one.EndsWith("...", StringComparison.Ordinal) ? $"any number of {one[..^3]}"
+                : one.StartsWith('[') ? $"any number of {one.Trim('[', ']', ' ')}"
+                : one.EndsWith('?') ? $"optional {one[..^1].TrimEnd()}"
+                : one.Contains('=') ? $"optional {one}" : one);
+        }
+        return all;
+    }
+
+    protected override int CodeFrom(string text, int at) =>
+        TextAt(text, at) is { } span ? text.LastIndexOf("<<", at - 1, at - span.Start, StringComparison.Ordinal) + 2 : 0;
+
+    /// <summary>What shows that a parenthesis was left open is a semicolon
+    /// in it, but for those of a "for", or a brace that closes around it.</summary>
+    protected override string Closed(string text, int at)
+    {
+        // In a string's code, none of them are the file's.
+        if (CodeFrom(text, at) > 0) return text;
+        bool IsFor(int end) => end >= 3 && string.CompareOrdinal(text, end - 3, "for", 0, 3) == 0 && (end == 3 || !IsName(text[end - 4]));
+        var open = new Stack<char>(Open(text, at).AsEnumerable().Reverse().Select(o => IsFor(o.End) ? 'f' : o.Bracket));
+        var texts = Scan(text).Texts;
+        var next = 0;
+        for (var i = at; ; i++)
+        {
+            while (next < texts.Count && texts[next].End <= i) next++;
+            if (next < texts.Count && texts[next].Start <= i && i < text.Length) { i = texts[next].End - 1; continue; }
+            var c = i < text.Length ? text[i] : '}';
+            if (c is '(' or '[' or '{') open.Push(c == '(' && IsFor(text.AsSpan(0, i).TrimEnd().Length) ? 'f' : c);
+            else if (c is ';' or '}' && open.TryPeek(out var top) && top != '{' && !(c == ';' && top == 'f'))
+                return text.Insert(Math.Min(i, text.Length), new string(')', open.TakeWhile(o => o != '{' && !(c == ';' && o == 'f')).Count()));
+            else if (c is ')' or ']' or '}' && !open.TryPop(out _)) return text;
+            else if (c == ';' && open.Count == 0) return text;
+            if (i >= text.Length) return text;
+        }
+    }
+
+    /// <summary>"new Fuse(" calls Fuse's constructor, and "inherited(" the
+    /// method it is in, as its classes have it.</summary>
+    protected override (string Text, int End)? Callee(string text, int end)
+    {
+        var (start, _) = WordAt(text, end);
+        var name = text[start..end];
+        string? member = null;
+        if (NewPlace().IsMatch(text[Math.Max(0, start - 20)..start])) member = "construct";
+        else if (name == "inherited" && (member = Scan(text).Innermost(start, ScopeKind.Code)?.Name) is null) return null;
+        return member is null ? (text, end) : (text.Insert(end, "." + member), end + 1 + member.Length);
+    }
+
+    [GeneratedRegex(@"\bnew\s+$")]
+    private static partial Regex NewPlace();
 
     private static List<string> Locals(FileSymbols file, string text, int start)
     {
@@ -214,7 +277,7 @@ internal sealed partial class TadsCompleter : Completer
             var line = text[i..end];
             if (IncludeLine().Match(line) is { Success: true } include) _out.Includes.Add(include.Groups["name"].Value);
             else if (DefineLine().Match(line) is { Success: true } define && !define.Groups["name"].Value.EndsWith("_H", StringComparison.Ordinal))
-                _out.Symbols.Add(new(define.Groups["name"].Value, SymbolKind.Macro, "macro", Takes: Tidy(define.Groups["takes"].Value), About: _out.Above(text, i)));
+                _out.Symbols.Add(new(define.Groups["name"].Value, SymbolKind.Macro, "macro", Takes: Tidy(define.Groups["takes"].Value), Comment:_out.Above(text, i)));
             return end;
         }
 
@@ -263,8 +326,8 @@ internal sealed partial class TadsCompleter : Completer
             return i;
         }
 
-        /// <param name="at">For one that is called, its first token, which
-        /// may have a comment above it.</param>
+        /// <param name="at">Its first token, which may have a comment above
+        /// it.</param>
         private void Define(string name, SymbolKind kind, string what, string? owner = null, string? takes = null, int? at = null)
         {
             if (_mute == 0) _out.Symbols.Add(new(name, kind, what, owner, takes, at is { } i ? _out.Above(text, Place(i)) : null));
@@ -274,6 +337,7 @@ internal sealed partial class TadsCompleter : Completer
 
         private int Statement(int i)
         {
+            var from = i;
             var (isClass, changes) = (false, false);
             for (; ; i++)
             {
@@ -306,7 +370,7 @@ internal sealed partial class TadsCompleter : Completer
                 var body = Supers(i + 2, out var supers);
                 _out.Supers.Add((name, supers));
                 if (!changes)
-                    Define(name, isClass ? SymbolKind.Class : SymbolKind.Object, isClass || supers is [] or ["object"] ? isClass ? "class" : "object" : $"{supers[0]} object");
+                    Define(name, isClass ? SymbolKind.Class : SymbolKind.Object, isClass || supers is [] or ["object"] ? isClass ? "class" : "object" : $"{supers[0]} object", at: from);
                 return Body(body, name, supers);
             }
             if (changes) return Body(i + 1, name, []);
@@ -316,7 +380,10 @@ internal sealed partial class TadsCompleter : Completer
 
         private int Names(int i, SymbolKind kind, string what)
         {
-            for (; i < _tokens.Count && At(i) != ';' && !Starts(i); i++) if (At(i) == 'i') Define(Word(i), kind, what);
+            // The first may have its comment above the keyword.
+            var first = i;
+            for (; i < _tokens.Count && At(i) != ';' && !Starts(i); i++)
+                if (At(i) == 'i') Define(Word(i), kind, what, at: i == first && !_tokens[i].First ? i - 1 : i);
             return i + (At(i) == ';' ? 1 : 0);
         }
 
@@ -346,7 +413,7 @@ internal sealed partial class TadsCompleter : Completer
             var name = _lite ? made : made + "Action";
             var super = macro["Define".Length..].Replace("Sub", "");
             if (super == "Action") super = Word(close - 2) is { Length: > 0 } given && given != made ? given : super;
-            Define(made, SymbolKind.Action, "action");
+            Define(made, SymbolKind.Action, "action", at: i);
             if (!_lite) Define(name, SymbolKind.Class, "action class");
             _out.Supers.Add((name, [super]));
             return Body(close, name, [super]);
@@ -355,10 +422,11 @@ internal sealed partial class TadsCompleter : Completer
         private int Intrinsic(int i)
         {
             string? owner = null;
+            var first = i - 1;
             if (Word(i) == "class")
             {
                 owner = Word(++i);
-                Define(owner, SymbolKind.Class, "intrinsic class");
+                Define(owner, SymbolKind.Class, "intrinsic class", at: first);
                 var from = At(i + 1) == '"' ? i + 2 : i + 1;
                 List<string> supers = [];
                 i = At(from) == ':' ? Supers(from + 1, out supers) : from;
@@ -451,7 +519,7 @@ internal sealed partial class TadsCompleter : Completer
                 switch (At(i + 1))
                 {
                     case '=':
-                        Define(name, SymbolKind.Member, "property", owner);
+                        Define(name, SymbolKind.Member, "property", owner, at: i);
                         i += 2;
                         continue;
                     case '(' when fresh:
@@ -462,11 +530,11 @@ internal sealed partial class TadsCompleter : Completer
                         i = Code(name, close, Parameters(i + 1, close));
                         continue;
                     case '{' when fresh:
-                        Define(name, SymbolKind.Member, "method", owner);
+                        Define(name, SymbolKind.Member, "method", owner, at: i);
                         i = Code(name, i + 1, []);
                         continue;
                     case ':' when fresh && At(i + 2) == 'i':
-                        Define(name, SymbolKind.Member, "property", owner);
+                        Define(name, SymbolKind.Member, "property", owner, at: i);
                         var at = Supers(i + 2, out var supers);
                         i = Body(at, null, supers);
                         continue;

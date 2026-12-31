@@ -106,6 +106,22 @@ public sealed class IntficDialogCompletionTests
         Assert.Equal(text, Dialog.InText(marked.Remove(at, 1), at));
     }
 
+    [Theory]
+    [InlineData("\t(#gala has be|en bitten)", "($Obj has been bitten), predicate\nWhether it has a bite out.")]
+    [InlineData("\t(#gala has been bitten|", "($Obj has been bitten), predicate\nWhether it has a bite out.")]
+    [InlineData("\t(#ga|la has been bitten)", "#gala, object, gala apple")]
+    [InlineData("\t($Fr|uit has been bitten)", "($Obj has been bitten), predicate\nNow at: $Obj\nWhether it has a bite out.")]
+    [InlineData("\t|(par)", "(par), intrinsic")]
+    [InlineData("\tSome te|xt", null)]
+    [InlineData("\t%% (par|)", null)]
+    [InlineData("\t(nonsen|se)", null)]
+    public void F1ExplainsAPredicateOrAnObject(string marked, string? said)
+    {
+        var text = Game.Replace("\t|", marked);
+        var at = text.IndexOf('|');
+        Assert.Equal(said, Dialog.Explain(new([new("game.dg", null, text.Remove(at, 1)), Library], 0, at, null, null)));
+    }
+
     // ── As it is typed ──
 
     private sealed class Story : IStoryProcess
@@ -131,5 +147,8 @@ public sealed class IntficDialogCompletionTests
         ui.Type("(bitt"); ui.Press("tab");
         ui.Type("#ga"); ui.Press("tab");
         Assert.EndsWith("\t(#gala has been bitten)\n", source.Text);
+        // All its words typed, Tab still closes it, as the shorter of two.
+        ui.Press("end"); ui.Type(" (par"); ui.Press("tab"); ui.Expect("(par)");
+        Assert.EndsWith("\t(#gala has been bitten) (par)\n", source.Text);
     }
 }

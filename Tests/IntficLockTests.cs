@@ -231,7 +231,7 @@ public sealed class IntficLockTests
         ui.Type("e");
         ui.Press("down"); ui.Expect("];");
         ui.Press("up"); ui.Expect("wibble");
-        ui.Press("backspace"); ui.Expect("e");
+        ui.Press("backspace"); ui.Expect("e", "e");
         ui.Type("e"); ui.Type("x"); ui.Expect("x");
         // Enter is a new line whatever is offered.
         ui.Press("backspace"); ui.Press("backspace"); ui.Expect("e", "e");
@@ -239,16 +239,83 @@ public sealed class IntficLockTests
     }
 
     [Fact]
-    public void EscapeIsForTheRestOfTheLine()
+    public void EscapeIsForTheOneWord()
     {
         using var bench = new Bench();
         var ui = bench.Open("a.inf", Parser6 + "Global wibble;\n[ Main;\n|\n];\n");
         ui.Type("wi"); ui.Type("b"); ui.Expect("b", "ble");
         ui.Press("escape"); ui.ExpectNoSpeech();
         ui.Type("b"); ui.Expect("b");
-        ui.Type(" wi"); ui.Type("b"); ui.Expect("b");
-        ui.Press("down"); ui.Press("up"); ui.Press("end");
+        ui.Press("backspace"); ui.Expect("b");
+        // The next word, and the same one begun again, are offered.
         ui.Type(" wi"); ui.Type("b"); ui.Expect("b", "ble");
+        ui.Press("escape");
+        ui.Press("backspace"); ui.Expect("b");
+        ui.Type("b"); ui.Expect("b", "ble");
+    }
+
+    [Fact]
+    public void BackspaceIntoAWordOffersTheRestOfIt()
+    {
+        using var bench = new Bench();
+        var ui = bench.Open("a.inf", Parser6 + "Global wibble;\n[ Main;\nwibb |\n];\n");
+        ui.Press("backspace"); ui.Expect("space", "le");
+        ui.Press("tab"); ui.Expect("wibble");
+        ui.Press("backspace"); ui.Expect("e", "e");
+        ui.Type(" xyzzy");
+        ui.Press("ctrl+backspace"); ui.Press("backspace"); ui.Expect("space", "e");
+    }
+
+    [Fact]
+    public void AWholeNameThatIsCalledTakesTab()
+    {
+        using var bench = new Bench();
+        var ui = bench.Open("a.t", "#include <tads.h>\nmain(args)\n{\n\t|\n}\n");
+        ui.Type("rand");
+        ui.Press("tab");
+        var said = Assert.Single(ui.Spoken());
+        Assert.StartsWith("rand, any number of values, Select a random number or a random value. ", said);
+        Assert.Contains("\n\trand()\n", bench.Source.Text);
+        ui.Type("5"); ui.Type(")"); ui.Expect("5 right paren");
+        // By hand, it is said as the parenthesis is.
+        ui.Type("; toString"); ui.Type("("); ui.Expect("toString left paren", "val, optional radix, optional isSigned");
+        ui.Type("1"); ui.Type(","); ui.Expect("1 comma", "optional radix");
+        ui.Type(" 2"); ui.Type(","); ui.Expect("2 comma", "optional isSigned");
+        ui.Type(" 3"); ui.Type(","); ui.Expect("3 comma");
+    }
+
+    [Fact]
+    public void MovingIntoEmptyParenthesesSaysWhatGoesThere()
+    {
+        using var bench = new Bench();
+        var ui = bench.Open("a.t", "#include <tads.h>\nmain(args)\n{\n\ttoString()|;\n}\n");
+        ui.Press("left"); ui.Expect("right paren", "val, optional radix, optional isSigned");
+        ui.Press("left"); ui.Expect("left paren");
+        ui.Press("right"); ui.Expect("right paren", "val, optional radix, optional isSigned");
+        ui.Press("ctrl+shift+space");
+        ui.Press("left"); ui.Press("right"); ui.Expect("right paren");
+    }
+
+    [Fact]
+    public void F1OpensABoxAboutTheNameAndTheListIsStillThereAfterIt()
+    {
+        using var bench = new Bench();
+        var ui = bench.Open("a.inf", Parser6 + "! How odd.\nGlobal wibble;\n! Odder.\nGlobal wibbling;\n[ Main;\n|\n];\n");
+        ui.Type("wibb"); ui.Press("down");
+        ui.Press("f1"); ui.Expect("edit read only multi line wibbling, global variable");
+        ui.Press("down"); ui.Expect("Odder.");
+        ui.Press("escape");
+        ui.Press("tab"); ui.Expect("wibbling, Odder.");
+        // In the list, and without the lock.
+        ui.Press("ctrl+shift+space");
+        ui.Press("shift+space");
+        ui.Press("f1"); ui.Expect("edit read only multi line wibbling, global variable");
+        ui.Press("escape"); ui.Press("escape");
+        ui.Press("f1"); ui.Expect("edit read only multi line wibbling, global variable");
+        ui.Press("escape");
+        // With nothing to explain, it is the box's own help.
+        ui.Press("home"); ui.Press("up"); ui.Press("home"); ui.Press("f1");
+        Assert.StartsWith("Help", ui.Spoken()[0]);
     }
 
     [Fact]
@@ -278,7 +345,7 @@ public sealed class IntficLockTests
     {
         using var bench = new Bench();
         var ui = bench.Open("a.inf", Parser6
-            + "! Weighs a thing, and\n! all that is in it.\n!\n! Slowly.\n[ WeighAll thing i;\n];\n\n[ WeighNone;\n];\n[ Main;\n|\n];\n");
+            + "! Weighs a thing, and\n! all that is in it.\n!\n! Slowly.\n[ WeighAll thing i;\n  i = thing;\n];\n\n[ WeighNone;\n];\n[ Main;\n|\n];\n");
         ui.Type("weigh"); ui.Type("a"); ui.Expect("a", "ll");
         ui.Press("tab"); ui.Expect("WeighAll, thing, Weighs a thing, and all that is in it.");
         ui.Type("x"); ui.Type(")"); ui.Expect("x right paren");

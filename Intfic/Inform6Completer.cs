@@ -12,9 +12,23 @@ internal sealed partial class Inform6Completer : Completer
 
     private static IEnumerable<Symbol> Words(SymbolKind kind, string what, string words) => words.Split(' ').Select(w => new Symbol(w, kind, what));
 
+    private static Symbol Intrinsic(string name, string takes, string about) =>
+        new(name, SymbolKind.Function, "intrinsic function", Takes: takes, Comment: about);
+
     protected override IReadOnlyList<Symbol> BuiltIn { get; } =
     [
-        .. Words(SymbolKind.Function, "intrinsic function", "parent child children sibling elder eldest younger youngest random metaclass indirect glk"),
+        Intrinsic("parent", "object", "What an object is in, or nothing."),
+        Intrinsic("child", "object", "The first object in an object, or nothing."),
+        Intrinsic("children", "object", "How many objects are directly in an object."),
+        Intrinsic("sibling", "object", "The next object in the same place as an object, or nothing."),
+        Intrinsic("elder", "object", "The object before this one in the same place, or nothing."),
+        Intrinsic("eldest", "object", "The first object in an object, or nothing."),
+        Intrinsic("younger", "object", "The next object in the same place as an object, or nothing."),
+        Intrinsic("youngest", "object", "The last object in an object, or nothing."),
+        Intrinsic("random", "range ...", "A random number from 1 to the range. Given several constants, one of them; given an array that is a table or a string, one of its entries."),
+        Intrinsic("metaclass", "value", "What kind of thing a value is: Object, Class, Routine, String, or nothing."),
+        Intrinsic("indirect", "routine ...", "Call a routine by its address, with the arguments after it."),
+        Intrinsic("glk", "selector ...", "Call a Glk function by its number, with the arguments after it. Glulx only."),
         .. Words(SymbolKind.Member, "intrinsic property", "name create recreate destroy remaining copy call print print_to_array"),
         .. Words(SymbolKind.Variable, "intrinsic variable", "self sender"),
         .. Words(SymbolKind.Constant, "intrinsic constant", "true false nothing"),
@@ -96,16 +110,17 @@ internal sealed partial class Inform6Completer : Completer
     }
 
     /// <summary>In a routine's code, by parentheses. Elsewhere a routine's
-    /// name is a value, as it is in "print (name) x". What a routine takes
-    /// and what it keeps for itself are written alike, so the first may be
-    /// either.</summary>
+    /// name is a value, as it is in "print (name) x". A property is called
+    /// after a full stop, if it is a routine that takes something.</summary>
     protected override Func<Symbol, Call?> Calling(FileSymbols file, string text, int start)
     {
         var before = text[Math.Max(0, start - 200)..start].TrimEnd();
         if (file.Innermost(start)?.Kind != ScopeKind.Code || before.EndsWith('#') || PrintRulePlace().IsMatch(before)) return _ => null;
-        return s => s.Kind != SymbolKind.Function ? null
-            : new(s.Takes?.Split(' ')[0] ?? (s.What == "intrinsic function" ? "" : null));
+        return s => s.Kind == SymbolKind.Function || (s is { Kind: SymbolKind.Member, Takes: not null } && before.EndsWith('.')) ? CallOf(s) : null;
     }
+
+    protected override IReadOnlyList<string> Parameters(string takes) =>
+        [.. takes.Split(' ').Select((name, i) => name == "..." ? Rest(i == 0) : name)];
 
     [GeneratedRegex(@"\bprint(?:_ret)?\b(?:[^;]*,)?\s*\($", RegexOptions.IgnoreCase)]
     private static partial Regex PrintRulePlace();
@@ -184,15 +199,22 @@ internal sealed partial class Inform6Completer : Completer
             return At(i) == ';' ? i + 1 : i;
         }
 
-        private void Define(string name, SymbolKind kind, string what, string? owner = null, string? takes = null, string? about = null)
+        /// <summary>The first token of the statement being read, which may
+        /// have a comment above it.</summary>
+        private int _from;
+
+        /// <param name="at">The token a comment would be above, when it is
+        /// not the first of the statement.</param>
+        private void Define(string name, SymbolKind kind, string what, string? owner = null, string? takes = null, int? at = null)
         {
-            if (name.Length > 0) _out.Symbols.Add(new(name, kind, what, owner, takes, about));
+            if (name.Length > 0) _out.Symbols.Add(new(name, kind, what, owner, takes, _out.Above(text, Place(at ?? _from))));
         }
 
         // ── Directives ──
 
         private int Statement(int i)
         {
+            _from = i;
             if (At(i) == '#') i++;
             if (At(i) == '[') return Routine(i + 1, Written(i + 1), named: true);
             if (At(i) != 'i') return i + 1;
@@ -262,7 +284,11 @@ internal sealed partial class Inform6Completer : Completer
                 if (At(i) == '[')
                 {
                     // It is the value of the name before it.
-                    i = Routine(i + 1, Written(i - 1), named: false) - 1;
+                    var property = _out.Symbols.Count - 1;
+                    var routine = i + 1;
+                    i = Routine(routine, Written(i - 1), named: false) - 1;
+                    if (property >= 0 && _out.Symbols[property] is { Kind: SymbolKind.Member } member && member.Name == Written(routine - 2))
+                        _out.Symbols[property] = member with { Takes = Takes(routine, i) };
                     continue;
                 }
                 if (At(i) != 'i') continue;
@@ -276,7 +302,7 @@ internal sealed partial class Inform6Completer : Completer
                 }
                 else if (naming)
                 {
-                    Define(Written(i), SymbolKind.Member, "property", owner);
+                    Define(Written(i), SymbolKind.Member, "property", owner, at: i);
                     naming = false;
                 }
                 else if (part == "class") supers.Add(Written(i));
@@ -292,14 +318,33 @@ internal sealed partial class Inform6Completer : Completer
         {
             var scope = new Scope(ScopeKind.Code, Place(i - 1), name);
             _out.Scopes.Add(scope);
-            var about = named ? _out.Above(text, Place(i - 1)) : null;
             if (named) i++;
+            var locals = i;
             for (; i < _tokens.Count && At(i) is not (';' or ']'); i++) if (At(i) == 'i') scope.Locals.Add(Written(i));
-            if (named) Define(name, SymbolKind.Function, "routine", takes: scope.Locals.Count == 0 ? null : string.Join(" ", scope.Locals), about: about);
             while (i < _tokens.Count && At(i) != ']' && !Starts(i)) i++;
             scope.End = Place(i);
+            if (named) Define(name, SymbolKind.Function, "routine", takes: Takes(locals, i));
             if (At(i) != ']') return i;
             return i + (named && At(i + 1) == ';' ? 2 : 1);
+        }
+
+        /// <summary>What a routine takes, from its first local variable to
+        /// its end, or null for nothing. Its parameters are the first of
+        /// its local variables, and nothing says how many: they stop at one
+        /// that the code gives a value before it reads it.</summary>
+        private string? Takes(int i, int end)
+        {
+            var locals = new List<string>();
+            for (; i < end && At(i) is not (';' or ']'); i++) if (At(i) == 'i') locals.Add(Written(i));
+            var unseen = locals.ToHashSet(StringComparer.OrdinalIgnoreCase);
+            var set = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+            for (; i < end && unseen.Count > 0; i++)
+            {
+                if (At(i) != 'i' || !unseen.Remove(Written(i))) continue;
+                if ((At(i + 1) == '=' && At(i + 2) != '=') || (At(i - 1) == '(' && Word(i - 2) == "objectloop")) set.Add(Written(i));
+            }
+            var takes = locals.TakeWhile(l => !set.Contains(l)).ToList();
+            return takes.Count == 0 ? null : string.Join(' ', takes);
         }
     }
 }

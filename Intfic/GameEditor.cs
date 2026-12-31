@@ -30,12 +30,23 @@ internal sealed class SourceBox : EditBox, ICommandOwner
         _lock = keys;
         SkipIndentation = true;
         Commands = new CommandSet(bindings, "Game Creator");
-        if (language.Completer is { } completer) Suggestions = new Suggestions(this, () => Offered?.Invoke(completer), completer);
+        if (language.Completer is { } completer) Suggestions = new Suggestions(this, () => Offered?.Invoke(completer), () => Wanted?.Invoke(completer), completer);
     }
 
     /// <summary>What can be written at the cursor, or null while nothing
     /// is to be offered.</summary>
     public Func<Completer, List<CompletionItem>?>? Offered { get; init; }
+
+    /// <summary>What the call around the cursor takes there, or null for
+    /// nothing to say.</summary>
+    public Func<Completer, string?>? Wanted { get; init; }
+
+    /// <summary>The name being offered, if one is.</summary>
+    public CompletionItem? Offering => _lock.On ? Suggestions?.Offered : null;
+
+    /// <summary>Keep what is offered while the focus is in a dialog about
+    /// it.</summary>
+    public void HoldOffer() => Suggestions?.Hold();
 
     /// <summary>One step of indent, as this source has it: a tab, unless
     /// the line has spaces, or has nothing and more of the others have
@@ -83,7 +94,7 @@ internal sealed class SourceBox : EditBox, ICommandOwner
     protected override void OnFocusGained()
     {
         base.OnFocusGained();
-        Suggestions?.Close();
+        Suggestions?.Focused();
     }
 
     protected override bool OnInput(in InputEvent input)
@@ -91,7 +102,7 @@ internal sealed class SourceBox : EditBox, ICommandOwner
         if (!_lock.On) Suggestions?.Close();
         if (Commands.TryHandle(input))
         {
-            Suggestions?.Close();
+            Suggestions?.Commanded();
             return true;
         }
         if (!_lock.On) return Write(input);
@@ -396,11 +407,13 @@ internal sealed class GameEditor
         var box = new SourceBox(tab?.Panel ?? (IWidgetContainer)App, _context.Shell.Bindings, _language, () => _settings.AutoIndent, _lock, name)
         {
             Offered = Offer,
+            Wanted = Want,
             KeyHelp = "F5 saves the game, compiles it, and starts it in the console. A new game runs without being saved until you save it yourself. Shift+F5 does the same and then repeats the commands from your last session.\n"
                 + "F6 exports a finished game. F7 opens the project's settings.\n"
                 + "F8 and Shift+F8 move through the errors or warnings from the last compile.\n"
                 + "Tab moves to the console, and Tab or Shift+Tab brings you back.\n"
                 + "Control+Shift+Space locks the keys, so that Tab and Shift+Tab indent instead, and releases them again. From inside a line's text they start a new line, one step further in or out. While the keys are locked, Alt with the arrow keys or a letter still moves you around. The console has a lock of its own.\n"
+                + (_language.Completer is null ? "" : "Shift+Space lists the names you can use. F1 on a name, or inside a call's parentheses, reads about it; anywhere else, it opens this help.\n")
                 + _language.KeyHelp,
         };
         var file = new SourceFile(box, tab, name, path);
@@ -436,6 +449,11 @@ internal sealed class GameEditor
         Edit(_language.OutlineName, OutlineDialog, KeyCombo.WithCtrl(Key.Char('h')), _language.OutlineDescription);
         // In a string or a comment it is a space: Shift is often still
         // down between two capitals.
+        // With nothing there to explain, F1 is the box's own help.
+        if (_language.Completer is { } explainer)
+            Edit("Explain", () => { if (Explanation(explainer) is { } text) { Source.HoldOffer(); ExplainDialog(text); } }, KeyCombo.Plain(Key.F(1)),
+                "Read what the name at the cursor is, what it takes, and the comment written above it. Inside a call's parentheses, this includes what is being called. While autocomplete is offering a name, it is about that one.",
+                () => Explanation(explainer) is not null);
         if (_language.Completer is { } completer)
             Edit("Complete", () => CompleteDialog(completer), KeyCombo.WithShift(Key.Space),
                 "List the names you can use where the cursor is, from your game and its library, and put in the one you choose. Type to narrow the list.",
@@ -1424,6 +1442,30 @@ internal sealed class GameEditor
         catch (Exception e) when (FileError(e)) { return []; }
     }
 
+    /// <summary>What to say of the call around the cursor, under the same
+    /// setting as the names.</summary>
+    private string? Want(Completer completer)
+    {
+        if (!_settings.Autocomplete || (_language.HasProjectFile && Current == Makefile)) return null;
+        try { return completer.Wanted(Completing()); }
+        catch (Exception e) when (FileError(e)) { return null; }
+    }
+
+    private string? Explanation(Completer completer)
+    {
+        if (_language.HasProjectFile && Current == Makefile) return null;
+        if (Source.Offering is { } item) return item.Explained();
+        try { return completer.Explain(Completing()); }
+        catch (Exception e) when (FileError(e)) { return null; }
+    }
+
+    private void ExplainDialog(string text)
+    {
+        var dialog = Track(App.OpenDialog());
+        _ = new EditBox(dialog, "", text, multiline: true) { ReadOnly = true };
+        dialog.AnnounceOpened();
+    }
+
     private void CompleteDialog(Completer completer)
     {
         var file = Current;
@@ -1433,7 +1475,7 @@ internal sealed class GameEditor
         var items = completer.Complete(Completing());
         if (!items.Any(i => i.Score(typed) is not null)) { App.Announce(typed.Length == 0 ? "No names" : $"No names match {typed}"); return; }
         var dialog = Track(App.OpenDialog());
-        var list = new CompletionList(dialog, items, typed);
+        var list = new CompletionList(dialog, items, typed) { Explain = item => ExplainDialog(item.Explained()) };
         list.Activated += () =>
         {
             if (list.SelectedItem is not { } chosen) return;
