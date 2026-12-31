@@ -8,6 +8,8 @@
 #                  the kits, and what a release is made from
 #   phrases.txt  - what the manual says of each phrase, by
 #                  build-phrasebook.ps1
+#   standard.json, basic.json - the index of a game with nothing in it,
+#                  by build-standard-index.ps1
 #
 # The compiler is built first, in its own repository (..\inform7, whose
 # fork\README.md says how). Run this after building it there, and commit
@@ -67,5 +69,6 @@ Copy-Item -Force (Join-Path $inform 'LICENSE') (Join-Path $out 'inform7-licence.
 Copy-Item -Force (Join-Path $inform 'inform6\Inform6\licence.txt') (Join-Path $out 'inform6-licence.txt')
 
 & (Join-Path $native 'build-phrasebook.ps1') | Out-Null
+& (Join-Path $native 'build-standard-index.ps1') | Out-Null
 
 Get-ChildItem $out | ForEach-Object { "{0}  {1:N0} bytes" -f $_.Name, $_.Length }

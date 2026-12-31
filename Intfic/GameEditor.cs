@@ -470,7 +470,7 @@ internal sealed class GameEditor
         + "F8 and Shift+F8 move through the errors or warnings from the last compile.\n"
         + "Tab moves to the console, and Tab or Shift+Tab brings you back.\n"
         + "Control+Shift+Space locks the keys, so that Tab and Shift+Tab indent instead, and releases them again. From inside a line's text they start a new line, one step further in or out. While the keys are locked, Alt with the arrow keys or a letter still moves you around. The console has a lock of its own.\n"
-        + (_language is Inform7Language ? "Shift+Space lists the names you can use, and F1 on one reads about it. Once your game has compiled, they include Inform's own names and phrases, and Control+D pops up the index, which has everything in your game.\n"
+        + (_language is Inform7Language ? "Shift+Space lists the names and phrases you can use, and F1 on one reads about it. Once your game has compiled, Control+D pops up the index, which has everything in your game.\n"
             : _language.Completer is null ? "" : "Shift+Space lists the names you can use. F1 on a name, or inside a call's parentheses, reads about it; anywhere else, it opens this help.\n")
         + language.KeyHelp;
 
@@ -1776,7 +1776,8 @@ internal sealed class GameEditor
     {
         var files = Parts.ToList();
         return new CompletionRequest([.. files.Select(f => new GameText(f.Name, f.Path, f.Box.Text))],
-            Math.Max(0, files.IndexOf(Current)), Source.CursorPosition, Folder, _language.HasProjectFile ? Makefile.Box.Text : null, Index);
+            Math.Max(0, files.IndexOf(Current)), Source.CursorPosition, Folder, _language.HasProjectFile ? Makefile.Box.Text : null,
+            Index ?? (_language is Inform7Language ? GameIndex.Standard(_build.Basic) : null));
     }
 
     /// <summary>Read the libraries while nobody waits for them. A

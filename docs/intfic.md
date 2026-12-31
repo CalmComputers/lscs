@@ -866,7 +866,10 @@ variables, properties, adjectives, tables, relations, actions, rulebooks,
 activities, and named rules, and every phrase that is not deprecated. The
 other is the game's files as they are now (`InformSource.cs`), so a name is
 one as soon as the sentence after it is begun, before any build. Until the
-first there are only those, and none of Inform's own.
+first build works, the index is that of a game with nothing in it, which has
+Inform's own names and phrases (`GameIndex.Standard`). It comes with Intfic,
+one for the Standard Rules and one for Basic Inform alone, made by
+`native\build-standard-index.ps1`. Other extensions' names wait for the build.
 
 Only Inform can really read Inform, so `InformSource` knows the usual sentences
 that give something a name and passes over the rest. It takes each sentence

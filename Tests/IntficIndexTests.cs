@@ -256,6 +256,36 @@ public sealed class IntficIndexTests : IDisposable
         _ui.Press("alt+d"); _ui.Expect("Index tree view World (1) with help");
     }
 
+    /// <summary>What comes with Intfic for a game that isn't compiled yet is
+    /// what the compiler that comes with it says. When this fails, run
+    /// native\build-standard-index.ps1.</summary>
+    [Theory]
+    [InlineData(false, "The Hall is a room.")]
+    [InlineData(true, "To begin: say \"x\".")]
+    public void AnUncompiledGameHasInformsOwnNames(bool basic, string source)
+    {
+        var project = Game($"\"Cave\"\n\n{source}\n");
+        var build = Path.Combine(project, "Build");
+        var result = _compiler.Build(new BuildRequest(project, new GameSettings { Basic = basic }, build), CancellationToken.None);
+        Assert.Equal((null, 0), (result.Failure, result.Problems.Count));
+        var standard = GameIndex.Standard(basic)!;
+        Assert.Equal(GameIndex.Load(BuildRequest.IndexIn(build))!.Items.Where(i => i.Rank > 0).Select(i => i.Value), standard.Items.Select(i => i.Value));
+        Assert.All(standard.Files, f => Assert.True(f.Contains(@":\Internal\Extensions\") || f.EndsWith(@":\story.ni"), f));
+    }
+
+    [Fact]
+    public void InformsPhrasesAreOfferedBeforeABuild()
+    {
+        _ui.Spawn("Intfic", Game("\"Cave\"\n\nThe Hall is a room. The glory is a number that varies.\n\n"));
+        _ui.Spoken();
+        Assert.StartsWith("list decrease (a stored value) by (value), phrase 1 of ", Listed("After jumping: decrea"));
+        Assert.StartsWith("list glory, variable, number 1 of ", Listed("After jumping: now the glo"));
+        // The room it was made with is nobody's.
+        Assert.DoesNotContain("Standard Place", Listed("In the standard"));
+        // It is not the game's own index.
+        _ui.Press("ctrl+d"); _ui.Expect("There is no index until your game has compiled. F5 compiles it.");
+    }
+
     /// <summary>What Shift+Space lists for some words at the end of the
     /// source, which are then taken out again.</summary>
     private string Listed(string typed)

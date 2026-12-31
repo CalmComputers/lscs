@@ -88,7 +88,27 @@ internal sealed partial class GameIndex
 {
     private List<InformItem>? _items;
 
-    public IReadOnlyList<InformItem> Items => _items ??= [.. Named().Concat(Phrases()).DistinctBy(i => (i.Name.ToLowerInvariant(), i.Use))
+    /// <summary>Whether this is of a game with nothing in it, and so what
+    /// it has of its own is only what made it one.</summary>
+    private bool _empty;
+
+    private static readonly Lazy<GameIndex?> OfStandardRules = new(() => Empty("standard.json"));
+    private static readonly Lazy<GameIndex?> OfBasicInform = new(() => Empty("basic.json"));
+
+    private static GameIndex? Empty(string file)
+    {
+        if (Load(Path.Combine(GameCompiler.InformTools, file)) is not { } index) return null;
+        index._empty = true;
+        return index;
+    }
+
+    /// <summary>What every game has, for one that has not been compiled.
+    /// native\build-standard-index.ps1 makes it.</summary>
+    /// <param name="basic">For Basic Inform alone, without the Standard
+    /// Rules.</param>
+    public static GameIndex? Standard(bool basic) => (basic ? OfBasicInform : OfStandardRules).Value;
+
+    public IReadOnlyList<InformItem> Items => _items ??= [.. Named().Concat(Phrases()).Where(i => !_empty || i.Rank > 0).DistinctBy(i => (i.Name.ToLowerInvariant(), i.Use))
         .OrderBy(i => i.Rank).ThenBy(i => i.Name, StringComparer.OrdinalIgnoreCase)];
 
     private static readonly Lazy<Dictionary<string, string>> Manual = new(ReadManual);
