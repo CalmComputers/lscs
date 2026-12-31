@@ -40,6 +40,7 @@ internal sealed partial class DialogLanguage : ListingLanguage
     public override IReadOnlyList<GameTemplate> Templates =>
     [
         new("Standard library", Head(noun: true) + Standard) { Dialog = true },
+        new("Standard library, guess the number", Head(noun: true) + LibraryGuess) { Dialog = true, Flat = Head(noun: true) + LibraryGuessFlat },
         new("No library, guess the number", Head(noun: false) + GuessTheNumber) { Flat = Head(noun: false) + GuessTheNumberFlat },
     ];
 
@@ -61,66 +62,114 @@ internal sealed partial class DialogLanguage : ListingLanguage
         + "(room *)\n"
         + "(look *)\tAn empty room.\n";
 
-    private const string GuessTheNumber = """
-        (global variable (secret $))
-        (global variable (guesses 0))
+    /// <summary>A number is a command of its own. The secret is a global
+    /// variable because the library's main loop forgets everything else
+    /// between turns.</summary>
+    private const string LibraryGuess = """
+        (current player #player)
 
+        #player
+        (* is #in #study)
+
+        #study
+        (name *)	Study
+        (room *)
+        (look *)	Somebody here is thinking of a number between 1 and 100.
+
+        (global variable (secret $))
+
+        (intro)
+        	(random from 1 to 100 into $Secret)
+        	(now) (secret $Secret)
+        	(banner)
+        	(try [look])
+
+        (understand [$Number] as [guess $Number])
+        	(number $Number)
+
+        (understand [guess $Number] as [guess $Number])
+        	(number $Number)
+
+        (perform [guess $Secret])
+        	(secret $Secret)
+        	(game over { That's it! })
+
+        (perform [guess $Number])
+        	(secret $Secret)
+        	($Number < $Secret)
+        	Higher. (line)
+
+        (perform [guess $])
+        	Lower. (line)
+
+        """;
+
+    /// <summary>Each rule on a line, since one that ran on to the next
+    /// would have to indent it.</summary>
+    private const string LibraryGuessFlat = """
+        (current player #player)
+
+        #player
+        (* is #in #study)
+
+        #study
+        (name *)	Study
+        (room *)
+        (look *)	Somebody here is thinking of a number between 1 and 100.
+
+        (global variable (secret $))
+
+        (intro) (random from 1 to 100 into $Secret) (now) (secret $Secret) (banner) (try [look])
+
+        (understand [$Number] as [guess $Number]) (number $Number)
+        (understand [guess $Number] as [guess $Number]) (number $Number)
+
+        (perform [guess $Secret]) (secret $Secret) (game over { That's it! })
+        (perform [guess $Number]) (secret $Secret) ($Number < $Secret) Higher. (line)
+        (perform [guess $]) Lower. (line)
+
+        """;
+
+    private const string GuessTheNumber = """
         (program entry point)
         	(story title) (line)
         	by (story author) (par)
         	(random from 1 to 100 into $Secret)
-        	(now) (secret $Secret)
         	I'm thinking of a number between 1 and 100. (line)
         	*(repeat forever)
         	(par)
         	Your guess? (space)
         	(get input $Words)
-        	(answer $Words)
+        	(answer $Words for $Secret)
 
-        (answer [$Number])
-        	(number $Number) (just)
-        	(guesses $Before)
-        	($Before plus 1 into $Guesses)
-        	(now) (guesses $Guesses)
-        	(secret $Secret)
-        	(if) ($Number < $Secret) (then)
-        		Higher. (line)
-        		(fail)
-        	(elseif) ($Number > $Secret) (then)
-        		Lower. (line)
-        		(fail)
-        	(else)
-        		That's it, in $Guesses
-        		(if) ($Guesses = 1) (then) guess. (else) guesses. (endif)
-        	(endif)
+        (answer [$Secret] for $Secret)
+        	That's it!
 
-        (answer $)
+        (answer [$Number] for $Secret)
+        	($Number < $Secret) (just)
+        	Higher. (line)
+        	(fail)
+
+        (answer [$Number] for $Secret)
+        	($Number > $Secret) (just)
+        	Lower. (line)
+        	(fail)
+
+        (answer $ for $)
         	That isn't a number. (line)
         	(fail)
 
         """;
 
-    /// <summary>The same with each rule on a line, since one that ran on
-    /// to the next would have to indent it.</summary>
     private const string GuessTheNumberFlat = """
-        (global variable (secret $))
-        (global variable (guesses 0))
-
-        (program entry point) (story title) (line) by (story author) (par) (random from 1 to 100 into $Secret) (now) (secret $Secret) (introduce) *(repeat forever) (par) Your guess? (space) (get input $Words) (answer $Words)
+        (program entry point) (story title) (line) by (story author) (par) (random from 1 to 100 into $Secret) (introduce) *(repeat forever) (par) Your guess? (space) (get input $Words) (answer $Words for $Secret)
 
         (introduce) I'm thinking of a number between 1 and 100. (line)
 
-        (answer [$Number]) (number $Number) (just) (count guess) (secret $Secret) (compare $Number with $Secret)
-
-        (answer $) That isn't a number. (line) (fail)
-
-        (count guess) (guesses $Before) ($Before plus 1 into $Guesses) (now) (guesses $Guesses)
-
-        (compare $Number with $Number) (guesses $Guesses) That's it, in $Guesses (if) ($Guesses = 1) (then) guess. (else) guesses. (endif)
-
-        (compare $Number with $Secret) ($Number < $Secret) Higher. (line) (fail)
-
-        (compare $Number with $Secret) ($Number > $Secret) Lower. (line) (fail)
+        (answer [$Secret] for $Secret) That's it!
+        (answer [$Number] for $Secret) ($Number < $Secret) (just) Higher. (line) (fail)
+        (answer [$Number] for $Secret) ($Number > $Secret) (just) Lower. (line) (fail)
+        (answer $ for $) That isn't a number. (line) (fail)
 
         """;
 

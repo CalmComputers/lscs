@@ -112,6 +112,43 @@ public sealed class IntficTemplateTests
         Guess(sandbox, compiler, flat);
     }
 
+    /// <summary>To the end, for each of Dialog's games, both ways: the
+    /// right number is a rule of its own in them.</summary>
+    [Theory]
+    [InlineData("Standard library, guess")]
+    [InlineData("No library")]
+    public void DialogsGuessTheNumberCanBeWon(string name)
+    {
+        using var sandbox = new IndexSandbox();
+        var dialog = new DialogLanguage();
+        var compiler = new GameCompiler(sandbox.Path("data"));
+        var template = Template(dialog, name);
+        Wins(sandbox, compiler, Write(dialog, sandbox.Path("Guess"), template, template.Source));
+        var flat = Write(dialog, sandbox.Path("Flat"), template, template.Unindented);
+        dialog.Write(flat, dialog.Change(flat, dialog.Read(flat), DialogProject.Defaults with { Dialog = "z8" }));
+        Wins(sandbox, compiler, flat);
+    }
+
+    private static void Wins(IndexSandbox sandbox, GameCompiler compiler, string path)
+    {
+        using var ui = new ShellTestUi(IntficProgram.Create(sandbox.Index, (_, _) => throw new Exception("No MUD here"), null, _ => compiler));
+        ui.Spawn("Intfic", path);
+        ui.Press("f5");
+        ui.UntilHeard(s => s.Contains("thinking of a number"), "the game to start", timeoutMs: 30000);
+        var (low, high) = (1, 100);
+        while (true)
+        {
+            Assert.True(low <= high, "The game's answers left no number.");
+            var guess = (low + high) / 2;
+            var answer = "";
+            ui.Type(guess.ToString()); ui.Press("enter");
+            ui.UntilHeard(s => (answer = new[] { "Higher.", "Lower.", "That's it!" }.FirstOrDefault(s.Contains) ?? "") != "", $"the answer to {guess}");
+            if (answer == "That's it!") return;
+            if (answer == "Higher.") low = guess + 1;
+            else high = guess - 1;
+        }
+    }
+
     [Fact]
     public void Inform6PlaysOnPunyInformAndOnNothing()
     {

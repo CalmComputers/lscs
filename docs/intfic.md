@@ -887,8 +887,11 @@ Ctrl+H lists the objects, where a line begins with a `#`, and the rules that
 are not about one, which are the ones with no `*` in their heads. Several
 rules one after another with the same words are listed once.
 
-There are two templates: the standard library, and none, which is guess the
-number.
+There are three templates: the standard library, and guess the number with
+the library and without it. With it, a number is a command, and the library
+does the reading, the refusing, and the end of the game. Neither counts the
+guesses, as the other languages' games do: adding 1 to a global variable
+takes three lines in Dialog, and would hide the rest.
 
 ## 10. Verification
 
