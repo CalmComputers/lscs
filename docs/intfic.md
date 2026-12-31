@@ -860,13 +860,47 @@ the whole predicate is said. The game's own predicates come before the
 library's and the intrinsics. Traits are not followed, so `(open` does not
 narrow the objects to those that open.
 
-Inform 7 (`InformCompleter.cs`) reads no source at all, since only Inform can.
-Its names are those in the index of the last build that worked (9.10,
-`InformNames.cs`), so a thing just written is not one until F5, and before the
-first build there are none and Shift+Space is a space. They are objects, kinds,
-values, variables, properties, adjectives, tables, relations, actions,
-rulebooks, activities, and named rules, and every phrase that is not
-deprecated.
+Inform 7 (`InformCompleter.cs`) has two sources of names. One is the index of
+the last build that worked (9.10, `InformNames.cs`): objects, kinds, values,
+variables, properties, adjectives, tables, relations, actions, rulebooks,
+activities, and named rules, and every phrase that is not deprecated. The
+other is the game's files as they are now (`InformSource.cs`), so a name is
+one as soon as the sentence after it is begun, before any build. Until the
+first there are only those, and none of Inform's own.
+
+Only Inform can really read Inform, so `InformSource` knows the usual sentences
+that give something a name and passes over the rest. It takes each sentence
+that is not in a rule, finds its verb, and reads what is on either side: "X is
+a kind of", "is a room", "is in", "varies", "is an action applying to"; "In the
+Hall is X"; "can be X or Y"; "has a number called X"; "To ...:"; "this is the X
+rule"; a table's title and columns, which are offered as "X entry". A sentence
+may say what something is, where it is, or only that it is; the one that says
+the most is believed, and the narrower of two kinds. "The sink" is the vast
+marble sink if there is one.
+
+The two are put together by what is kept of the source at each build, in
+`names.txt` beside the index (`InformRecord`):
+
+- a name that was in the source then and is not now has been taken out or
+  changed, and is not offered;
+- one that was in the source and not in the index was never a name, so a wrong
+  guess lasts only until a build that works;
+- one that is in both is the index's, unless the source now says that it is
+  something else.
+
+A name in the index that the source was never seen to give, such as "Bob's
+nose", stays until the next build. The sentence the cursor is in gives none,
+since they may be half written. An extension's examples each have their own.
+
+On 184 of Inform's own test games it finds 95% of the names Inform has for what
+is in the source, and 99% of what it finds are names; on 175 others, looked
+at only once it was written, 97% and 99% (1 January 2027). It reads a megabyte
+in about a tenth of a second.
+
+The names of the rule around the cursor come first (`InformSource.Locals`):
+what a phrase is given, `let`, `repeat with`, and "(called the victim)". They
+are not in the index at all. One lasts until a line indented less than where
+it was made, and is not one inside its own value.
 
 A name there is several words with nothing to mark the first. So what is typed
 is all since the last punctuation, and each name is matched with as many of
@@ -1107,6 +1141,8 @@ game played, and exports.
 `IntficExtensionTests` is Inform 7 extensions, all on the real compiler: which
 example is run, the lines errors are on, which copy is used, and installing,
 to a folder that is not the real one (`InformExtension.Home`).
+`IntficInformSourceTests` is the names told of an Inform 7 source without
+compiling it, a sentence at a time.
 `IntficInformFilesTests` is Inform 7 games of several files, on the real
 compiler too: what is found, made, and copied, the errors, and the extra
 folders.

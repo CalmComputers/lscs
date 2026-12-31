@@ -5,7 +5,8 @@ namespace Lightspeed.Intfic;
 /// <summary>What can be written at a place in an Inform 7 source: the
 /// names of things, and phrases, which have places in them for other
 /// names. It is what Inform itself knew at the last build that worked
-/// (<see cref="GameIndex"/>), since only Inform can read Inform.
+/// (<see cref="GameIndex"/>), since only Inform can read Inform, and what
+/// can be told of the source since (<see cref="InformSource"/>).
 ///
 /// A name is of several words with nothing to mark its start, so what is
 /// typed is everything since the last punctuation, and each name is
@@ -27,7 +28,62 @@ internal sealed class InformCompleter : Completer
     // A phrase has its places named in it as it goes in.
     public override string? Wanted(CompletionRequest request) => null;
 
-    public override void Warm(CompletionRequest request) => _ = request.Index?.Items;
+    public override void Warm(CompletionRequest request)
+    {
+        _ = request.Index?.Items;
+        SourceOf(request.Files, request.Index);
+    }
+
+    // ── What there is ──
+
+    /// <summary>The last source read, since several things are asked of
+    /// each.</summary>
+    private static (string[] Texts, GameIndex? Index, InformSource Source)? _last;
+    private static readonly Lock Reading = new();
+
+    public static InformSource SourceOf(IReadOnlyList<GameText> files, GameIndex? index)
+    {
+        lock (Reading)
+        {
+            var texts = files.Select(f => f.Text).ToArray();
+            if (_last is { } last && last.Index == index && last.Texts.SequenceEqual(texts)) return last.Source;
+            var source = new InformSource([.. texts.SelectMany(InformExtension.Pieces)], index?.KindNames);
+            _last = (texts, index, source);
+            return source;
+        }
+    }
+
+    /// <summary>The names the index can have: these are only in the
+    /// source.</summary>
+    public static bool Indexed(InformItem item) => item.What != "equation" && item.What.Split(',')[0] is not ("table column" or "action variable" or "rulebook variable" or "activity variable");
+
+    /// <summary>Everything there is a name for at the cursor: those of the
+    /// rule it is in first, and then those of the index, less what is no
+    /// longer in the source, with what is new there.</summary>
+    /// <param name="writing">Whether the sentence at the cursor is being
+    /// written, and not only read, so that it gives no names yet.</param>
+    private static List<InformItem> Items(CompletionRequest request, bool writing)
+    {
+        var source = SourceOf(request.Files, request.Index);
+        var record = request.Index?.Record?.Names;
+        // Phrases for different kinds of thing can have the same words.
+        var known = (request.Index?.Items ?? []).GroupBy(i => i.Key, StringComparer.OrdinalIgnoreCase).ToDictionary(g => g.Key, g => g.ToArray(), StringComparer.OrdinalIgnoreCase);
+        if (record is not null)
+            foreach (var (key, was) in record)
+                if (!source.Names.ContainsKey(key) && known.TryGetValue(key, out var gone) && (was.Sure || gone[0].Rank == 0)) known.Remove(key);
+        foreach (var declared in source.At(request.Current, request.Cursor, writing))
+        {
+            var was = record is not null && record.TryGetValue(declared.Key, out var had) ? had.What : null;
+            // A build knew better: that it is no name, or what it is.
+            if (was == declared.Item.What && Indexed(declared.Item)) continue;
+            if (known.ContainsKey(declared.Key) && (was is null || !declared.Sure)) continue;
+            known[declared.Key] = [declared.Item];
+        }
+        var text = request.Files[request.Current].Text;
+        var locals = InformSource.Locals(text, 0, request.Cursor);
+        foreach (var local in locals) known.Remove(local.Key);
+        return [.. locals, .. known.Values.SelectMany(i => i).OrderBy(i => i.Rank).ThenBy(i => i.Name, StringComparer.OrdinalIgnoreCase)];
+    }
 
     // ── The place ──
 
@@ -311,7 +367,6 @@ internal sealed class InformCompleter : Completer
 
     public override List<CompletionItem> Complete(CompletionRequest request)
     {
-        if (request.Index is not { } index) return [];
         var text = request.Files[request.Current].Text;
         var spot = SpotAt(text, request.Cursor);
         var start = Target(text, request.Cursor).Start;
@@ -321,8 +376,8 @@ internal sealed class InformCompleter : Completer
         // with the rules, last.
         var before = Words(text[start..request.Cursor]);
         var acts = before.Exists(w => Starters.Contains(w.Text) || w.Text.StartsWith("try", StringComparison.OrdinalIgnoreCase));
-        int Last(InformItem i) => i.Kind == SymbolKind.Handler || (i.Kind == SymbolKind.Action && !acts) ? 1 : i.Kind == SymbolKind.Action ? -1 : 0;
-        return [.. index.Items.Where(i => i.Use switch
+        int Last(InformItem i) => i.Kind == SymbolKind.Local ? -2 : i.Kind == SymbolKind.Handler || (i.Kind == SymbolKind.Action && !acts) ? 1 : i.Kind == SymbolKind.Action ? -1 : 0;
+        return [.. Items(request, writing: true).Where(i => i.Use switch
         {
             InformUse.Statement => line && spot.Within == Within.Code,
             InformUse.Say => spot.Within == Within.Substitution,
@@ -339,7 +394,7 @@ internal sealed class InformCompleter : Completer
     public override string? Explain(CompletionRequest request)
     {
         var text = request.Files[request.Current].Text;
-        if (request.Index is not { } index || InText(text, request.Cursor)) return null;
+        if (InText(text, request.Cursor)) return null;
         var start = Math.Min(StartOf(text, request.Cursor), request.Cursor);
         var end = request.Cursor;
         while (end < text.Length && !Ends(text, end)) end++;
@@ -349,7 +404,7 @@ internal sealed class InformCompleter : Completer
 
         var inside = SpotAt(text, request.Cursor).Within == Within.Substitution;
         (InformItem Item, (bool On, int Words, bool All, int Less) Fit)? best = null;
-        foreach (var item in index.Items)
+        foreach (var item in Items(request, writing: false))
         {
             if (item.Use == (inside ? InformUse.Statement : InformUse.Say)) continue;
             for (var from = 0; from <= (item.Use == InformUse.Statement ? 0 : here); from++)

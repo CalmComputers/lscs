@@ -470,7 +470,7 @@ internal sealed class GameEditor
         + "F8 and Shift+F8 move through the errors or warnings from the last compile.\n"
         + "Tab moves to the console, and Tab or Shift+Tab brings you back.\n"
         + "Control+Shift+Space locks the keys, so that Tab and Shift+Tab indent instead, and releases them again. From inside a line's text they start a new line, one step further in or out. While the keys are locked, Alt with the arrow keys or a letter still moves you around. The console has a lock of its own.\n"
-        + (_language is Inform7Language ? "Once your game has compiled, Shift+Space lists the names and phrases you can use, F1 on one reads about it, and Control+D pops up the index, which has everything in your game.\n"
+        + (_language is Inform7Language ? "Shift+Space lists the names you can use, and F1 on one reads about it. Once your game has compiled, they include Inform's own names and phrases, and Control+D pops up the index, which has everything in your game.\n"
             : _language.Completer is null ? "" : "Shift+Space lists the names you can use. F1 on a name, or inside a call's parentheses, reads about it; anywhere else, it opens this help.\n")
         + language.KeyHelp;
 
@@ -526,7 +526,7 @@ internal sealed class GameEditor
         if (_language.Completer is { } completer)
             Edit("Complete", () => CompleteDialog(completer), KeyCombo.WithShift(Key.Space),
                 "List the names you can use where the cursor is, from your game and its library, and put in the one you choose. Type to narrow the list.",
-                () => (!_language.HasProjectFile || Current != Makefile) && (_language is not Inform7Language || Index is not null) && !completer.InText(Source.Text, Source.CursorPosition));
+                () => (!_language.HasProjectFile || Current != Makefile) && !completer.InText(Source.Text, Source.CursorPosition));
         Edit("Indent", () => Source.Indent(1), KeyCombo.WithCtrl(Key.Char(']')), _language.IndentDescription);
         Edit("Outdent", () => Source.Indent(-1), KeyCombo.WithCtrl(Key.Char('[')),
             "Remove a tab from the start of this line, or of every selected line. Where your source is indented with spaces, both commands use spaces.");
@@ -1292,9 +1292,12 @@ internal sealed class GameEditor
             var folder = BuildFolder(project);
             var example = IsExtension ? ExampleHere() : null;
             var tried = IsExtension ? InformExtension.Test(Main.Box.Text, example).Lines : [];
+            // What is built, which may not be what is in the boxes after.
+            var built = _language is Inform7Language ? Completing() : null;
             Build(new BuildRequest(project, _build, folder) { Debug = Debugging(), Example = example }, story =>
             {
                 _exampleLines = tried;
+                if (built is not null) Remember(built, folder);
                 LoadIndex();
                 // When it is done, not now: a build that fails leaves the
                 // user in the source, under its errors.
@@ -1474,12 +1477,26 @@ internal sealed class GameEditor
 
     // ── The index ──
 
+    /// <summary>Keep the names that were in the source of a build beside
+    /// its index. Without them the last ones would be wrong.</summary>
+    private static void Remember(CompletionRequest built, string folder)
+    {
+        var path = InformRecord.In(folder);
+        try { InformRecord.Of(InformCompleter.SourceOf(built.Files, built.Index)).Save(path); }
+        catch (Exception e) when (FileError(e))
+        {
+            try { File.Delete(path); }
+            catch (Exception again) when (FileError(again)) { }
+        }
+    }
+
     /// <summary>Read the index of the last build that worked, which may
     /// have been another day.</summary>
     private void LoadIndex()
     {
         if (_language is not Inform7Language || (_project ?? _draft) is not { } project) return;
         if (GameIndex.Load(BuildRequest.IndexIn(BuildFolder(project))) is not { } index) return;
+        index.Record = InformRecord.Load(InformRecord.In(BuildFolder(project)));
         Index = index;
         _indexed.Clear();
         foreach (var file in index.Files)

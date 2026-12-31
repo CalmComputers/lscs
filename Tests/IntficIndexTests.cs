@@ -256,6 +256,44 @@ public sealed class IntficIndexTests : IDisposable
         _ui.Press("alt+d"); _ui.Expect("Index tree view World (1) with help");
     }
 
+    /// <summary>What Shift+Space lists for some words at the end of the
+    /// source, which are then taken out again.</summary>
+    private string Listed(string typed)
+    {
+        _ui.Press("ctrl+end"); _ui.Type(typed); _ui.Spoken();
+        _ui.Press("shift+space");
+        var said = string.Join(" ", _ui.Spoken());
+        _ui.Press("escape");
+        foreach (var _ in typed) _ui.Press("backspace");
+        _ui.Spoken();
+        return said;
+    }
+
+    /// <summary>A name that is changed in the source is not offered as it
+    /// was, even when the game was closed since; the build is still what
+    /// knows of names that no sentence gives.</summary>
+    [Fact]
+    public void ARenamedThingLosesItsOldName()
+    {
+        const string first = "\"Cave\"\n\nThe Hall is a room. \"A grand hall.\" The zinc pot is a container in the Hall. Bob is a man in the Hall. A zither is a kind of thing. A zither is part of every person.\n\n";
+        var project = Game(first);
+        _ui.Spawn("Intfic", project);
+        // A name is one before anything is compiled.
+        _ui.Expect("Cave, Intfic", "story.ni edit multi line \"Cave\" with help");
+        Assert.Equal("list zinc pot, container 1 of 1 filter zinc", Listed("On the zinc"));
+        Assert.Equal("No names match bob's", Listed("On bob's"));
+        Run("A grand hall.");
+        _ui.Press("alt+s"); _ui.Spoken();
+        Assert.Equal("list zinc pot, container 1 of 1 filter zinc", Listed("On the zinc"));
+        Assert.Equal("list Bob's zither, zither 1 of 1 filter bob's", Listed("On bob's"));
+
+        InformProject.Write(project, first.Replace("zinc pot is a container", "tin pot is a supporter"));
+        _ui.Spawn("Intfic", project); _ui.Spoken();
+        Assert.Equal("No names match zinc", Listed("On the zinc"));
+        Assert.StartsWith("list tin pot, supporter 1 of ", Listed("On the tin"));
+        Assert.Equal("list Bob's zither, zither 1 of 1 filter bob's", Listed("On bob's"));
+    }
+
     [Fact]
     public void AnExtensionHasOne()
     {

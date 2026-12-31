@@ -69,6 +69,19 @@ internal static partial class InformExtension
         return Documentation(lines) is var at && at == lines.Length ? source : string.Join('\n', lines[..at]);
     }
 
+    /// <summary>The parts of one of a game's files that are source: all but
+    /// the documentation of an extension, and each example in that.</summary>
+    public static IEnumerable<InformPiece> Pieces(string source, int file)
+    {
+        var main = WithoutDocumentation(source).Length;
+        yield return new(source, 0, main, file, Example: false);
+        if (main == source.Length) yield break;
+        var starts = new List<int> { 0 };
+        for (var i = 0; i < source.Length; i++) if (source[i] == '\n') starts.Add(i + 1);
+        starts.Add(source.Length);
+        foreach (var example in Examples(source)) yield return new(source, starts[example.Start + 1], starts[example.End + 1], file, Example: true);
+    }
+
     /// <summary>The examples that can be run: the ones with source that
     /// is marked to be pasted, which is how Inform tells it from what is
     /// only shown.</summary>

@@ -27,12 +27,59 @@ internal sealed class InformItem(string name, string description, int rank, IRea
 {
     public IReadOnlyList<InformPart> Parts => parts;
     public InformUse Use => use;
+    public string What { get; } = description;
+
+    /// <summary>What it is known by, whoever says that there is one. What
+    /// goes in the places of a phrase can be said in several ways.</summary>
+    public string Key { get; } = $"{use}:{string.Join(' ', parts.Select(p => p.Slot ? "()" : p.Text))}".ToLowerInvariant();
+
+    /// <summary>One with no places in it.</summary>
+    public static InformItem Named(string name, string what, int rank, string? comment, SymbolKind? kind = null) =>
+        new(name, what, rank, [.. name.Split(' ', StringSplitOptions.RemoveEmptyEntries).Select(w => new InformPart(false, w, [w], false))], InformUse.Value)
+            { Comment = comment, Kind = kind ?? (what is "rulebook" or "activity" or "rule" ? SymbolKind.Handler : SymbolKind.Object) };
+
+    /// <summary>One with places in it, which is known by all of it.</summary>
+    public static InformItem Whole(List<InformPart> parts, string what, int rank, InformUse use, bool block, string? comment) =>
+        new(string.Join(' ', parts.Select(p => p.Slot ? $"({p.Text})" : p.Text)), what, rank, parts, use)
+        {
+            Block = block, Comment = comment, Kind = what == "action" ? SymbolKind.Action : SymbolKind.Function,
+            Head = parts.Exists(p => p.Slot) || block || use != InformUse.Value ? [.. parts.Select(p => new Part(p.Slot, p.Text))] : null,
+        };
 
     /// <summary>What there is to say is from a manual, and long.</summary>
     public override string? About => null;
 
     /// <summary>Whether it is followed by a colon, and then by what is done.</summary>
     public bool Block { get; init; }
+}
+
+/// <summary>The names that a source was seen to give things, when it was
+/// built. It is kept beside the index, and is what a change of the source
+/// since is told by.</summary>
+internal sealed record InformRecord(IReadOnlyDictionary<string, (string What, bool Sure)> Names)
+{
+    public static string In(string folder) => Path.Combine(folder, "names.txt");
+
+    /// <summary>What a source says, but for the examples in an extension:
+    /// only one of them is in a build.</summary>
+    public static InformRecord Of(InformSource source) =>
+        new(source.At(-1, 0).ToDictionary(n => n.Key, n => (n.Item.What, n.Sure), StringComparer.OrdinalIgnoreCase));
+
+    public void Save(string path) =>
+        File.WriteAllLines(path, Names.Select(n => $"{(n.Value.Sure ? "sure" : "guess")}\t{n.Value.What}\t{n.Key}"));
+
+    /// <summary>The one in a file, or null when there is none.</summary>
+    public static InformRecord? Load(string path)
+    {
+        try
+        {
+            var names = new Dictionary<string, (string, bool)>(StringComparer.OrdinalIgnoreCase);
+            foreach (var line in File.ReadAllLines(path))
+                if (line.Split('\t') is [var sure, var what, var key]) names[key] = (what, sure == "sure");
+            return new(names);
+        }
+        catch (Exception e) when (e is IOException or UnauthorizedAccessException) { return null; }
+    }
 }
 
 /// <summary>What the game and its extensions have names for, and every
@@ -70,8 +117,7 @@ internal sealed partial class GameIndex
 
     private IEnumerable<InformItem> Named()
     {
-        InformItem Item(string name, string what, bool mine, string? comment = null) =>
-            new(name, what, mine ? 0 : 1, Plain(name), InformUse.Value) { Comment = comment, Kind = what is "rulebook" or "activity" or "rule" ? SymbolKind.Handler : SymbolKind.Object };
+        InformItem Item(string name, string what, bool mine, string? comment = null) => InformItem.Named(name, what, mine ? 0 : 1, comment);
 
         foreach (var o in All(_data, "objects"))
             if (Text(o, "name") is { } name) yield return Item(name, Text(o, "kind") ?? "object", Mine(At(o)), Text(o, "properties"));
@@ -103,7 +149,7 @@ internal sealed partial class GameIndex
             if (Text(action, "form") is not { } form) continue;
             var parts = Plain(char.ToLowerInvariant(form[0]) + form[1..].Replace("some text", "some-text", StringComparison.Ordinal))
                 .ConvertAll(p => p.Text is "something" or "some-text" ? new InformPart(true, p.Text.Replace('-', ' '), [], false) : p);
-            yield return Whole(parts, "action", Mine(At(action)) ? 0 : 1, InformUse.Value, block: false,
+            yield return InformItem.Whole(parts, "action", Mine(At(action)) ? 0 : 1, InformUse.Value, block: false,
                 Lines([Text(action, "about"), .. All(action, "commands").Select(c => Text(c, "text"))]));
         }
         foreach (var book in All(_data, "rulebooks"))
@@ -120,13 +166,25 @@ internal sealed partial class GameIndex
             if (Text(rule, "name") is { } name) yield return Item(name, "rule", Mine(At(rule)), Text(rule, "first"));
     }
 
-    /// <summary>One with places in it, which is known by all of it.</summary>
-    private static InformItem Whole(List<InformPart> parts, string what, int rank, InformUse use, bool block, string? comment) =>
-        new(string.Join(' ', parts.Select(p => p.Slot ? $"({p.Text})" : p.Text)), what, rank, parts, use)
-        {
-            Block = block, Comment = comment, Kind = what == "action" ? SymbolKind.Action : SymbolKind.Function,
-            Head = parts.Exists(p => p.Slot) || block || use != InformUse.Value ? [.. parts.Select(p => new Part(p.Slot, p.Text))] : null,
-        };
+    /// <summary>Every kind, and what it is a kind of.</summary>
+    public IReadOnlyList<(string Name, string? Super)> KindNames => _kindNames ??= ReadKinds();
+    private List<(string, string?)>? _kindNames;
+
+    private List<(string, string?)> ReadKinds()
+    {
+        var kinds = All(_data, "kinds").ToList();
+        return [.. kinds.Where(k => !Is(k, "hidden") && Text(k, "name") is { Length: > 0 } name && !name.Split(' ').Contains("K"))
+            .Select(k => (Text(k, "name")!, Number(k, "super") is { } at ? Text(kinds[at], "name") : null))];
+    }
+
+    // ── What the source said ──
+
+    /// <summary>What could be told of the source this was made from without
+    /// compiling it, or null where that is not known.
+    /// A name that is here and not in the source now is one the author has
+    /// taken out, and one that is here and not in the index never was a
+    /// name.</summary>
+    public InformRecord? Record { get; set; }
 
     // ── Phrases ──
 
@@ -151,7 +209,7 @@ internal sealed partial class GameIndex
                 if (!parts.Exists(p => !p.Slot && p.Text.Any(char.IsLetter))) continue;
                 var options = Text(phrase, "options")?.Split('\n') is { } some ? "Options: " + string.Join("; ", some) : null;
                 var manual = Text(phrase, "doc") is { } doc ? Manual.Value.GetValueOrDefault(doc) : null;
-                yield return Whole(parts, what, Mine(At(phrase)) ? 0 : 1, use, block, Lines(manual, options));
+                yield return InformItem.Whole(parts, what, Mine(At(phrase)) ? 0 : 1, use, block, Lines(manual, options));
             }
         }
     }
@@ -159,7 +217,7 @@ internal sealed partial class GameIndex
     /// <summary>The words and places of a phrase as Inform writes it: "add
     /// (K) at entry (number) in/from (list of Ks)", where "a/the/--" can be
     /// left out.</summary>
-    private static List<InformPart> Read(string form)
+    internal static List<InformPart> Read(string form)
     {
         var parts = new List<InformPart>();
         for (var i = 0; i < form.Length;)

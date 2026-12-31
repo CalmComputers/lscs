@@ -690,7 +690,7 @@ public sealed class IntficGameEditorTests
     }
 
     [Fact]
-    public void ShiftSpaceCompletesInform6AndIsASpaceInInform7()
+    public void ShiftSpaceCompletesAndIsASpaceInAText()
     {
         using var bench = new Bench();
         var ui = bench.Ui;
@@ -704,8 +704,15 @@ public sealed class IntficGameEditorTests
         Assert.Equal("Include \"Parser\";\n[ Main;\nlocation\n];\n", bench.Source.Text);
 
         ui.Spawn("Intfic", bench.Project("Cave", Cave));
+        // In a text it is a space, and anywhere else, a list: a game has
+        // names before it is compiled.
+        ui.Press("right"); ui.Press("shift+space");
+        Assert.Equal("\" " + Cave[1..], bench.Source.Text);
+        ui.Press("backspace"); ui.Press("left"); ui.Spoken();
         ui.Press("shift+space");
-        Assert.Equal(" " + Cave, bench.Source.Text);
+        Assert.Contains(ui.Spoken(), s => s.StartsWith("list ", StringComparison.Ordinal));
+        ui.Press("escape");
+        Assert.Equal(Cave, bench.Source.Text);
     }
 
     [Fact]
