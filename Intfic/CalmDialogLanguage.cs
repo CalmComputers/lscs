@@ -10,6 +10,10 @@ internal sealed partial class CalmDialogLanguage : DialogLanguage
 {
     protected override DialogProject Project => DialogProject.Calm;
 
+    /// <summary>Whether this Intfic has the compiler. It is private, so
+    /// one that is published, or built without it, does not.</summary>
+    public static bool IsHere { get; } = File.Exists(Path.Combine(DialogProject.Calm.Tools, "dialogc.exe"));
+
     public override string Name => "CalmDialog";
     public override string Argument => "ide:calmdialog";
     public override string CommandDescription =>

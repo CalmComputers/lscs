@@ -1,12 +1,14 @@
-# Builds the CalmDialog compiler into native/calmdialog/, which is committed,
-# with its standard library, the debugging extension, and their licence:
+# Builds the CalmDialog compiler into native/calmdialog/, with its standard
+# library, the debugging extension, and their licence. CalmDialog is private,
+# so that folder is not committed, and is left out of a published Intfic,
+# which then has no IDE for it:
 #
 #   dialogc.exe - our fork of Dialog's compiler, which makes Glulx stories
 #
 # It is under Dialog's two-clause BSD licence (license.txt). The source is the
-# checkout beside this repository, whatever is in it: run this after a change
-# there, and commit what it writes. Games already begun keep the library they
-# were given. To work, the compiler needs Inform 6, which is in
+# checkout beside this repository, whatever is in it: run this on each machine,
+# and after a change there, then build Intfic. Games already begun keep the
+# library they were given. To work, the compiler needs Inform 6, which is in
 # native/inform/ (build-inform.ps1).
 #
 # Needs MSYS2's clang64 environment as build-native.ps1 does, or its mingw64.

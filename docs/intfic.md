@@ -1051,8 +1051,11 @@ with none starts as a `.ulx`, and a few lines to try something out run at once.
 Both have the IFID in the story itself, so a game keeps its aliases and
 triggers from one build, or one format, to the next.
 
-`native\build-calmdialog.ps1` makes `native\calmdialog` from the checkout
-beside this one, and it is committed. Run it after a change there. The compiler
+CalmDialog is private. `native\build-calmdialog.ps1` makes `native\calmdialog`
+from the checkout beside this one: run it on each machine, and after a change
+there. Git ignores the folder, and a published Intfic leaves it out. An Intfic
+without the compiler has no "IDE: CalmDialog", and doesn't open `.cd` files
+(`CalmDialogLanguage.IsHere`); its tests are skipped. The compiler
 writes an Inform 6 program, and our `inform6.exe` makes the story from that,
 both in the build folder.
 

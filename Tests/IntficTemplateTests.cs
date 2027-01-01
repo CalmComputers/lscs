@@ -132,7 +132,7 @@ public sealed class IntficTemplateTests
     }
 
     /// <summary>And for CalmDialog's, which count, one in each format.</summary>
-    [Theory]
+    [CalmDialogTheory]
     [InlineData("Standard library, guess")]
     [InlineData("No library")]
     public void CalmDialogsGuessTheNumberCanBeWon(string name)

@@ -135,9 +135,9 @@ If you came across this repository and are worried that AI code is on its way
 upstream, it isn't. Should something here turn out to be really useful to
 Dialog, Viv will write a version by hand and send that.
 
-`calmdialog/` is built by `build-calmdialog.ps1` from our fork of it,
-github.com/CalmComputers/calmdialog, in the checkout beside this repository. It
-is committed as built, with the fork's own library and the same licence.
+`calmdialog/` is built by `build-calmdialog.ps1` from CalmDialog, our fork of
+it, where there is a checkout of that. The fork is private, so the folder is
+neither committed nor published.
 
 # The TADS 3 Compiler
 

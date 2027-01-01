@@ -205,8 +205,8 @@ CalmComputers' private `guidelines\licensing.md` says why.
   freeware licence, not the GPL: it is only ever run, never linked, and
   nothing in it but the port is changed. Dialog's compiler and library, in
   `native\dialog`, are by `build-dialog.ps1`, and those of CalmDialog, our
-  fork of it, in `native\calmdialog`, by `build-calmdialog.ps1` from the
-  checkout beside this one (`..\calmdialog`). A new game starts from a
+  private fork of it, in `native\calmdialog`, by `build-calmdialog.ps1` from the
+  checkout beside this one (`..\calmdialog`), neither committed nor published. A new game starts from a
   template, which fixes its library: the usual one, PunyInform for Inform 6
   (`native\punyinform`), adv3Lite for TADS 3 (`native\tadslib`), Basic
   Inform alone, or none at all. Those two libraries are MIT, each fetched by

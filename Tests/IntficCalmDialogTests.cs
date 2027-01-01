@@ -24,9 +24,25 @@ public sealed class IntficCalmDialogTests
     private static ShellTestUi Ui(IndexSandbox sandbox, Func<string, IStoryProcess>? launch, IGameCompiler compiler) =>
         new(IntficProgram.Create(sandbox.Index, (_, _) => throw new Exception("No MUD here"), launch, _ => compiler));
 
+    /// <summary>Run with the compiler and without it: in the palette and
+    /// for .cd files only when it is here.</summary>
+    [Fact]
+    public void ItIsOfferedOnlyWhereItsCompilerIs()
+    {
+        var here = File.Exists(Path.Combine(DialogProject.Calm.Tools, "dialogc.exe"));
+        using var sandbox = new IndexSandbox();
+        var program = IntficProgram.Create(sandbox.Index, (_, _) => throw new Exception("No MUD here"), _ => new NoStory());
+        Assert.Equal(here, program.Capabilities.OfType<Capability.OpensFiles>().Single().Extensions.Contains("cd"));
+        Assert.Equal(here, GameLanguage.Of("a.cd") is not null);
+        using var ui = new ShellTestUi(program);
+        ui.Spawn("Intfic");
+        ui.Press("ctrl+shift+p"); ui.Drain(); ui.Type("IDE: CalmDialo");
+        Assert.Equal(here, ui.Spoken().Any(s => s.Contains("IDE: CalmDialog")));
+    }
+
     // ── Files ──
 
-    [Fact]
+    [CalmDialogFact]
     public void EachLanguageHasItsOwnFiles()
     {
         Assert.Equal("CalmDialog", GameLanguage.Of("a.cd")?.Name);
@@ -49,7 +65,7 @@ public sealed class IntficCalmDialogTests
         Assert.DoesNotContain(sandbox.Path("Cave\\a.ulx.cd"), DialogProject.Calm.Build(project, text, "gblorb", debug: false).Files);
     }
 
-    [Fact]
+    [CalmDialogFact]
     public void ANewGameIsExportedAsEitherKindOfGlulx()
     {
         using var sandbox = new IndexSandbox();
@@ -63,7 +79,7 @@ public sealed class IntficCalmDialogTests
 
     /// <summary>A blorb needs an IFID, which a few lines to try something
     /// out don't have.</summary>
-    [Fact]
+    [CalmDialogFact]
     public void ALooseSourceWithNoIfidRuns()
     {
         using var sandbox = new IndexSandbox();
@@ -79,7 +95,7 @@ public sealed class IntficCalmDialogTests
 
     // ── Completion ──
 
-    private static readonly GameText Library = new("stdlib.cd", null,
+    private static GameText Library => new("stdlib.cd", null,
         File.ReadAllText(Path.Combine(DialogProject.Calm.Tools, DialogProject.Calm.Library)));
 
     private static CompletionRequest Request(string marked)
@@ -88,7 +104,7 @@ public sealed class IntficCalmDialogTests
         return new([new("game.cd", null, marked.Remove(at, 1)), Library], 0, at, null, null);
     }
 
-    [Fact]
+    [CalmDialogFact]
     public void WhatIsChangedIsAPredicateAndTheSumIsNot()
     {
         var names = Calm.Completer.Complete(Request("(foo)\n\t(now) (purse $ += 5)\n\t(now) (#box weighs $ -= $W * 2)\n\t(|")).Select(i => $"{i.Name}, {i.Value}").ToList();
@@ -100,7 +116,7 @@ public sealed class IntficCalmDialogTests
         Assert.DoesNotContain(new DialogLanguage().Completer.Complete(Request("(foo)\n\t(|")), i => i.Name == "($A >= $B)");
     }
 
-    [Theory]
+    [CalmDialogTheory]
     [InlineData("\t($Y = ($X + 1) * |2)", "($A = $B), intrinsic\nNow at: $B")]
     [InlineData("\t($Y = ($X |+ 1) * 2)", "($A = $B), intrinsic\nNow at: $B")]
     [InlineData("\t($Y - $|X >= 9)", "($A >= $B), intrinsic\nNow at: $A")]
@@ -116,7 +132,7 @@ public sealed class IntficCalmDialogTests
     /// <summary>In a folder whose name is not in the system's code page:
     /// an error and its line, both exports, and a game played with its
     /// score, an undo, and a save.</summary>
-    [Fact]
+    [CalmDialogFact]
     public void TheRealCompilerAndInterpreterMakeAGameAndPlayIt()
     {
         using var sandbox = new IndexSandbox();

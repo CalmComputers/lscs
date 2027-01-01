@@ -49,8 +49,9 @@ internal sealed record GameTemplate(string Name, string Source)
 internal abstract class GameLanguage
 {
     /// <summary>Every one, the first with an argument being the one whose
-    /// command it is.</summary>
-    public static readonly IReadOnlyList<GameLanguage> All = [new Inform7Language(), Inform7ExtensionLanguage.Instance, new Inform6Language(), new Tads3Language(), new DialogLanguage(), new CalmDialogLanguage(), new CalmAdventureLanguage()];
+    /// command it is. CalmDialog only where its compiler is.</summary>
+    public static readonly IReadOnlyList<GameLanguage> All = [new Inform7Language(), Inform7ExtensionLanguage.Instance, new Inform6Language(), new Tads3Language(), new DialogLanguage(),
+        .. CalmDialogLanguage.IsHere ? [new CalmDialogLanguage()] : Array.Empty<GameLanguage>(), new CalmAdventureLanguage()];
 
     /// <summary>The language of a project or a source file, or null.</summary>
     public static GameLanguage? Of(string path) => All.FirstOrDefault(l => l.Opens(path));
