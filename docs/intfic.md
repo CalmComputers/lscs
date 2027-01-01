@@ -924,8 +924,11 @@ it replaces from the parenthesis, keeps the arguments written, and selects the
 first place still to be filled, so that typing replaces it. Unasked, it is
 offered from three letters of the words, or `#` or `$` and two characters, and
 the whole predicate is said. The game's own predicates come before the
-library's and the intrinsics. Traits are not followed, so `(open` does not
-narrow the objects to those that open.
+library's and the intrinsics. Objects that make sense come before the others:
+those which the sources have in the same place of the same predicate, and those
+with a trait of one of them (`DialogCompleter.Likely`), so `(* is #in #` has the
+rooms first, and one that was only just written is among them. Traits that the
+library gives by a rule are not followed.
 
 Inform 7 (`InformCompleter.cs`) has two sources of names. One is the index of
 the last build that worked (9.10, `InformNames.cs`): objects, kinds, values,

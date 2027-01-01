@@ -246,7 +246,18 @@ internal sealed partial class DialogCompleter(bool calm = false) : Completer
     /// its declaration gives.</param>
     private sealed record Head(List<Part> Parts, string? About, bool Named);
 
-    private sealed record Read(List<Head> Heads, List<(string Name, int At)> Objects, Dictionary<string, string> Printed);
+    /// <summary>Somewhere that objects are named as the arguments of a
+    /// predicate. "*" is already the object it stands for.</summary>
+    private sealed record Use(List<Part> Parts, int From, int To);
+
+    private sealed record Read(List<Head> Heads, List<(string Name, int At)> Objects, Dictionary<string, string> Printed)
+    {
+        public List<Use> Uses { get; } = [];
+
+        /// <summary>The traits that are said of an object, as "(room *)"
+        /// with nothing after it.</summary>
+        public List<(string Trait, string Name)> Traits { get; } = [];
+    }
 
     private readonly ConcurrentDictionary<string, (string Text, Read Read)> _read = new();
 
@@ -289,6 +300,7 @@ internal sealed partial class DialogCompleter(bool calm = false) : Completer
             var line = whole[..cut].TrimEnd();
             foreach (Match match in ObjectName().Matches(line))
                 read.Objects.Add((match.Value, offset + match.Index));
+            var lineAt = offset;
             offset += whole.Length + 1;
 
             if (line.Length == 0)
@@ -303,6 +315,7 @@ internal sealed partial class DialogCompleter(bool calm = false) : Completer
 
             if (line.StartsWith('#')) topic = ObjectName().Match(line).Value;
             else if (!char.IsWhiteSpace(line[0])) Define(read, line, about, topic);
+            AddUses(read, line, lineAt, topic);
 
             for (var now = line.IndexOf("(now)", StringComparison.Ordinal); now >= 0; now = line.IndexOf("(now)", now + 1, StringComparison.Ordinal))
             {
@@ -313,6 +326,22 @@ internal sealed partial class DialogCompleter(bool calm = false) : Completer
         }
         return read;
     }
+
+    private static void AddUses(Read read, string line, int offset, string? topic)
+    {
+        if (!line.Contains('#') && !(topic is not null && line.Contains('*'))) return;
+        for (var open = line.IndexOf('('); open >= 0; open = line.IndexOf('(', open + 1))
+        {
+            if ((open > 0 && line[open - 1] == '\\') || Group(line, open) is not { } group) continue;
+            var parts = Parts(group.Inside).ConvertAll(p => p.Text == "*" && topic is not null ? new Part(true, topic) : p);
+            if (!parts.Exists(p => !p.Slot) || !parts.Exists(IsObject)) continue;
+            read.Uses.Add(new(parts, offset + open, offset + group.End));
+            if (open == 0 && group.End == line.Length && parts.Count(p => p.Slot) == 1)
+                read.Traits.Add((string.Join(' ', parts.Select(p => p.Slot ? "$" : p.Text)), parts.Find(IsObject).Text));
+        }
+    }
+
+    private static bool IsObject(Part part) => part is { Slot: true, Text: ['#', _, ..] };
 
     private static void Define(Read read, string line, string? about, string? topic)
     {
@@ -408,7 +437,7 @@ internal sealed partial class DialogCompleter(bool calm = false) : Completer
             Library: DialogProject.IsLibrary(f.Name))).ToList();
         var items = new List<CompletionItem>();
         if (sigil == '$' || bare) items.AddRange(Variables(text, start, end));
-        if (sigil == '#' || bare) items.AddRange(Objects(files.Select(f => (f.Read, f.Name)), request.Current, start));
+        if (sigil == '#' || bare) items.AddRange(Objects(files.Select(f => (f.Read, f.Name)), request.Current, start, Likely([.. files.Select(f => f.Read)], request.Current, text, start, end)));
         if (sigil == '\0') items.AddRange(Predicates(files, margin: !bare && (start == 0 || text[start - 1] == '\n')));
         items.Sort((a, b) => a.Rank != b.Rank ? a.Rank.CompareTo(b.Rank) : string.Compare(a.Name, b.Name, StringComparison.OrdinalIgnoreCase));
         return items;
@@ -451,7 +480,37 @@ internal sealed partial class DialogCompleter(bool calm = false) : Completer
         return found.Select(name => new CompletionItem(name, "variable", 0) { Kind = SymbolKind.Local });
     }
 
-    private static IEnumerable<CompletionItem> Objects(IEnumerable<(Read Read, string? Where)> files, int current, int start)
+    /// <summary>The objects that would make sense at a place: what the
+    /// sources have there in the same predicate, and whatever shares a trait
+    /// with one of those, so that a new room is somewhere to be. With the
+    /// other objects there the same, if that is ever so: what things are #on
+    /// is not what they are #in. Null if nothing is known of it.</summary>
+    private HashSet<string>? Likely(List<Read> files, int current, string text, int start, int end)
+    {
+        var open = OpenAt(text, start);
+        if (open < 0) return null;
+        var before = Parts(text[(open + 1)..start]);
+        var stop = text.IndexOf('\n', open);
+        // What follows counts only once the parenthesis is closed.
+        var after = Group(text[open..(stop < 0 ? text.Length : stop)], 0) is { } whole && open + whole.End > end
+            ? Parts(text[end..(open + whole.End - 1)]) : null;
+        List<(Part Part, int At)> around = [.. before.Select((p, i) => (p, i)), .. (after ?? []).Select((p, i) => (p, before.Count + 1 + i))];
+        if (!around.Exists(p => !p.Part.Slot)) return null;
+
+        var uses = files.SelectMany((f, i) => f.Uses.Where(u => i != current || start < u.From || start >= u.To)).Where(u =>
+            (after is null ? u.Parts.Count > before.Count : u.Parts.Count == before.Count + 1 + after.Count) && IsObject(u.Parts[before.Count])
+            && around.TrueForAll(p => u.Parts[p.At].Slot == p.Part.Slot && (p.Part.Slot || Same(u.Parts[p.At].Text, p.Part.Text)))).ToList();
+        var others = around.FindAll(p => IsObject(p.Part));
+        var exact = uses.FindAll(u => others.TrueForAll(p => Same(u.Parts[p.At].Text, p.Part.Text)));
+        var found = (exact.Count > 0 ? exact : uses).Select(u => u.Parts[before.Count].Text).ToHashSet(StringComparer.OrdinalIgnoreCase);
+        if (found.Count == 0) return null;
+        var traits = files.SelectMany(f => f.Traits).ToList();
+        var shared = traits.Where(t => found.Contains(t.Name)).Select(t => t.Trait).ToHashSet(StringComparer.OrdinalIgnoreCase);
+        found.UnionWith(traits.Where(t => shared.Contains(t.Trait)).Select(t => t.Name));
+        return found;
+    }
+
+    private static IEnumerable<CompletionItem> Objects(IEnumerable<(Read Read, string? Where)> files, int current, int start, HashSet<string>? likely = null)
     {
         var all = files.ToList();
         var printed = new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase);
@@ -466,7 +525,7 @@ internal sealed partial class DialogCompleter(bool calm = false) : Completer
                 if ((i == current && at == start) || !seen.Add(name)) continue;
                 var said = "object" + (where is null ? "" : $" in {where}")
                     + (printed.TryGetValue(name, out var words) && words.Length > 0 ? $", {words}" : "");
-                yield return new CompletionItem(name, said, 0) { Kind = SymbolKind.Object };
+                yield return new CompletionItem(name, said, likely is null || likely.Contains(name) ? 0 : 1) { Kind = SymbolKind.Object };
             }
         }
     }

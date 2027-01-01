@@ -58,6 +58,30 @@ public sealed class IntficDialogCompletionTests
         Assert.Equal("Whether it has a bite out.", predicates.Find(i => i.Name == "($Obj has been bitten)")!.About);
     }
 
+    private const string House = "#attic\n(room *)\n\n#hall\n(room *)\n\n#apple\n(item *)\n(* is #in #hall)\n\n#bowl\n(item *)\n(supporter *)\n(* is #on #table)\n\n"
+        + "#shelf\n(supporter *)\n\n#table\n(supporter *)\n(* is #in #hall)\n\n";
+
+    /// <summary>What goes in the same place elsewhere comes first, and what
+    /// has a trait of it. The library names no objects in these, but the
+    /// relations.</summary>
+    [Theory]
+    [InlineData("#pear\n(* is #in #|", "#attic #hall")]
+    [InlineData("#pear\n(* is #on #|)", "#bowl #shelf #table")]
+    [InlineData("(foo)\n\t(now) (#| is #in #attic)", "#apple #bowl #shelf #table")]
+    public void ObjectsThatMakeSenseComeFirst(string marked, string first)
+    {
+        var objects = At(House + marked);
+        Assert.Equal(first, string.Join(' ', objects.Where(i => i.Rank == 0 && !i.Value!.Contains("stdlib")).Select(i => i.Name)));
+        // Nothing is left out.
+        Assert.Contains(objects, i => i.Name == "#apple");
+        Assert.Contains(objects, i => i.Name == "#north" && i.Rank == 1);
+    }
+
+    [Theory]
+    [InlineData("(foo)\n\t(#|")]
+    [InlineData("(foo)\n\t(wibble #|)")]
+    public void WhereNothingIsKnownObjectsAreByName(string marked) => Assert.All(At(House + marked), i => Assert.Equal(0, i.Rank));
+
     [Fact]
     public void WhatIsBeingWrittenIsNotAName()
     {
