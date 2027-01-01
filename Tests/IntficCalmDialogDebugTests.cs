@@ -43,19 +43,34 @@ public sealed class IntficCalmDialogDebugTests
 
         /// <summary>Press a key, or type what is after a colon, and hear
         /// exactly this, though some of it waits for the game.</summary>
-        public void Hear(string key, params string[] expected)
+        public void Hear(string key, params string[] expected) =>
+            Assert.Equal(expected, Heard(key, heard => heard.Count >= expected.Length));
+
+        /// <summary>The same, where what is said depends on how soon the
+        /// game answers: exactly one of these.</summary>
+        public void HearEither(string key, string[] one, string[] other)
+        {
+            var heard = Heard(key, heard => heard.SequenceEqual(one) || heard.SequenceEqual(other));
+            Assert.Equal(heard.SequenceEqual(one) ? one : other, heard);
+        }
+
+        private List<string> Heard(string key, Func<List<string>, bool> enough)
         {
             Do(key);
-            var heard = Ui.Spoken();
+            var heard = Ui.Spoken().Select(Steady).ToList();
             var time = Stopwatch.StartNew();
-            for (var quiet = 0; quiet < 5 || heard.Count < expected.Length && time.ElapsedMilliseconds < 10000; quiet++)
+            for (var quiet = 0; quiet < 5 || !enough(heard) && time.ElapsedMilliseconds < 10000; quiet++)
             {
                 Thread.Sleep(5);
                 Ui.Wait(10);
-                heard.AddRange(Ui.Spoken());
+                heard.AddRange(Ui.Spoken().Select(Steady));
             }
-            Assert.Equal(expected, heard.Select(s => System.Text.RegularExpressions.Regex.Replace(s, @"variables \(\d+\)|(?<=stdlib\.cd:)\d+", m => m.Value.StartsWith('v') ? "variables (#)" : "#")));
+            return heard;
         }
+
+        /// <summary>Without the numbers that change with the library.</summary>
+        private static string Steady(string said) => System.Text.RegularExpressions.Regex.Replace(
+            said, @"variables \(\d+\)|(?<=stdlib\.cd:)\d+", m => m.Value.StartsWith('v') ? "variables (#)" : "#");
 
         public void Go(params string[] keys)
         {
@@ -145,8 +160,11 @@ public sealed class IntficCalmDialogDebugTests
         bench.Hear("right", "has parent, #location (6)");
         bench.Hear("enter", "Value list location");
         bench.Hear(":box", "box");
-        // It isn't in the location now, which was the way here.
-        bench.Hear("enter", $"{Changer}has parent, #box (6) with help", "box (5)");
+        // It isn't in the location now, which was the way here. The tree
+        // may have heard so by the time the dialog has closed.
+        bench.HearEither("enter",
+            [$"{Changer}has parent, #box (6) with help", "box (5)"],
+            [$"{Changer}box (5) with help"]);
         bench.Go("alt+i", ":take lamp");
         bench.Hear("enter", "You take the brass lamp out of the box.");
     }
