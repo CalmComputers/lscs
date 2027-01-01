@@ -3,23 +3,25 @@ using System.Text.RegularExpressions;
 
 namespace Lightspeed.Intfic;
 
-/// <summary>The Dialog compiler, dialogc (native\build-dialog.ps1). It is
-/// given the project's sources on its command line, in order.</summary>
+/// <summary>The Dialog compiler, dialogc (native\build-dialog.ps1), or
+/// CalmDialog's of the same name (native\build-calmdialog.ps1), which has
+/// our Inform 6 finish its work. It is given the project's sources on its
+/// command line, in order.</summary>
 internal static partial class DialogCompiler
 {
     /// <summary>The picture a blorb has for its cover, when there is one
     /// of this name beside the project.</summary>
     private const string Cover = "cover.png";
 
-    public static BuildResult Compile(BuildRequest request, CancellationToken cancel)
+    public static BuildResult Compile(DialogProject language, BuildRequest request, CancellationToken cancel)
     {
         var folder = Path.GetDirectoryName(request.Project)!;
         var format = request.Settings.Dialog!;
         List<string> files, options;
         bool library;
-        try { (files, options, library) = DialogProject.Build(request.Project, File.ReadAllText(request.Project), format, request.Export is null || request.Settings.TestingCommands); }
-        catch (JsonException e) { return new BuildResult(null, [new Problem((int)(e.LineNumber ?? 0) + 1, DialogProject.Mistake(e), request.Project)]); }
-        if (files.Count == 0) return new BuildResult(null, [], $"{DialogProject.FileName} names no source that is there.");
+        try { (files, options, library) = language.Build(request.Project, File.ReadAllText(request.Project), format, request.Export is null || request.Settings.TestingCommands); }
+        catch (JsonException e) { return new BuildResult(null, [new Problem((int)(e.LineNumber ?? 0) + 1, language.Mistake(e), request.Project)]); }
+        if (files.Count == 0) return new BuildResult(null, [], $"{language.FileName} names no source that is there.");
         Directory.CreateDirectory(request.Folder);
         var story = request.Export is null ? request.Built : Path.Combine(request.Folder, "output" + request.Settings.Extension);
         File.Delete(story);
@@ -27,12 +29,13 @@ internal static partial class DialogCompiler
         // The last of an option is the one it takes. A cover of the author's
         // choosing goes over ours, and the format and the place it goes to
         // are ours to say, over any of the author's.
-        List<string> arguments = format == "zblorb" && File.Exists(Path.Combine(folder, Cover)) ? ["-c", Cover] : [];
+        List<string> arguments = format is "zblorb" or "gblorb" && File.Exists(Path.Combine(folder, Cover)) ? ["-c", Cover] : [];
         arguments.AddRange(options);
         arguments.AddRange(["-t", format, "-o", story]);
+        if (language == DialogProject.Calm) arguments.AddRange(["--inform", Path.Combine(GameCompiler.InformTools, "inform6.exe")]);
         // From its folder, which is how it names them in what it says.
         arguments.AddRange(files.Select(f => Path.GetRelativePath(folder, f)));
-        var (exit, said) = GameCompiler.Run(Path.Combine(DialogProject.Tools, "dialogc.exe"), arguments, folder, cancel);
+        var (exit, said) = GameCompiler.Run(Path.Combine(language.Tools, "dialogc.exe"), arguments, folder, cancel);
         var problems = Problems(said, folder, library);
         if (exit != 0 || !File.Exists(story))
         {
@@ -71,6 +74,6 @@ internal static partial class DialogCompiler
         return problems;
     }
 
-    [GeneratedRegex(@"^(?<kind>Error|Warning): (?:(?<path>[^\n]+?\.dg), line (?<line>\d+): )?(?<text>.*)$")]
+    [GeneratedRegex(@"^(?<kind>Error|Warning): (?:(?<path>[^\n]+?\.(?:dg|cd)), line (?<line>\d+): )?(?<text>.*)$")]
     private static partial Regex ProblemLine();
 }

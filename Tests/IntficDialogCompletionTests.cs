@@ -14,7 +14,7 @@ public sealed class IntficDialogCompletionTests
     private static readonly Completer Dialog = new DialogLanguage().Completer;
 
     private static readonly GameText Library = new("stdlib.dg", null,
-        File.ReadAllText(Path.Combine(DialogProject.Tools, DialogProject.Library)));
+        File.ReadAllText(Path.Combine(DialogProject.Dialog.Tools, DialogProject.Dialog.Library)));
 
     private static List<CompletionItem> At(string marked)
     {

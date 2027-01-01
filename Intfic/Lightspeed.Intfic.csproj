@@ -7,7 +7,7 @@
     <LightspeedRoot Condition="'$(LightspeedRoot)' == ''">..\</LightspeedRoot>
     <ProgramKey>intfic</ProgramKey>
     <ProgramDisplayName>Intfic</ProgramDisplayName>
-    <Version>1.24.1</Version>
+    <Version>1.25.0</Version>
     <Description>Text adventure creation and interpreter kit with MUD support</Description>
     <ProgramPublisher>CalmComputers</ProgramPublisher>
   </PropertyGroup>
@@ -54,6 +54,11 @@
          native\build-dialog.ps1 and committed. BSD licence, in the
          folder. -->
     <Content Include="native\dialog\*" Link="dialog\%(Filename)%(Extension)"
+             CopyToOutputDirectory="PreserveNewest" CopyToPublishDirectory="PreserveNewest" />
+    <!-- CalmDialog, our fork of it, built by
+         native\build-calmdialog.ps1 from the checkout beside this one,
+         and committed. Same licence. -->
+    <Content Include="native\calmdialog\*" Link="calmdialog\%(Filename)%(Extension)"
              CopyToOutputDirectory="PreserveNewest" CopyToPublishDirectory="PreserveNewest" />
   </ItemGroup>
   <!-- CalmAdventure, our own language: one library that compiles and

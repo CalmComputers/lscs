@@ -110,7 +110,7 @@ public sealed class IntficTemplateTests
         var template = Template(dialog, "No library");
         Guess(sandbox, compiler, Write(dialog, sandbox.Path("Guess"), template, template.Source));
         var flat = Write(dialog, sandbox.Path("Flat"), template, template.Unindented);
-        dialog.Write(flat, dialog.Change(flat, dialog.Read(flat), DialogProject.Defaults with { Dialog = "z8" }));
+        dialog.Write(flat, dialog.Change(flat, dialog.Read(flat), DialogProject.Dialog.Defaults with { Dialog = "z8" }));
         Guess(sandbox, compiler, flat);
     }
 
@@ -127,7 +127,23 @@ public sealed class IntficTemplateTests
         var template = Template(dialog, name);
         Wins(sandbox, compiler, Write(dialog, sandbox.Path("Guess"), template, template.Source));
         var flat = Write(dialog, sandbox.Path("Flat"), template, template.Unindented);
-        dialog.Write(flat, dialog.Change(flat, dialog.Read(flat), DialogProject.Defaults with { Dialog = "z8" }));
+        dialog.Write(flat, dialog.Change(flat, dialog.Read(flat), DialogProject.Dialog.Defaults with { Dialog = "z8" }));
+        Wins(sandbox, compiler, flat);
+    }
+
+    /// <summary>And for CalmDialog's, which count, one in each format.</summary>
+    [Theory]
+    [InlineData("Standard library, guess")]
+    [InlineData("No library")]
+    public void CalmDialogsGuessTheNumberCanBeWon(string name)
+    {
+        using var sandbox = new IndexSandbox();
+        var calm = new CalmDialogLanguage();
+        var compiler = new GameCompiler(sandbox.Path("data"));
+        var template = Template(calm, name);
+        Wins(sandbox, compiler, Write(calm, sandbox.Path("Guess"), template, template.Source));
+        var flat = Write(calm, sandbox.Path("Flat"), template, template.Unindented);
+        calm.Write(flat, calm.Change(flat, calm.Read(flat), DialogProject.Calm.Defaults with { Dialog = "ulx" }));
         Wins(sandbox, compiler, flat);
     }
 
@@ -144,8 +160,8 @@ public sealed class IntficTemplateTests
             var guess = (low + high) / 2;
             var answer = "";
             ui.Type(guess.ToString()); ui.Press("enter");
-            ui.UntilHeard(s => (answer = new[] { "Higher.", "Lower.", "That's it!" }.FirstOrDefault(s.Contains) ?? "") != "", $"the answer to {guess}");
-            if (answer == "That's it!") return;
+            ui.UntilHeard(s => (answer = new[] { "Higher.", "Lower.", "That's it" }.FirstOrDefault(s.Contains) ?? "") != "", $"the answer to {guess}");
+            if (answer == "That's it") return;
             if (answer == "Higher.") low = guess + 1;
             else high = guess - 1;
         }

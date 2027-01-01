@@ -5,34 +5,37 @@ namespace Lightspeed.Intfic;
 /// <summary>Dialog, Linus Åkesson's language, as the Dialog Project keeps
 /// it: a game is the sources its dialog.json lists
 /// (<see cref="DialogProject"/>), with the library among them, and its
-/// title is a rule in one of them.</summary>
-internal sealed partial class DialogLanguage : ListingLanguage
+/// title is a rule in one of them. <see cref="CalmDialogLanguage"/> is
+/// this but for what it says otherwise.</summary>
+internal partial class DialogLanguage : ListingLanguage
 {
+    protected virtual DialogProject Project => DialogProject.Dialog;
+
     public override string Name => "Dialog";
     public override string Argument => "ide:dialog";
     public override string CommandDescription =>
         "Write your own interactive fiction in Dialog, a language of short rules that the game tries in order, much like Prolog, with your text written straight into them. You get a list of your game's files with an editor for each one, and the console beside it plays the game each time you press F5. A new game starts from a template: the standard library, or no library at all.";
     public override string KeyHelp =>
-        "In Dialog, a line at the margin starts a new rule, and the lines that belong to it are indented. Enter keeps the current indentation, and adds to it after then, else, select, or, or an opening brace, and a closing brace at the start of a line takes it back, unless you turn that off in Settings. "
+        $"In {Name}, a line at the margin starts a new rule, and the lines that belong to it are indented. Enter keeps the current indentation, and adds to it after then, else, select, or, or an opening brace, and a closing brace at the start of a line takes it back, unless you turn that off in Settings. "
         + "Control with the right and left brackets adds or removes a tab.\n"
         + "Control+N adds a new file to the game. Control+Page Down and Control+Page Up move to the next and previous file, and Shift+Tab goes to the list of files.\n"
         + "Control+H lists the objects and rules in this file.\n"
         + "Shift+Space lists what you can write where the cursor is: predicates after an opening parenthesis, objects after #, and this rule's variables after $. In your text it types a space.";
     public override Completer Completer { get; } = new DialogCompleter();
     public override string OrderHelp =>
-        "Order matters in Dialog: when two rules fit, the one that comes first is used, so a file that changes how another works goes above it, and the library goes last.";
+        $"Order matters in {Name}: when two rules fit, the one that comes first is used, so a file that changes how another works goes above it, and the library goes last.";
     public override string OpenDescription =>
-        "Open another game in place of this one. Choose its project file, dialog.json, or one of its source files, which end in .dg. A game in another language opens in a new Intfic window.";
+        $"Open another game in place of this one. Choose its project file, {Project.FileName}, or one of its source files, which end in {Project.SourceExtension}. A game in another language opens in a new Intfic window.";
     public override string SaveAsDescription =>
         "Copy this game's project file and source files, with its library, to a new folder with the name you give, and work on the copy from now on. Any pictures have to be copied over separately.";
     public override string ReplayDescription =>
         "Save, compile, and start your game, then repeat every command from your last session to bring you back to where you were. "
         + "If your game leaves anything to chance, it may turn out differently each time.";
     public override string SettingsDescription =>
-        "Change the title and author, which are kept in your source code, and choose the kind of file Export creates, which is kept in dialog.json";
+        $"Change the title and author, which are kept in your source code, and choose the kind of file Export creates, which is kept in {Project.FileName}";
     public override string OutlineName => "Objects and Rules";
     public override string OutlineDescription => "List the objects and rules in this file, and go to the one you choose";
-    public override string IndentDescription => "Add a tab to the start of this line, or of every selected line. Dialog uses indentation to show which lines belong to a rule.";
+    public override string IndentDescription => $"Add a tab to the start of this line, or of every selected line. {Name} uses indentation to show which lines belong to a rule.";
     public override IReadOnlyList<string> Openers => ["(then)", "(else)", "(select)", "(or)", "{"];
     protected override Regex NotCode => EscapeOrComment();
 
@@ -50,14 +53,14 @@ internal sealed partial class DialogLanguage : ListingLanguage
 
     /// <summary>Made each time it is asked for, since each game has an
     /// IFID of its own.</summary>
-    private static string Head(bool noun) =>
+    protected static string Head(bool noun) =>
         "(story title)\tUntitled\n"
         + "(story author)\tAnonymous\n"
         + (noun ? "(story noun)\tAn interactive fiction\n" : "")
         + "(story release 1)\n"
         + $"(story ifid)\t{Guid.NewGuid().ToString("D").ToUpperInvariant()}\n\n";
 
-    private const string Standard =
+    protected const string Standard =
         "(current player #player)\n\n"
         + "#player\n"
         + "(* is #in #location)\n\n"
@@ -183,16 +186,20 @@ internal sealed partial class DialogLanguage : ListingLanguage
 
     /// <summary>A new game with a source of this text, and a copy of the
     /// library if it wants one.</summary>
-    private List<LoadedFile> Game(string name, string source, bool library)
+    private List<LoadedFile> Game(string name, string source, bool library, string? format = null)
     {
-        LoadedFile Copy(string file) => new(Path.Combine(DialogProject.LibraryFolder, file), null, Read(Path.Combine(DialogProject.Tools, file)));
+        LoadedFile Copy(string file) => new(Path.Combine(Project.LibraryFolder, file), null, Read(Path.Combine(Project.Tools, file)));
         return
         [
-            new(name + ".dg", null, source),
-            .. library ? [Copy(DialogProject.Debugging), Copy(DialogProject.Library)] : Array.Empty<LoadedFile>(),
-            new(DialogProject.FileName, null, DialogProject.New(name, library)),
+            new(name + Project.SourceExtension, null, source),
+            .. library ? [Copy(Project.Debugging), Copy(Project.Library)] : Array.Empty<LoadedFile>(),
+            new(Project.FileName, null, Project.New(name, library, format)),
         ];
     }
+
+    /// <summary>What a source with no project is made into at first, or
+    /// null for the usual.</summary>
+    protected virtual string? FormatFor(string source) => null;
 
     /// <summary>Never beside it: a folder has one dialog.json, and other
     /// games may be in this one. A source with an entry point of its own
@@ -200,42 +207,42 @@ internal sealed partial class DialogLanguage : ListingLanguage
     public override List<LoadedFile> Around(string? project, string source)
     {
         var text = Read(source);
-        return Game("Untitled", text, library: !EntryPoint().IsMatch(text));
+        return Game("Untitled", text, library: !EntryPoint().IsMatch(text), FormatFor(text));
     }
 
-    public override (string Text, IReadOnlyDictionary<string, string> Names) Moved(string from, string to, string text) => DialogProject.Moved(from, to, text);
-    public override bool Lists(string project, string text, string path) => DialogProject.Lists(project, text, path);
+    public override (string Text, IReadOnlyDictionary<string, string> Names) Moved(string from, string to, string text) => Project.Moved(from, to, text);
+    public override bool Lists(string project, string text, string path) => Project.Lists(project, text, path);
     public override string WhyIn(string name) => "This file is in the game because of the folder it is in. To take it out, move it to another folder.";
-    public override string? Refusal(string path) => DialogProject.IsSource(path) ? null : "Choose a file that ends in .dg.";
-    public override string FolderForNew(string project, string text) => DialogProject.FolderForNew(project, text);
-    public override string Add(string project, string text, string path) => DialogProject.Add(project, text, path);
-    public override string Remove(string project, string text, string path) => DialogProject.Remove(project, text, path);
-    public override string? Swap(string project, string text, string one, string other) => DialogProject.Swap(project, text, one, other);
+    public override string? Refusal(string path) => Project.IsSource(path) ? null : $"Choose a file that ends in {Project.SourceExtension}.";
+    public override string FolderForNew(string project, string text) => Project.FolderForNew(project, text);
+    public override string Add(string project, string text, string path) => Project.Add(project, text, path);
+    public override string Remove(string project, string text, string path) => Project.Remove(project, text, path);
+    public override string? Swap(string project, string text, string one, string other) => Project.Swap(project, text, one, other);
 
     // ── On disk ──
 
-    public override IReadOnlyList<string> FileExtensions => [".dg"];
-    public override GameContents Survey(string project, string text, Func<string, string?> open, Func<string?> library) => DialogProject.Survey(project, text, open);
+    public override IReadOnlyList<string> FileExtensions => [Project.SourceExtension];
+    public override GameContents Survey(string project, string text, Func<string, string?> open, Func<string?> library) => Project.Survey(project, text, open);
 
     /// <summary>Of a name as it is typed; the project itself is always
     /// called dialog.json.</summary>
     public override string Extension => ".json";
     public override bool IsFolder => false;
-    public override bool Opens(string path) => DialogProject.IsProject(path) || DialogProject.IsSource(path);
-    public override string? Locate(string path) => DialogProject.Locate(path);
-    public override string NameOf(string project) => DialogProject.NameOf(project);
-    public override string ProjectFile(string name) => DialogProject.FileName;
+    public override bool Opens(string path) => Project.IsProject(path) || Project.IsSource(path);
+    public override string? Locate(string path) => Project.Locate(path);
+    public override string NameOf(string project) => Project.NameOf(project);
+    public override string ProjectFile(string name) => Project.FileName;
 
     /// <summary>In a folder of its own, which has the game's name.</summary>
     public override string Place(string path) =>
-        Path.Combine(Path.GetDirectoryName(path)!, Path.GetFileNameWithoutExtension(path), DialogProject.FileName);
+        Path.Combine(Path.GetDirectoryName(path)!, Path.GetFileNameWithoutExtension(path), Project.FileName);
 
     /// <summary>The source with the game's name, or else its first. Any
     /// program may have a .json, so Lightspeed doesn't give them to us.</summary>
     public override string OpenedBy(string project)
     {
-        var named = Path.Combine(Path.GetDirectoryName(project)!, NameOf(project) + ".dg");
-        return File.Exists(named) ? named : DialogProject.Survey(project, File.ReadAllText(project), _ => null).Files.FirstOrDefault() ?? project;
+        var named = Path.Combine(Path.GetDirectoryName(project)!, NameOf(project) + Project.SourceExtension);
+        return File.Exists(named) ? named : Project.Survey(project, File.ReadAllText(project), _ => null).Files.FirstOrDefault() ?? project;
     }
 
     /// <summary>A project that can't be read is refused, since it would
@@ -243,7 +250,7 @@ internal sealed partial class DialogLanguage : ListingLanguage
     public override string Read(string path)
     {
         var text = File.ReadAllText(path);
-        return DialogProject.IsProject(path) && DialogProject.Trouble(path, text) is { } trouble ? throw new IOException(trouble) : text;
+        return Project.IsProject(path) && Project.Trouble(path, text) is { } trouble ? throw new IOException(trouble) : text;
     }
 
     public override void Write(string path, string source)
@@ -256,13 +263,13 @@ internal sealed partial class DialogLanguage : ListingLanguage
 
     // ── Settings ──
 
-    public override GameSettings Settings(string? project, string source) => DialogProject.Settings(source);
+    public override GameSettings Settings(string? project, string source) => Project.Settings(source);
     public override string Change(string? project, string source, GameSettings settings) =>
-        DialogProject.Change(project is null ? "Untitled" : NameOf(project), source, settings);
+        Project.Change(project is null ? "Untitled" : NameOf(project), source, settings);
 
     public override IReadOnlyList<GameFormat> Formats(GameSettings now, string source)
     {
-        static GameFormat Of(string format, string name) => new(DialogProject.Defaults with { Dialog = format }, name);
+        GameFormat Of(string format, string name) => new(Project.Defaults with { Dialog = format }, name);
         List<GameFormat> formats = [Of("aa", "Å-machine, .aastory"), Of("zblorb", "Z-machine with cover and details, .zblorb"), Of("z8", "Z-machine, .z8")];
         // Half the room of version 8, so only for a project that asks for it.
         if (now.Dialog == "z5") formats.Add(Of("z5", "Z-machine, .z5"));

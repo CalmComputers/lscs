@@ -12,7 +12,8 @@ internal readonly record struct Part(bool Slot, string Text);
 /// the rule's variables, and whole predicates, whose names are spread
 /// around their arguments. All of the game's files are its own list, the
 /// library among them, so nothing is read from disk.</summary>
-internal sealed partial class DialogCompleter : Completer
+/// <param name="calm">Whether it is for CalmDialog.</param>
+internal sealed partial class DialogCompleter(bool calm = false) : Completer
 {
     protected override StringComparer Names => StringComparer.OrdinalIgnoreCase;
 
@@ -120,10 +121,22 @@ internal sealed partial class DialogCompleter : Completer
                 i += inside[i] == '\\' ? 2 : 1;
             var word = inside[start..Math.Min(i, inside.Length)];
             // "<" and ">" alone are words, of the comparisons.
-            var slot = word[0] is '$' or '#' or '@' || word == "*" || word.All(char.IsAsciiDigit);
+            var slot = word[0] is '$' or '#' or '@' || word == "*" || word.All(char.IsAsciiDigit)
+                || (word.Length > 1 && word[0] == '-' && word.Skip(1).All(char.IsAsciiDigit));
             parts.Add(new(slot, word));
         }
         return parts;
+    }
+
+    /// <summary>A query as the predicate it asks, where CalmDialog has it
+    /// calculate: what "+=" and the rest change, or the comparison, with
+    /// each side one argument.</summary>
+    private static List<Part> Plain(List<Part> parts)
+    {
+        var at = parts.FindIndex(p => !p.Slot && p.Text is "+=" or "-=" or "*=" or "/=" or "%=");
+        if (at > 0) return parts[..at];
+        at = parts.FindIndex(p => !p.Slot && p.Text is "=" or "<" or ">" or "<=" or ">=");
+        return at > 0 && at < parts.Count - 1 && parts.Count > 3 ? [new(true, "$"), parts[at], new(true, "$")] : parts;
     }
 
     private static List<Part> Typed(string typed) => Parts(typed[1..]);
@@ -328,7 +341,7 @@ internal sealed partial class DialogCompleter : Completer
 
     private static void Add(Read read, string inside, string? about, bool named)
     {
-        var parts = Parts(inside);
+        var parts = Plain(Parts(inside));
         if (!parts.Any(p => !p.Slot)) return;
         for (var i = 0; i < parts.Count; i++)
         {
@@ -344,7 +357,7 @@ internal sealed partial class DialogCompleter : Completer
 
     /// <summary>Said by the language itself, or by the compiler for any
     /// program.</summary>
-    private static readonly Read Language = Parse(string.Join('\n',
+    private readonly Read _intrinsics = Parse(string.Join('\n', [.. calm ? ["($A <= $B)", "($A >= $B)"] : Array.Empty<string>(),
         "(if)", "(then)", "(else)", "(elseif)", "(endif)", "(select)", "(or)", "(stopping)", "(cycling)",
         "(at random)", "(purely at random)", "(then at random)", "(then purely at random)",
         "(now)", "(just)", "(fail)", "(stop)", "(stoppable)", "(exhaust)", "(repeat forever)",
@@ -363,7 +376,7 @@ internal sealed partial class DialogCompleter : Completer
         "(object $X)", "(bound $X)", "(fully bound $X)", "($Element is one of $List)", "($List contains sublist $Sublist)",
         "(append $A $B $Result)", "(length of $List into $Number)", "(split $Input by $Words into $Left and $Right)",
         "(program entry point)", "(error $Number entry point)", "(story title)", "(story author)", "(story noun)",
-        "(story blurb)", "(story release $Number)", "(story ifid)"));
+        "(story blurb)", "(story release $Number)", "(story ifid)"]));
 
     /// <summary>The compiler's declarations, which are only for the margin.
     /// Not parsed as a source is, where they stand for what they
@@ -389,7 +402,7 @@ internal sealed partial class DialogCompleter : Completer
 
         var files = request.Files.Select((f, i) => (Read: i == request.Current && sigil == '\0' ? Parse(Without(f.Text, cursor)) : ReadOf(f),
             Name: i == request.Current ? null : f.Name,
-            Library: Path.GetFileName(f.Name) is DialogProject.Library or DialogProject.Debugging)).ToList();
+            Library: DialogProject.IsLibrary(f.Name))).ToList();
         var items = new List<CompletionItem>();
         if (sigil == '$' || bare) items.AddRange(Variables(text, start, end));
         if (sigil == '#' || bare) items.AddRange(Objects(files.Select(f => (f.Read, f.Name)), request.Current, start));
@@ -457,10 +470,10 @@ internal sealed partial class DialogCompleter : Completer
 
     /// <summary>Each name once, as declared if it is, with the game's own
     /// ahead of the library's and the language's.</summary>
-    private static IEnumerable<CompletionItem> Predicates(IEnumerable<(Read Read, string? Where, bool Library)> files, bool margin)
+    private IEnumerable<CompletionItem> Predicates(IEnumerable<(Read Read, string? Where, bool Library)> files, bool margin)
     {
         var all = files.SelectMany(f => f.Read.Heads.Select(h => (Head: h, f.Where, f.Library, Intrinsic: false)))
-            .Concat(Language.Heads.Concat(margin ? Declarations : [])
+            .Concat(_intrinsics.Heads.Concat(margin ? Declarations : [])
                 .Select(h => (Head: h, Where: (string?)null, Library: true, Intrinsic: true)));
         foreach (var same in all.GroupBy(h => string.Join(' ', h.Head.Parts.Select(p => p.Slot ? "$" : p.Text)), StringComparer.OrdinalIgnoreCase))
         {
@@ -488,7 +501,7 @@ internal sealed partial class DialogCompleter : Completer
         var from = at == 0 ? 0 : text.LastIndexOf('\n', at - 1) + 1;
         if (CommentAt(text[from..at]) < at - from) return null;
         var files = request.Files.Select((f, i) => (Read: ReadOf(f), Name: i == request.Current ? null : f.Name,
-            Library: Path.GetFileName(f.Name) is DialogProject.Library or DialogProject.Debugging)).ToList();
+            Library: DialogProject.IsLibrary(f.Name))).ToList();
         // On the sigil is on the name.
         if (SigilAt(text, at < text.Length && text[at] is '#' ? at + 1 : at) is var (start, end) && text[start] == '#'
             && Objects(files.Select(f => (f.Read, f.Name)), request.Current, -1).FirstOrDefault(o => Same(o.Name, text[start..end])) is { } thing)
@@ -499,11 +512,15 @@ internal sealed partial class DialogCompleter : Completer
         List<CompletionItem>? known = null;
         for (var open = at < text.Length && text[at] == '(' ? at : OpenAt(text, at); open >= 0; open = OpenAt(text, open))
         {
-            var typed = Parts(Group(line, open - from)?.Inside ?? text[(open + 1)..Math.Max(at, open + 1)]);
+            var typed = Plain(Parts(Group(line, open - from)?.Inside ?? text[(open + 1)..Math.Max(at, open + 1)]));
             known ??= Predicates(files, margin: true).ToList();
             var found = known.Find(p => p.Head!.Count == typed.Count && Fit(p.Head, typed, open: false) == 0);
             if (found is null) continue;
-            var place = at <= open ? -1 : Parts(text[(open + 1)..at]).Count - 1;
+            var before = at <= open ? [] : Parts(text[(open + 1)..at]);
+            // On either side of a comparison is all one place.
+            var place = found.Head is [_, { Slot: false, Text: "=" or "<" or ">" or "<=" or ">=" }, _] && before.Count > 0
+                ? before.FindIndex(p => !p.Slot && p.Text == found.Head[1].Text) switch { -1 => 0, var middle when middle == before.Count - 1 => 1, _ => 2 }
+                : before.Count - 1;
             var here = place >= 0 && place < found.Head!.Count && found.Head[place] is { Slot: true, Text.Length: > 1 } slot ? slot.Text : null;
             return found.Explained(here);
         }

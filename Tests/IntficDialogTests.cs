@@ -94,24 +94,24 @@ public sealed class IntficDialogTests
         using var bench = new Bench();
         var project = bench.Cave();
         List<string> files = [bench.At("main\\a.dg"), bench.At("main\\b.dg"), bench.At("rooms.dg"), bench.At("lib\\stdlib.dg")];
-        var game = DialogProject.Survey(project, Json, _ => null);
+        var game = DialogProject.Dialog.Survey(project, Json, _ => null);
         Assert.Equal(files, game.Files);
         Assert.Empty(game.Missing);
-        Assert.Equal([bench.At("pit.dg")], DialogProject.Survey(project, Json.Replace("\"rooms.dg\"", "\"rooms.dg\", \"pit.dg\", \"../no.dg\""), _ => null).Missing);
+        Assert.Equal([bench.At("pit.dg")], DialogProject.Dialog.Survey(project, Json.Replace("\"rooms.dg\"", "\"rooms.dg\", \"pit.dg\", \"../no.dg\""), _ => null).Missing);
         // One that is half typed says nothing about the game.
-        Assert.False(DialogProject.Survey(project, Json[..60], _ => null).Known);
+        Assert.False(DialogProject.Dialog.Survey(project, Json[..60], _ => null).Known);
 
-        Assert.All(files, f => Assert.Equal(project, DialogProject.Locate(f)));
-        Assert.Null(DialogProject.Locate(bench.At("main\\deep\\no.dg")));
+        Assert.All(files, f => Assert.Equal(project, DialogProject.Dialog.Locate(f)));
+        Assert.Null(DialogProject.Dialog.Locate(bench.At("main\\deep\\no.dg")));
 
         // A file for one format, and the ones for debugging.
         bench.Write("main\\c.zblorb.dg", "");
         bench.Write("dbg.dg", "");
         var json = Json.Replace("\"library\"", "\"debug\": [\"dbg.dg\"],\n    \"test\": [\"rooms.dg\"],\n    \"library\"").Replace("\"feelies\"", "\"dialogcOptions\": [\"-H\", \"2000\"],\n  \"feelies\"");
-        var blorb = DialogProject.Build(project, json, "zblorb", debug: true);
+        var blorb = DialogProject.Dialog.Build(project, json, "zblorb", debug: true);
         Assert.Equal([files[0], files[1], bench.At("main\\c.zblorb.dg"), files[2], bench.At("dbg.dg"), files[3]], blorb.Files);
         Assert.Equal(["-H", "2000"], blorb.Options);
-        Assert.Equal(files, DialogProject.Build(project, json, "aa", debug: false).Files);
+        Assert.Equal(files, DialogProject.Dialog.Build(project, json, "aa", debug: false).Files);
     }
 
     [Fact]
@@ -121,25 +121,25 @@ public sealed class IntficDialogTests
         var project = bench.Cave();
         string Json(string from, string to) => IntficDialogTests.Json.Replace(from, to);
         var json = IntficDialogTests.Json;
-        Assert.Equal(Json("\"rooms.dg\"]", "\"rooms.dg\", \"the pit.dg\"]"), DialogProject.Add(project, json, bench.At("the pit.dg")));
-        Assert.Equal(json, DialogProject.Add(project, json, bench.At("rooms.dg")));
-        Assert.Equal(Json("\"main\", \"rooms.dg\"", "\"main\""), DialogProject.Remove(project, json, bench.At("rooms.dg")));
-        Assert.Equal(json, DialogProject.Remove(project, json, bench.At("main\\a.dg")));
+        Assert.Equal(Json("\"rooms.dg\"]", "\"rooms.dg\", \"the pit.dg\"]"), DialogProject.Dialog.Add(project, json, bench.At("the pit.dg")));
+        Assert.Equal(json, DialogProject.Dialog.Add(project, json, bench.At("rooms.dg")));
+        Assert.Equal(Json("\"main\", \"rooms.dg\"", "\"main\""), DialogProject.Dialog.Remove(project, json, bench.At("rooms.dg")));
+        Assert.Equal(json, DialogProject.Dialog.Remove(project, json, bench.At("main\\a.dg")));
         Assert.Equal(Json("      \"lib/none.dg\",\n      \"lib/stdlib.dg\"", "      \"lib/stdlib.dg\",\n      \"lib/none.dg\""),
-            DialogProject.Swap(project, json, bench.At("lib\\stdlib.dg"), bench.At("lib\\none.dg")));
-        Assert.Null(DialogProject.Swap(project, json, bench.At("lib\\stdlib.dg"), bench.At("rooms.dg")));
-        Assert.Equal("{\n  \"sources\": {\n    \"main\": [\"a.dg\"]\n  }\n}", DialogProject.Add(project, "{}", bench.At("a.dg")));
+            DialogProject.Dialog.Swap(project, json, bench.At("lib\\stdlib.dg"), bench.At("lib\\none.dg")));
+        Assert.Null(DialogProject.Dialog.Swap(project, json, bench.At("lib\\stdlib.dg"), bench.At("rooms.dg")));
+        Assert.Equal("{\n  \"sources\": {\n    \"main\": [\"a.dg\"]\n  }\n}", DialogProject.Dialog.Add(project, "{}", bench.At("a.dg")));
 
-        var now = DialogProject.Settings(json);
+        var now = DialogProject.Dialog.Settings(json);
         Assert.Equal((".zblorb", true), (now.Extension, now.TestingCommands));
         Assert.Equal(Json("\"zblorb\", \"output\": \"out/Cave.zblorb\", \"includeDebug\": true", "\"aa\", \"output\": \"out/Cave.aastory\", \"includeDebug\": false"),
-            DialogProject.Change("Cave", json, DialogProject.Defaults));
-        var made = DialogProject.Change("Cave", "{\n  \"name\": \"Cave\"\n}\n", DialogProject.Defaults with { Dialog = "z8" });
-        Assert.Equal(".z8", DialogProject.Settings(made).Extension);
+            DialogProject.Dialog.Change("Cave", json, DialogProject.Dialog.Defaults));
+        var made = DialogProject.Dialog.Change("Cave", "{\n  \"name\": \"Cave\"\n}\n", DialogProject.Dialog.Defaults with { Dialog = "z8" });
+        Assert.Equal(".z8", DialogProject.Dialog.Settings(made).Extension);
         Assert.StartsWith("{\n  \"name\": \"Cave\",\n  \"exports\": [", made);
 
-        var (moved, names) = DialogProject.Moved(project, bench.Sandbox.Path("Far\\Pit\\dialog.json"), DialogProject.New("Cave", library: true).Replace("[\"Cave.dg\"]", "[\"Cave.dg\", \"../all.dg\"]"));
-        Assert.Equal(DialogProject.New("Pit", library: true).Replace("[\"Pit.dg\"]", "[\"Pit.dg\", \"../../all.dg\"]"), moved);
+        var (moved, names) = DialogProject.Dialog.Moved(project, bench.Sandbox.Path("Far\\Pit\\dialog.json"), DialogProject.Dialog.New("Cave", library: true).Replace("[\"Cave.dg\"]", "[\"Cave.dg\", \"../all.dg\"]"));
+        Assert.Equal(DialogProject.Dialog.New("Pit", library: true).Replace("[\"Pit.dg\"]", "[\"Pit.dg\", \"../../all.dg\"]"), moved);
         Assert.Equal("Pit.dg", names["Cave.dg"]);
     }
 
@@ -233,7 +233,7 @@ public sealed class IntficDialogTests
         ui.Press("f5"); ui.UntilHeard(s => s.Contains("error"), "the error"); ui.Press("escape");
         ui.Press("ctrl+s"); ui.Press("tab"); ui.Type("Pit"); ui.Press("enter");
         Assert.Equal("Pit, Intfic", ui.Shell.Active!.Name);
-        Assert.Equal(DialogProject.Change("Pit", DialogProject.New("Pit", library: true), DialogProject.Defaults with { Dialog = "zblorb" }),
+        Assert.Equal(DialogProject.Dialog.Change("Pit", DialogProject.Dialog.New("Pit", library: true), DialogProject.Dialog.Defaults with { Dialog = "zblorb" }),
             File.ReadAllText(bench.Sandbox.Path("Pit\\dialog.json")));
         Assert.Equal(["dialog.json", "lib\\stddebug.dg", "lib\\stdlib.dg", "Pit.dg"], Directory.GetFiles(bench.Sandbox.Path("Pit"), "*", SearchOption.AllDirectories)
             .Select(f => Path.GetRelativePath(bench.Sandbox.Path("Pit"), f)).Order(StringComparer.OrdinalIgnoreCase));
@@ -249,7 +249,7 @@ public sealed class IntficDialogTests
         ui.Spawn("Intfic", bench.Write("old.dg", "(program entry point)\n\tHi.\n"));
         ui.Expect("*Untitled, Intfic", "Untitled.dg edit multi line (program entry point) with help");
         ui.Press("ctrl+pagedown");
-        Assert.Equal(DialogProject.New("Untitled", library: false), bench.Source.Text);
+        Assert.Equal(DialogProject.Dialog.New("Untitled", library: false), bench.Source.Text);
         Assert.Equal(["old.dg"], Directory.GetFileSystemEntries(bench.At("")).Select(Path.GetFileName));
     }
 
@@ -266,7 +266,7 @@ public sealed class IntficDialogTests
         ui.Press("enter");
         Assert.Equal(Meta.Replace("Cave", "Pit"), bench.Source.Text);
         ui.Press("ctrl+s");
-        Assert.Equal(DialogProject.Change("Cave", Json, DialogProject.Defaults), File.ReadAllText(bench.At("dialog.json")));
+        Assert.Equal(DialogProject.Dialog.Change("Cave", Json, DialogProject.Dialog.Defaults), File.ReadAllText(bench.At("dialog.json")));
     }
 
     // ── The real ones ──
@@ -298,7 +298,7 @@ public sealed class IntficDialogTests
         var project = IntficTemplateTests.Write(dialog, folder, template, source);
         var main = Path.Combine(folder, Path.GetFileName(folder) + ".dg");
         BuildResult Build(string format, string? export = null) =>
-            compiler.Build(new BuildRequest(project, DialogProject.Defaults with { Dialog = format }, dialog.BuildFolder(project, sandbox.Path("data")), export), default);
+            compiler.Build(new BuildRequest(project, DialogProject.Dialog.Defaults with { Dialog = format }, dialog.BuildFolder(project, sandbox.Path("data")), export), default);
 
         dialog.Write(main, source + "(descr *)\t(if) (x)\n");
         var bad = Build("aa");
@@ -309,7 +309,7 @@ public sealed class IntficDialogTests
         var id = source.Split('\n').First(l => l.StartsWith("(story ifid)")).Split('\t')[1];
         foreach (var format in new[] { "aa", "zblorb", "z8", "z5" })
         {
-            var target = sandbox.Path("Cave" + (DialogProject.Defaults with { Dialog = format }).Extension);
+            var target = sandbox.Path("Cave" + (DialogProject.Dialog.Defaults with { Dialog = format }).Extension);
             var built = Build(format, target);
             Assert.Null(built.Failure);
             Assert.Empty(built.Problems);

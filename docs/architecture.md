@@ -196,7 +196,7 @@ CalmComputers' private `guidelines\licensing.md` says why.
   beside the assembly in `interpreters\`. With them goes `calmadventure.dll`, which
   compiles and plays CalmAdventure, our own language: the build makes
   it with cargo from the checkout beside this one (`..\calmadventure`). Its game creator
-  (`GameEditor.cs`) is an Inform 7, Inform 6, TADS 3, Dialog, or CalmAdventure source box beside that
+  (`GameEditor.cs`) is an Inform 7, Inform 6, TADS 3, Dialog, CalmDialog, or CalmAdventure source box beside that
   console, told apart by `GameLanguage.cs`; in all but Inform 7 a game may be several files,
   and has a list of them with a box for each. The Inform compiler is our fork's (`..\inform7`), copied into `native\inform` by
   `build-inform.ps1` and committed, as `native\inform6lib`, the Inform 6
@@ -204,7 +204,9 @@ CalmComputers' private `guidelines\licensing.md` says why.
   compiler and library, by `build-t3make.ps1`. That last is under TADS's own
   freeware licence, not the GPL: it is only ever run, never linked, and
   nothing in it but the port is changed. Dialog's compiler and library, in
-  `native\dialog`, are by `build-dialog.ps1`. A new game starts from a
+  `native\dialog`, are by `build-dialog.ps1`, and those of CalmDialog, our
+  fork of it, in `native\calmdialog`, by `build-calmdialog.ps1` from the
+  checkout beside this one (`..\calmdialog`). A new game starts from a
   template, which fixes its library: the usual one, PunyInform for Inform 6
   (`native\punyinform`), adv3Lite for TADS 3 (`native\tadslib`), Basic
   Inform alone, or none at all. Those two libraries are MIT, each fetched by

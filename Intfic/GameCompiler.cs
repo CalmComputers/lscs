@@ -93,7 +93,7 @@ internal sealed partial class GameCompiler(string data, IntficSettings? settings
         try
         {
             return TadsProject.IsProject(request.Project) ? TadsCompiler.Compile(request, cancel)
-                : DialogProject.IsProject(request.Project) ? DialogCompiler.Compile(request, cancel)
+                : DialogProject.Of(request.Project) is { } dialog ? DialogCompiler.Compile(dialog, request, cancel)
                 : CalmAdventureLanguage.IsSource(request.Project) ? CompileCalm(request, cancel)
                 : Inform6Language.IsSource(request.Project) ? Compile6(request, cancel)
                 : InformExtension.IsSource(request.Project) ? CompileExtension(request, cancel)
@@ -384,8 +384,9 @@ internal sealed partial class GameCompiler(string data, IntficSettings? settings
         using var process = Process.Start(start) ?? throw new IOException($"{tool} did not start.");
         using var stop = cancel.Register(() =>
         {
-            try { process.Kill(); }
-            catch (Exception e) when (e is InvalidOperationException or System.ComponentModel.Win32Exception) { }
+            // With the Inform 6 that CalmDialog's compiler runs.
+            try { process.Kill(entireProcessTree: true); }
+            catch (Exception e) when (e is InvalidOperationException or System.ComponentModel.Win32Exception or AggregateException) { }
         });
         var errors = process.StandardError.ReadToEndAsync(CancellationToken.None);
         var output = process.StandardOutput.ReadToEnd();

@@ -1,7 +1,7 @@
 # Intfic
 
 Intfic plays text worlds, and makes them: section 9 is the game
-creator, for Inform 7, Inform 6, TADS 3, Dialog, and CalmAdventure. The worlds are of two kinds: a story file, played by an
+creator, for Inform 7, Inform 6, TADS 3, Dialog, CalmDialog, and CalmAdventure. The worlds are of two kinds: a story file, played by an
 interpreter on this machine, and a MUD, reached over Telnet. Each
 instance is one world with its own transcript and input, and we switch
 between worlds through Lightspeed's task switcher. Opening a story file
@@ -9,7 +9,7 @@ between worlds through Lightspeed's task switcher. Opening a story file
 `.blorb`, `.blb`, TADS's `.gam` and `.t3`, Dialog's `.aastory`, and
 CalmAdventure's `.cax`) plays it; opening a `.mud` world file connects to it;
 opening an Inform 7 project or extension (`.i7x`), an Inform 6 source (`.inf`), a TADS 3 project or
-source (`.t3m`, `.t`), a Dialog source (`.dg`), or a CalmAdventure source
+source (`.t3m`, `.t`), a Dialog source (`.dg`), a CalmDialog source (`.cd`), or a CalmAdventure source
 (`.cas`) opens it in the game creator.
 Launching Intfic by name opens an empty console, where the palette's
 Connect, Open, and the "IDE:" command for each language are the ways on.
@@ -336,7 +336,7 @@ the checksum of the file. Rules cannot be reordered yet: a new one goes last.
 
 ## 9. The game creator
 
-"IDE: Inform 7", "IDE: Inform 6", "IDE: TADS 3", "IDE: Dialog", and "IDE: CalmAdventure", in the palette, put a source
+"IDE: Inform 7", "IDE: Inform 6", "IDE: TADS 3", "IDE: Dialog", "IDE: CalmDialog", and "IDE: CalmAdventure", in the palette, put a source
 box beside the console (`GameEditor.cs`). It opens in the instance it was
 asked for in when that has nothing in it, and in one of its own otherwise.
 Opening a `.inform` folder or the `story.ni` inside one opens the project
@@ -347,7 +347,7 @@ What differs between the languages is a `GameLanguage`
 (`GameLanguage.cs`): where a source is kept, its settings, its outline,
 its templates, and the words that describe them. The rest of this section
 is Inform 7 where it names one; 9.2 is what Inform 6 does otherwise,
-9.3 TADS 3, 9.4 CalmAdventure, 9.7 Dialog, 9.8 Inform 7's extensions, and
+9.3 TADS 3, 9.4 CalmAdventure, 9.7 Dialog and CalmDialog, 9.8 Inform 7's extensions, and
 9.9 its games of several files.
 
 A new game starts from a template (`GameTemplate`): a dialog with no title
@@ -461,7 +461,7 @@ mistake. Conditional compilation is not looked at. When a game is first
 saved, a file made this way that nobody has typed in gives way to one of
 its name that is already there.
 
-TADS and Dialog have a project file (`ListingLanguage`; 9.3, 9.7). In Inform 6 and CalmAdventure the main source
+TADS, Dialog, and CalmDialog have a project file (`ListingLanguage`; 9.3, 9.7). In Inform 6 and CalmAdventure the main source
 is the project (`IncludingLanguage`, `GameFiles.cs`). It is first in the
 list, and the others are what it includes and what those do, in the order
 they are read. Ctrl+N and Add Existing File put a line in the main source,
@@ -799,7 +799,7 @@ goes to the next one along.
 
 ### 9.6 Completion
 
-Shift+Space, in Inform 6, TADS 3, Dialog, and CalmAdventure, lists the names that can go at the
+Shift+Space, in Inform 6, TADS 3, Dialog, CalmDialog, and CalmAdventure, lists the names that can go at the
 cursor, each with what it is and where it is from: "location, global variable
 in parser.h", "contType, inherited property of Container in extras.t". A name
 from the file in view has no file. The list is filtered by what has been
@@ -1037,6 +1037,29 @@ does the reading, the refusing, and the end of the game. Neither counts the
 guesses, as the other languages' games do: adding 1 to a global variable
 takes three lines in Dialog, and would hide the rest.
 
+CalmDialog is our fork of it (`..\calmdialog`), with expressions, compound
+assignment, and numbers below zero, and only Glulx to compile to. All of this
+section is true of it but for what follows (`CalmDialogLanguage.cs`, which is a
+`DialogLanguage`). Its sources end in `.cd`, and its project file is
+`calmdialog.json`, with Dialog's layout: the name is what tells
+`GameCompiler` which compiler to run, so a folder can have a game in each. The
+Dialog Project's extension doesn't read it.
+
+The formats are a `.gblorb`, the first, with the game's details, its resources,
+and `cover.png`; and a `.ulx`. A blorb has to have an IFID, so a loose `.cd`
+with none starts as a `.ulx`, and a few lines to try something out run at once.
+Both have the IFID in the story itself, so a game keeps its aliases and
+triggers from one build, or one format, to the next.
+
+`native\build-calmdialog.ps1` makes `native\calmdialog` from the checkout
+beside this one, and it is committed. Run it after a change there. The compiler
+writes an Inform 6 program, and our `inform6.exe` makes the story from that,
+both in the build folder.
+
+Its templates count the guesses, with `(now) (guesses $ += 1)`. In completion,
+what such a line changes is a predicate and the sum is not, and F1 in a
+calculation is about the comparison (`DialogCompleter.Plain`).
+
 ### 9.8 Inform 7 extensions
 
 An extension is one `.i7x` file, and the third of Inform 7's templates makes
@@ -1205,7 +1228,8 @@ by an error in the running game.
 format, and a game in a folder with a name outside the system's code page,
 with its status line, an undo, a save, and a transcript. The machine itself was
 checked by playing the same games on it and on the Dialog Project's engine,
-and comparing the text; that is not in the suite.
+and comparing the text; that is not in the suite. `IntficCalmDialogTests` is
+what CalmDialog has of its own, with its real compiler.
 
 `IntficGameFilesTests` is games of several files in Inform 6 and
 CalmAdventure: what is found, created, put in, taken out, and copied, then

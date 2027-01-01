@@ -1,6 +1,5 @@
 using System.Text;
 using System.Text.Json;
-using System.Text.RegularExpressions;
 
 namespace Lightspeed.Intfic;
 
@@ -8,29 +7,47 @@ namespace Lightspeed.Intfic;
 /// the compiler is given the sources in order. This is the one the Dialog
 /// Project's extension for VS Code uses, so that a game goes between the
 /// two. Changes are edits of its text, so that what we do not know of
-/// stays.</summary>
-internal static partial class DialogProject
+/// stays. CalmDialog's is the same under another name, so that which
+/// language a game is in can be told from it.</summary>
+/// <param name="fileName">What a project is always called.</param>
+/// <param name="extension">What its sources end in, dot and all.</param>
+/// <param name="tools">The folder of the compiler and the library.</param>
+/// <param name="formats">The compiler's names for the formats it makes,
+/// the usual one first.</param>
+internal sealed class DialogProject(string fileName, string extension, string tools, IReadOnlyList<string> formats)
 {
-    public const string FileName = "dialog.json";
+    public static readonly DialogProject Dialog = new("dialog.json", ".dg", "dialog", ["aa", "zblorb", "z8", "z5"]);
+    public static readonly DialogProject Calm = new("calmdialog.json", ".cd", "calmdialog", ["gblorb", "ulx"]);
 
-    public static bool IsProject(string path) => Path.GetFileName(path).Equals(FileName, StringComparison.OrdinalIgnoreCase);
-    public static bool IsSource(string path) => Path.GetExtension(path).Equals(".dg", StringComparison.OrdinalIgnoreCase);
+    /// <summary>Which of them a project's path is, or null.</summary>
+    public static DialogProject? Of(string path) => new[] { Dialog, Calm }.FirstOrDefault(p => p.IsProject(path));
+
+    public string FileName => fileName;
+    public string SourceExtension => extension;
+
+    public bool IsProject(string path) => Path.GetFileName(path).Equals(FileName, StringComparison.OrdinalIgnoreCase);
+    public bool IsSource(string path) => Path.GetExtension(path).Equals(extension, StringComparison.OrdinalIgnoreCase);
 
     /// <summary>The kinds of source, in the order they are compiled. The
     /// first rule that matches is the one used, so the library is last.</summary>
     private static readonly string[] Groups = ["main", "test", "debug", "library"];
 
     /// <summary>The compiler's folder, with the standard library and the
-    /// debugging extension (native\build-dialog.ps1).</summary>
-    public static string Tools => Path.Combine(GameCompiler.Beside, "dialog");
+    /// debugging extension (native\build-dialog.ps1, and
+    /// build-calmdialog.ps1).</summary>
+    public string Tools => Path.Combine(GameCompiler.Beside, tools);
 
     /// <summary>What a new game on the library gets a copy of, in a
     /// folder of this name. The copy is the game's own, as the Dialog
     /// manual has it: a later version of the library changes nothing in a
     /// game already begun, and the author may change it.</summary>
-    public const string LibraryFolder = "lib";
-    public const string Library = "stdlib.dg";
-    public const string Debugging = "stddebug.dg";
+    public string LibraryFolder => "lib";
+    public string Library => "stdlib" + extension;
+    public string Debugging => "stddebug" + extension;
+
+    /// <summary>Whether a source has the name of one of those, in either
+    /// language.</summary>
+    public static bool IsLibrary(string path) => Path.GetFileName(path) is "stdlib.dg" or "stddebug.dg" or "stdlib.cd" or "stddebug.cd";
 
     /// <summary>One of the names in a group: a source, or a folder whose
     /// own sources are all meant.</summary>
@@ -45,17 +62,17 @@ internal static partial class DialogProject
 
     /// <summary>The sources of a group's names, in order. One that is not
     /// there is left out.</summary>
-    private static IEnumerable<string> Expand(string folder, Entry entry, Func<string, string?> open)
+    private IEnumerable<string> Expand(string folder, Entry entry, Func<string, string?> open)
     {
         if (GameFiles.Placed(folder, entry.Name) is not { } path) return [];
         if (open(path) is not null || File.Exists(path)) return [path];
         return Directory.Exists(path)
-            ? Directory.EnumerateFiles(path, "*.dg").Where(IsSource).Order(StringComparer.Ordinal) : [];
+            ? Directory.EnumerateFiles(path, "*" + extension).Where(IsSource).Order(StringComparer.Ordinal) : [];
     }
 
     /// <summary>The game's sources, the library's and the tests' too. A
     /// main one that is named and not there is the author's to write.</summary>
-    public static GameContents Survey(string project, string text, Func<string, string?> open)
+    public GameContents Survey(string project, string text, Func<string, string?> open)
     {
         JsonPlace root;
         try { root = JsonPlace.Read(text); }
@@ -76,23 +93,21 @@ internal static partial class DialogProject
     /// the options its author gave the compiler. A source called
     /// "x.z8.dg" is for that format alone.</summary>
     /// <param name="debug">Whether the ones for debugging go in.</param>
-    public static (List<string> Files, List<string> Options, bool HasLibrary) Build(string project, string text, string format, bool debug)
+    public (List<string> Files, List<string> Options, bool HasLibrary) Build(string project, string text, string format, bool debug)
     {
         var root = JsonPlace.Read(text);
         var folder = Path.GetDirectoryName(project)!;
         var entries = Entries(root).Where(e => e.Group is "main" or "library" || (debug && e.Group == "debug"));
         List<string> files = [.. entries.SelectMany(e => Expand(folder, e, _ => null)).Distinct(StringComparer.OrdinalIgnoreCase)
-            .Where(f => FormatOf().Match(f) is not { Success: true } only || Same(only.Groups["format"].Value, format))];
+            .Where(f => Path.GetExtension(Path.GetFileNameWithoutExtension(f)).TrimStart('.') is var only
+                && (Same(only, format) || !formats.Append("dgdebug").Contains(only, StringComparer.OrdinalIgnoreCase)))];
         var options = ((Export(root)?["dialogcOptions"] ?? root["dialogcOptions"])?.Strings ?? []).ToList();
         return (files, options, Entries(root).Any(e => e.Group == "library"));
     }
 
-    [GeneratedRegex(@"\.(?<format>zblorb|z8|z5|aa|dgdebug)\.dg$", RegexOptions.IgnoreCase)]
-    private static partial Regex FormatOf();
-
     /// <summary>The project a source belongs to: the first above it, when
     /// that is one that has it.</summary>
-    public static string? Locate(string path)
+    public string? Locate(string path)
     {
         var full = Path.GetFullPath(path);
         if (IsProject(full)) return full;
@@ -110,23 +125,23 @@ internal static partial class DialogProject
     /// <summary>The first export, which is the one we make.</summary>
     private static JsonPlace? Export(JsonPlace root) => root["exports"]?.Items.FirstOrDefault(e => e.Kind == JsonTokenType.StartObject);
 
-    public static readonly GameSettings Defaults = new() { Glulx = false, Blorb = false, Dialog = "aa" };
+    public GameSettings Defaults { get; } = new() { Glulx = false, Blorb = false, Dialog = formats[0] };
 
-    public static GameSettings Settings(string text)
+    public GameSettings Settings(string text)
     {
         try
         {
             var export = Export(JsonPlace.Read(text));
             return Defaults with
             {
-                Dialog = export?["format"]?.Text is "aa" or "zblorb" or "z8" or "z5" ? export["format"]!.Text : "aa",
+                Dialog = export?["format"]?.Text is { } format && formats.Contains(format) ? format : formats[0],
                 TestingCommands = export?["includeDebug"]?.Kind == JsonTokenType.True,
             };
         }
         catch (JsonException) { return Defaults; }
     }
 
-    public static string Change(string name, string text, GameSettings settings)
+    public string Change(string name, string text, GameSettings settings)
     {
         JsonPlace root;
         try { root = JsonPlace.Read(text); }
@@ -181,7 +196,7 @@ internal static partial class DialogProject
     /// slashes it uses everywhere.</summary>
     private static string NameFor(string project, string path) => Path.GetRelativePath(Path.GetDirectoryName(project)!, path).Replace('\\', '/');
 
-    private static Entry? EntryOf(string project, JsonPlace root, string path)
+    private Entry? EntryOf(string project, JsonPlace root, string path)
     {
         var folder = Path.GetDirectoryName(project)!;
         return Entries(root).Find(e => IsSource(e.Name) && Same(GameFiles.Placed(folder, e.Name), path));
@@ -194,11 +209,11 @@ internal static partial class DialogProject
         catch (JsonException) { return null; }
     }
 
-    public static bool Lists(string project, string text, string path) => Try(text) is { } root && EntryOf(project, root, path) is not null;
+    public bool Lists(string project, string text, string path) => Try(text) is { } root && EntryOf(project, root, path) is not null;
 
     /// <summary>The folder a new source belongs in: the main one, when the
     /// project has a folder of them.</summary>
-    public static string FolderForNew(string project, string text)
+    public string FolderForNew(string project, string text)
     {
         var folder = Path.GetDirectoryName(project)!;
         if (Try(text) is not { } root) return folder;
@@ -207,7 +222,7 @@ internal static partial class DialogProject
 
     /// <summary>Put a source after the last main one, unless it is in the
     /// game already.</summary>
-    public static string Add(string project, string text, string path)
+    public string Add(string project, string text, string path)
     {
         if (Try(text) is not { } root || Survey(project, text, _ => null).Files.Contains(path, StringComparer.OrdinalIgnoreCase)) return text;
         var name = JsonPlace.Quoted(NameFor(project, path));
@@ -221,7 +236,7 @@ internal static partial class DialogProject
         return Splice(text, (main.Items[^1].End, main.Items[^1].End, $",{(space.Length == 0 ? " " : space)}{name}"));
     }
 
-    public static string Remove(string project, string text, string path)
+    public string Remove(string project, string text, string path)
     {
         if (Try(text) is not { } root || EntryOf(project, root, path) is not { } entry) return text;
         var all = root["sources"]![entry.Group]!.Items;
@@ -233,7 +248,7 @@ internal static partial class DialogProject
 
     /// <summary>Only within a group, since the groups have an order of
     /// their own.</summary>
-    public static string? Swap(string project, string text, string one, string other)
+    public string? Swap(string project, string text, string one, string other)
     {
         if (Try(text) is not { } root || EntryOf(project, root, one) is not { } a || EntryOf(project, root, other) is not { } b || a.Group != b.Group) return null;
         return Splice(text, (a.Place.Start, a.Place.End, JsonPlace.Quoted(b.Name)), (b.Place.Start, b.Place.End, JsonPlace.Quoted(a.Name)));
@@ -243,7 +258,7 @@ internal static partial class DialogProject
     /// has the game's name takes the new one, its first source with the
     /// rest, and a source kept outside the old folder is found from the
     /// new one.</summary>
-    public static (string Text, IReadOnlyDictionary<string, string> Names) Moved(string from, string to, string text)
+    public (string Text, IReadOnlyDictionary<string, string> Names) Moved(string from, string to, string text)
     {
         var names = new Dictionary<string, string>();
         if (Try(text) is not { } root) return (text, names);
@@ -265,29 +280,32 @@ internal static partial class DialogProject
         {
             if (entry.Name.Replace('\\', '/').StartsWith("../", StringComparison.Ordinal) && GameFiles.Placed(Path.GetDirectoryName(from)!, entry.Name) is { } outside)
                 Set(entry.Place, NameFor(to, outside));
-            else if (Same(entry.Name, old + ".dg") && !entries.Any(e => Same(e.Name, name + ".dg")))
+            else if (Same(entry.Name, old + extension) && !entries.Any(e => Same(e.Name, name + extension)))
             {
-                Set(entry.Place, name + ".dg");
-                names[entry.Name] = name + ".dg";
+                Set(entry.Place, name + extension);
+                names[entry.Name] = name + extension;
             }
         }
         return (Splice(text, [.. changes]), names);
     }
 
     /// <summary>A game is called what its folder is.</summary>
-    public static string NameOf(string project) => Path.GetFileName(Path.GetDirectoryName(Path.GetFullPath(project))) is { Length: > 0 } name ? name : "Untitled";
+    public string NameOf(string project) => Path.GetFileName(Path.GetDirectoryName(Path.GetFullPath(project))) is { Length: > 0 } name ? name : "Untitled";
 
     /// <summary>The project of a game of one source, on the library or on
     /// nothing.</summary>
-    public static string New(string name, bool library)
+    /// <param name="format">What it is made into, or null for the
+    /// usual.</param>
+    public string New(string name, bool library, string? format = null)
     {
-        var text = new StringBuilder("{\n").Append($"  \"name\": {JsonPlace.Quoted(name)},\n  \"sources\": {{\n    \"main\": [{JsonPlace.Quoted(name + ".dg")}]");
+        var settings = Defaults with { Dialog = format ?? Defaults.Dialog };
+        var text = new StringBuilder("{\n").Append($"  \"name\": {JsonPlace.Quoted(name)},\n  \"sources\": {{\n    \"main\": [{JsonPlace.Quoted(name + extension)}]");
         if (library) text.Append($",\n    \"debug\": [\"{LibraryFolder}/{Debugging}\"],\n    \"library\": [\"{LibraryFolder}/{Library}\"]");
-        return text.Append($"\n  }},\n  \"exports\": {ExportText(name, Defaults.Extension, Defaults.Dialog!, "false")}\n}}\n").ToString();
+        return text.Append($"\n  }},\n  \"exports\": {ExportText(name, settings.Extension, settings.Dialog!, "false")}\n}}\n").ToString();
     }
 
     /// <summary>Why a project can't be opened, or null when it can.</summary>
-    public static string? Trouble(string project, string text)
+    public string? Trouble(string project, string text)
     {
         try { JsonPlace.Read(text); }
         catch (JsonException e) { return Mistake(e); }
@@ -296,7 +314,7 @@ internal static partial class DialogProject
 
     /// <summary>What is wrong with a text that is not JSON. The library
     /// says where in a way of its own at the end.</summary>
-    public static string Mistake(JsonException e)
+    public string Mistake(JsonException e)
     {
         var said = e.Message;
         if (said.IndexOf(" LineNumber:", StringComparison.Ordinal) is > 0 and var end) said = said[..end];

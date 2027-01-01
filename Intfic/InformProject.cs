@@ -47,7 +47,8 @@ internal sealed record GameSettings
     public bool Calm { get; init; }
 
     /// <summary>Dialog, and the format it is compiled to, as its compiler
-    /// names them: "aa" for the Å-machine, "zblorb", "z8", or "z5".</summary>
+    /// names them: "aa" for the Å-machine, "zblorb", "z8", or "z5"; or
+    /// CalmDialog, with "gblorb" or "ulx".</summary>
     public string? Dialog { get; init; }
 
     public string Extension => Web ? ".html" : Tads ?".t3" : Calm ? ".cax" : Dialog == "aa" ? ".aastory" : Dialog is not null ? "." + Dialog : (Glulx, Blorb) switch
