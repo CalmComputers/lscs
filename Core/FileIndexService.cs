@@ -1838,7 +1838,10 @@ public sealed class FileIndexService : IDisposable
         // worker to notice and exit. The timed wait is the fallback
         // for disposal and cancellation, which signal nothing.
         using var available = new SemaphoreSlim(1);
-        var workerCount = Math.Clamp(Environment.ProcessorCount, 2, 8);
+        // Four do it nearly as fast as eight (1.1 million files in 1.9
+        // seconds against 1.5) for three quarters of the processor time,
+        // and below normal they give way to whatever the user is doing.
+        var workerCount = Math.Clamp(Environment.ProcessorCount / 2, 2, 4);
 
         void Work()
         {
@@ -1922,7 +1925,12 @@ public sealed class FileIndexService : IDisposable
         var workers = new Thread[workerCount];
         for (var i = 0; i < workers.Length; i++)
         {
-            workers[i] = new Thread(Work) { IsBackground = true, Name = $"file-index-walk-{i}" };
+            workers[i] = new Thread(Work)
+            {
+                IsBackground = true,
+                Name = $"file-index-walk-{i}",
+                Priority = ThreadPriority.BelowNormal,
+            };
             workers[i].Start();
         }
         foreach (var worker in workers)

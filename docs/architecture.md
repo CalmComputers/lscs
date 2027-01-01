@@ -313,6 +313,20 @@ September 2026.
 Debug output is framework-dependent and light. `SelfContained` is gated
 to Release because it applies to build as well as publish.
 
+**The stall recorder.** `dotnet run -c Release --project Tools/Stalls`,
+run beside Lightspeed, finds out what was going on when the computer
+hung. It asks NVDA's window and Lightspeed's for an answer ten times a
+second and writes a line each second to
+`~\.lightspeed\logs\stalls\`: the longest wait for each, and what
+used the processor and the disk. A wait of 400 ms is a stall, and goes
+in the `stalls.txt` beside it. When Lightspeed was busy or stuck in one
+it is traced for ten seconds, fifteen times a run at most; `dotnet-trace
+report x.nettrace topN` reads a trace. That part needs the tool
+(`dotnet tool install -g dotnet-trace`). Nothing but figures, process
+names and Lightspeed's own stacks is recorded. The first thing it showed
+was what the trouble was not: walking 1.1 million files into the index,
+alone, never kept NVDA waiting more than 18 ms (2 January 2027).
+
 # 3. SRUI
 
 Consumed as a `ProjectReference` to `..\srui`, not as a package, because

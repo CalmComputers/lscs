@@ -16,4 +16,5 @@
   <Project Path="Tests/Lightspeed.Tests.csproj" />
   <Project Path="Wikipedia/Lightspeed.Wikipedia.csproj" />
   <Project Path="Tools/Pack/Pack.csproj" />
+  <Project Path="Tools/Stalls/Stalls.csproj" />
 </Solution>
