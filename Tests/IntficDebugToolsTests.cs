@@ -56,11 +56,13 @@ public sealed class IntficDebugToolsTests
             Ui.UntilHeard(s => s == "You can see a box and a lamp here.", "the game to start", timeoutMs: 30000);
             Go(whole ? [] : ["ctrl+d"]);
             Hear("tab", "output You can see a box and a lamp here.");
-            Hear("tab", $"{Changer}variable pile (21){(whole ? " with help" : Incomplete)}");
+            Hear("tab", $"{Changer}variable pile (#){(whole ? " with help" : Incomplete)}");
         }
 
         /// <summary>Press a key, or type what is after a colon, and hear
-        /// exactly this, though some of it waits for ca.</summary>
+        /// exactly this, though some of it waits for ca. How many things
+        /// the library puts in a pile changes all the time, so that is
+        /// heard as "(#)".</summary>
         public void Hear(string key, params string[] expected)
         {
             Do(key);
@@ -72,7 +74,7 @@ public sealed class IntficDebugToolsTests
                 Ui.Wait(10);
                 heard.AddRange(Ui.Spoken());
             }
-            Assert.Equal(expected, heard);
+            Assert.Equal(expected, heard.Select(s => System.Text.RegularExpressions.Regex.Replace(s, @"\b(variable pile|pattern pile|command) \(\d+\)", "$1 (#)")));
         }
 
         /// <summary>The same, whatever is said.</summary>
@@ -122,7 +124,7 @@ public sealed class IntficDebugToolsTests
         bench.Hear("ctrl+d", "Packed away debug tools");
         bench.Hear("alt+m", "Mock Command Parser edit blank Find out how the game would read a command, without playing it");
         bench.Hear("alt+e", "Executor edit blank with help");
-        bench.Hear("alt+c", $"{Changer}variable pile (21) with help");
+        bench.Hear("alt+c", $"{Changer}variable pile (#) with help");
     }
 
     [Fact]
@@ -226,7 +228,7 @@ public sealed class IntficDebugToolsTests
         bench.Hear(":location", "location, object, lab (7)");
         bench.Hear("left", "lamp (6)");
         bench.Hear(":gold", "gold, number, 2");
-        bench.Hear("left", "variable pile (21)");
+        bench.Hear("left", "variable pile (#)");
         bench.Go(":wibble");
         // It works in the log as well.
         bench.Go("shift+tab", "shift+tab", ":take lamp", "enter", "tab", "tab", "tab", "down");
@@ -239,13 +241,13 @@ public sealed class IntficDebugToolsTests
     {
         using var bench = new Bench();
         bench.Start(whole: true);
-        bench.Hear(":pattern", "pattern pile (92)");
+        bench.Hear(":pattern", "pattern pile (#)");
         bench.Go("right");
-        bench.Hear(":command", "command (23)");
+        bench.Hear(":command", "command (#)");
         bench.Hear("right", "take/get/remove (item: each removable) from/off (holder: reachable), verbs.cai line 123 (4)");
         bench.Hear("right", "item, hole, each removable (3)");
         bench.Go("left");
-        bench.Hear("left", "command (23)");
+        bench.Hear("left", "command (#)");
     }
 
     [Fact]
