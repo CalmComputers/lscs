@@ -22,7 +22,7 @@ internal sealed record BuildRequest(string Project, GameSettings Settings, strin
 {
     /// <summary>The file a test build writes. The game being played is
     /// another, so a build that fails leaves it alone.</summary>
-    public string Built => Path.Combine(Folder, "next" + (Settings with { Blorb = false }).Extension);
+    public string Built => Path.Combine(Folder, "next" + (Settings with { Blorb = false, Web = false }).Extension);
 
     /// <summary>Whether a CalmAdventure game being tested keeps what play
     /// can't reach, for the debug tools to show.</summary>
@@ -162,11 +162,21 @@ internal sealed partial class GameCompiler(string data, IntficSettings? settings
             var errors = said.Split('\n').Where(l => l.Contains("error", StringComparison.OrdinalIgnoreCase)).ToList();
             return new BuildResult(null, [], errors.Count > 0 ? string.Join("\n", errors) : Said("Inform 6", exit, said));
         }
+        var sounds = InformProject.Sounds(project);
+        for (var i = 0; i < sounds.Count; i++)
+        {
+            var (number, path) = sounds[i];
+            if (!Path.GetExtension(path).Equals(".wav", StringComparison.OrdinalIgnoreCase) || !File.Exists(path)) continue;
+            if (SoundFiles.Aiff(File.ReadAllBytes(path)) is not { } aiff)
+                return new BuildResult(null, [], $"{Path.GetFileName(path)} is a kind of WAV that can't go in a game. Save it as an uncompressed WAV, or as Ogg Vorbis.");
+            sounds[i] = (number, Path.Combine(build, $"sound-{number}.aiff"));
+            File.WriteAllBytes(sounds[i].Path, aiff);
+        }
         if (export is null)
         {
             // Only a blorb has sounds, and a test should have them too. It
             // keeps the name it was given: the interpreters look inside.
-            if (InformProject.Sounds(project) is { Count: > 0 } sounds)
+            if (sounds.Count > 0)
                 File.WriteAllBytes(story, SoundFiles.MakeBlorb(File.ReadAllBytes(story), settings.Glulx, sounds));
             return new BuildResult(story, []);
         }
@@ -175,11 +185,24 @@ internal sealed partial class GameCompiler(string data, IntficSettings? settings
         {
             // Made beside the build and copied once it is whole, so a
             // failure leaves the file being replaced as it was.
-            var blorb = Path.Combine(build, "output" + settings.Extension);
+            var blorb = Path.Combine(build, "output" + (settings with { Web = false }).Extension);
             File.Delete(blorb);
-            (exit, said) = Run("inblorb.exe", [Path.Combine(project, "Release.blurb"), blorb], build, cancel);
+            // Inform's list of what goes in, with our AIFFs for the WAVs.
+            // They are where inblorb runs, so they need only their names.
+            var list = File.ReadAllText(Path.Combine(project, "Release.blurb"), Encoding.Latin1);
+            foreach (var (number, path) in sounds.Where(s => Path.GetDirectoryName(s.Path) == build))
+                list = Regex.Replace(list, $"(?m)^sound {number} \"[^\"]*\"", $"sound {number} \"{Path.GetFileName(path)}\"");
+            var blurb = Path.Combine(build, "Release.blurb");
+            File.WriteAllText(blurb, list, Encoding.Latin1);
+            (exit, said) = Run("inblorb.exe", [blurb, blorb], build, cancel);
             if (exit != 0 || !File.Exists(blorb)) return new BuildResult(null, [], Said("inblorb", exit, said));
-            File.Copy(blorb, export, overwrite: true);
+            if (settings.Web)
+            {
+                var (title, author, _) = InformProject.TitleOf(File.ReadAllText(InformProject.SourceOf(project)).ReplaceLineEndings("\n"));
+                var id = File.ReadAllText(Path.Combine(project, "uuid.txt")).Trim();
+                InformProject.Replace(export, WebPage.Make(File.ReadAllBytes(blorb), title, author, id, sounds.Count > 0));
+            }
+            else File.Copy(blorb, export, overwrite: true);
         }
         return new BuildResult(export, []);
     }

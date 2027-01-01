@@ -468,6 +468,29 @@ public sealed class IntficGameEditorTests
     }
 
     [Fact]
+    public void AGameCanBeExportedAsAWebPage()
+    {
+        using var bench = new Bench();
+        var ui = bench.Ui;
+        var project = bench.Project("Cave", Cave);
+        ui.Spawn("Intfic", project);
+        ui.Press("f7"); ui.Press("tab"); ui.Press("tab"); ui.Press("end"); ui.Expect("Web page that plays the game, .html");
+        ui.Press("enter");
+        var web = new GameSettings { Web = true };
+        Assert.Equal(web, InformProject.ReadSettings(project));
+        ui.Press("f6");
+        ui.Press("tab"); ui.Expect("File name edit selected Cave.html");
+        ui.Press("enter");
+        ui.UntilHeard(s => s == "Exported Cave.html.", "the export");
+        Assert.Equal(web, bench.Compiler.Requests[0].Settings);
+        // It is tested as what is in the page.
+        Assert.Equal("next.ulx", Path.GetFileName(bench.Compiler.Requests[0].Built));
+        // One that an Inform app has since made a Z-machine game is no web page.
+        InformProject.WriteSettings(project, web with { Glulx = false });
+        Assert.Equal(new GameSettings { Glulx = false }, InformProject.ReadSettings(project));
+    }
+
+    [Fact]
     public void SettingsChangeTheTitleLineAndAreKeptInTheProject()
     {
         using var bench = new Bench();

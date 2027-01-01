@@ -416,6 +416,19 @@ a release: we make a blorb of the story and the sounds in `manifest.plist`,
 which the compiler writes at every build. Inform 7 plays none on the
 Z-machine. Nothing here puts sounds in an Inform 6 game.
 
+Ogg, MP3, and AIFF go in as they are. A WAV goes in as an AIFF, in a run and in
+an export (`SoundFiles.Aiff`), because interpreters don't agree on a chunk type
+for WAV, and ours and Parchment's leave out a sound of a type they don't know
+without a word. So a WAV has an effect's volume, even one that loops. A
+compressed WAV stops the build and is named.
+
+Inform's own phrase plays one sound, once. Background Music by CalmComputers is
+our extension for a track that loops under the effects, in
+`Intfic\native\informlib`, which `build-inform.ps1` puts in the compiler's
+library. It has a sound channel of its own, because Inform stops its two after
+an undo, and it finds out what is really playing from the channel's rock, which
+an undo doesn't change. The example in its documentation is the test.
+
 In every language a game may be several files, and before the
 source box comes a list of them: an SRUI tab
 control under another role, with a box per file, and the box of the file
@@ -473,6 +486,17 @@ commands are left out unless the project keeps them. F7, Project Settings,
 edits the title and author, which are the source's first line and so an
 edit of it, and the settings, which are kept in the project's
 `Settings.plist` under the Inform apps' own names.
+
+An Inform 7 game can also be exported as a web page (`WebPage.cs`): one `.html`
+with the game's `.gblorb` and a player in it, which needs no server and loads
+nothing. The player is Parchment, with only its Glulx interpreter, fetched by
+`native\get-parchment.ps1` into `native\parchment`. Saved games are kept in the
+browser under the game's IFID. A game with sounds starts at a Play button,
+since browsers are silent until something is pressed; one without starts at
+once. The choice is in `Settings.plist` as `LightspeedWebPage`, and counts only
+while the project is for Glulx with a blorb. The tests check what is in the
+page, and nothing here runs it, so try one in a browser after moving to a new
+Parchment. The other languages don't have this yet.
 
 Inform 7's other template is Basic Inform alone: no rooms, no things, and
 no parser, the game being the phrase "To begin". Basic Inform cannot read

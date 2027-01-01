@@ -5,7 +5,8 @@
 #   inform6.exe  - Inform 6 to a story file
 #   inblorb.exe  - a story file and its resources to a blorb
 #   library.zip  - the compiler's Internal folder: the Standard Rules,
-#                  the kits, and what a release is made from
+#                  the kits, and what a release is made from; and our
+#                  own extensions, which are in native/informlib/
 #   phrases.txt  - what the manual says of each phrase, by
 #                  build-phrasebook.ps1
 #   standard.json, basic.json - the index of a game with nothing in it,
@@ -59,10 +60,11 @@ foreach ($tool in 'inform7', 'inform6', 'inblorb') {
     }
 }
 
-# Windows' own tar, which writes a zip's names with forward slashes.
+# Windows' own tar, which writes a zip's names with forward slashes. Our
+# own extensions, in informlib, go in among the compiler's.
 $zip = Join-Path $out 'library.zip'
 Remove-Item -ErrorAction SilentlyContinue $zip
-& "$env:SystemRoot\System32\tar.exe" -a -c -f $zip -C (Join-Path $inform 'inform7') Internal
+& "$env:SystemRoot\System32\tar.exe" -a -c -f $zip -C (Resolve-Path (Join-Path $inform 'inform7')).Path Internal -C (Join-Path $native 'informlib') Internal
 if ($LASTEXITCODE -ne 0) { throw "tar failed ($LASTEXITCODE)" }
 
 Copy-Item -Force (Join-Path $inform 'LICENSE') (Join-Path $out 'inform7-licence.txt')

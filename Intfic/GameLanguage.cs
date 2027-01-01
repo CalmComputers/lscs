@@ -588,11 +588,12 @@ internal partial class Inform7Language : IncludingLanguage
         new(new() { Glulx = true, Blorb = false }, "Glulx, .ulx"),
         new(new() { Glulx = false, Blorb = true }, "Z-machine with cover and details, .zblorb"),
         new(new() { Glulx = false, Blorb = false }, "Z-machine, .z8"),
+        new(new() { Glulx = true, Blorb = true, Web = true }, "Web page that plays the game, .html"),
     ];
 
     public override string FormatDescription =>
         "The kind of file Export creates. Glulx has room for a game of any size. The Z-machine plays on older interpreters, but only holds smaller games. "
-        + "Your game is tested in the same one it is exported for.";
+        + "A web page is Glulx too, with a player in the same file, so anyone can play it in a browser. Your game is tested in the same one it is exported for.";
     public override bool HasFixedRandom => true;
     public override string TestingDescription =>
         "Keep commands such as showme, purloin, and test in the files you export. They are always available when you run the game here.";

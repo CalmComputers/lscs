@@ -188,6 +188,60 @@ internal sealed class SoundFiles(string story, string? folder) : IDisposable
         return wave.ToArray();
     }
 
+    /// <summary>A WAV as an AIFF, for a blorb: interpreters have no chunk
+    /// for a WAV that they agree on, and leave out one they don't know
+    /// without saying so. Null for one that is compressed.</summary>
+    internal static byte[]? Aiff(byte[] wave)
+    {
+        if (wave.Length < 12 || Ascii(wave.AsSpan(0, 4)) != "RIFF" || Ascii(wave.AsSpan(8, 4)) != "WAVE") return null;
+        int kind = 0, channels = 0, rate = 0, size = 0;
+        byte[]? samples = null;
+        for (long at = 12; at + 8 <= wave.Length;)
+        {
+            var type = Ascii(wave.AsSpan((int)at, 4));
+            long length = BinaryPrimitives.ReadUInt32LittleEndian(wave.AsSpan((int)at + 4));
+            var data = wave.AsSpan((int)at + 8, (int)Math.Min(length, wave.Length - at - 8));
+            if (type == "fmt " && data.Length >= 16)
+            {
+                kind = BinaryPrimitives.ReadUInt16LittleEndian(data);
+                channels = BinaryPrimitives.ReadUInt16LittleEndian(data[2..]);
+                rate = BinaryPrimitives.ReadInt32LittleEndian(data[4..]);
+                size = (BinaryPrimitives.ReadUInt16LittleEndian(data[14..]) + 7) / 8;
+                // The extensible kind says which it is further on.
+                if (kind == 0xFFFE && data.Length >= 26) kind = BinaryPrimitives.ReadUInt16LittleEndian(data[24..]);
+            }
+            else if (type == "data") samples = data.ToArray();
+            at += 8 + length + (length & 1);
+        }
+        if (samples is null || channels < 1 || rate < 1) return null;
+        if (kind == 3 && size is 4 or 8)
+        {
+            // Floating point, which a plain AIFF can't hold: as 24 bits.
+            var whole = new byte[samples.Length / size * 3];
+            for (var i = 0; i < whole.Length / 3; i++)
+            {
+                var value = size == 4 ? BinaryPrimitives.ReadSingleLittleEndian(samples.AsSpan(i * 4)) : BinaryPrimitives.ReadDoubleLittleEndian(samples.AsSpan(i * 8));
+                var level = double.IsNaN(value) ? 0 : (int)Math.Round(Math.Clamp(value, -1, 1) * 0x7FFFFF);
+                (whole[i * 3], whole[i * 3 + 1], whole[i * 3 + 2]) = ((byte)level, (byte)(level >> 8), (byte)(level >> 16));
+            }
+            (samples, size) = (whole, 3);
+        }
+        else if (kind != 1 || size is < 1 or > 4) return null;
+        samples = samples[..(samples.Length - samples.Length % (size * channels))];
+        if (size == 1) for (var i = 0; i < samples.Length; i++) samples[i] ^= 0x80;
+        else for (var i = 0; i < samples.Length; i += size) Array.Reverse(samples, i, size);
+
+        var common = new byte[18];
+        BinaryPrimitives.WriteInt16BigEndian(common, (short)channels);
+        BinaryPrimitives.WriteInt32BigEndian(common.AsSpan(2), samples.Length / (size * channels));
+        BinaryPrimitives.WriteInt16BigEndian(common.AsSpan(6), (short)(size * 8));
+        // The rate as an 80-bit float, as in Wave above.
+        var zeros = System.Numerics.BitOperations.LeadingZeroCount((ulong)rate);
+        BinaryPrimitives.WriteInt16BigEndian(common.AsSpan(8), (short)(16383 + 63 - zeros));
+        BinaryPrimitives.WriteUInt64BigEndian(common.AsSpan(10), (ulong)rate << zeros);
+        return Chunk("FORM", [.. "AIFF"u8, .. Chunk("COMM", common), .. Chunk("SSND", [.. new byte[8], .. samples])]);
+    }
+
     // ── TADS ──
 
     /// <summary>The resources of a TADS story by name, with those of the

@@ -6,7 +6,7 @@
     <LightspeedRoot Condition="'$(LightspeedRoot)' == ''">..\</LightspeedRoot>
     <ProgramKey>intfic</ProgramKey>
     <ProgramDisplayName>Intfic</ProgramDisplayName>
-    <Version>1.20.0</Version>
+    <Version>1.21.0</Version>
     <Description>Text adventure creation and interpreter kit with MUD support</Description>
     <ProgramPublisher>CalmComputers</ProgramPublisher>
   </PropertyGroup>
@@ -25,6 +25,11 @@
     <!-- The Inform 7 compiler, brought here by native\build-inform.ps1
          and committed. -->
     <Content Include="native\inform\*" Link="inform\%(Filename)%(Extension)"
+             CopyToOutputDirectory="PreserveNewest" CopyToPublishDirectory="PreserveNewest" />
+    <!-- Parchment, the player in a game exported as a web page, fetched
+         by native\get-parchment.ps1 and committed. MIT licence, in the
+         folder and in the page. -->
+    <Content Include="native\parchment\*" Link="parchment\%(Filename)%(Extension)"
              CopyToOutputDirectory="PreserveNewest" CopyToPublishDirectory="PreserveNewest" />
     <!-- The Inform 6 standard library, fetched by
          native\get-inform6lib.ps1 and committed. -->

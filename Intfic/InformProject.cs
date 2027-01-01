@@ -9,7 +9,8 @@ namespace Lightspeed.Intfic;
 /// a language offers. Inform 7's are kept in the project's own
 /// Settings.plist under the names the Inform apps use, so a project
 /// goes between them and Intfic with its choices; only
-/// <see cref="TestingCommands"/> and <see cref="Basic"/> are ours.</summary>
+/// <see cref="TestingCommands"/>, <see cref="Basic"/>, and
+/// <see cref="Web"/> are ours.</summary>
 internal sealed record GameSettings
 {
     /// <summary>Glulx, or the Z-machine.</summary>
@@ -18,6 +19,10 @@ internal sealed record GameSettings
     /// <summary>Whether an export is a blorb, which carries the cover,
     /// the pictures, the sounds, and the game's details.</summary>
     public bool Blorb { get; init; } = true;
+
+    /// <summary>Whether an export is that blorb in a web page that plays
+    /// it (<see cref="WebPage"/>). Only for a blorb of a Glulx game.</summary>
+    public bool Web { get; init; }
 
     /// <summary>Whether a test run draws the same random numbers every
     /// time. Never an export.</summary>
@@ -45,7 +50,7 @@ internal sealed record GameSettings
     /// names them: "aa" for the Å-machine, "zblorb", "z8", or "z5".</summary>
     public string? Dialog { get; init; }
 
-    public string Extension => Tads ? ".t3" : Calm ? ".cax" : Dialog == "aa" ? ".aastory" : Dialog is not null ? "." + Dialog : (Glulx, Blorb) switch
+    public string Extension => Web ? ".html" : Tads ?".t3" : Calm ? ".cax" : Dialog == "aa" ? ".aastory" : Dialog is not null ? "." + Dialog : (Glulx, Blorb) switch
     {
         (true, true) => ".gblorb",
         (true, false) => ".ulx",
@@ -176,10 +181,14 @@ internal static partial class InformProject
         var defaults = new GameSettings();
         if (Read(project) is not { } document || Section(document, create: false) is not { } output) return defaults;
         bool Flag(string key, bool otherwise) => Value(output, key)?.Name.LocalName switch { "true" => true, "false" => false, _ => otherwise };
+        var glulx = Value(output, "IFSettingZCodeVersion")?.Value.Trim() is not { Length: > 0 } version || version == "256";
+        var blorb = Flag("IFSettingCreateBlorb", defaults.Blorb);
         return new GameSettings
         {
-            Glulx = Value(output, "IFSettingZCodeVersion")?.Value.Trim() is not { Length: > 0 } version || version == "256",
-            Blorb = Flag("IFSettingCreateBlorb", defaults.Blorb),
+            Glulx = glulx,
+            Blorb = blorb,
+            // An Inform app may have changed the others since.
+            Web = glulx && blorb && Flag("LightspeedWebPage", defaults.Web),
             FixedRandom = Flag("IFSettingNobbleRng", defaults.FixedRandom),
             TestingCommands = Flag("LightspeedTestingCommands", defaults.TestingCommands),
             Basic = Flag("LightspeedBasicInform", defaults.Basic),
@@ -203,6 +212,8 @@ internal static partial class InformProject
         // Only where it is on, so that a project that never was is as the Inform apps left it.
         if (settings.Basic || Value(output, "LightspeedBasicInform") is not null)
             Set("LightspeedBasicInform", new XElement(settings.Basic ? "true" : "false"));
+        if (settings.Web || Value(output, "LightspeedWebPage") is not null)
+            Set("LightspeedWebPage", new XElement(settings.Web ? "true" : "false"));
         // The parser drops the document type with the rest of the DTD.
         var whole = new XDocument(new XDocumentType("plist", "-//Apple//DTD PLIST 1.0//EN",
             "http://www.apple.com/DTDs/PropertyList-1.0.dtd", null), document.Root);

@@ -493,4 +493,140 @@ public sealed class IntficSoundTests
         ui.Until(() => ui.Audio.Channel is { IsPlaying: true }, "the bell");
         Assert.Equal("bell", File.ReadAllText(ui.Audio.Channel!.Loaded[0]));
     }
+
+    /// <summary>A project called Song, with sounds that say their own
+    /// names.</summary>
+    private static string Inform7Project(IndexSandbox sandbox, string source, params string[] sounds)
+    {
+        var project = sandbox.Path("Song.inform");
+        InformProject.Write(project, source);
+        var folder = sandbox.Path("Song.materials/Sounds");
+        Directory.CreateDirectory(folder);
+        foreach (var sound in sounds) File.WriteAllText(Path.Combine(folder, sound), Path.GetFileNameWithoutExtension(sound));
+        return project;
+    }
+
+    private static string Build7(IndexSandbox sandbox, string project, GameSettings settings, string? export = null)
+    {
+        var built = new GameCompiler(sandbox.Path("data")).Build(new BuildRequest(project, settings, Path.Combine(project, "Build"), export), default);
+        Assert.Null(built.Failure);
+        Assert.Empty(built.Problems);
+        return built.Story!;
+    }
+
+    /// <summary>The example in the documentation of our own extension.</summary>
+    [Fact]
+    public void BackgroundMusicLoopsUnderTheEffectsAndUndoPutsItBack()
+    {
+        using var sandbox = new IndexSandbox();
+        var project = Inform7Project(sandbox, "\"Song\"", "tower.ogg", "garden.ogg", "bell.ogg");
+        var story = sandbox.Path("song.ulx");
+        // It has to be unpacked before it can be read.
+        Build7(sandbox, Inform7Project(sandbox, "\"Song\"\n\nThe Lab is a room.\n"), new GameSettings());
+        var extension = Directory.GetFiles(sandbox.Path("data"), "Background Music.i7x", SearchOption.AllDirectories).Single();
+        InformProject.Write(project, InformExtension.Test(File.ReadAllText(extension).ReplaceLineEndings("\n"), null).Source);
+        File.Copy(Build7(sandbox, project, new GameSettings()), story);
+        using var ui = Real(sandbox, story);
+        static string Name(FakeAudioChannel channel) => File.ReadAllText(channel.Loaded[^1]);
+        FakeAudioChannel? Music() => ui.Audio.Channels.SingleOrDefault(c => c.IsPlaying && c.Looping);
+        int Starts(string name) => ui.Audio.Channels.Sum(c => c.Loaded.Count(l => File.ReadAllText(l) == name));
+        void Say(string command) { ui.Drain(); ui.Type(command); ui.Press("enter"); }
+
+        ui.Until(() => Music() is { } m && Name(m) == "tower", "the tower's music");
+        var full = Music()!.Volume;
+        Say("push bell");
+        ui.Until(() => ui.Audio.Channels.Any(c => c.IsPlaying && !c.Looping && Name(c) == "bell"), "the bell");
+        Assert.True(Music()!.Volume < full / 2);
+        ui.Wait(4100);
+        Assert.Equal(full, Music()!.Volume, 3);
+        Say("undo");
+        ui.UntilHeard(l => l.Contains("undone", StringComparison.Ordinal), "the undo");
+        // It is the same track, so it carries on.
+        Assert.Equal("tower", Name(Music()!));
+        Assert.Equal(1, Starts("tower"));
+        Say("out");
+        ui.Until(() => Music() is { } m && Name(m) == "garden", "the garden's music");
+        Say("undo");
+        ui.Until(() => Music() is { } m && Name(m) == "tower", "the tower's music again");
+        Say("out");
+        ui.Until(() => Music() is { } m && Name(m) == "garden", "the garden's music again");
+        Say("restart");
+        ui.UntilHeard(l => l.StartsWith("Are you sure", StringComparison.Ordinal), "the question");
+        Say("yes");
+        ui.Until(() => Music() is { } m && Name(m) == "tower", "the tower's music from the start");
+    }
+
+    [Fact]
+    public void AnExportHasSoundsOfEveryKind()
+    {
+        using var sandbox = new IndexSandbox();
+        var project = Inform7Project(sandbox, "\"Song\" by Viv\n\nThe Lab is a room. Sound of a1 is the file \"one.ogg\". Sound of a2 is the file \"two.mp3\". Sound of a3 is the file \"three.wav\".\n",
+            "one.ogg", "two.mp3");
+        var wav = Wav(1, 1, 16, [1, 2, 3, 4]);
+        File.WriteAllBytes(sandbox.Path("Song.materials/Sounds/three.wav"), wav);
+        // A test run and an export have the same.
+        foreach (var story in new[] { Build7(sandbox, project, new GameSettings()), Build7(sandbox, project, new GameSettings(), sandbox.Path("Song.gblorb")) })
+        {
+            using var files = new SoundFiles(story, null);
+            Assert.Equal("one", File.ReadAllText(files.Numbered(3, out _)!));
+            Assert.Equal("two", File.ReadAllText(files.Numbered(4, out _)!));
+            // An AIFF, which every interpreter plays, and turned back for us.
+            Assert.Equal(wav, File.ReadAllBytes(files.Numbered(5, out var aiff)!));
+            Assert.True(aiff);
+        }
+        // One that is compressed is said, and not left out.
+        File.WriteAllBytes(sandbox.Path("Song.materials/Sounds/three.wav"), Wav(2, 1, 4, [1, 2]));
+        var refused = new GameCompiler(sandbox.Path("data")).Build(new BuildRequest(project, new GameSettings(), Path.Combine(project, "Build")), default);
+        Assert.Equal("three.wav is a kind of WAV that can't go in a game. Save it as an uncompressed WAV, or as Ogg Vorbis.", refused.Failure);
+    }
+
+    private static byte[] Wav(int kind, int channels, int bits, byte[] samples)
+    {
+        var file = new MemoryStream();
+        var w = new BinaryWriter(file);
+        w.Write("RIFF"u8); w.Write(36 + samples.Length); w.Write("WAVEfmt "u8);
+        w.Write(16); w.Write((short)kind); w.Write((short)channels);
+        w.Write(44100); w.Write(44100 * channels * bits / 8); w.Write((short)(channels * bits / 8)); w.Write((short)bits);
+        w.Write("data"u8); w.Write(samples.Length); w.Write(samples);
+        return file.ToArray();
+    }
+
+    /// <summary>There and back leaves the samples as they were; a WAV of
+    /// floating point comes back as 24 bits.</summary>
+    [Fact]
+    public void AWavGoesInABlorbAsAnAiff()
+    {
+        foreach (var bits in new[] { 8, 16, 24, 32 })
+        {
+            var wav = Wav(1, 2, bits, [.. Enumerable.Range(0, 24).Select(i => (byte)(i * 11))]);
+            Assert.Equal(wav, SoundFiles.Wave(SoundFiles.Aiff(wav)!));
+        }
+        var floats = new[] { 0f, 1f, -1f, 2f }.SelectMany(BitConverter.GetBytes).ToArray();
+        Assert.Equal(Wav(1, 1, 24, [0, 0, 0, 0xFF, 0xFF, 0x7F, 0x01, 0, 0x80, 0xFF, 0xFF, 0x7F]), SoundFiles.Wave(SoundFiles.Aiff(Wav(3, 1, 32, floats))!));
+        Assert.Null(SoundFiles.Aiff(Wav(2, 1, 4, [1, 2])));
+        Assert.Null(SoundFiles.Aiff("no WAV at all"u8.ToArray()));
+    }
+
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public void AWebPageHasTheGameInIt(bool sounds)
+    {
+        using var sandbox = new IndexSandbox();
+        var project = Inform7Project(sandbox, "\"Bits & </script> Bobs\" by Viv\n\nThe Lab is a room.\n"
+            + (sounds ? "Sound of bell is the file \"bell.ogg\".\n" : ""), "bell.ogg");
+        var page = File.ReadAllText(Build7(sandbox, project, new GameSettings { Web = true }, sandbox.Path("Song.html")));
+        Assert.Contains("<title>Bits &amp; &lt;/script&gt; Bobs by Viv</title>", page);
+        var options = System.Text.RegularExpressions.Regex.Match(page, @"<script>parchment_options = (.*?)</script>").Groups[1].Value;
+        var read = JsonDocument.Parse(options).RootElement;
+        Assert.Equal("Bits & </script> Bobs by Viv", read.GetProperty("story").GetProperty("title").GetString());
+        Assert.Equal(sounds, read.TryGetProperty("autoplay", out _));
+        var packed = System.Text.RegularExpressions.Regex.Match(page, "id=\"story.gblorb\">([^<]*)<").Groups[1].Value;
+        using var gzip = new System.IO.Compression.GZipStream(new MemoryStream(Convert.FromBase64String(packed)), System.IO.Compression.CompressionMode.Decompress);
+        using var story = new MemoryStream();
+        gzip.CopyTo(story);
+        Assert.Equal(File.ReadAllBytes(Path.Combine(project, "Build", "output.gblorb")), story.ToArray());
+        Assert.DoesNotContain("[GAME]", page);
+        Assert.DoesNotContain("[TITLE]", page);
+    }
 }
