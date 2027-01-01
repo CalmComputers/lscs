@@ -449,8 +449,13 @@ public class DirectoryPane : ListBox<FileEntry>, ICommandOwner
             Announce("Clipboard is empty");
             return;
         }
-        var moved = Clipboard.Cut;
         var sources = Clipboard.Paths.ToList();
+        var moved = Clipboard.Cut;
+        if (sources.Count == 0)
+        {
+            Announce("Couldn't read the clipboard");
+            return;
+        }
         var transfers = Drives.For(App);
         // One summary line for the batch, not a dialog per failure.
         transfers.AnnounceFailures = false;

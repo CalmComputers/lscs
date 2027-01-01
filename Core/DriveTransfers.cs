@@ -115,7 +115,7 @@ public sealed class DriveTransfers
     public void Copy(string source, string destination, Action<Outcome<string>> onDone) =>
         Run("Copying", source, new[] { source, destination }, (progress, token) =>
         {
-            CopyTree(source, destination, progress, token);
+            CopyTree(_drives, source, destination, progress, token);
             return destination;
         }, onDone);
 
@@ -130,7 +130,7 @@ public sealed class DriveTransfers
             }
             else
             {
-                CopyTree(source, destination, progress, token);
+                CopyTree(_drives, source, destination, progress, token);
                 _drives.Of(source).Delete(source, token);
             }
             return destination;
@@ -272,11 +272,11 @@ public sealed class DriveTransfers
 
     // -- Trees --
 
-    private void CopyTree(string source, string destination, IProgress<long>? progress,
-        CancellationToken token)
+    internal static void CopyTree(Drives drives, string source, string destination,
+        IProgress<long>? progress, CancellationToken token)
     {
-        var from = _drives.Of(source);
-        var to = _drives.Of(destination);
+        var from = drives.Of(source);
+        var to = drives.Of(destination);
         var entry = from.Stat(source, token) ?? throw new DriveException("Not found");
         if (entry.IsDirectory)
         {
@@ -284,8 +284,8 @@ public sealed class DriveTransfers
             foreach (var child in from.List(source, token))
             {
                 token.ThrowIfCancellationRequested();
-                CopyTree(Drives.Combine(source, child.Name), Drives.Combine(destination, child.Name),
-                    progress, token);
+                CopyTree(drives, Drives.Combine(source, child.Name),
+                    Drives.Combine(destination, child.Name), progress, token);
             }
             return;
         }

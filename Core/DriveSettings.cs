@@ -37,6 +37,11 @@ public sealed class RemoteDriveSettings
     /// <summary>How long a blocking metadata call may take before it
     /// fails.</summary>
     public int TimeoutMs { get; set; } = 10000;
+
+    /// <summary>Whether the connection is made at startup and held
+    /// open (<see cref="DriveConnections"/>). Offered where there is a
+    /// connection to hold: <see cref="RcloneHost.HoldsConnection"/>.</summary>
+    public bool StayConnected { get; set; }
 }
 
 [JsonSourceGenerationOptions(WriteIndented = true)]

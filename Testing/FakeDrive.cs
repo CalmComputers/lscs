@@ -38,6 +38,10 @@ public sealed class FakeDrive : IDrive
 
     public void Release() => _gate.Set();
 
+    /// <summary>Whether <see cref="Hold"/> holds stats too, as a
+    /// connection that died without a word would.</summary>
+    public bool HoldsStats { get; set; }
+
     /// <summary>Lay out a file. Folders on the way are created.</summary>
     public string File(string relative, string content = "") =>
         Bytes(relative, System.Text.Encoding.UTF8.GetBytes(content));
@@ -132,6 +136,8 @@ public sealed class FakeDrive : IDrive
     {
         var key = Key(path);
         Calls.Add("stat:" + key);
+        if (HoldsStats)
+            Wait(cancellation);
         lock (_lock)
         {
             if (_directories.Contains(key))

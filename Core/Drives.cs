@@ -146,6 +146,8 @@ public sealed class Drives
         // A folder inside the cache's: eviction looks at the cache's
         // own files and never below them.
         Tickets = new DriveTickets(this, Path.Combine(CacheDirectory, "open"));
+        Exports = new DriveExports(this, Path.Combine(CacheDirectory, "clipboard"));
+        Connections = new DriveConnections(this, () => rclone?.ForgetConnections());
         foreach (var remote in _settings.Remotes)
             if (remote.Type == RcloneType && rclone is not null && remote.Name.Length >= 2)
                 _remotes[remote.Name] = new RcloneDrive(rclone, remote);
@@ -160,6 +162,21 @@ public sealed class Drives
     /// <summary>Remote files out with external programs, and the way
     /// their saves get back.</summary>
     public DriveTickets Tickets { get; }
+
+    /// <summary>Remote files fetched for a paste in another
+    /// program.</summary>
+    public DriveExports Exports { get; }
+
+    /// <summary>What keeps the drives marked to stay connected
+    /// connected.</summary>
+    public DriveConnections Connections { get; }
+
+    internal IEnumerable<IDrive> StayingConnected()
+    {
+        foreach (var row in _settings.Remotes)
+            if (row.StayConnected && _remotes.TryGetValue(row.Name, out var drive))
+                yield return drive;
+    }
 
     /// <summary>Largest the cache may grow, from settings.</summary>
     public long CacheBytes => _settings.CacheMb * 1024L * 1024L;

@@ -677,6 +677,9 @@ public sealed class Shell
         SyncHotkeys();
         TickWindow();
         PollTickets();
+        Drives.Connections.Poll();
+        foreach (var line in Drives.Exports.Poll())
+            Announce(line);
         Notifications.Tick();
         DrainAnnouncements();
     }

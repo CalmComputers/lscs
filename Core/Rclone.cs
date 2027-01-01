@@ -119,6 +119,22 @@ public sealed class RcloneHost : IDisposable
 
     public bool IsRunning => _process is { HasExited: false };
 
+    private bool _disposed;
+
+    /// <summary>Whether a kind of drive keeps a logged-in connection
+    /// that is worth holding open. The rest speak HTTP, where there is
+    /// no login to wait for.</summary>
+    public static bool HoldsConnection(string provider) => provider is "sftp" or "ftp" or "smb";
+
+    /// <summary>Close every connection rclone is keeping for later, so
+    /// that the next call makes a new one. Transfers under way keep
+    /// theirs.</summary>
+    public void ForgetConnections()
+    {
+        if (IsRunning)
+            Call("fscache/clear", new JsonObject(), CancellationToken.None);
+    }
+
     /// <summary>Fetch the current rclone release into the profile:
     /// the zip to a .part file, then rclone.exe out of it. Blocks;
     /// meant for <see cref="DriveTransfers.Background"/>.</summary>
@@ -183,6 +199,10 @@ public sealed class RcloneHost : IDisposable
         {
             if (IsRunning)
                 return;
+            // A worker still asking while Lightspeed closes must not
+            // leave an rclone behind.
+            if (_disposed)
+                throw new DriveException("Lightspeed is closing");
             if (!IsAvailable)
                 throw new DriveException("rclone is not installed");
             Directory.CreateDirectory(ProfileDirectory);
@@ -272,7 +292,14 @@ public sealed class RcloneHost : IDisposable
         }
     }
 
-    public void Dispose() => Stop();
+    public void Dispose()
+    {
+        lock (_lock)
+        {
+            _disposed = true;
+            Stop();
+        }
+    }
 
     private static int FreePort()
     {

@@ -117,6 +117,7 @@ public static class DriveDialogs
         }
         var budget = new EditBox(dialog, "Show a progress dialog after, milliseconds") { Text = "750" };
         var timeout = new EditBox(dialog, "Give up on a listing after, milliseconds") { Text = "10000" };
+        var stay = StayConnected(dialog, provider.Name, false);
         var create = new Button(dialog, "Create");
         create.Activated += () =>
         {
@@ -163,6 +164,7 @@ public static class DriveDialogs
                 Provider = provider.Name,
                 DialogAfterMs = budgetMs,
                 TimeoutMs = timeoutMs,
+                StayConnected = stay?.Checked ?? false,
             };
             if (drives.Rclone is not { } rclone)
                 return;
@@ -348,7 +350,19 @@ public static class DriveDialogs
         dialog.AnnounceOpened();
     }
 
-    /// <summary>Change a remote's budget and timeout. The backend's
+    /// <summary>The Stay connected row, or null for a kind of drive
+    /// with no connection to keep.</summary>
+    private static CheckBox? StayConnected(Dialog dialog, string provider, bool value) =>
+        RcloneHost.HoldsConnection(provider)
+            ? new CheckBox(dialog, "Stay connected", value)
+            {
+                Description = "Connects when Lightspeed starts and keeps the connection open, "
+                    + "so that opening a folder never waits for a login.",
+            }
+            : null;
+
+    /// <summary>Change a remote's budget, timeout, and whether it stays
+    /// connected. The backend's
     /// own details cannot be re-read (passwords are obscured), so
     /// changing those is remove and add.</summary>
     public static void PushEdit(SruiApp app, Drives drives, IDrive drive)
@@ -362,6 +376,7 @@ public static class DriveDialogs
         _ = new Label(dialog, drive.Label);
         var budget = new EditBox(dialog, "Show a progress dialog after, milliseconds") { Text = row.DialogAfterMs.ToString() };
         var timeout = new EditBox(dialog, "Give up on a listing after, milliseconds") { Text = row.TimeoutMs.ToString() };
+        var stay = StayConnected(dialog, row.Provider, row.StayConnected);
         var save = new Button(dialog, "Save");
         var login = new Button(dialog, "Change server or login details");
         login.AddShortcut(KeyCombo.WithAlt(Key.Char('c')), ShortcutAction.Activate);
@@ -382,6 +397,7 @@ public static class DriveDialogs
             }
             row.DialogAfterMs = budgetMs;
             row.TimeoutMs = timeoutMs;
+            row.StayConnected = stay?.Checked ?? false;
             // The close is the confirmation.
             dialog.Close();
         };

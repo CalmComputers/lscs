@@ -112,6 +112,10 @@ try
     ProgramPackage.Sweep(
         services.ProgramsRoot, loader.DirectoriesToKeep(services.ProgramsRoot, loaded));
 
+    // The file clipboard and Windows' own are one from here on.
+    using var clipboard = new WindowsFileClipboard(drives);
+    FileClipboard.Shared.System = clipboard;
+
     var shell = new Shell(host, definitions, settings, new WindowsFileOpener(), drives: drives);
     // Sentence embeddings for any program that ranks by meaning: one
     // runtime and one copy of each model for the process.

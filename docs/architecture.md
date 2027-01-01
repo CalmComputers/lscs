@@ -1471,6 +1471,14 @@ lists the root, so a wrong new password is heard there. A backend
 with a `token` option is an OAuth one and also gets Log in again
 (Alt+L): an update with no parameters, for a token that was revoked
 or lapsed.
+Stay connected, a check box in Add and Edit for the kinds that log in to a
+connection (`RcloneHost.HoldsConnection`: sftp, ftp, smb; the rest are
+HTTP), is `DriveConnections`. rclone closes a connection idle for a
+minute, and the next listing waits for a new login. So the shell's tick
+has a worker stat the root at startup and every 25 seconds after, which
+is enough to keep it. One that stops answering, as after the computer
+slept, is given five seconds, then rclone is told to forget its idle
+connections (`fscache/clear`) and a new one is made. All of it is silent.
 Remove confirms, then drops the remote from rclone's config, the
 settings row, and the registry; the files on the server are
 untouched, and the cache entries wait for eviction. When rclone is
@@ -1618,6 +1626,47 @@ closed goes up at the next start; at load, a ticket whose copy is
 gone, or that is clean and was not opened for a week, is retired and
 its copy deleted. `Tests/DriveTicketsTests.cs` covers it over the
 fake drive.
+
+## 5.10 The Windows clipboard
+
+The file clipboard (`Files/FileClipboard.cs`) and Windows' own are one:
+the last files copied or cut anywhere are what both hold. Files from
+another program replace whatever was staged here, and are read only when
+a paste asks, since the other program may have to produce them first.
+Text copied since leaves files staged here alone (copy a file, copy its
+new name, paste), and takes another program's with it, as in Windows.
+
+`WindowsFileClipboard` is the Windows side. Everything goes on as a data
+object offering the plain list of paths (CF_HDROP), which every program
+takes, and the copy-or-cut mark. Local paths are flushed at once, so they
+outlive Lightspeed. Remote ones are a promise: Windows calls back into
+`FileDataObject` when a program asks for the list, and only then does
+`DriveExports` (Core) download the files, under their own names, to
+`cache\drives\clipboard\<copy>\`. It is fetched once per copy, however
+often it is pasted, and never for a paste inside Lightspeed, which uses
+the remote paths themselves. The promise ends with Lightspeed. The
+folders are swept after a week, not sooner, because a program may use a
+file where it is rather than copy it; one that goes on doing so (a Reaper
+project that does not copy its media) loses it then.
+
+The callbacks come to the thread that made the promise, so that is a
+thread of its own that only pumps messages, and goes on pumping while it
+waits for a download. What follows from how Windows does this:
+
+- The program that pastes is frozen until the files are down, so the
+  shell says "Downloading song.wav to paste" after a second, and
+  "Downloaded song.wav" if it said that. A failure is said once, though
+  programs ask about three times.
+- Windows keeps the clipboard open meanwhile, and nobody else can use
+  it. A copy made here waits its turn without holding up the app thread,
+  and two seconds more: the program reads the list again before it
+  copies, and would paste, or move, the new files instead.
+- A program cannot be told apart from its menu: the shell asks for the
+  list when it builds a folder's context menu, and that fetches too.
+- A remote cut is offered as a copy. The other program would delete the
+  downloaded file and think the move was done. Pasted here, it moves.
+
+The tests use a fake `ISystemFileClipboard`, never the real clipboard.
 
 # 6. Conventions
 
