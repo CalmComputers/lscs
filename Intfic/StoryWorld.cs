@@ -245,7 +245,7 @@ internal sealed partial class StoryWorld(IWorldHost host, string story, Func<str
                 try { answer(root); }
                 catch (Exception e) when (e is KeyNotFoundException or InvalidOperationException)
                 {
-                    host.Notice($"The debug tools can't read what this version of CalmAdventure answered: {e.Message}");
+                    host.Notice($"The debug tools can't read what the game answered: {e.Message}");
                 }
             }
             return;

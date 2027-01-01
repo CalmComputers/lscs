@@ -734,8 +734,8 @@ the console, where it can be read back.
 
 ### 9.5 Debug tools
 
-Ctrl+D pops up the debug tools for a CalmAdventure game, or packs them away
-(`DebugTools.cs`). They are after the console in the tab order, and before
+Ctrl+D pops up the debug tools for a CalmAdventure game, or a CalmDialog one
+(below), or packs them away (`DebugTools.cs`). They are after the console in the tab order, and before
 the source. They work on any `.cax`, not only one being written. For an Inform
 7 game the same key has the index (9.10).
 
@@ -796,6 +796,26 @@ reaches it, when they are asked for; so the count is heard, and Right works
 at once. After each turn the nodes on the way to the cursor are asked for
 again and matched by key, so that the cursor stays where it was. If its node has gone, it
 goes to the next one along.
+
+CalmDialog has the same tools, from its own evaluator, `dgserve`, which plays a
+game from its source and answers the same messages (its `src\inspect.c`). With
+the tools up, F5 compiles the game as usual, to find what is wrong with it, and
+then plays a `.cdrun`: a file of the evaluator's arguments, with the story's ID at
+the top, for its aliases. So the tools have to be up before F5, and after Ctrl+D
+on a game that is a Glulx one we say so. What is exported is always Glulx.
+What is different:
+
+- The Information Changer has the variables and flags, and the objects, each in
+  whatever it is in. In an object are its variables, the flags that are true,
+  and what it holds, then `traits`, which can't change, and `not set`.
+- The Opcode Log is the Query Log: each query with how it came out, and the
+  line of the rule that answered it.
+- The Mock Command Parser gives the actions the library would consider, and
+  which it thinks are unlikely.
+- The Executor takes a query, whose answers are what it returned, or anything
+  that could be in a rule. There are no groups.
+- A game can't save or restore, and has no resources. When a source file is saved
+  while it plays, it takes up the changes at the next command, as it stands.
 
 ### 9.6 Completion
 
@@ -1053,7 +1073,7 @@ triggers from one build, or one format, to the next.
 
 CalmDialog is private. `native\build-calmdialog.ps1` makes `native\calmdialog`
 from the checkout beside this one: run it on each machine, and after a change
-there. Git ignores the folder, and a published Intfic leaves it out. An Intfic
+there. It makes the evaluator too, for the debug tools (9.5). Git ignores the folder, and a published Intfic leaves it out. An Intfic
 without the compiler has no "IDE: CalmDialog", and doesn't open `.cd` files
 (`CalmDialogLanguage.IsHere`); its tests are skipped. The compiler
 writes an Inform 6 program, and our `inform6.exe` makes the story from that,

@@ -5,7 +5,7 @@ namespace Lightspeed.Intfic;
 
 /// <summary>A line of one of the debug tools' trees. What is inside is
 /// asked for when the cursor gets here; until then there are as many
-/// blank nodes in it as ca says there will be, so that the count is
+/// blank nodes in it as the game says there will be, so that the count is
 /// heard and Right goes in. A blank one has no key.</summary>
 internal sealed class DebugNode() : TreeNode<DebugNode>("")
 {
@@ -41,7 +41,8 @@ internal sealed class DebugNode() : TreeNode<DebugNode>("")
     }
 }
 
-/// <summary>A tree that ca has the nodes of. A thing is inside whatever
+/// <summary>A tree that the game has the nodes of: ca, or CalmDialog's
+/// dgserve. A thing is inside whatever
 /// refers to it, so it can go round for ever, and only the way to the
 /// cursor is kept.</summary>
 internal sealed class DebugTree : TreeView<DebugNode>
@@ -138,7 +139,8 @@ internal sealed class DebugTree : TreeView<DebugNode>
         w.WriteEndArray();
     }
 
-    private bool Fits(string text) => SelectedNode?.Value?.StartsWith(text, StringComparison.OrdinalIgnoreCase) == true;
+    private bool Fits(string text) => SelectedNode?.Value is { } value
+        && (value.StartsWith(text, StringComparison.OrdinalIgnoreCase) || value.TrimStart('(', '*', '~', '#', '@').StartsWith(text, StringComparison.OrdinalIgnoreCase));
 
     /// <summary>Make the way to what was found, and go there.</summary>
     private void Land(List<string> way, JsonElement levels, string text)
@@ -256,12 +258,14 @@ internal sealed class DebugTree : TreeView<DebugNode>
     }
 }
 
-/// <summary>The debug tools of CalmAdventure, after the console, popped
+/// <summary>The debug tools of CalmAdventure and CalmDialog, after the console, popped
 /// up and packed away with Ctrl+D: the Information Changer, a tree of
 /// everything in the game and every pattern, whose values can be changed;
 /// the Opcode Log, a tree of what the last turn did; the Mock Command
-/// Parser, which says how a line would be read; and the Executor, which runs one in any group. ca has all of the answers (its src/debug.rs), and is asked
-/// between turns.</summary>
+/// Parser, which says how a line would be read; and the Executor, which runs one in any group. ca has all of the answers
+/// (its src/debug.rs), and is asked between turns. For a CalmDialog game they
+/// are dgserve's (src/inspect.c), which has no groups, and whose log is of
+/// queries.</summary>
 internal sealed class DebugTools
 {
     private readonly SruiApp _app;
@@ -271,8 +275,14 @@ internal sealed class DebugTools
     private readonly DebugTree _changer, _log, _readings;
     private readonly TryBox _parser, _code;
     private readonly ListBox _groups;
-    private readonly EditBox _returned;
+    private readonly EditBox _returned, _returnedLines;
     private bool _editing;
+
+    /// <summary>The languages they work with, to say.</summary>
+    public static string Games => CalmDialogLanguage.IsHere ? "CalmAdventure or CalmDialog" : "CalmAdventure";
+
+    /// <summary>Whether the game is a CalmDialog one.</summary>
+    public Func<bool> IsDialog { get; init; } = () => false;
 
     /// <summary>All that source can have in it. It isn't a group, and is
     /// always first in the list, whatever groups a game has.</summary>
@@ -289,33 +299,50 @@ internal sealed class DebugTools
     {
         (_app, _story, _busy, _retype) = (app, story, busy, retype);
         _group = new Group(app, null) { Hidden = true };
-        _changer = new DebugTree(_group, "Information Changer", Send)
-        {
-            KeyHelp = "This is everything in your game: the Variable Pile, which is every variable, all of them global; its objects, each inside the class it belongs to; and the Pattern Pile, which is every pattern that a def has made.\n"
-                + "Right Arrow goes into something, and Left Arrow comes back out. An object or a pattern is also inside whatever refers to it, so you can keep going for as long as you like.\n"
-                + "Type the start of a name to go to the closest one, wherever it is. The same letter again goes on to the next.\n"
-                + "Enter changes a value. A change counts as a turn, so you can type undo to take it back.",
-        };
+        _changer = new DebugTree(_group, "Information Changer", Send);
         _changer.Activated += Edit;
-        _log = new DebugTree(_group, "Opcode Log", Send)
-        {
-            KeyHelp = "This is what your last turn did. Each line is a pattern that was deployed, and what it returned.\n"
-                + "Right Arrow goes into one. Holes is what its holes were filled with, and deployed is the patterns it deployed itself. Opcodes is every step it took, for when you need to know exactly what the machine did. Left Arrow comes back out.",
-        };
+        _log = new DebugTree(_group, "Opcode Log", Send);
         _parser = new TryBox(_group, "Mock Command Parser")
         { Description = "Find out how the game would read a command, without playing it" };
         _readings = new DebugTree(_group, "Readings", Send) { Hidden = true };
         _parser.Activated += () => Try(_parser.Text);
-        _code = new TryBox(_group, "Executor")
-        {
-            KeyHelp = "Enter runs this line in the game that is being played. If it changes anything, that counts as a turn, so you can type undo to take it back.\n"
-                + "The box is cleared once the line has run, unless auto retype is on. Control+Enter turns that on and off.\n"
-                + "The line is read with the patterns of the group that you choose in the list after this. Phrase + declaration is anything you could write in your source, so you can add an object or a def as well as run ordinary code. Phrase is ordinary code alone, and command is what a player could type.",
-        };
+        _code = new TryBox(_group, "Executor");
         _groups = new ListBox(_group, "Group", _names);
         _groups.Changed += () => _wanted = _names.ElementAtOrDefault(_groups.SelectedIndex) ?? "";
         _returned = new EditBox(_group, "Returned") { ReadOnly = true, Hidden = true };
+        _returnedLines = new EditBox(_group, "Returned", multiline: true) { ReadOnly = true, Hidden = true };
         _code.Activated += () => Execute(_code.Text);
+    }
+
+    /// <summary>A CalmDialog game started without the tools is a Glulx one,
+    /// which can't be asked anything.</summary>
+    private string NoGame => IsDialog() ? "Press F5 to start your game with the debug tools." : "No game is running.";
+
+    private const string Typing = "Type the start of a name to go to the closest one, wherever it is. The same letter again goes on to the next.\n"
+        + "Enter changes a value. A change counts as a turn, so you can type undo to take it back.";
+    private const string Running = "Enter runs this line in the game that is being played. If it changes anything, that counts as a turn, so you can type undo to take it back.\n"
+        + "The box is cleared once the line has run, unless auto retype is on. Control+Enter turns that on and off.\n";
+
+    /// <summary>Call everything what the game's language does.</summary>
+    private void Name()
+    {
+        var dialog = IsDialog();
+        _log.Name = dialog ? "Query Log" : "Opcode Log";
+        _groups.Hidden = dialog;
+        _changer.KeyHelp = (dialog
+            ? "This is everything in your game: its global variables and flags, and then its objects, each inside whatever it is in.\n"
+                + "Right Arrow goes into something, and Left Arrow comes back out. In an object are its variables, the flags that are true, and what is in it. Then its traits, which can't change, and what it could have but hasn't. An object is also inside whatever has it as a value, so you can keep going for as long as you like.\n"
+            : "This is everything in your game: the Variable Pile, which is every variable, all of them global; its objects, each inside the class it belongs to; and the Pattern Pile, which is every pattern that a def has made.\n"
+                + "Right Arrow goes into something, and Left Arrow comes back out. An object or a pattern is also inside whatever refers to it, so you can keep going for as long as you like.\n")
+            + Typing;
+        _log.KeyHelp = dialog
+            ? "This is what your last turn did. Each line is a query, as it was when it succeeded, or as it was asked if it didn't, with the line of the rule that answered it. One that was stopped was ended by a stop, and one that is waiting hasn't finished, because the game wants input.\n"
+                + "Right Arrow goes into one, to what its rule did. If more than one rule was tried, they are each there. Left Arrow comes back out."
+            : "This is what your last turn did. Each line is a pattern that was deployed, and what it returned.\n"
+                + "Right Arrow goes into one. Holes is what its holes were filled with, and deployed is the patterns it deployed itself. Opcodes is every step it took, for when you need to know exactly what the machine did. Left Arrow comes back out.";
+        _code.KeyHelp = Running + (dialog
+            ? "It can be a query, and you get back what it was when it succeeded, so (current room $X) says which room that is. Put a star before it for every answer. Or it can be anything else you could write in a rule, such as (now) ~(#door is locked), or (try [look])."
+            : "The line is read with the patterns of the group that you choose in the list after this. Phrase + declaration is anything you could write in your source, so you can add an object or a def as well as run ordinary code. Phrase is ordinary code alone, and command is what a player could type.");
     }
 
     public bool Shown => !_group.Hidden;
@@ -330,6 +357,7 @@ internal sealed class DebugTools
     public void PopUp()
     {
         _group.Hidden = false;
+        Name();
         Renew();
     }
 
@@ -339,6 +367,7 @@ internal sealed class DebugTools
     public void Renew()
     {
         if (!Shown) return;
+        Name();
         _changer.Renew("root", reply => _changer.Description = Is(reply, "whole") ? ""
             : "The Pattern Pile might be incomplete, because this game wasn't compiled with the debug tools open");
         Ask("open", "turn", reply =>
@@ -378,7 +407,7 @@ internal sealed class DebugTools
             _readings.Start(nodes);
             foreach (var node in nodes.EnumerateArray()) _app.Announce(node.GetProperty("text").GetString()!);
         });
-        if (!asked) _app.Announce("No game is running.");
+        if (!asked) _app.Announce(NoGame);
     }
 
     /// <summary>Run a line in the chosen group. What it prints goes to
@@ -395,8 +424,10 @@ internal sealed class DebugTools
         {
             if (Error(reply) is { } error) { _app.Announce(error); return; }
             var returned = reply.GetProperty("text").GetString() ?? "";
-            _returned.Text = returned;
-            _returned.Hidden = returned.Length == 0;
+            var several = returned.Contains('\n');
+            (several ? _returnedLines : _returned).Text = returned;
+            _returned.Hidden = several || returned.Length == 0;
+            _returnedLines.Hidden = !several;
             // One that went wrong is kept, to be put right, and so is
             // anything typed since.
             if (!_retype() && _code.Text == line)
@@ -406,7 +437,7 @@ internal sealed class DebugTools
             }
             if (!Is(reply, "said")) _app.Announce(returned.Length == 0 ? "Done." : returned);
         });
-        if (!asked) _app.Announce("No game is running.");
+        if (!asked) _app.Announce(NoGame);
     }
 
     // ── Changing a value ──
@@ -421,7 +452,7 @@ internal sealed class DebugTools
             if (Error(reply) is { } error) _app.Announce(error);
             else EditDialog(node, key, reply);
         });
-        if (!asked) _app.Announce("No game is running.");
+        if (!asked) _app.Announce(NoGame);
     }
 
     private void EditDialog(DebugNode node, string key, JsonElement value)
@@ -443,7 +474,7 @@ internal sealed class DebugTools
         var list = new ListBox(dialog, "Value", [.. objects.Select(o => o.Name)]);
         list.SelectedIndex = objects.FindIndex(o => o.Id == held) is >= 0 and var at ? at : objects.Count > 0 ? 0 : -1;
         var kinds = new ListBox(dialog, "Type", [.. types.Select(t => string.Concat(t[..1].ToUpperInvariant(), t.AsSpan(1)))])
-        { Description = "Automatic works out the type from the value" };
+        { Description = "Automatic works out the type from the value", Hidden = types.Count == 1 };
         var save = new Button(dialog, "Save");
         var cancel = new Button(dialog, "Cancel");
 
@@ -482,7 +513,7 @@ internal sealed class DebugTools
                 if (node.Key == key) node.Value = reply.GetProperty("text").GetString();
                 dialog.Close();
             });
-            if (sent != true) _app.Announce("No game is running.");
+            if (sent != true) _app.Announce(NoGame);
         };
         cancel.Activated += dialog.Close;
         _app.SetPrimary(save);

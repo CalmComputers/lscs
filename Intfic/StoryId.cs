@@ -21,6 +21,9 @@ internal static partial class StoryId
     {
         try
         {
+            if (Path.GetExtension(path) == Interpreters.CalmDialogRun)
+                return File.ReadLines(path).FirstOrDefault() is { } first && first.StartsWith(DialogCompiler.StoryLine)
+                    ? Safe(first[DialogCompiler.StoryLine.Length..]) : null;
             using var file = File.OpenRead(path);
             var story = Executable(file, out var ifid);
             if (ifid is not null) return Safe(ifid);

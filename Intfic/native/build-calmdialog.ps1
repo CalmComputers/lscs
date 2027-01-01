@@ -4,6 +4,8 @@
 # which then has no IDE for it:
 #
 #   dialogc.exe - our fork of Dialog's compiler, which makes Glulx stories
+#   dgserve.exe - its evaluator, which plays a game from its source for the
+#                 debug tools
 #
 # It is under Dialog's two-clause BSD licence (license.txt). The source is the
 # checkout beside this repository, whatever is in it: run this on each machine,
@@ -47,13 +49,6 @@ try {
     cmd /c "`"`"$embed`" runtime_glulx < `"$(Join-Path $source 'runtime_glulx.inf')`" > `"$runtime`"`""
     if ($LASTEXITCODE -ne 0 -or (Get-Item $runtime).Length -eq 0) { throw 'The runtime could not be embedded' }
 
-    # The list is the makefile's own.
-    $line = $makefile | Where-Object { $_ -match '^DIALOGC_OBJS\s*=' }
-    $files = foreach ($name in [regex]::Matches($line, '\w+(?=\.o\b)')) {
-        if ($name.Value -eq 'runtime_glulx') { $runtime } else { Join-Path $source "$($name.Value).c" }
-    }
-    if ($files.Count -lt 15) { throw "Only $($files.Count) sources found" }
-
     $manifest = Join-Path $work 'utf8.o'
     Push-Location $native
     try { Run windres @('utf8.rc', '-O', 'coff', '-o', $manifest) } finally { Pop-Location }
@@ -61,9 +56,17 @@ try {
     # string in a -D needs.
     $define = Join-Path $work 'version.h'
     [IO.File]::WriteAllText($define, "#define VERSION `"$version`"`n")
-    # A deeply nested game recurses deeply: as much stack as Unix gives.
-    Run clang (@('-std=gnu11', '-O2', '-w', '-I', $source, '-include', $define) + $files +
-        @($manifest, '-static', '-s', '-Wl,--stack,8388608', '-o', (Join-Path $out 'dialogc.exe')))
+    foreach ($program in 'dialogc', 'dgserve') {
+        # The list is the makefile's own.
+        $line = $makefile | Where-Object { $_ -match "^$($program)_OBJS\s*=" }
+        $files = foreach ($name in [regex]::Matches($line, '\w+(?=\.o\b)')) {
+            if ($name.Value -eq 'runtime_glulx') { $runtime } else { Join-Path $source "$($name.Value).c" }
+        }
+        if ($files.Count -lt 15) { throw "Only $($files.Count) sources found for $program" }
+        # A deeply nested game recurses deeply: as much stack as Unix gives.
+        Run clang (@('-std=gnu11', '-O2', '-w', '-I', $source, '-include', $define) + $files +
+            @($manifest, '-static', '-s', '-Wl,--stack,8388608', '-o', (Join-Path $out "$program.exe")))
+    }
     Copy-Item (Join-Path $repo 'stdlib.cd'), (Join-Path $repo 'stddebug.cd'), (Join-Path $repo 'license.txt') $out
 }
 finally { if (Test-Path $work) { Remove-Item -Recurse -Force $work } }

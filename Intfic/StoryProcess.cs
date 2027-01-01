@@ -43,11 +43,23 @@ internal static class Interpreters
     /// and not a program (<see cref="CalmAdventureSession"/>).</summary>
     public const string CalmAdventure = "calmadventure.dll";
 
+    /// <summary>CalmDialog's evaluator, which plays a game from its source.
+    /// What it is given is a list of that (<see cref="DialogCompiler"/>),
+    /// which only the game creator makes.</summary>
+    public const string CalmDialog = "dgserve.exe";
+
+    /// <summary>The extension of such a list.</summary>
+    public const string CalmDialogRun = ".cdrun";
+
+    /// <summary>Whether the debug tools can ask about a story.</summary>
+    public static bool CanDebug(string story) => For(story) is CalmAdventure or CalmDialog;
+
     /// <summary>The full path of an interpreter, by its file name: where
     /// the settings say, else ours. One that is not where they say is an
     /// error, since playing on ours instead would hide it.</summary>
     public static string Locate(string name, IntficSettings settings)
     {
+        if (name == CalmDialog) return Path.Combine(DialogProject.Calm.Tools, name);
         var custom = name switch
         {
             "bocfel.exe" => settings.Bocfel,
@@ -93,6 +105,7 @@ internal static class Interpreters
         if (extension is "gam" or "t3") return "tadsr.exe";
         if (extension is "aastory") return "aavm.exe";
         if (extension is "cax") return CalmAdventure;
+        if ("." + extension == CalmDialogRun) return CalmDialog;
         if (extension is "blorb" or "blb")
         {
             return BlorbExecutable(path) switch

@@ -348,7 +348,9 @@ public sealed class IntficDebugToolsTests
         using var ui = new ShellTestUi(IntficProgram.Create(sandbox.Index));
         ui.Spawn("Intfic");
         ui.Press("ctrl+d");
-        ui.Expect("The debug tools only work with CalmAdventure and Inform 7 games.");
+        ui.Expect(CalmDialogLanguage.IsHere
+            ? "The debug tools only work with CalmAdventure, CalmDialog, and Inform 7 games."
+            : "The debug tools only work with CalmAdventure and Inform 7 games.");
     }
 
     [Fact]

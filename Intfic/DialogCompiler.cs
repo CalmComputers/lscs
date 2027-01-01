@@ -43,7 +43,31 @@ internal static partial class DialogCompiler
             return new BuildResult(null, errors, errors.Count > 0 ? null : GameCompiler.Said("The Dialog compiler", exit, said));
         }
         if (request.Export is not null) File.Copy(story, request.Export, overwrite: true);
+        if (language == DialogProject.Calm && request is { Export: null, Debug: true }) story = Evaluated(language, request, story, options);
         return new BuildResult(request.Export ?? story, [.. problems.Select(p => p.Problem)]);
+    }
+
+    /// <summary>The start of the first line of what
+    /// <see cref="Evaluated"/> writes, before the story's ID.</summary>
+    internal const string StoryLine = "# ";
+
+    /// <summary>For the debug tools, what CalmDialog's evaluator plays: a
+    /// file with its arguments, one to a line, which are the sources
+    /// themselves. The story made from them was to find any mistakes, and
+    /// has the ID that the game's aliases are kept by.</summary>
+    private static string Evaluated(DialogProject language, BuildRequest request, string story, List<string> options)
+    {
+        List<string> lines = [StoryLine + StoryId.Of(story)];
+        // The one option that changes how a game runs.
+        for (var i = 0; i < options.Count; i++)
+        {
+            if (options[i] is "-W" or "--word-seps" && i + 1 < options.Count) lines.AddRange([options[i], options[++i]]);
+            else if (options[i].StartsWith("-W", StringComparison.Ordinal) || options[i].StartsWith("--word-seps=", StringComparison.Ordinal)) lines.Add(options[i]);
+        }
+        lines.AddRange(language.Build(request.Project, File.ReadAllText(request.Project), "dgdebug", debug: true).Files);
+        var list = Path.ChangeExtension(story, Interpreters.CalmDialogRun);
+        File.WriteAllLines(list, lines);
+        return list;
     }
 
     /// <summary>What dialogc found: "Error: file, line N: text", with the

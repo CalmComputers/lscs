@@ -24,8 +24,9 @@ internal sealed record BuildRequest(string Project, GameSettings Settings, strin
     /// another, so a build that fails leaves it alone.</summary>
     public string Built => Path.Combine(Folder, "next" + (Settings with { Blorb = false, Web = false }).Extension);
 
-    /// <summary>Whether a CalmAdventure game being tested keeps what play
-    /// can't reach, for the debug tools to show.</summary>
+    /// <summary>Whether the debug tools are up: a CalmAdventure game being
+    /// tested keeps what play can't reach, for them to show, and a
+    /// CalmDialog one is played by its evaluator.</summary>
     public bool Debug { get; init; }
 
     /// <summary>For an Inform 7 extension, the example to try it in, by
