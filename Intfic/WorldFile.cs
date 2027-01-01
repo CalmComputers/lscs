@@ -92,6 +92,16 @@ internal sealed class IntficSettings
     /// command again, and the Executor keeps its line once it has run.</summary>
     public bool AutoRetype { get; set; }
 
+    /// <summary>Whether a new instance locks the keys as they were last
+    /// left.</summary>
+    public bool RememberLocks { get; set; }
+
+    /// <summary>What Lock Keys last did to the console's input and to a
+    /// game's sources, kept with the setting off too, so that turning it
+    /// on remembers what is locked already.</summary>
+    public bool ConsoleLocked { get; set; }
+    public bool SourceLocked { get; set; }
+
     /// <summary>How loud everything plays, 0 to 100, over the volumes
     /// below and over a MUD's own, which are in its file.</summary>
     public int MasterVolume { get; set; } = 100;

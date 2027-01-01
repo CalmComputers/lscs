@@ -411,6 +411,7 @@ internal sealed class GameEditor
         _index = index;
         _files = files;
         _settings = settings;
+        _lock.On = settings.RememberLocks && settings.SourceLocked;
         _compiler = compiler;
         _language = language;
         _console = console;

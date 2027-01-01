@@ -198,6 +198,38 @@ public sealed class IntficLockTests
         Assert.NotSame(input, ui.Shell.Active!.App.FocusedWidget);
     }
 
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public void LocksAreRememberedOnlyWithTheSettingOn(bool remember)
+    {
+        using var bench = new Bench();
+        var ui = bench.Open("Cave.inform", "|say 1;", autocomplete: false);
+        ui.Press("alt+i"); ui.Expect("console input blank");
+        ui.Press("ctrl+shift+space"); ui.Expect("Lock");
+        // Turned on after locking, it still remembers what is locked.
+        ui.Shell.Settings.Get("intfic", IntficJson.Default.IntficSettings).RememberLocks = remember;
+        // A new instance has a console and an editor of its own.
+        ui.Spawn("Intfic", bench.Sandbox.Path("Cave.inform"));
+        bench.Source.CursorPosition = 0;
+        ui.Press("tab");
+        if (remember)
+        {
+            ui.Expect("1 tab");
+            ui.Press("alt+i");
+            var input = ui.Shell.Active!.App.FocusedWidget;
+            ui.Press("tab");
+            Assert.Same(input, ui.Shell.Active!.App.FocusedWidget);
+        }
+        else
+        {
+            ui.Expect("console input blank");
+            var input = ui.Shell.Active!.App.FocusedWidget;
+            ui.Press("tab");
+            Assert.NotSame(input, ui.Shell.Active!.App.FocusedWidget);
+        }
+    }
+
     // ── Names ──
 
     [Fact]

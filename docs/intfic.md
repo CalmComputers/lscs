@@ -190,7 +190,9 @@ Shift+Tab don't leave its input, and Tab goes to a story that is waiting for
 a key. While the source is, they indent in it (9), and names can be offered
 (9.6). Only those keys change, so Alt and a letter, Alt and the arrows, and
 every command work as before, and a lock can be left on. A game's files share
-the source's (`KeyLock`). Neither lock is saved, and the console's is separate
+the source's (`KeyLock`). The locks are only saved with "Remember locked keys" on (off by
+default), under which a new instance starts with each as Lock Keys last
+left it. The console's is separate
 from `ConsolePane.RawMode`, which stories turn on and off.
 
 Ctrl+Enter, Auto Retype, is off until it is turned on, and is then kept in

@@ -92,6 +92,12 @@ public static class IntficProgram
                     return $"Removed {path}";
                 })
             { Keywords = ["intfic", "inform", "extensions", "i7x", "folders", "nest", "include"] },
+            new SettingDescriptor.Toggle(
+                "Remember locked keys",
+                "Keep the keys of the source and of the console locked or released as you last left them, each on its own, when you open Intfic again. Control+Shift+Space locks and releases them. When off, both start released.",
+                Get: () => s.RememberLocks,
+                Set: on => { s.RememberLocks = on; return null; })
+            { Keywords = ["intfic", "lock", "keys", "tab", "remember", "restart", "console", "source", "editor"] },
             InterpreterPath("CalmAdventure",Interpreters.CalmAdventure, "compiles and plays CalmAdventure games", () => s.CalmAdventure, p => s.CalmAdventure = p),
             InterpreterPath("Bocfel", "bocfel.exe", "plays Z-code stories", () => s.Bocfel, p => s.Bocfel = p),
             InterpreterPath("Git", Interpreters.Git, "plays Glulx stories", () => s.Git, p => s.Git = p),
@@ -289,10 +295,13 @@ public static class IntficProgram
             {
                 var here = _editor?.LockHere ?? _lock;
                 here.On = !here.On;
+                if (here == _lock) _settings.ConsoleLocked = here.On;
+                else _settings.SourceLocked = here.On;
                 App.Announce(here.On ? "Lock" : "Release");
             }), () => true, KeyCombo.CtrlShift(Key.Space), "Navigation",
                 "Keep Tab and Shift+Tab from leaving the box you are in, or let them again. The source of a game you are writing and the console each have a lock of their own. While the source is locked, they indent instead, and autocomplete works if you turn it on in Settings. While the console is locked, Tab goes to a story that is waiting for a key.");
             // The rest of a key is the story's in Key mode, Tab with it.
+            _lock.On = _settings.RememberLocks && _settings.ConsoleLocked;
             App.InputFilter = input => _lock.On && !_pane.RawMode && App.FocusedWidget == _pane.Input
                 && input.Kind is InputKind.NavigateNext or InputKind.NavigatePrev;
             Add("Auto Retype", () =>
