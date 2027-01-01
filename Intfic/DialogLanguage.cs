@@ -19,7 +19,7 @@ internal partial class DialogLanguage : ListingLanguage
         $"In {Name}, a line at the margin starts a new rule, and the lines that belong to it are indented. Enter keeps the current indentation, and adds to it after then, else, select, or, or an opening brace, and a closing brace at the start of a line takes it back, unless you turn that off in Settings. "
         + "Control with the right and left brackets adds or removes a tab.\n"
         + "Control+N adds a new file to the game. Control+Page Down and Control+Page Up move to the next and previous file, and Shift+Tab goes to the list of files.\n"
-        + "Control+H lists the objects and rules in this file.\n"
+        + "Control+J lists the objects and rules in this file, to jump to one.\n"
         + "Shift+Space lists what you can write where the cursor is: predicates after an opening parenthesis, objects after #, and this rule's variables after $. In your text it types a space.";
     public override Completer Completer { get; } = new DialogCompleter();
     public override string OrderHelp =>

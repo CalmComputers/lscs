@@ -434,7 +434,7 @@ internal partial class Inform7Language : IncludingLanguage
         + IndentHelp;
     protected static string IndentHelp =>
         "Inform uses tabs to show what belongs to a rule. Enter keeps the current indentation, and adds a tab after a colon, unless you turn that off in Settings. "
-        + "Control with the right and left brackets adds or removes a tab.\nControl+H lists the headings.";
+        + "Control with the right and left brackets adds or removes a tab.\nControl+J lists the headings, to jump to one.";
     public override string OpenDescription =>
         "Open another project in place of this one. Choose the project's folder, which ends in .inform, or the story.ni file inside it. For an extension, choose its file, which ends in .i7x. A game in another language opens in a new Intfic window.";
     public override string SaveAsDescription =>
@@ -735,7 +735,7 @@ internal sealed partial class Inform6Language : IncludingLanguage
     public override string KeyHelp =>
         "Control+N adds a new file to the game. You can also write an Include line, and the file is made when you save. Control+Page Down and Control+Page Up move to the next and previous file, and Shift+Tab goes to the list of files.\n"
         + "Enter keeps the current indentation, and adds to it after the first line of an object or routine, after with, after an action's name and colon, and after an opening brace. A closing brace or bracket at the start of a line takes it back, as do has and the semicolon that ends an object. You can turn all of that off in Settings. "
-        + "Control with the right and left brackets adds or removes a tab.\nControl+H lists the objects and routines in this file. "
+        + "Control with the right and left brackets adds or removes a tab.\nControl+J lists the objects and routines in this file, to jump to one. "
         + "Shift+Space lists the names you can use where the cursor is, starting from what you have typed of one.\n"
         + "To use a library of your own, put its folder in your game's folder and name it at the very top of the main file, in a line such as !% ++include_path=mylib. Open Library File, in the command palette, opens any of its files.";
     public override Completer Completer { get; } = new Inform6Completer();

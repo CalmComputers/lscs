@@ -661,9 +661,12 @@ public sealed class IntficGameEditorTests
         ui.Press("ctrl+f"); ui.Type("room"); ui.Press("enter"); ui.Expect("1 of 2, The Lab is a room.", "story.ni edit multi line selected room with help");
         ui.Press("f3"); ui.Expect("2 of 2, The Pit is a room.");
         ui.Press("f3"); ui.Expect("wrapped, 1 of 2, The Lab is a room.");
-        ui.Press("ctrl+h"); ui.Expect("list Chapter 1 - Above");
-        ui.Press("down"); ui.Expect("Section 2 - Below");
+        ui.Press("ctrl+j"); ui.Expect("list Chapter 1 - Above 1 of 2 no filter");
+        ui.Press("down"); ui.Expect("Section 2 - Below 2 of 2");
         ui.Press("enter"); ui.Expect("story.ni edit multi line Section 2 - Below with help");
+        ui.Press("ctrl+j"); ui.Expect("list Section 2 - Below 2 of 2 no filter");
+        ui.Type("a"); ui.Expect("Chapter 1 - Above 1 of 1");
+        ui.Press("enter"); ui.Expect("story.ni edit multi line Chapter 1 - Above with help");
         ui.Press("ctrl+g"); ui.Type("5"); ui.Press("enter"); ui.Expect("story.ni edit multi line The Lab is a room. with help");
     }
 

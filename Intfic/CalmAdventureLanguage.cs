@@ -29,7 +29,7 @@ internal sealed partial class CalmAdventureLanguage : IncludingLanguage
     public override string KeyHelp =>
         "Control+N adds a new file to the game. You can also write a line such as use maze.cai, and the file is made when you save. Control+Page Down and Control+Page Up move to the next and previous file, and Shift+Tab goes to the list of files.\n"
         + "Enter keeps the current indentation, and adds to it after an opening brace, and a closing brace at the start of a line takes it back, unless you turn that off in Settings. "
-        + "Control with the right and left brackets adds or removes a tab.\nControl+H lists the rooms, objects, rules, and definitions in this file.\n"
+        + "Control with the right and left brackets adds or removes a tab.\nControl+J lists the rooms, objects, rules, and definitions in this file, to jump to one.\n"
         + "Control+D shows or hides the debug tools, which come after the console. Show them before you press F5 to see every pattern in your game.\n"
         + "Open Standard Library, in the command palette, shows the files that define the language.";
     public override string OpenDescription =>

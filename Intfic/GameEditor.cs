@@ -517,7 +517,7 @@ internal sealed class GameEditor
         Edit("Find Next", () => FindStep(1), KeyCombo.Plain(Key.F(3)), "Go to the next place your last search was found", () => _find.Length > 0);
         Edit("Find Previous", () => FindStep(-1), KeyCombo.WithShift(Key.F(3)), "Go to the previous place your last search was found", () => _find.Length > 0);
         Edit("Go To Line", GoToLine, KeyCombo.WithCtrl(Key.Char('g')), "Go to a line by its number");
-        Edit(_language.OutlineName, OutlineDialog, KeyCombo.WithCtrl(Key.Char('h')), _language.OutlineDescription);
+        Edit("Smart Jump", OutlineDialog, KeyCombo.WithCtrl(Key.Char('j')), _language.OutlineDescription + ". Type to narrow the list.");
         // In a string or a comment it is a space: Shift is often still
         // down between two capitals.
         // With nothing there to explain, F1 is the box's own help.
@@ -1853,14 +1853,35 @@ internal sealed class GameEditor
         var headings = Source.Language.Outline(Source.Text);
         if (headings.Count == 0) { App.Announce($"No {_language.OutlineName.ToLowerInvariant()}."); return; }
         var dialog = Track(App.OpenDialog());
-        var list = new ListBox(dialog, "", headings.Select(h => h.Text).ToList(), activateItems: true);
         // On the one the cursor is under.
-        list.SelectedIndex = Math.Max(0, headings.FindLastIndex(h => h.Line <= Source.LineColumnAt(Source.CursorPosition).Line));
+        var list = new JumpList(dialog, [.. headings.Select(h => new JumpItem(h.Text, h.Line))],
+            headings.FindLastIndex(h => h.Line <= Source.LineColumnAt(Source.CursorPosition).Line));
         list.Activated += () =>
         {
-            Source.CursorPosition = Source.PositionAt(headings[list.SelectedIndex].Line, 0);
+            if (list.SelectedItem is not { } chosen) return;
+            Source.CursorPosition = Source.PositionAt(chosen.Line, 0);
             dialog.Close();
         };
         dialog.AnnounceOpened();
+    }
+}
+
+/// <summary>A place Smart Jump goes to.</summary>
+internal partial class JumpItem(string text, int line) : Element
+{
+    public int Line => line;
+    [Field] public string Value => text;
+}
+
+internal sealed class JumpList : FilterListBox<JumpItem>
+{
+    public JumpList(IWidgetContainer parent, IReadOnlyList<JumpItem> items, int selected) : base(parent, "", items) =>
+        SelectedResultIndex = selected;
+
+    protected override bool OnInput(in InputEvent input)
+    {
+        if (input.Kind != InputKind.Activate || SelectedItem is null) return base.OnInput(input);
+        PostActivated();
+        return true;
     }
 }

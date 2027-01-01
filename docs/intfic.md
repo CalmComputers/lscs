@@ -366,8 +366,8 @@ comments: a new game is the author's from its first line. A title is
 required, except in CalmAdventure, where nothing needs one.
 
 The box has Editor's commands and keys: Ctrl+S, Ctrl+Shift+S, Ctrl+O,
-Ctrl+F, F3, Ctrl+G; and Ctrl+H, a list of the headings. Tab goes round the
-source, the console's input, and its output. Inform's indentation is tabs,
+Ctrl+F, F3, Ctrl+G; and Ctrl+J, Smart Jump, a filter list of the headings
+that opens on the one the cursor is under. Tab goes round the source, the console's input, and its output. Inform's indentation is tabs,
 so Enter keeps the line's and adds one after a colon, Enter on a line of
 only tabs clears it, and Ctrl+] and Ctrl+[ add and remove one. The number
 of tabs is said when one of these changes it, whatever Settings' "Report
@@ -445,7 +445,7 @@ source box comes a list of them: an SRUI tab
 control under another role, with a box per file, and the box of the file
 under the cursor is the one that shows. Enter or Tab goes to it;
 Ctrl+Page Down and Ctrl+Page Up go to the next file's and the last's from
-anywhere. Find, Go To Line, and Ctrl+H are of the file in view. An error
+anywhere. Find, Go To Line, and Smart Jump are of the file in view. An error
 names its file, and F8 goes there. Ctrl+N makes a file and puts it in the
 game, Add Existing File, in the palette, does the same for one that is there,
 and Delete on the list takes one out and leaves it on disk.
@@ -715,7 +715,7 @@ need too, so that F7 works on it, though it never prints a title. None of
 them has a title or an author until F7 or the user gives it one. A title
 that is made blank in F7 takes its line with it.
 
-Ctrl+H lists the lines at the margin that make an object, a rule, or a
+Ctrl+J lists the lines at the margin that make an object, a rule, or a
 definition. Everything in the language is a pattern, so a game may make
 objects in ways of its own that this does not know. Open Standard Library, in
 the palette, writes the library's files to `data\intfic\calmadventure\library\`
@@ -1027,7 +1027,7 @@ Dialog Project's tools, which we do not have.
 ours. Its builds go where Inform 6's do. It warns that there is no library,
 which a game without one is not told.
 
-Ctrl+H lists the objects, where a line begins with a `#`, and the rules that
+Ctrl+J lists the objects, where a line begins with a `#`, and the rules that
 are not about one, which are the ones with no `*` in their heads. Several
 rules one after another with the same words are listed once.
 
@@ -1097,7 +1097,7 @@ it is tried in Glulx, unless its first line says "(for Z-machine only)" or the
 like, and an example that needs fixed random numbers can seed the generator
 itself.
 
-Ctrl+H lists the documentation's chapters, sections, and examples after the
+Ctrl+J lists the documentation's chapters, sections, and examples after the
 headings. Enter on a blank line in an example starts the next paragraph a tab
 in (`GameLanguage.Margin`). With Autoindent off, the template has no example.
 

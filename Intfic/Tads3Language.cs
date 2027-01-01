@@ -15,7 +15,7 @@ internal sealed partial class Tads3Language : ListingLanguage
     public override string KeyHelp =>
         "Control+N adds a new file to the game. You can also write an #include line with the file's name in quotes, and the file is made when you save. Control+Page Down and Control+Page Up move to the next and previous file, and Shift+Tab goes to the list of files.\n"
         + "Enter keeps the current indentation, and adds to it after an opening brace or the first line of an object. A closing brace, or a semicolon on its own that ends an object, takes it back, and so does Enter after an object that ends at the end of a line. You can turn all of that off in Settings. "
-        + "Control with the right and left brackets adds or removes a tab.\nControl+H lists the objects, classes, and functions in this file. "
+        + "Control with the right and left brackets adds or removes a tab.\nControl+J lists the objects, classes, and functions in this file, to jump to one. "
         + "Shift+Space lists the names you can use where the cursor is, starting from what you have typed of one.\n"
         + "Customize Library, in the command palette, gives your game its own copy of adv3 or adv3Lite to change, and Open Library File opens any file of it. To use a library you already have, choose Add Existing File and pick the file of it that ends in .tl.";
     public override Completer Completer { get; } = new TadsCompleter();
