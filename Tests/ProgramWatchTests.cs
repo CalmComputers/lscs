@@ -63,6 +63,63 @@ public sealed class ProgramWatchTests : IDisposable
         return path;
     }
 
+    /// <summary>A launch's three passes over the programs, as
+    /// Program.cs makes them.</summary>
+    private (List<double> Progress, IReadOnlyList<string> Swept) Launch(Action? beforeSweep = null)
+    {
+        var progress = new List<double>();
+        var check = new StartupCheck(_root, progress.Add);
+        Watch().InstallWaiting(check);
+        var settings = new SettingsService(new SettingsStore(Path.Combine(_dir, "settings")));
+        using var index = new FileIndexService();
+        var loader = new ProgramLoader(new ProgramServices
+        {
+            Index = index,
+            Subscriptions = new IndexSubscriptions(index, settings),
+            IndexLog = new IndexLog(_dir),
+            Settings = settings,
+            Trust = TestSigning.Trust,
+        });
+        var loaded = loader.LoadAll(new[] { new ProgramRoot(_root) }, check);
+        beforeSweep?.Invoke();
+        var swept = ProgramPackage.Sweep(_root, loader.DirectoriesToKeep(_root, loaded, check));
+        return (progress, swept);
+    }
+
+    [Fact]
+    public void ALaunchsProgressRisesToTheEndWhetherOrNotSomethingInstalls()
+    {
+        Drop("1.0.0");
+        foreach (var progress in new[] { Launch().Progress, Launch().Progress })
+        {
+            Assert.Equal(progress.Order(), progress);
+            Assert.InRange(progress[0], 0.0, 0.99);
+            Assert.Equal(1, progress[^1]);
+        }
+        Assert.Equal(new[] { "1.0.0" }, Installed());
+    }
+
+    [Fact]
+    public void ALaunchReadsEachInstallOnce()
+    {
+        Drop("1.0.0");
+        // Changed after it was verified: a second reading would refuse
+        // it, and the sweep would take it for stale.
+        var (_, swept) = Launch(beforeSweep: () => File.WriteAllText(
+            Path.Combine(_root, "wikipedia", "1.0.0", "stray.txt"), "stray"));
+        Assert.Empty(swept);
+    }
+
+    [Fact]
+    public void TheLoadingTonesRunFromA3ToA5()
+    {
+        Assert.Equal(220, LoadingTones.Frequency(LoadingTones.Step(0)));
+        Assert.Equal(440, LoadingTones.Frequency(LoadingTones.Step(0.5)), 6);
+        // A5 itself is for the finish.
+        Assert.Equal(23, LoadingTones.Step(1));
+        Assert.Equal(880, LoadingTones.Frequency(24), 6);
+    }
+
     private IEnumerable<string> Installed() =>
         ProgramPackage.Scan(_root, TestSigning.Trust).Installed.Select(i => Path.GetFileName(i.Directory));
 

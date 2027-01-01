@@ -1131,7 +1131,15 @@ demand.
 
 At startup, `InstallWaiting` runs before the loader, silently, so a
 launch runs what the build just made and anything that refuses is in
-the launch dialog. After that the shell looks every two seconds on a
+the launch dialog. Installing, loading and sweeping all happen before
+the window exists: they take seconds when a build has just replaced
+the programs, a window cannot answer meanwhile, and NVDA waits on a
+focused window that does not (6.8 seconds of it, traced 2 January
+2027). One `StartupCheck` goes through all three, so each install is
+verified, which is reading all its files, once a launch and not up to
+four times. It also measures the launch in bytes, which `LoadingTones`
+plays: the indentation note by semitones from A3 to A5, the last when
+loading is done. After that the shell looks every two seconds on a
 worker (Settings ticks it, as it does the server installer): a
 package installs once its size and time held for two looks running -
 the packer's own lands by a rename, but a copy does not - and the

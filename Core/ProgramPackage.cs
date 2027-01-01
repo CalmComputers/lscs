@@ -270,27 +270,35 @@ public static class ProgramPackage
     /// the approval is recorded once the files have landed, so the
     /// install loads at the next start too.</summary>
     public static string Install(
-        string packagePath, string programsRoot, PackageTrust trust, bool approved = false)
+        string packagePath, string programsRoot, PackageTrust trust, bool approved = false) =>
+        Install(packagePath, programsRoot, trust, approved, check: null);
+
+    internal static string Install(
+        string packagePath, string programsRoot, PackageTrust trust, bool approved, StartupCheck? check)
     {
         using var archive = ZipFile.OpenRead(packagePath);
         var (manifest, origin) = Inspect(archive, trust);
         if (origin.NeedsApproval && !approved)
             throw new InvalidDataException(origin.Refusal);
-        var target = Extract(archive, manifest, programsRoot, trust);
+        var target = Extract(archive, manifest, programsRoot, trust, check);
         if (origin.NeedsApproval)
             trust.Approve(manifest, origin);
         return target;
     }
 
     private static string Extract(
-        ZipArchive archive, ProgramManifest manifest, string programsRoot, PackageTrust trust)
+        ZipArchive archive, ProgramManifest manifest, string programsRoot, PackageTrust trust,
+        StartupCheck? check)
     {
         var table = FileTable(manifest);
         var generation = 1;
-        foreach (var existing in Generations(programsRoot, manifest.Key, manifest.Version, trust))
+        foreach (var existing in Generations(programsRoot, manifest.Key, manifest.Version, trust, check))
         {
             if (existing.Manifest is { } present && SameFiles(present, manifest))
+            {
+                check?.NothingToInstall(manifest);
                 return existing.Directory;
+            }
             generation = Math.Max(generation, existing.Generation + 1);
         }
         var target = InstallDirectory(programsRoot, manifest.Key, manifest.Version, generation);
@@ -339,6 +347,7 @@ public static class ProgramPackage
                 // the Programs page's "built" is read from it
                 // (BuildStamp). Not signed, and nothing trusts it.
                 File.SetLastWriteTimeUtc(destination, entry.LastWriteTime.UtcDateTime);
+                check?.Advance(written);
             }
             Directory.Move(staging, target);
         }
@@ -365,7 +374,8 @@ public static class ProgramPackage
     /// the same bits is never the answer to an install, only a taken
     /// generation number.</summary>
     private static IEnumerable<(string Directory, int Generation, ProgramManifest? Manifest)>
-        Generations(string programsRoot, string key, string version, PackageTrust trust)
+        Generations(
+            string programsRoot, string key, string version, PackageTrust trust, StartupCheck? check)
     {
         var keyDirectory = Path.Combine(programsRoot, key);
         if (!Directory.Exists(keyDirectory))
@@ -379,7 +389,7 @@ public static class ProgramPackage
             ProgramManifest? manifest;
             try
             {
-                manifest = ReadInstalledManifest(directory, trust);
+                manifest = ReadInstalledManifest(directory, trust, check);
             }
             catch (Exception e) when (e is IOException or InvalidDataException
                 or JsonException or UnauthorizedAccessException)
@@ -519,7 +529,11 @@ public static class ProgramPackage
     /// thousand sounds. <paramref name="onlyKey"/> keeps a scan made
     /// for one program to that program's directory.</summary>
     public static (IReadOnlyList<Installed> Installed, IReadOnlyList<ProgramRefusal> Refused)
-        Scan(string programsRoot, PackageTrust trust, string? onlyKey = null)
+        Scan(string programsRoot, PackageTrust trust, string? onlyKey = null) =>
+        Scan(programsRoot, trust, onlyKey, check: null);
+
+    internal static (IReadOnlyList<Installed> Installed, IReadOnlyList<ProgramRefusal> Refused)
+        Scan(string programsRoot, PackageTrust trust, string? onlyKey, StartupCheck? check)
     {
         var installed = new List<Installed>();
         var refused = new List<ProgramRefusal>();
@@ -546,7 +560,7 @@ public static class ProgramPackage
                 ProgramManifest manifest;
                 try
                 {
-                    manifest = ReadInstalledManifest(versionDirectory, trust);
+                    manifest = ReadInstalledManifest(versionDirectory, trust, check);
                     CheckPlace(manifest, key, version);
                 }
                 catch (Exception e) when (e is IOException or InvalidDataException
@@ -577,8 +591,11 @@ public static class ProgramPackage
                 $"installed as version {version} but its manifest says {manifest.Version}");
     }
 
-    private static ProgramManifest ReadInstalledManifest(string versionDirectory, PackageTrust trust)
+    private static ProgramManifest ReadInstalledManifest(
+        string versionDirectory, PackageTrust trust, StartupCheck? check)
     {
+        if (check?.Verified(versionDirectory) is { } verified)
+            return verified;
         var manifestPath = Path.Combine(versionDirectory, ManifestFileName);
         if (!File.Exists(manifestPath))
             throw new FileNotFoundException($"no {ManifestFileName}");
@@ -586,8 +603,10 @@ public static class ProgramPackage
         var manifest = Parse(manifestBytes);
         Validate(manifest);
         var signaturePath = Path.Combine(versionDirectory, SignatureFileName);
+        var signatureBytes = File.Exists(signaturePath) ? File.ReadAllBytes(signaturePath) : null;
+        check?.Advance(manifestBytes.Length + (signatureBytes?.Length ?? 0));
         var origin = trust.Origin(manifestBytes, manifest.Key,
-            File.Exists(signaturePath) ? PackageTrust.Deserialize(File.ReadAllBytes(signaturePath)) : null);
+            signatureBytes is null ? null : PackageTrust.Deserialize(signatureBytes));
         if (origin.NeedsApproval)
             throw new InvalidDataException(origin.Refusal);
         var table = FileTable(manifest);
@@ -599,6 +618,7 @@ public static class ProgramPackage
             using var stream = File.OpenRead(file);
             if (Convert.ToHexStringLower(SHA256.HashData(stream)) != expected)
                 throw new InvalidDataException($"{path} does not match its manifest hash");
+            check?.Advance(stream.Length);
         }
         foreach (var file in Directory.EnumerateFiles(versionDirectory, "*", SearchOption.AllDirectories))
         {
@@ -608,6 +628,7 @@ public static class ProgramPackage
             if (!table.ContainsKey(relative))
                 throw new InvalidDataException($"{relative} is not in the manifest");
         }
+        check?.Remember(versionDirectory, manifest);
         return manifest;
     }
 

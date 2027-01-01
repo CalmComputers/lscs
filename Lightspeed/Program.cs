@@ -58,17 +58,6 @@ try
     index.Start();
     subscriptions.Startup();
 
-#if DEBUG
-    // From-source runs carry when they were built in the window title,
-    // so "which build am I on?" is answerable from the title bar, and
-    // the answer means the same on every machine.
-    using var host = new MultiAppHost(BuildStamp.OfShell() is { } built
-        ? $"Lightspeed, built {BuildStamp.Format(built)}"
-        : "Lightspeed");
-#else
-    using var host = new MultiAppHost("Lightspeed");
-#endif
-
     // What every program may ask the shell for. Compiled-in programs come
     // through the same entry points loaded ones do, so there is one path
     // rather than two.
@@ -102,15 +91,34 @@ try
     // load is refused and reported, and the shell starts without it -
     // it must start, reach Home, and be usable with an empty or
     // damaged programs folder.
-    watch.InstallWaiting();
+    //
+    // All of it before there is a window: reading the programs takes
+    // seconds when a build has just replaced them, a window cannot
+    // answer meanwhile, and a screen reader waits on one that does not.
+    // The tones say how far along it is.
+    using var tones = new LoadingTones();
+    var check = new StartupCheck(services.ProgramsRoot, tones.Report);
+    watch.InstallWaiting(check);
     var loader = new ProgramLoader(services);
     loader.AddBuiltIn(definitions);
-    var loaded = loader.LoadAll(new[] { new ProgramRoot(services.ProgramsRoot) });
+    var loaded = loader.LoadAll(new[] { new ProgramRoot(services.ProgramsRoot) }, check);
     foreach (var program in loaded)
         definitions.AddRange(program.Definitions);
     // Stale versions go now, while nothing but the loaded ones is held.
     ProgramPackage.Sweep(
-        services.ProgramsRoot, loader.DirectoriesToKeep(services.ProgramsRoot, loaded));
+        services.ProgramsRoot, loader.DirectoriesToKeep(services.ProgramsRoot, loaded, check));
+    tones.Finish();
+
+#if DEBUG
+    // From-source runs carry when they were built in the window title,
+    // so "which build am I on?" is answerable from the title bar, and
+    // the answer means the same on every machine.
+    using var host = new MultiAppHost(BuildStamp.OfShell() is { } built
+        ? $"Lightspeed, built {BuildStamp.Format(built)}"
+        : "Lightspeed");
+#else
+    using var host = new MultiAppHost("Lightspeed");
+#endif
 
     // The file clipboard and Windows' own are one from here on.
     using var clipboard = new WindowsFileClipboard(drives);

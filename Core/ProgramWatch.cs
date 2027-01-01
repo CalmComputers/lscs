@@ -58,7 +58,11 @@ public sealed class ProgramWatch
     /// and reports anything that refuses in the launch dialog. No
     /// version is skipped here - the loader runs the highest that
     /// loads.</summary>
-    public void InstallWaiting() => Look(_folders(), loaded: null, settled: false);
+    public void InstallWaiting() => InstallWaiting(check: null);
+
+    /// <summary>The same, as part of a launch.</summary>
+    public void InstallWaiting(StartupCheck? check) =>
+        Look(_folders(), loaded: null, settled: false, check);
 
     /// <summary>Once per host iteration. Cheap between looks.</summary>
     public void Poll(Shell shell)
@@ -93,7 +97,8 @@ public sealed class ProgramWatch
     /// make (its own lands by a rename). Returns what was
     /// installed.</summary>
     private IReadOnlyList<ProgramManifest> Look(
-        IReadOnlyList<string> folders, IReadOnlyDictionary<string, string>? loaded, bool settled)
+        IReadOnlyList<string> folders, IReadOnlyDictionary<string, string>? loaded, bool settled,
+        StartupCheck? check = null)
     {
         var candidates = new List<(string Path, ProgramManifest Manifest, Stamp Stamp)>();
         foreach (var (path, stamp) in Changed(folders, settled))
@@ -118,12 +123,17 @@ public sealed class ProgramWatch
         }
 
         var installed = new List<ProgramManifest>();
-        foreach (var versions in candidates.GroupBy(c => c.Manifest.Key, StringComparer.OrdinalIgnoreCase))
-        {
-            var (path, manifest, _) = versions
+        var newest = candidates
+            .GroupBy(c => c.Manifest.Key, StringComparer.OrdinalIgnoreCase)
+            .Select(versions => versions
                 .OrderByDescending(c => Version.Parse(c.Manifest.Version))
                 .ThenByDescending(c => c.Stamp.Written)
-                .First();
+                .First())
+            .ToList();
+        foreach (var (_, manifest, _) in newest)
+            check?.ExpectInstall(manifest);
+        foreach (var (path, manifest, _) in newest)
+        {
             var name = System.IO.Path.GetFileName(path);
             if (loaded is not null && loaded.TryGetValue(manifest.Key, out var running)
                 && ProgramInstaller.CompareVersions(manifest.Version, running) < 0)
@@ -133,12 +143,14 @@ public sealed class ProgramWatch
             }
             try
             {
-                ProgramPackage.Install(path, _programsRoot, _trust);
+                ProgramPackage.Install(path, _programsRoot, _trust, approved: false, check);
                 // The reload that follows verifies the install on the
                 // app thread, and the first read of files only just
                 // written is the slow one (ProgramPackage.Scan says
                 // how slow). Read them once here, where nobody waits.
-                ProgramPackage.Scan(_programsRoot, _trust, manifest.Key);
+                // At startup the loader is next, and reads them itself.
+                if (loaded is not null)
+                    ProgramPackage.Scan(_programsRoot, _trust, manifest.Key);
                 installed.Add(manifest);
             }
             catch (Exception e) when (e is InvalidDataException or IOException

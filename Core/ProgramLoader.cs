@@ -243,14 +243,19 @@ public sealed class ProgramLoader : IProgramReloader
     /// against the services' trust. What
     /// loaded is returned and its definitions are in
     /// <see cref="ProgramReport.Programs"/>.</summary>
-    public IReadOnlyList<LoadedProgram> LoadAll(IEnumerable<ProgramRoot> roots)
+    public IReadOnlyList<LoadedProgram> LoadAll(IEnumerable<ProgramRoot> roots) =>
+        LoadAll(roots, check: null);
+
+    /// <summary>The same, as part of a launch: what the launch has
+    /// already verified is not read again.</summary>
+    public IReadOnlyList<LoadedProgram> LoadAll(IEnumerable<ProgramRoot> roots, StartupCheck? check)
     {
         var loaded = new List<LoadedProgram>();
         var seenKeys = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
         foreach (var root in roots)
         {
             var (installed, refused) = ProgramPackage.Scan(
-                root.Path, _services.Trust);
+                root.Path, _services.Trust, onlyKey: null, check);
             foreach (var refusal in refused)
                 _services.Programs.Refuse(refusal);
             foreach (var versions in installed.GroupBy(p => p.Key, StringComparer.OrdinalIgnoreCase))
@@ -274,9 +279,14 @@ public sealed class ProgramLoader : IProgramReloader
     /// one), and anything above it - a newer version that refused to
     /// load is not stale, it is waiting for the shell that can load it,
     /// and deleting it would make the user install it again.</summary>
-    public IEnumerable<string> DirectoriesToKeep(string root, IEnumerable<LoadedProgram> loaded)
+    public IEnumerable<string> DirectoriesToKeep(string root, IEnumerable<LoadedProgram> loaded) =>
+        DirectoriesToKeep(root, loaded, check: null);
+
+    /// <summary>The same, as part of a launch.</summary>
+    public IEnumerable<string> DirectoriesToKeep(
+        string root, IEnumerable<LoadedProgram> loaded, StartupCheck? check)
     {
-        var (installed, _) = ProgramPackage.Scan(root, _services.Trust);
+        var (installed, _) = ProgramPackage.Scan(root, _services.Trust, onlyKey: null, check);
         foreach (var program in loaded)
         {
             var key = program.Installed.Key;
