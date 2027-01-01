@@ -727,7 +727,9 @@ testing likewise lasts until the source next changes.
 Compile Image, in the palette, asks for a library of the user's own
 (`.cai`) and runs `ca image` on it, which puts an image beside it that a
 game beginning with that library starts from. `ca` brings the image up to
-date itself when the library changes. What is wrong with a library goes in
+date itself when the library changes, and the command does nothing to one
+that is up to date. The two standard libraries have theirs inside the DLL,
+so an unchanged copy of either gets none. What is wrong with a library goes in
 the console, where it can be read back.
 
 ### 9.5 Debug tools

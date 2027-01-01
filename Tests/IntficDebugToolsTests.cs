@@ -356,6 +356,11 @@ public sealed class IntficDebugToolsTests
         File.WriteAllText(library, "use stdlib.cai\ndef twice (n) = n * 2\n");
         Assert.Equal("Compiled mine.image.", GameCompiler.CompileImage(library, new(), default));
         Assert.True(File.Exists(sandbox.Path("mine.image")));
+        Assert.Equal("mine.image is already up to date.", GameCompiler.CompileImage(library, new(), default));
+        CalmAdventureSession.Run(Interpreters.Locate(Interpreters.CalmAdventure, new()), ["library", sandbox.Path("usual")], default);
+        Assert.Equal("stdlib.cai is the same as the one CalmAdventure comes with, which is compiled already.",
+            GameCompiler.CompileImage(sandbox.Path("usual/stdlib.cai"), new(), default));
+        Assert.False(File.Exists(sandbox.Path("usual/stdlib.image")));
         File.WriteAllText(library, "use stdlib.cai\nwibble wobble\n");
         Assert.StartsWith("Line 2: ", GameCompiler.CompileImage(library, new(), default));
     }

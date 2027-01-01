@@ -259,13 +259,18 @@ internal sealed partial class GameCompiler(string data, IntficSettings? settings
 
     /// <summary>Compile a CalmAdventure library to an image beside it,
     /// which a game that begins with the library starts from. What there
-    /// is to say about it: the file made, or what is wrong.</summary>
+    /// is to say about it: the file made, why there was no need, or what
+    /// is wrong.</summary>
     public static string CompileImage(string library, IntficSettings settings, CancellationToken cancel)
     {
         try
         {
             var (exit, said) = CalmAdventureSession.Run(Interpreters.Locate(Interpreters.CalmAdventure, settings), ["image", library], cancel);
-            if (exit == 0) return $"Compiled {Path.GetFileNameWithoutExtension(library)}.image.";
+            var image = Path.GetFileNameWithoutExtension(library) + ".image";
+            if (exit == 0)
+                return said.Contains("already up to date") ? $"{image} is already up to date."
+                    : said.Contains("needs no image") ? $"{Path.GetFileName(library)} is the same as the one CalmAdventure comes with, which is compiled already."
+                    : $"Compiled {image}.";
             var problems = ProblemsCalm(said, Path.GetFileName(library));
             return problems.Count > 0 ? string.Join("\n", problems) : Said("CalmAdventure", exit, said);
         }
