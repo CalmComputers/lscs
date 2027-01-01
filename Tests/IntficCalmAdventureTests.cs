@@ -267,6 +267,44 @@ public sealed class IntficCalmAdventureTests
         ui.Expect("edit read only multi line player, person, in names.cai");
     }
 
+    /// <summary>A space doesn't end a name that has more words, and one
+    /// that Escape was pressed on doesn't come back after it.</summary>
+    [Fact]
+    public void ANameIsStillOfferedAfterASpace()
+    {
+        using var sandbox = new IndexSandbox();
+        using var ui = Ui(sandbox);
+        ui.Shell.Settings.Get("intfic", IntficJson.Default.IntficSettings).Autocomplete = true;
+        var path = sandbox.Path("Cave.cas");
+        Calm.Write(path, Cave + "\n");
+        ui.Spawn("Intfic", path);
+        var source = (SourceBox)ui.Shell.Active!.App.FocusedWidget!;
+        source.CursorPosition = source.Text.Length;
+        ui.Press("ctrl+shift+space");
+
+        ui.Type("story ");
+        Assert.Equal("story author", source.Offering?.Name);
+        ui.Press("down");
+        Assert.Equal("story title", source.Offering?.Name);
+        ui.Type("a");
+        Assert.Equal("story author", source.Offering?.Name);
+        ui.Press("backspace"); ui.Press("tab");
+        Assert.EndsWith("\nstory author", source.Text);
+
+        ui.Press("enter"); ui.Type("play ");
+        Assert.StartsWith("play ", source.Offering?.Name);
+        ui.Type("so"); ui.Press("tab");
+        Assert.EndsWith("\nplay sound", source.Text);
+
+        ui.Press("enter"); ui.Type("stor"); ui.Press("escape"); ui.Type("y auth");
+        Assert.Null(source.Offering);
+        // Nothing of a name is there, so there is nothing to offer yet.
+        ui.Press("enter"); ui.Type("say st");
+        Assert.Null(source.Offering);
+        ui.Type("o");
+        Assert.NotNull(source.Offering);
+    }
+
     /// <summary>A story whose compiling would never end is stopped, and
     /// what comes after it compiles as ever.</summary>
     [Fact]

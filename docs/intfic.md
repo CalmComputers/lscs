@@ -829,7 +829,7 @@ can say what a line means: its `docs\design.md`, under Completion. It is sent
 every file of the game as it is in its box, and answers with names, which the
 library and the game describe themselves, and the words of patterns. What can't go at the cursor comes last, and is
 never offered unasked. A name of several words can have begun before the word
-at the cursor (`CompletionItem.Back`). It keeps the game it read, so only a
+at the cursor (`CompletionItem.Back`), and goes on being offered after the space. It keeps the game it read, so only a
 change outside the statement with the cursor in it has to be read again.
 Reading a game runs its lines, so one that takes more than three seconds is
 stopped, and isn't asked about for half a minute.

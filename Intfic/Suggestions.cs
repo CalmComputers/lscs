@@ -42,6 +42,10 @@ internal sealed class Suggestions(SourceBox box, Func<List<CompletionItem>?> off
     /// <summary>The start of the word that Escape was pressed on.</summary>
     private int? _dismissed;
 
+    /// <summary>Where the name then offered began, which can be before that
+    /// word. It isn't offered again in the words after.</summary>
+    private int? _dismissedName;
+
     /// <summary>The start of the line with a call we closed the
     /// parentheses of.</summary>
     private int? _called;
@@ -92,6 +96,7 @@ internal sealed class Suggestions(SourceBox box, Func<List<CompletionItem>?> off
             case InputKind.NavigateNext: Accept(_shown[_at]); return true;
             case InputKind.Dismiss:
                 _dismissed = _start;
+                _dismissedName = _start - _shown[_at].Back;
                 Close();
                 return true;
             default: return false;
@@ -168,9 +173,10 @@ internal sealed class Suggestions(SourceBox box, Func<List<CompletionItem>?> off
 
         var (start, end) = language.Target(text, cursor - line);
         var word = text[start..end];
-        var worth = language.Worth(word);
+        var worth = language.Worth(text, start, end);
         // Escape is for the one word, until it is begun again.
         if (_dismissed != line + start || !worth) _dismissed = null;
+        if (_dismissedName < line || _dismissedName > line + start || (_dismissedName == line + start && _dismissed is null)) _dismissedName = null;
         var typed = input.Kind is InputKind.TypeChar or InputKind.DeleteBackward or InputKind.DeleteWordBackward;
         if (!typed) { Close(); return; }
         if (_dismissed is not null || line + end != cursor || !worth) return;
@@ -187,7 +193,7 @@ internal sealed class Suggestions(SourceBox box, Func<List<CompletionItem>?> off
             _whole = whole.Where(n => n.Call is not null || n.Head is not null).MinBy(n => n.Head?.Count ?? 0);
             return;
         }
-        _shown = [.. _names.FindAll(n => language.Matches(n, word)).OrderBy(n => language.Distance(n, word))];
+        _shown = [.. _names.FindAll(n => language.Matches(n, word) && line + start - n.Back != _dismissedName).OrderBy(n => language.Distance(n, word))];
         if (_shown.Count > 0) box.Say(language.Hint(_shown[0], word));
     }
 }

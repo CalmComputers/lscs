@@ -249,6 +249,10 @@ internal abstract class Completer
     /// <summary>Whether enough is typed to offer names unasked.</summary>
     public virtual bool Worth(string typed) => typed.Length >= 3 && !char.IsAsciiDigit(typed[0]);
 
+    /// <summary>The same for the word at a place in a line, for a language
+    /// whose names can have begun before it.</summary>
+    public virtual bool Worth(string line, int start, int end) => Worth(line[start..end]);
+
     /// <summary>Whether a name goes on from what is typed.</summary>
     public virtual bool Matches(CompletionItem item, string typed) =>
         item.Name.StartsWith(typed, StringComparison.OrdinalIgnoreCase) && item.Name.Length > typed.Length;

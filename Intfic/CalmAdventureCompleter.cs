@@ -81,7 +81,14 @@ internal sealed class CalmAdventureCompleter : Completer
     // ── A name that began before the word ──
 
     private static string Left(CompletionItem item) => item.Name[item.Back..];
-    public override bool Matches(CompletionItem item, string typed) => Left(item).Length > typed.Length && Left(item).StartsWith(typed, StringComparison.OrdinalIgnoreCase);
+
+    /// <summary>After a space, what is before it may be the start of a name:
+    /// "story " of "story author". <see cref="Matches"/> has only those
+    /// until there is enough of the word itself.</summary>
+    public override bool Worth(string line, int start, int end) =>
+        Worth(line[start..end]) || (start > 0 && line[start - 1] == ' ' && !string.IsNullOrWhiteSpace(line[..start]));
+
+    public override bool Matches(CompletionItem item, string typed) => (item.Back > 0 ? item.Back + typed.Length >= 3 : Worth(typed)) && Left(item).Length > typed.Length && Left(item).StartsWith(typed, StringComparison.OrdinalIgnoreCase);
     public override bool Whole(CompletionItem item, string typed) => Same(Left(item), typed);
     public override string Hint(CompletionItem item, string typed) => Left(item)[typed.Length..];
 
