@@ -1059,7 +1059,7 @@ without the compiler has no "IDE: CalmDialog", and doesn't open `.cd` files
 writes an Inform 6 program, and our `inform6.exe` makes the story from that,
 both in the build folder.
 
-Its templates count the guesses, with `(now) (guesses $ += 1)`. In completion,
+Its templates count the guesses, with `(guesses += 1)`. In completion,
 what such a line changes is a predicate and the sum is not, and F1 in a
 calculation is about the comparison (`DialogCompleter.Plain`).
 

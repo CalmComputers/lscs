@@ -107,7 +107,7 @@ public sealed class IntficCalmDialogTests
     [CalmDialogFact]
     public void WhatIsChangedIsAPredicateAndTheSumIsNot()
     {
-        var names = Calm.Completer.Complete(Request("(foo)\n\t(now) (purse $ += 5)\n\t(now) (#box weighs $ -= $W * 2)\n\t(|")).Select(i => $"{i.Name}, {i.Value}").ToList();
+        var names = Calm.Completer.Complete(Request("(foo)\n\t(now) (purse += 5)\n\t(now) (#box weighs $ -= $W * 2)\n\t(|")).Select(i => $"{i.Name}, {i.Value}").ToList();
         Assert.Contains("(purse $), (purse $), predicate", names);
         Assert.Contains("($ weighs $), ($ weighs $), predicate", names);
         Assert.DoesNotContain(names, n => n.Contains("+=") || n.Contains("-="));
@@ -121,6 +121,8 @@ public sealed class IntficCalmDialogTests
     [InlineData("\t($Y = ($X |+ 1) * 2)", "($A = $B), intrinsic\nNow at: $B")]
     [InlineData("\t($Y - $|X >= 9)", "($A >= $B), intrinsic\nNow at: $A")]
     [InlineData("\t(now) (purse $ += |5)", "(purse $Coins), predicate\nWhat is in it.")]
+    [InlineData("\t(purse += |5)", "(purse $Coins), predicate\nWhat is in it.")]
+    [InlineData("\t(pur|se *= 2)", "(purse $Coins), predicate\nWhat is in it.")]
     public void F1IsAboutTheWholeCalculation(string marked, string said) =>
         Assert.Equal(said, Calm.Completer.Explain(Request("%% What is in it.\n(global variable (purse $Coins))\n\n(foo)\n" + marked)));
 
@@ -139,7 +141,7 @@ public sealed class IntficCalmDialogTests
         var compiler = new GameCompiler(sandbox.Path("data"));
         var folder = sandbox.Path("Łódź Ж (2)");
         var source = Calm.Templates[0].Source + "\n(global variable (purse 10))\n\n#lamp\n(name *)\tbrass lamp\n(item *)\n(* is #in #location)\n"
-            + "(descr *)\n\t(now) (purse $ -= 4 * 5)\n\t(purse $P)\n\tCafé — Ж. You have $P coins.\n";
+            + "(descr *)\n\t(purse -= 4 * 5)\n\t(purse $P)\n\tCafé — Ж. You have $P coins.\n";
         var project = IntficTemplateTests.Write(Calm, folder, Calm.Templates[0], source);
         var main = Path.Combine(folder, Path.GetFileName(folder) + ".cd");
         BuildResult Build(string format, string? export = null) =>

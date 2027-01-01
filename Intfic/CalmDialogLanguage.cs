@@ -17,7 +17,7 @@ internal sealed partial class CalmDialogLanguage : DialogLanguage
     public override string Name => "CalmDialog";
     public override string Argument => "ide:calmdialog";
     public override string CommandDescription =>
-        "Write your own interactive fiction in CalmDialog, which is Dialog with arithmetic: you can write ($X = $Y * 2 + 1), or (now) (score $ += 5). You get a list of your game's files with an editor for each one, and the console beside it plays the game each time you press F5. A new game starts from a template: the standard library, or no library at all.";
+        "Write your own interactive fiction in CalmDialog, which is Dialog with arithmetic: you can write ($X = $Y * 2 + 1), or (score += 5). You get a list of your game's files with an editor for each one, and the console beside it plays the game each time you press F5. A new game starts from a template: the standard library, or no library at all.";
     public override Completer Completer { get; } = new DialogCompleter(calm: true);
 
     // ── Settings ──
@@ -77,7 +77,7 @@ internal sealed partial class CalmDialogLanguage : DialogLanguage
         	(number $Number)
 
         (perform [guess $Number])
-        	(now) (guesses $ += 1)
+        	(guesses += 1)
         	(secret $Secret)
         	(if) ($Number = $Secret) (then)
         		(guesses $Count)
@@ -109,7 +109,7 @@ internal sealed partial class CalmDialogLanguage : DialogLanguage
         (understand [$Number] as [guess $Number]) (number $Number)
         (understand [guess $Number] as [guess $Number]) (number $Number)
 
-        (perform [guess $Number]) (now) (guesses $ += 1) (secret $Secret) (answer $Number for $Secret)
+        (perform [guess $Number]) (guesses += 1) (secret $Secret) (answer $Number for $Secret)
 
         (answer $Secret for $Secret) (guesses $Count) (game over { That's it, in $Count (if) ($Count = 1) (then) guess (else) guesses (endif)! })
         (answer $Number for $Secret) ($Number < $Secret) Higher. (line)
@@ -133,7 +133,7 @@ internal sealed partial class CalmDialogLanguage : DialogLanguage
 
         (answer [$Number] for $Secret)
         	(number $Number) (just)
-        	(now) (guesses $ += 1)
+        	(guesses += 1)
         	(if) ($Number < $Secret) (then)
         		Higher. (line)
         		(fail)
@@ -157,7 +157,7 @@ internal sealed partial class CalmDialogLanguage : DialogLanguage
 
         (introduce) I'm thinking of a number between 1 and 100. (line)
 
-        (answer [$Number] for $Secret) (number $Number) (just) (now) (guesses $ += 1) (compare $Number with $Secret)
+        (answer [$Number] for $Secret) (number $Number) (just) (guesses += 1) (compare $Number with $Secret)
         (answer $ for $) That isn't a number. (line) (fail)
 
         (compare $Number with $Secret) ($Number < $Secret) Higher. (line) (fail)

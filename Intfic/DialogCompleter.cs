@@ -129,15 +129,18 @@ internal sealed partial class DialogCompleter(bool calm = false) : Completer
     }
 
     /// <summary>A query as the predicate it asks, where CalmDialog has it
-    /// calculate: what "+=" and the rest change, or the comparison, with
-    /// each side one argument.</summary>
+    /// calculate: what "+=" and the rest change, whose value comes last
+    /// unless a "$" is where it is, or the comparison, with each side one
+    /// argument.</summary>
     private static List<Part> Plain(List<Part> parts)
     {
-        var at = parts.FindIndex(p => !p.Slot && p.Text is "+=" or "-=" or "*=" or "/=" or "%=");
-        if (at > 0) return parts[..at];
+        var at = parts.FindIndex(Assigns);
+        if (at > 0) return parts[..at].Any(p => p.Text == "$") ? parts[..at] : [.. parts[..at], new(true, "$")];
         at = parts.FindIndex(p => !p.Slot && p.Text is "=" or "<" or ">" or "<=" or ">=");
         return at > 0 && at < parts.Count - 1 && parts.Count > 3 ? [new(true, "$"), parts[at], new(true, "$")] : parts;
     }
+
+    private static bool Assigns(Part part) => !part.Slot && part.Text is "+=" or "-=" or "*=" or "/=" or "%=";
 
     private static List<Part> Typed(string typed) => Parts(typed[1..]);
 
@@ -520,7 +523,7 @@ internal sealed partial class DialogCompleter(bool calm = false) : Completer
             // On either side of a comparison is all one place.
             var place = found.Head is [_, { Slot: false, Text: "=" or "<" or ">" or "<=" or ">=" }, _] && before.Count > 0
                 ? before.FindIndex(p => !p.Slot && p.Text == found.Head[1].Text) switch { -1 => 0, var middle when middle == before.Count - 1 => 1, _ => 2 }
-                : before.Count - 1;
+                : before.Exists(Assigns) ? -1 : before.Count - 1;
             var here = place >= 0 && place < found.Head!.Count && found.Head[place] is { Slot: true, Text.Length: > 1 } slot ? slot.Text : null;
             return found.Explained(here);
         }
