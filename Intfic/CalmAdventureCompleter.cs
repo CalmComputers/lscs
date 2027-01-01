@@ -14,7 +14,7 @@ internal sealed class CalmAdventureCompleter : Completer
     private const int Patience = 3000;
 
     /// <summary>How long to leave a game alone after that.</summary>
-    private const int Rest = 30_000;
+    private const int Pause = 30_000;
 
     private readonly object _lock = new();
     private CalmAdventureSession? _session;
@@ -135,7 +135,7 @@ internal sealed class CalmAdventureCompleter : Completer
                 _session.Send(Message(request, explain));
                 if (_session.Next(Patience) is not { } answer)
                 {
-                    _notBefore = Environment.TickCount64 + Rest;
+                    _notBefore = Environment.TickCount64 + Pause;
                     End();
                     return [];
                 }
