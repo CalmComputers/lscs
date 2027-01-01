@@ -177,8 +177,8 @@ commands. Tab moves between input and output. While reviewing output,
 typing, Backspace, and Enter operate the input without moving focus.
 
 Alt and a letter goes straight to a part of the window: Alt+I the input,
-Alt+O the output, Alt+S the source when there is a game being written, and
-in the debug tools (9.5) Alt+C the Information Changer, Alt+M the Mock
+Alt+O the output, Alt+S the source and Alt+F the list of its files when
+there is a game being written, and in the debug tools (9.5) Alt+C the Information Changer, Alt+M the Mock
 Command Parser, and Alt+E the Executor. Those three pop the tools up if they
 are packed away.
 

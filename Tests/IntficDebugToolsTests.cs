@@ -119,6 +119,7 @@ public sealed class IntficDebugToolsTests
         using var bench = new Bench();
         bench.Start(whole: true);
         bench.Hear("alt+s", "Cave.cas edit multi line use stdlib.cai with help");
+        bench.Hear("alt+f", "Files list Cave.cas with help");
         bench.Hear("alt+i", "console input blank");
         bench.Hear("alt+o", "output You can see a box and a lamp here.");
         bench.Hear("ctrl+d", "Packed away debug tools");

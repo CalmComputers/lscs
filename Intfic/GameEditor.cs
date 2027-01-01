@@ -361,6 +361,8 @@ internal sealed class GameEditor
     /// <summary>The box in view.</summary>
     public SourceBox Source => Current.Box;
 
+    public void FocusFiles() => _list.Focus();
+
     private SourceFile Current => _sources.First(s => s.Tab == _list.ActiveTab);
 
     /// <summary>The project file, which is text like the rest, where the

@@ -283,6 +283,8 @@ public static class IntficProgram
                 "Go to the text of your story or MUD");
             Add("Go to Source", () => _editor!.Source.Focus(), () => _editor is not null, KeyCombo.WithAlt(Key.Char('s')), "Navigation",
                 "Go to the source of the game you are writing");
+            Add("Go to Files", () => _editor!.FocusFiles(), () => _editor is not null, KeyCombo.WithAlt(Key.Char('f')), "Navigation",
+                "Go to the list of files in the game you are writing");
             Add("Go to Information Changer", () => GoToTool(_tools.Changer), () => true, KeyCombo.WithAlt(Key.Char('c')), "Navigation",
                 "Go to the list of everything in a CalmAdventure game, where you can change it. This opens the debug tools if they are packed away.");
             Add("Go to Mock Command Parser", () => GoToTool(_tools.Parser), () => true, KeyCombo.WithAlt(Key.Char('m')), "Navigation",
