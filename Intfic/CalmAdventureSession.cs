@@ -68,6 +68,7 @@ internal sealed unsafe class CalmAdventureSession : IStoryProcess
         if (_session == 0) return;
         var bytes = Encoding.UTF8.GetBytes(json);
         fixed (byte* from = bytes) _library.Send(_session, from, (nuint)bytes.Length);
+        GC.KeepAlive(this);
     }
 
     /// <summary>Have it end soon, whatever it is in the middle of. It
@@ -78,6 +79,16 @@ internal sealed unsafe class CalmAdventureSession : IStoryProcess
     /// go of the story's file already.</summary>
     public void Dispose()
     {
+        Close();
+        GC.SuppressFinalize(this);
+    }
+
+    /// <summary>For one that is kept for as long as Intfic is loaded, whose
+    /// thread would otherwise wait for ever after a reload.</summary>
+    ~CalmAdventureSession() => Close();
+
+    private void Close()
+    {
         if (_session == 0) return;
         _library.Close(_session);
         _session = 0;
@@ -85,9 +96,9 @@ internal sealed unsafe class CalmAdventureSession : IStoryProcess
 
     /// <summary>A message that is the last. Any quote in what a game says
     /// is escaped, so nothing it says looks like this.</summary>
-    private static bool IsLast(string json) => json.Contains("\"type\":\"ended\"", StringComparison.Ordinal);
+    public static bool IsLast(string json) => json.Contains("\"type\":\"ended\"", StringComparison.Ordinal);
 
-    private static (string Output, string? Error) Last(string json)
+    public static (string Output, string? Error) Last(string json)
     {
         using var document = JsonDocument.Parse(json);
         return (document.RootElement.GetProperty("output").GetString() ?? "", document.RootElement.GetProperty("error").GetString());
@@ -95,7 +106,7 @@ internal sealed unsafe class CalmAdventureSession : IStoryProcess
 
     /// <summary>What it says next, or null for nothing within so many
     /// milliseconds; less than 0 waits for it.</summary>
-    private string? Next(int wait)
+    public string? Next(int wait)
     {
         var text = _library.Next(_session, wait);
         if (text == 0) return null;
@@ -103,6 +114,7 @@ internal sealed unsafe class CalmAdventureSession : IStoryProcess
         var from = _library.Text(text, &length);
         var json = Encoding.UTF8.GetString(from, (int)length);
         _library.CloseText(text);
+        GC.KeepAlive(this);
         return json;
     }
 

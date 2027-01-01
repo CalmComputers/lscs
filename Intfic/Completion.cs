@@ -118,7 +118,8 @@ internal sealed record GameText(string Name, string? Path, string Text);
 /// <param name="Folder">Where the game is kept, once it is saved.</param>
 /// <param name="Makefile">The project file's text, for TADS 3.</param>
 /// <param name="Index">What Inform 7 knew at its last build.</param>
-internal sealed record CompletionRequest(IReadOnlyList<GameText> Files, int Current, int Cursor, string? Folder, string? Makefile, GameIndex? Index = null);
+/// <param name="Settings">Where CalmAdventure is, when it isn't ours.</param>
+internal sealed record CompletionRequest(IReadOnlyList<GameText> Files, int Current, int Cursor, string? Folder, string? Makefile, GameIndex? Index = null, IntficSettings? Settings = null);
 
 /// <summary>Where the cursor is, as far as names go.</summary>
 /// <param name="Rank">How likely a kind of name is here, 0 the most, or
@@ -146,6 +147,10 @@ internal partial class CompletionItem(string name, string description, int rank)
     /// <param name="here">The parameter the cursor is at, if it is at one.</param>
     public string Explained(string? here = null) =>
         string.Join('\n', new[] { Value, here is null ? null : $"Now at: {here}", Comment }.OfType<string>());
+
+    /// <summary>How much of a CalmAdventure name is before the word at the
+    /// cursor: the "red " of "red pen".</summary>
+    public int Back { get; init; }
 
     /// <summary>The words and places of a Dialog predicate.</summary>
     public IReadOnlyList<Part>? Head { get; init; }

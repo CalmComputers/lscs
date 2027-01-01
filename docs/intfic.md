@@ -795,7 +795,7 @@ goes to the next one along.
 
 ### 9.6 Completion
 
-Shift+Space, in Inform 6, TADS 3, and Dialog, lists the names that can go at the
+Shift+Space, in Inform 6, TADS 3, Dialog, and CalmAdventure, lists the names that can go at the
 cursor, each with what it is and where it is from: "location, global variable
 in parser.h", "contType, inherited property of Container in extras.t". A name
 from the file in view has no file. The list is filtered by what has been
@@ -823,6 +823,16 @@ game would be compiled with: what an Inform 6 source includes, and what a
 TADS project file lists. They are read when the editor opens, on a worker,
 and once for each change on disk; the game's own files are read from their
 boxes at each press. With adv3 that is about 5,000 names in 20 milliseconds.
+
+CalmAdventure is asked instead (`CalmAdventureCompleter.cs`), since only it
+can say what a line means: its `docs\design.md`, under Completion. It is sent
+every file of the game as it is in its box, and answers with names, which the
+library and the game describe themselves, and the words of patterns. What can't go at the cursor comes last, and is
+never offered unasked. A name of several words can have begun before the word
+at the cursor (`CompletionItem.Back`). It keeps the game it read, so only a
+change outside the statement with the cursor in it has to be read again.
+Reading a game runs its lines, so one that takes more than three seconds is
+stopped, and isn't asked about for half a minute.
 
 "Autocomplete in lock mode" on the Settings screen, off by default, offers
 the same names unasked while the source's keys are locked (`Suggestions.cs`). From

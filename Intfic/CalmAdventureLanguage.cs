@@ -22,6 +22,7 @@ internal sealed partial class CalmAdventureLanguage : IncludingLanguage
     private static partial Regex UsedFile();
 
     public override string Name => "CalmAdventure";
+    public override Completer Completer { get; } = new CalmAdventureCompleter();
     public override string Argument => "ide:calmadventure";
     public override string CommandDescription =>
         "Write your own interactive fiction in CalmAdventure, a new language where rooms, objects, and rules are written much like English, and you can add patterns of your own. It is in very early pre-alpha: it changes often, and a new version may not run games written for an older one. You get an editor for your game's source code, and the console beside it plays the game each time you press F5.";

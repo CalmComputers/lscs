@@ -179,6 +179,94 @@ public sealed class IntficCalmAdventureTests
         Assert.Contains("use world.cai", File.ReadAllText(Path.Combine(folder, "stdlib.cai")));
     }
 
+    private static CompletionRequest Asking(string marked, params GameText[] others)
+    {
+        var at = marked.IndexOf('|');
+        return new([new("Cave.cas", null, marked.Remove(at, 1)), .. others], 0, at, null, null);
+    }
+
+    /// <summary>What can be written is asked of CalmAdventure, with what fits
+    /// the place first, and files that are only in the editor are read.</summary>
+    [Fact]
+    public void NamesAndPatternsAreCompleted()
+    {
+        List<CompletionItem> At(string line, params GameText[] others) => Calm.Completer.Complete(Asking(Cave + line, others));
+        var items = At("The cup is an item in the lab\nmove the |\n");
+        Assert.Equal("cup, item in the lab", items[0].Value);
+        Assert.Contains(items, i => i is { Value: "player, person, in names.cai", Rank: < 3 });
+        Assert.Contains(items, i => i is { Name: "description", Rank: 3 });
+        Assert.Equal("adjective", At("lit is an adjective\nthe lab is |")[0].Value.Split(", ")[1]);
+        var maze = new GameText("maze.cai", null, "// Twisty.\nThe maze is a room\n");
+        Assert.Equal("maze, room, in maze.cai\nTwisty.", At("use maze.cai\nmove the |", maze).Find(i => i.Name == "maze")!.Explained());
+
+        // A name can have begun before the word at the cursor.
+        var key = At("The iron key is an item\nmove the iron k|").Find(i => i.Name == "iron key")!;
+        Assert.Equal(5, key.Back);
+        Assert.True(Calm.Completer.Matches(key, "k") && !Calm.Completer.Matches(key, "i") && Calm.Completer.Whole(key, "key"));
+        Assert.Equal("ey", Calm.Completer.Hint(key, "k"));
+        Assert.Equal(new Insertion(9, 15, "iron key", 17, 17), Calm.Completer.Insert(key, "move the iron k", 14, 15));
+    }
+
+    [Fact]
+    public void NothingIsOfferedInWords()
+    {
+        foreach (var (marked, words) in new[] { ("say \"a|\"", true), ("say \"[a|]\"", false), ("say \"[a]|\"", true), ("say \"[if \"b|\" is c]\"", true),
+            ("say \"[if \"b\" is c|]\"", false), ("say \"x\" |", false), ("a // b|", true), ("a // \"b\nc|", false), ("say \"a // b\" c|", false), ("say \"\\[a|\"", true) })
+            Assert.True(words == Calm.Completer.InText(marked.Remove(marked.IndexOf('|'), 1), marked.IndexOf('|')), marked);
+        Assert.Empty(Calm.Completer.Offer(Asking(Cave + "say \"la|\"")));
+        Assert.All(Calm.Completer.Offer(Asking(Cave + "the lab's |")), i => Assert.True(i.Rank < 3));
+    }
+
+    [Fact]
+    public void F1SaysWhatIsAtTheCursor()
+    {
+        string? Told(string line) => Calm.Completer.Explain(Asking(Cave + "// A cup.\nThe tin cup is an item in the lab\n" + line + "\n"));
+        Assert.Equal("tin cup, item in the lab\nA cup.", Told("move the tin c|up to lab"));
+        Assert.Equal("tin cup, item in the lab\nA cup.", Told("move the |tin cup to lab"));
+        Assert.StartsWith("move, move (object) to (holder), in world.cai", Told("mo|ve the tin cup to lab"));
+        Assert.Null(Told("say \"mo|ve\""));
+        Assert.Null(Told("wib|ble"));
+    }
+
+    /// <summary>Reading a game runs it, so one that never ends is given up
+    /// on, and the window goes on.</summary>
+    [Fact]
+    public void AGameThatNeverEndsHasNoNames()
+    {
+        var completer = new CalmAdventureCompleter();
+        var began = Environment.TickCount64;
+        Assert.Empty(completer.Complete(Asking("use stdlib.cai\ngold is 1\nwhile true, gold is 2\nsay |")));
+        Assert.Empty(completer.Complete(Asking("use stdlib.cai\ngold is 1\nwhile true, gold is 2\nsay |")));
+        Assert.InRange(Environment.TickCount64 - began, 0, 8000);
+        Assert.NotEmpty(new CalmAdventureCompleter().Complete(Asking(Cave + "|")));
+    }
+
+    [Fact]
+    public void ShiftSpaceAndTypingCompleteInTheEditor()
+    {
+        using var sandbox = new IndexSandbox();
+        using var ui = Ui(sandbox);
+        ui.Shell.Settings.Get("intfic", IntficJson.Default.IntficSettings).Autocomplete = true;
+        var path = sandbox.Path("Cave.cas");
+        Calm.Write(path, Cave + "The iron key is an item in the lab\n\n");
+        ui.Spawn("Intfic", path);
+        var source = (SourceBox)ui.Shell.Active!.App.FocusedWidget!;
+        source.CursorPosition = source.Text.Length;
+        ui.Type("move iron k");
+        ui.Spoken();
+        ui.Press("shift+space");
+        Assert.Contains(ui.Spoken(), s => s.StartsWith("list iron key, item in the lab 1 of ", StringComparison.Ordinal));
+        ui.Press("enter");
+        Assert.EndsWith("\nmove iron key", source.Text);
+
+        ui.Press("ctrl+shift+space"); ui.Spoken();
+        ui.Type(" to pla"); ui.Press("tab");
+        Assert.EndsWith("\nmove iron key to player", source.Text);
+        ui.Spoken();
+        ui.Press("f1");
+        ui.Expect("edit read only multi line player, person, in names.cai");
+    }
+
     /// <summary>A story whose compiling would never end is stopped, and
     /// what comes after it compiles as ever.</summary>
     [Fact]
