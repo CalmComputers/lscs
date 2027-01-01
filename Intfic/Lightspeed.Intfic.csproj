@@ -3,10 +3,11 @@
     <TargetFramework>net10.0</TargetFramework>
     <ImplicitUsings>enable</ImplicitUsings>
     <Nullable>enable</Nullable>
+    <AllowUnsafeBlocks>true</AllowUnsafeBlocks>
     <LightspeedRoot Condition="'$(LightspeedRoot)' == ''">..\</LightspeedRoot>
     <ProgramKey>intfic</ProgramKey>
     <ProgramDisplayName>Intfic</ProgramDisplayName>
-    <Version>1.21.0</Version>
+    <Version>1.22.0</Version>
     <Description>Text adventure creation and interpreter kit with MUD support</Description>
     <ProgramPublisher>CalmComputers</ProgramPublisher>
   </PropertyGroup>
@@ -55,7 +56,7 @@
     <Content Include="native\dialog\*" Link="dialog\%(Filename)%(Extension)"
              CopyToOutputDirectory="PreserveNewest" CopyToPublishDirectory="PreserveNewest" />
   </ItemGroup>
-  <!-- CalmAdventure, our own language: one program that compiles and
+  <!-- CalmAdventure, our own language: one library that compiles and
        plays it. It is developed with this, as SRUI is, so each build
        makes it from the checkout beside this one, whatever is in it.
        Cargo does nothing when nothing there has changed. It has to run
@@ -64,13 +65,13 @@
     <CalmAdventureFolder>$(LightspeedRoot)..\calmadventure\</CalmAdventureFolder>
   </PropertyGroup>
   <ItemGroup>
-    <Content Include="$(CalmAdventureFolder)target\release\ca.exe" Link="interpreters\ca.exe"
+    <Content Include="$(CalmAdventureFolder)target\release\calmadventure.dll" Link="interpreters\calmadventure.dll"
              CopyToOutputDirectory="PreserveNewest" CopyToPublishDirectory="PreserveNewest" />
   </ItemGroup>
   <Target Name="BuildCalmAdventure" BeforeTargets="AssignTargetPaths" Condition="'$(DesignTimeBuild)' != 'true'">
     <Error Condition="!Exists('$(CalmAdventureFolder)Cargo.toml')"
            Text="Intfic needs CalmAdventure in a folder named calmadventure beside this repository: git clone https://github.com/RoryMichie/calmadventure" />
-    <Exec Command="cargo build --release --bin ca --locked" WorkingDirectory="$(CalmAdventureFolder)" />
+    <Exec Command="cargo build --release --lib --locked" WorkingDirectory="$(CalmAdventureFolder)" />
   </Target>
   <Import Project="$(LightspeedRoot)build\Program.targets" />
 </Project>

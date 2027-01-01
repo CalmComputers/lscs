@@ -240,12 +240,12 @@ internal sealed partial class StoryWorld(IWorldHost host, string story, Func<str
         {
             if (root.TryGetProperty("id", out var about) && about.TryGetInt64(out var number) && _asked.Remove(number, out var answer))
             {
-                // The settings can name any ca.exe, whose answers may not
+                // The settings can name any calmadventure.dll, whose answers may not
                 // be laid out as ours are.
                 try { answer(root); }
                 catch (Exception e) when (e is KeyNotFoundException or InvalidOperationException)
                 {
-                    host.Notice($"The debug tools can't read what this version of ca.exe answered: {e.Message}");
+                    host.Notice($"The debug tools can't read what this version of CalmAdventure answered: {e.Message}");
                 }
             }
             return;

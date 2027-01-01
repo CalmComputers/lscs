@@ -246,7 +246,7 @@ internal sealed partial class GameCompiler(string data, IntficSettings? settings
         List<string> arguments = ["build", source, story];
         if (export is not null) arguments.Add("--release");
         else if (request.Debug) arguments.Add("--debug");
-        var (exit, said) = Run(Interpreters.Locate(Interpreters.CalmAdventure, _settings), arguments, Path.GetDirectoryName(source)!, cancel);
+        var (exit, said) = CalmAdventureSession.Run(Interpreters.Locate(Interpreters.CalmAdventure, _settings), arguments, cancel);
         if (exit != 0 || !File.Exists(story))
         {
             var calm = new CalmAdventureLanguage();
@@ -264,7 +264,7 @@ internal sealed partial class GameCompiler(string data, IntficSettings? settings
     {
         try
         {
-            var (exit, said) = Run(Interpreters.Locate(Interpreters.CalmAdventure, settings), ["image", library], Path.GetDirectoryName(library)!, cancel);
+            var (exit, said) = CalmAdventureSession.Run(Interpreters.Locate(Interpreters.CalmAdventure, settings), ["image", library], cancel);
             if (exit == 0) return $"Compiled {Path.GetFileNameWithoutExtension(library)}.image.";
             var problems = ProblemsCalm(said, Path.GetFileName(library));
             return problems.Count > 0 ? string.Join("\n", problems) : Said("CalmAdventure", exit, said);

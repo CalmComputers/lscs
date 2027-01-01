@@ -13,8 +13,8 @@ internal abstract record StoryEvent
 }
 
 /// <summary>A story's interpreter as its world sees it: JSON in,
-/// JSON out. Tests fake it; <see cref="StoryProcess"/> is the real
-/// one.</summary>
+/// JSON out. Tests fake it; <see cref="StoryProcess"/> is a real one,
+/// and <see cref="CalmAdventureSession"/> is the one that has no process.</summary>
 internal interface IStoryProcess : IDisposable
 {
     bool TryRead(out StoryEvent? item);
@@ -23,7 +23,7 @@ internal interface IStoryProcess : IDisposable
 
 /// <summary>Which interpreter plays a story file, by what the file
 /// is: Bocfel for Z-code, Git for Glulx, tadsr for TADS 2 and 3, aavm
-/// for the Å-machine, which is Dialog's, and ca for CalmAdventure. A blorb says which in its executable chunk, so its
+/// for the Å-machine, which is Dialog's, and CalmAdventure's own library. A blorb says which in its executable chunk, so its
 /// extension does not have to.</summary>
 internal static class Interpreters
 {
@@ -39,8 +39,9 @@ internal static class Interpreters
     /// something else.</summary>
     public const string Git = "glulx-git.exe";
 
-    /// <summary>The CalmAdventure program, which compiles as well.</summary>
-    public const string CalmAdventure = "ca.exe";
+    /// <summary>CalmAdventure, which compiles as well, and is a library
+    /// and not a program (<see cref="CalmAdventureSession"/>).</summary>
+    public const string CalmAdventure = "calmadventure.dll";
 
     /// <summary>The full path of an interpreter, by its file name: where
     /// the settings say, else ours. One that is not where they say is an
@@ -70,9 +71,14 @@ internal static class Interpreters
         return File.Exists(program) ? program : null;
     }
 
-    /// <summary>What the story's interpreter is run with: the story,
-    /// after the word that has ca play over RemGlk's protocol.</summary>
-    public static string[] Arguments(string story) => For(story) == CalmAdventure ? ["glk", story] : [story];
+    /// <summary>Start a story's interpreter, from where the settings say
+    /// it is.</summary>
+    public static IStoryProcess Start(string story, IntficSettings settings)
+    {
+        var name = For(story)!;
+        var path = Locate(name, settings);
+        return name == CalmAdventure ? CalmAdventureSession.Play(path, story) : new StoryProcess(path, story);
+    }
 
     public static bool IsStory(string path) =>
         StoryExtensions.Contains(Path.GetExtension(path).TrimStart('.'), StringComparer.OrdinalIgnoreCase);
@@ -153,7 +159,7 @@ internal sealed class StoryProcess : IStoryProcess
             StandardInputEncoding = new UTF8Encoding(false),
             WorkingDirectory = Path.GetDirectoryName(story) ?? "",
         };
-        foreach (var argument in Interpreters.Arguments(story)) start.ArgumentList.Add(argument);
+        start.ArgumentList.Add(story);
         _process = Process.Start(start) ?? throw new IOException("The interpreter did not start.");
         _process.ErrorDataReceived += (_, e) =>
         {

@@ -5,7 +5,7 @@ namespace Lightspeed.Intfic;
 
 /// <summary>CalmAdventure, our own language (github.com/RoryMichie/calmadventure):
 /// a game is one .cas file, with any files of its own that it uses beside
-/// it, and its settings are lines of it. One program, ca.exe, compiles
+/// it, and its settings are lines of it. One library, calmadventure.dll, compiles
 /// games, plays them, and holds the standard library.</summary>
 internal sealed partial class CalmAdventureLanguage : IncludingLanguage
 {
@@ -133,7 +133,7 @@ internal sealed partial class CalmAdventureLanguage : IncludingLanguage
     {
         // Written every time, since a new version has a new library.
         var folder = Path.Combine(data, "calmadventure", "library");
-        var (exit, said) = GameCompiler.Run(Interpreters.Locate(Interpreters.CalmAdventure, settings), ["library", folder], Interpreters.Folder, default);
+        var (exit, said) = CalmAdventureSession.Run(Interpreters.Locate(Interpreters.CalmAdventure, settings), ["library", folder], default);
         return exit == 0 ? folder : throw new IOException(said.Trim());
     }
 

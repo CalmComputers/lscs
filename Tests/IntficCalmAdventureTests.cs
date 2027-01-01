@@ -6,7 +6,7 @@ using Xunit;
 namespace Lightspeed.Tests;
 
 /// <summary>The game creator on CalmAdventure: what it reads and changes
-/// in a source, then the real ca.exe compiling, playing, and saving.</summary>
+/// in a source, then the real library compiling, playing, and saving.</summary>
 [Collection(IntficTemplateTests.Compilers)]
 public sealed class IntficCalmAdventureTests
 {
@@ -179,9 +179,41 @@ public sealed class IntficCalmAdventureTests
         Assert.Contains("use world.cai", File.ReadAllText(Path.Combine(folder, "stdlib.cai")));
     }
 
+    /// <summary>A story whose compiling would never end is stopped, and
+    /// what comes after it compiles as ever.</summary>
+    [Fact]
+    public void ACompileThatNeverEndsCanBeCancelled()
+    {
+        using var sandbox = new IndexSandbox();
+        var library = Interpreters.Locate(Interpreters.CalmAdventure, new IntficSettings());
+        var source = sandbox.Path("Round.cas");
+        Calm.Write(source, "use stdlib.cai\ngold is 1\nwhile true, gold is 2\n");
+        using var cancel = new CancellationTokenSource(500);
+        Assert.ThrowsAny<OperationCanceledException>(() => CalmAdventureSession.Run(library, ["check", source], cancel.Token));
+
+        Calm.Write(source, Cave);
+        Assert.Equal((0, "No problems.\n\n"), CalmAdventureSession.Run(library, ["check", source], default));
+    }
+
+    /// <summary>A library that is being used can be built again where the
+    /// settings say it is, and something that isn't one is said.</summary>
+    [Fact]
+    public void ALibraryInTheSettingsCanBeWrittenOver()
+    {
+        using var sandbox = new IndexSandbox();
+        var ours = Interpreters.Locate(Interpreters.CalmAdventure, new IntficSettings());
+        var theirs = sandbox.Path("calmadventure.dll");
+        File.Copy(ours, theirs);
+        Assert.Equal(0, CalmAdventureSession.Run(theirs, ["version"], default).Exit);
+        File.WriteAllText(theirs, "not a library");
+        File.SetLastWriteTimeUtc(theirs, DateTime.UtcNow.AddMinutes(1));
+        var e = Assert.Throws<IOException>(() => CalmAdventureSession.Run(theirs, ["version"], default));
+        Assert.StartsWith($"{theirs} can't be used as calmadventure.dll: ", e.Message);
+    }
+
     /// <summary>The path in the settings, changed while a game is open:
     /// a folder with nothing in it stops the compiler and the player and
-    /// is said, and one with ca.exe in it, or a program by another name,
+    /// is said, and one with the library in it, or a library by another name,
     /// is what both run.</summary>
     [Fact]
     public void ItRunsFromWhereTheSettingsSay()
@@ -191,26 +223,26 @@ public sealed class IntficCalmAdventureTests
         var path = (SettingDescriptor.Path)IntficProgram.DeclareSettings(ui.Shell).Single(d => d.Name == "CalmAdventure path");
         var settings = ui.Shell.Settings.Get("intfic", IntficJson.Default.IntficSettings);
         var ours = Interpreters.Locate(Interpreters.CalmAdventure, settings);
-        Assert.Equal(Path.Combine(Interpreters.Folder, "ca.exe"), ours);
+        Assert.Equal(Path.Combine(Interpreters.Folder, "calmadventure.dll"), ours);
 
         var folder = sandbox.Path("release");
         Directory.CreateDirectory(folder);
-        Assert.Equal("Saved, but ca.exe is not there.", path.Set(folder));
+        Assert.Equal("Saved, but calmadventure.dll is not there.", path.Set(folder));
         var source = sandbox.Path("Cave.cas");
         var story = sandbox.Path("Cave.cax");
         Calm.Write(source, Cave);
         BuildResult Compile() => new GameCompiler(sandbox.Path("data"), settings).Build(
             new BuildRequest(source, Calm.Settings(source, Cave), Calm.BuildFolder(source, sandbox.Path("data")), story), default);
-        Assert.Equal($"ca.exe is not at {folder}. Its path is in Settings.", Compile().Failure);
+        Assert.Equal($"calmadventure.dll is not at {folder}. Its path is in Settings.", Compile().Failure);
 
-        File.Copy(ours, Path.Combine(folder, "ca.exe"));
+        File.Copy(ours, Path.Combine(folder, "calmadventure.dll"));
         Assert.Null(path.Set($"\"{folder}\""));
         Assert.Equal(folder, path.Get());
-        Assert.Equal(Path.Combine(folder, "ca.exe"), Interpreters.Locate(Interpreters.CalmAdventure, settings));
+        Assert.Equal(Path.Combine(folder, "calmadventure.dll"), Interpreters.Locate(Interpreters.CalmAdventure, settings));
         Assert.Equal(story, Compile().Story);
 
-        var other = Path.Combine(folder, "other.exe");
-        File.Move(Path.Combine(folder, "ca.exe"), other);
+        var other = Path.Combine(folder, "other.dll");
+        File.Move(Path.Combine(folder, "calmadventure.dll"), other);
         Assert.Null(path.Set(other));
         ui.Spawn("Intfic", story);
         ui.UntilHeard(s => s == "Plain.", "the game to start", timeoutMs: 30000);
@@ -219,7 +251,7 @@ public sealed class IntficCalmAdventureTests
 
         path.Set(folder);
         ui.Spawn("Intfic", story);
-        ui.UntilHeard(s => s == $"Couldn't start the story: ca.exe is not at {folder}. Its path is in Settings.", "the missing interpreter");
+        ui.UntilHeard(s => s == $"Couldn't start the story: calmadventure.dll is not at {folder}. Its path is in Settings.", "the missing interpreter");
         Assert.Null(path.Set(""));
         Assert.Equal(ours, Interpreters.Locate(Interpreters.CalmAdventure, settings));
     }

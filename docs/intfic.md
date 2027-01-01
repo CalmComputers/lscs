@@ -59,9 +59,16 @@ transcripts. It tells a game that it has no links, colours, or alignment, and
 shows a picture or a sound as its description. `--seed <number>` fixes its
 random numbers; nothing here uses that yet.
 
-CalmAdventure's `ca.exe` is the exception: a program of our own that
-speaks the protocol itself when it is run as `ca glk <story>`, and
-compiles games too. It is not in this repository. Building Intfic builds it
+CalmAdventure is the exception: a library of our own,
+`calmadventure.dll`, that compiles games as well as playing them, and has no
+process. `CalmAdventureSession` starts a thread in it with the arguments that
+its `ca` program would have, such as `glk <story>`, and passes the same JSON to
+and fro. The library never calls us: a world asks it for the next message on
+its tick, so a reload of Intfic leaves nothing of ours behind in it. The
+library itself is never unloaded, as a game may still be on its way out. There
+is no process to kill, so a game or a compile that goes round for ever is told
+to stop, and looks for that each time round. A panic in it is the end of that
+session and is said, but running out of memory would take Lightspeed with it. It is not in this repository. Building Intfic builds it
 with cargo from the checkout beside this one, `..\calmadventure`, so what
 ships is whatever is in that checkout. It has no releases of its own.
 
@@ -70,7 +77,9 @@ folder the interpreter is in, which Browse picks, or a program by any name,
 typed. It is read each time one is started, so a change applies to the next
 story or compile, and CalmAdventure's is used to compile as well as to play.
 Pointing it at the CalmAdventure checkout's `target\release` runs what cargo
-last built there, without building Intfic again. A path with nothing at it is an error rather than a return to ours.
+last built there, without building Intfic again. A library that isn't ours is
+loaded from a copy in the temporary folder, so cargo can write over it, and
+one that has been written over is loaded afresh the next time it is needed. A path with nothing at it is an error rather than a return to ours.
 
 The story's text is read as lines into the transcript and spoken. The
 last line of each turn is said too, unless it is a bare `>`: a prompt
@@ -682,11 +691,11 @@ is that. What the editor does about it:
 Our own language, in very early pre-alpha, which the command's description
 says. A game is a `.cas` file and any of its own that it uses, `.cai` by
 custom, each looked for from the folder of the file with the `use`. The
-library's names, which are not files to create, come from `ca.exe library`,
-run once for each window at the first save; if `ca.exe` can't be run, nothing is
+library's names, which are not files to create, come from CalmAdventure's `library`,
+asked once for each window at the first save; if it can't be loaded, nothing is
 created. An error names a file without its folder, so when two have the same
-name it is only told, and F8 has nowhere to go. `ca.exe` (section 2) compiles it to a `.cax`, and the standard
-library is inside `ca.exe`. A `.cax` plays only on the version of
+name it is only told, and F8 has nowhere to go. `calmadventure.dll` (section 2) compiles it to a `.cax`, and the standard
+library is inside that. A `.cax` plays only on the version of
 CalmAdventure that made it, or one with the same format; any other says so.
 
 The settings are lines of the source, and F7 edits them: `story title is`,
@@ -774,7 +783,7 @@ All of the answers are `ca`'s, in messages of our own beside RemGlk's: a
 and `src\debug.rs`). They are not inputs, so `StoryWorld.Debug` neither waits
 for an update nor sends a generation. `ca` answers only between turns, and
 gives an error in the middle of one, when the game has asked the player
-something. The settings can name a `ca.exe` whose answers are laid out
+something. The settings can name a library whose answers are laid out
 differently: one that can't be read is said, and nothing else comes of it.
 
 `DebugTree` never holds more than the way to the cursor. A node comes with
@@ -1195,7 +1204,7 @@ far as a word refused and a number read. `IntficCalmAdventureTests` does
 the same for CalmAdventure, with its settings, its outline, its errors, and
 a save. `IntficCompletionTests` completes on the real libraries, and checks
 that no definition a plain search finds in them is missing.
-`IntficDebugToolsTests` plays a small game on the real `ca.exe` and
+`IntficDebugToolsTests` plays a small game on the real library and
 goes round its trees, changes values and things, tries lines, and compiles an
 image. The classes that run real
 compilers, and the completion tests, share an xUnit collection, so they run one at a time: together

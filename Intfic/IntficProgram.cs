@@ -21,7 +21,7 @@ public static class IntficProgram
     /// <summary>What starts a story's interpreter, from where the
     /// settings say it is at the time.</summary>
     private static Func<string, IStoryProcess> Launcher(IntficSettings settings) =>
-        story => new StoryProcess(Interpreters.Locate(Interpreters.For(story)!, settings), story);
+        story => Interpreters.Start(story, settings);
 
     internal static ProgramDefinition Create(FileIndexService index, Func<string, int, IMudSession> connect,
         Func<string, IStoryProcess>? launch = null, Func<ProgramContext, IGameCompiler>? compiler = null) => new()

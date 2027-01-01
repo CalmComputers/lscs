@@ -193,7 +193,7 @@ CalmComputers' private `guidelines\licensing.md` says why.
   are in `Intfic\native`, the others vendored and patched, built by its
   `build-native.ps1` with MSYS2's clang64, and committed in
   `native\out`, so only a change to them needs a C compiler; they ship
-  beside the assembly in `interpreters\`. With them goes `ca.exe`, which
+  beside the assembly in `interpreters\`. With them goes `calmadventure.dll`, which
   compiles and plays CalmAdventure, our own language: the build makes
   it with cargo from the checkout beside this one (`..\calmadventure`). Its game creator
   (`GameEditor.cs`) is an Inform 7, Inform 6, TADS 3, Dialog, or CalmAdventure source box beside that

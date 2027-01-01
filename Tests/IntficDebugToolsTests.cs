@@ -7,7 +7,7 @@ using Xunit;
 
 namespace Lightspeed.Tests;
 
-/// <summary>The debug tools, on the real ca.exe: what they say about a
+/// <summary>The debug tools, on the real library: what they say about a
 /// game, and what changing it does.</summary>
 [Collection(IntficTemplateTests.Compilers)]
 public sealed class IntficDebugToolsTests
