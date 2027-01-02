@@ -34,6 +34,18 @@ void initUndo (git_uint32 size)
     gUndo = NULL;
 }
 
+// Lightspeed: for the debug tools (inspect.cpp).
+void undoFigures (git_uint32 * bytes, git_uint32 * most, git_uint32 * turns)
+{
+    UndoRecord * u;
+
+    *bytes = gUndoSize;
+    *most = gMaxUndoSize;
+    *turns = 0;
+    for (u = gUndo ; u ; u = u->prev)
+        ++*turns;
+}
+
 int hasUndo ()
 {
     if (gUndo == NULL)

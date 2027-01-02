@@ -95,7 +95,7 @@ MPEG, and Ogg can be played, and MIDI can't.
 
 ## 6. Git: startup of our own
 
-No upstream file is edited. The commit is a little past 1.3.8, for its fixes to
+The only edits to upstream files are for the debug tools (7). The commit is a little past 1.3.8, for its fixes to
 bugs that could crash it. `git/startup.c` is ours and replaces `git_unix.c`. A
 fatal error is shown in the story's window, after the text of its turn, which
 upstream loses. `--cache` and `--undo` set the two buffers, in megabytes:
@@ -110,18 +110,27 @@ upstream loses. `--cache` and `--undo` set the two buffers, in megabytes:
 It passes Andrew Plotkin's `glulxercise.ulx`, and each of Git and Glulxe loads
 the other's saves.
 
-## 7. RemGlk and Bocfel: the debug tools
+## 7. RemGlk, Bocfel, and Git: the debug tools
 
 `rgdebug.h` is ours. A `{"type":"debug","id",...}` is a question and not an
 input: it has no generation, `data_event_read` in `rgdata.c` answers it
 wherever the library is waiting, and the answer is a `debug` with the same ID.
 An interpreter gives RemGlk a function that answers, and from then on every
 update has `"debug":true`. The display must not ask until it has seen that, as
-upstream's RemGlk ends the game at a message without a generation. Only Bocfel
-has one so far; the others were not rebuilt for this, and need not be.
+upstream's RemGlk ends the game at a message without a generation. Bocfel
+and Git have one; the others were not rebuilt for this, and need not be.
 
-In Bocfel, `inspect.cpp` and `.h` are ours, and the questions are listed at the
-top of the first. `zterp.cpp` calls `init_inspect` before `process_loop`.
+`inspect/inspect.hpp` is ours, and is nearly all of it, for both: the questions
+are listed at its top. Each interpreter's own `inspect.cpp` is how its format
+keeps things.
+
+In Git, `startup.c` calls `initInspect`. `terp.c` fills the stack with a marker
+before the game starts, so the most that has been used can be seen afterwards,
+and has `gStackBase` and `gStackSize`. `saveundo.c` has `undoFigures`, and
+`compiler.c` has `cacheFigures`. All are declared in `git.h`. None costs anything
+while a game runs.
+
+In Bocfel, `inspect.cpp` and `.h` are ours. `zterp.cpp` calls `init_inspect` before `process_loop`.
 `stack.cpp` and `.h` have `stack_figures`, and `push_stack` and `add_frame` keep
 the most of each stack that has been used.
 

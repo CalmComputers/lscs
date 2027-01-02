@@ -157,12 +157,14 @@ internal sealed partial class GameCompiler(string data, IntficSettings? settings
         var story = export is null ? request.Built : Path.Combine(build, settings.Glulx ? "output.ulx" : "output.z8");
         var switches = (testing ? "-E2wSD" : "-E2w~S~D") + (settings.Glulx ? "G" : "v8");
         File.Delete(story);
-        (exit, said) = Run("inform6.exe", [switches, code, story], build, cancel);
+        GameNames.Clear(story);
+        (exit, said) = Run("inform6.exe", [switches, .. export is null ? GameNames.Switches(story) : [], code, story], build, cancel);
         if (exit != 0 || !File.Exists(story))
         {
             var errors = said.Split('\n').Where(l => l.Contains("error", StringComparison.OrdinalIgnoreCase)).ToList();
             return new BuildResult(null, [], errors.Count > 0 ? string.Join("\n", errors) : Said("Inform 6", exit, said));
         }
+        if (export is null) GameNames.Write(story, code);
         var sounds = InformProject.Sounds(project);
         for (var i = 0; i < sounds.Count; i++)
         {
@@ -217,9 +219,10 @@ internal sealed partial class GameCompiler(string data, IntficSettings? settings
         Directory.CreateDirectory(build);
         var story = export is null ? request.Built : Path.Combine(build, "output" + settings.Extension);
         File.Delete(story);
+        GameNames.Clear(story);
         // D is the debugging verbs. S, strict checking, is on unless
         // told otherwise, and is for testing too.
-        List<string> arguments = [export is null ? "-E1D" : "-E1~S"];
+        List<string> arguments = [export is null ? "-E1D" : "-E1~S", .. export is null ? GameNames.Switches(story) : []];
         var bytes = File.ReadAllBytes(source);
         if (Inform6Language.IsUtf8(bytes)) arguments.Add("-Cu");
         var text = Inform6Language.Text(bytes);
@@ -232,7 +235,8 @@ internal sealed partial class GameCompiler(string data, IntficSettings? settings
             var errors = problems.Where(p => !p.Warning).Select(p => p.Problem).ToList();
             return new BuildResult(null, errors, errors.Count > 0 ? null : Said("Inform 6", exit, said));
         }
-        if (export is not null) File.Copy(story, export, overwrite: true);
+        if (export is null) GameNames.Write(story);
+        else File.Copy(story, export, overwrite: true);
         return new BuildResult(export ?? story, [.. problems.Select(p => p.Problem)]);
     }
 

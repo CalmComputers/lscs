@@ -54,14 +54,14 @@ internal static class Interpreters
     /// <summary>Bocfel, which plays Z-code.</summary>
     public const string Bocfel = "bocfel.exe";
 
-    /// <summary>Whether the debug tools can ask about a story. Of Bocfel,
-    /// that is once it has said so (<see cref="StoryWorld.CanDebug"/>), since
+    /// <summary>Whether the debug tools can ask about a story. Of Bocfel and
+    /// Git, that is once it has said so (<see cref="StoryWorld.CanDebug"/>), since
     /// the settings can name one that isn't ours.</summary>
-    public static bool CanDebug(string story) => For(story) is CalmAdventure or CalmDialog or Bocfel;
+    public static bool CanDebug(string story) => For(story) is CalmAdventure or CalmDialog or Bocfel or Git;
 
     /// <summary>Whether all there is to ask about is what the Information
-    /// Changer shows: the Z-machine's objects, variables, and memory.</summary>
-    public static bool ChangerOnly(string story) => For(story) == Bocfel;
+    /// Changer shows: objects, variables, arrays, and memory.</summary>
+    public static bool ChangerOnly(string story) => For(story) is Bocfel or Git;
 
     /// <summary>The full path of an interpreter, by its file name: where
     /// the settings say, else ours. One that is not where they say is an

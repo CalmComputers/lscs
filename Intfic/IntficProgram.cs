@@ -208,10 +208,10 @@ public static class IntficProgram
             Sounds = new SoundPlayer(context.OpenAudioChannel, () => App.Now,
                 () => (_settings.MasterVolume, VolumeOf(Volume.Music), VolumeOf(Volume.Effects)));
             _indexTree = new IndexTree(App, place => _editor?.GoTo(place));
-            _tools = new DebugTools(App, () => Story is { CanDebug: true } story ? story : null, () => _dialog || _editor is { InDialog: true }, () => _settings.AutoRetype)
+            _tools = new DebugTools(App, () => CanDebug ? Story : null, () => _dialog || _editor is { InDialog: true }, () => _settings.AutoRetype)
             {
                 IsDialog = () => _editor is null ? Story is { } story && Interpreters.For(story.Story) == Interpreters.CalmDialog : _editor.Language is CalmDialogLanguage,
-                ChangerOnly = () => Story is { } story && Interpreters.ChangerOnly(story.Story),
+                ChangerOnly = () => CanDebug && Interpreters.ChangerOnly(Story!.Story),
             };
             _files = new FileDialogs(App, index, context.Shell.Bindings);
             _pane.Submitted += Submit;
@@ -278,7 +278,7 @@ public static class IntficProgram
             foreach (var language in GameLanguage.All.DistinctBy(l => l.Argument))
                 Add(language.CommandName, () => ShowEditor(language), () => true, category: "Game Creator", description: language.CommandDescription);
             Add("Debug Tools", ToggleTools, () => true, KeyCombo.WithCtrl(Key.Char('d')), "Game Creator",
-                $"Show or hide the debug tools for a {DebugTools.Games} game, after the console. The Information Changer lists everything in the game and lets you change it, the Opcode Log{(CalmDialogLanguage.IsHere ? ", or Query Log in CalmDialog," : "")} says what your last turn did, the Mock Command Parser says how the game would read a command, and the Executor runs a line of code. A Z-machine game has only the Information Changer. For an Inform 7 game, this shows or hides the index as well.");
+                $"Show or hide the debug tools for a {DebugTools.Games} game, after the console. The Information Changer lists everything in the game and lets you change it, the Opcode Log{(CalmDialogLanguage.IsHere ? ", or Query Log in CalmDialog," : "")} says what your last turn did, the Mock Command Parser says how the game would read a command, and the Executor runs a line of code. A Z-machine or Glulx game has only the Information Changer. For an Inform 7 game, this shows or hides the index as well.");
             Add("Go to Index", () => { if (!_indexTree.Hidden || PopUpIndex()) _indexTree.Focus(); }, () => _editor?.Language is Inform7Language, KeyCombo.WithAlt(Key.Char('d')), "Navigation",
                 "Go to the index of the Inform 7 game you are writing: a tree of its rooms, actions, rules, kinds, and scenes, where Enter goes to the source of each. This opens the index if it is packed away.");
             Add("Go to Input", () => _pane.Input.Focus(), () => true, KeyCombo.WithAlt(Key.Char('i')), "Navigation",
@@ -449,7 +449,12 @@ public static class IntficProgram
             _sends.Clear();
             _replay.Clear();
             _replaying = false;
-            try { File.Move(built, story, overwrite: true); }
+            try
+            {
+                File.Move(built, story, overwrite: true);
+                File.Delete(GameNames.Beside(story));
+                if (File.Exists(GameNames.Beside(built))) File.Move(GameNames.Beside(built), GameNames.Beside(story));
+            }
             catch (Exception e) when (FileError(e)) { App.Announce($"Couldn't start the game: {e.Message}"); return; }
             _path = story;
             // Saved games go beside the project, not among its builds.
@@ -491,7 +496,7 @@ public static class IntficProgram
                     _tools.PackAway();
                     return;
                 }
-                var tools = Story is { CanDebug: true };
+                var tools = CanDebug;
                 if ((_editor.Index is not null || !tools) && !PopUpIndex()) return;
                 if (tools) _tools.PopUp();
                 App.Announce("Popped up " + Both(!_indexTree.Hidden, tools));
@@ -505,9 +510,15 @@ public static class IntficProgram
             }
             if (!PopUpTools()) return;
             // CalmDialog's Glulx has nothing to ask about: its evaluator does.
-            App.Announce(Story is { } story && !Interpreters.CanDebug(story.Story)
+            App.Announce(Story is not null && !CanDebug
                 ? "Popped up debug tools. Press F5 to start your game again with them." : "Popped up debug tools");
         }
+
+        /// <summary>Whether the debug tools can ask about the game being
+        /// played. What they show of a CalmDialog one is its evaluator's, and not
+        /// what is in the Glulx that it is compiled to without them.</summary>
+        private bool CanDebug => Story is { CanDebug: true } story
+            && !(_editor?.Language is CalmDialogLanguage && Interpreters.ChangerOnly(story.Story));
 
         /// <summary>Show the debug tools, or say why not.</summary>
         private bool PopUpTools()
@@ -519,9 +530,7 @@ public static class IntficProgram
                     ? "Press F5 to start your game first."
                     : Story is { Running: true } other && Interpreters.CanDebug(other.Story)
                     ? "The interpreter that is playing this game has nothing to tell the debug tools."
-                    : CalmDialogLanguage.IsHere
-                    ? "The debug tools only work with CalmAdventure, CalmDialog, Z-machine, and Inform 7 games."
-                    : "The debug tools only work with CalmAdventure, Z-machine, and Inform 7 games.");
+                    : "The debug tools need a game, and don't work with TADS or the \u00c5-machine.");
                 return false;
             }
             _tools.PopUp();
@@ -532,9 +541,9 @@ public static class IntficProgram
         /// need be: landing on it says that they are there.</summary>
         private void GoToTool(Widget tool)
         {
-            if (tool != _tools.Changer && Story is { } story && Interpreters.ChangerOnly(story.Story))
+            if (tool != _tools.Changer && CanDebug && Interpreters.ChangerOnly(Story!.Story))
             {
-                App.Announce("A Z-machine game only has the Information Changer.");
+                App.Announce("Z-machine and Glulx games only have the Information Changer.");
                 return;
             }
             if (_tools.Shown || PopUpTools()) tool.Focus();

@@ -73,8 +73,18 @@ $sources = foreach ($name in 'startup', 'git', 'memory', 'compiler', 'opcodes', 
         'terp', 'glkop', 'search', 'savefile', 'saveundo', 'gestalt', 'heap', 'accel') {
     Join-Path $git "$name.c"
 }
-Run clang ($common + @('-O3', '-DUSE_DIRECT_THREADING', '-DUSE_INLINE', "-I$remglk") + $sources + $link +
-    @('-o', (Join-Path $out 'glulx-git.exe')))
+$flags = @('-DUSE_DIRECT_THREADING', '-DUSE_INLINE', "-I$remglk")
+# For the debug tools, and C++, so the rest is compiled apart from it.
+$objects = Join-Path $build 'git'
+New-Item -ItemType Directory -Force $objects | Out-Null
+$compiled = foreach ($source in $sources) {
+    $object = Join-Path $objects ([IO.Path]::GetFileNameWithoutExtension($source) + '.o')
+    Run clang ($common + @('-O3') + $flags + @('-c', $source, '-o', $object))
+    $object
+}
+$inspect = Join-Path $objects 'inspect.o'
+Run clang++ (@('-std=c++17', '-O2', '-w') + $flags + @('-c', (Join-Path $git 'inspect.cpp'), '-o', $inspect))
+Run clang++ (@($compiled) + $inspect + $link + @('-o', (Join-Path $out 'glulx-git.exe')))
 }
 
 # Bocfel.

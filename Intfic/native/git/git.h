@@ -113,6 +113,14 @@ extern void emitCode (Label);
 
 extern git_sint32* gStackPointer;
 
+// Lightspeed: for the debug tools (inspect.cpp).
+#define STACK_MARK ((git_sint32) 0xA5C35A3C)
+extern git_sint32* gStackBase;
+extern git_uint32 gStackSize;
+extern void undoFigures (git_uint32 * bytes, git_uint32 * most, git_uint32 * turns);
+extern void cacheFigures (git_uint32 * bytes, git_uint32 * most);
+extern void initInspect ();
+
 extern enum IOMode gIoMode;
 
 extern glui32 native_random ();

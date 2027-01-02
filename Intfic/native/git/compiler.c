@@ -109,6 +109,14 @@ void initCompiler (size_t size)
     sTempStart = sTempEnd = (PatchNode*) (sBuffer + sBufferSize);
 }
 
+// Lightspeed: for the debug tools (inspect.cpp).
+void cacheFigures (git_uint32 * bytes, git_uint32 * most)
+{
+    // Less the hash table, which is always as big as it is.
+    *bytes = (git_uint32) ((char *) sCodeTop - (char *) sCodeStart);
+    *most = (git_uint32) ((char *) (sBuffer + sBufferSize) - (char *) sCodeStart);
+}
+
 void shutdownCompiler ()
 {
     free (sBuffer);

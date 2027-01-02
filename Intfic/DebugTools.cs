@@ -265,8 +265,8 @@ internal sealed class DebugTree : TreeView<DebugNode>
 /// Parser, which says how a line would be read; and the Executor, which runs one in any group. ca has all of the answers
 /// (its src/debug.rs), and is asked between turns. For a CalmDialog game they
 /// are dgserve's (src/inspect.c), which has no groups, and whose log is of
-/// queries. A Z-machine game has the Information Changer alone, and its answers
-/// are our Bocfel's (native\bocfel\inspect.cpp).</summary>
+/// queries. A Z-machine or Glulx game has the Information Changer alone, and its
+/// answers are our Bocfel's or Git's (native\inspect\inspect.hpp).</summary>
 internal sealed class DebugTools
 {
     private readonly SruiApp _app;
@@ -283,12 +283,12 @@ internal sealed class DebugTools
     public static string Games => CalmDialogLanguage.IsHere ? "CalmAdventure or CalmDialog" : "CalmAdventure";
 
     /// <summary>The same, of the Information Changer.</summary>
-    public static string ChangerGames => CalmDialogLanguage.IsHere ? "CalmAdventure, CalmDialog, or Z-machine" : "CalmAdventure or Z-machine";
+    public static string ChangerGames => CalmDialogLanguage.IsHere ? "CalmAdventure, CalmDialog, Z-machine, or Glulx" : "CalmAdventure, Z-machine, or Glulx";
 
     /// <summary>Whether the game is a CalmDialog one.</summary>
     public Func<bool> IsDialog { get; init; } = () => false;
 
-    /// <summary>Whether the game is a Z-machine one, which has only the
+    /// <summary>Whether the game is a Z-machine or Glulx one, which has only the
     /// Information Changer.</summary>
     public Func<bool> ChangerOnly { get; init; } = () => false;
 
@@ -342,10 +342,10 @@ internal sealed class DebugTools
         if (only)
         {
             _readings.Hidden = _returned.Hidden = _returnedLines.Hidden = true;
-            _changer.KeyHelp = "This is the memory of your game, its global variables, and its objects, each inside whatever it is in.\n"
+            _changer.KeyHelp = "This is the memory of your game, its variables, its objects, each inside whatever it is in, and its arrays. A game that you didn't compile here can't say what its variables and arrays are called, so some of them might be missing or only have numbers.\n"
                 + "Right Arrow goes into something, and Left Arrow comes back out. In an object are what it holds, then its properties, its attributes, and its size. Each percentage is of whatever the line is inside, or of the limit, if the line says one. Those of variables, objects, and sizes are of the whole game.\n"
                 + "Type the start of a name to go to the closest one, wherever it is. The same letter again goes on to the next.\n"
-                + "Enter changes a variable, a property, or an attribute, or moves an object. The change goes straight into memory, so none of the game's own rules run, and undo won't take back the change alone.";
+                + "Enter changes a variable, a property, an attribute, or part of an array, or moves an object. A value can be a number, a word in quotes that the game knows, or the name that your source has for an object, a routine, or an array. The change goes straight into memory, so none of the game's own rules run, and undo won't take back the change alone.";
             return;
         }
         _changer.KeyHelp = (dialog

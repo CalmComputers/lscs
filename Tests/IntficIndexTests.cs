@@ -209,7 +209,7 @@ public sealed class IntficIndexTests : IDisposable
         _ui.Expect("Cave, Intfic", "story.ni edit multi line \"Cave\" by Viv Test with help");
         _ui.Press("ctrl+d"); _ui.Expect("There is no index until your game has compiled. F5 compiles it.");
         Run("A grand hall.");
-        _ui.Press("ctrl+d"); _ui.Expect("Popped up index");
+        _ui.Press("ctrl+d"); _ui.Expect("Popped up index and debug tools");
         _ui.Press("alt+d"); _ui.Expect("Index tree view World (4) with help");
         _ui.Press("right"); _ui.Expect("Indoors, region (3)");
         _ui.Type("tab"); _ui.Expect("table, supporter (1)");
@@ -229,7 +229,7 @@ public sealed class IntficIndexTests : IDisposable
         _ui.Press("right"); _ui.Expect("A: \"[regarding the noun][They're] hardly portable.\"");
 
         _ui.Press("ctrl+d");
-        Assert.Contains("Packed away index", _ui.Spoken());
+        Assert.Contains("Packed away index and debug tools", _ui.Spoken());
     }
 
     [Fact]
@@ -247,6 +247,44 @@ public sealed class IntficIndexTests : IDisposable
         _ui.UntilHeard(s => s.Contains("memory, ") && s.Contains(" of 512 KB, "), "the Information Changer");
         _ui.Press("ctrl+d");
         Assert.Contains("Packed away index and debug tools", _ui.Spoken());
+    }
+
+    /// <summary>They are in the debug file of Inform 6, or for a variable, in a
+    /// comment that Inform 7 writes. A new version of either could change that.</summary>
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public void TheInformationChangerHasTheNamesInTheSource(bool glulx)
+    {
+        var project = Game("""
+            "Cave"
+
+            The Hall is a room. "A grand hall." The brass lantern is in the Hall. The brass lantern has a number called oil level. The oil level of the brass lantern is 7.
+            The secret number is a number that varies. The secret number is 42. The motto is a text that varies. The motto is "Onward".
+
+            """);
+        InformProject.WriteSettings(project, InformProject.ReadSettings(project) with { Glulx = glulx });
+        _ui.Spawn("Intfic", project);
+        _ui.Spoken();
+        Run("A grand hall.");
+        _ui.Press("alt+c");
+        _ui.UntilHeard(s => s.Contains("memory, "), "the Information Changer");
+        Find("motto", "motto, \"Onward\"");
+        Find("secret", "secret number, 42");
+        Find("brass", "brass lantern, object ");
+        _ui.Press("right");
+        Find("oil", "oil level, 7");
+        Find("memory", "memory, ");
+        _ui.Press("right");
+        Find("inform's heap", "Inform's heap, ");
+
+        void Find(string typed, string heard)
+        {
+            _ui.Wait(1100); // or it is more of what was typed before
+            _ui.Type(typed);
+            _ui.UntilHeard(s => s.StartsWith(heard), heard);
+            _ui.Spoken();
+        }
     }
 
     [Fact]

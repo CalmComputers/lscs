@@ -13,6 +13,10 @@
 
 git_sint32* gStackPointer;
 
+// Lightspeed: for the debug tools (inspect.cpp).
+git_sint32* gStackBase;
+git_uint32 gStackSize;
+
 #ifdef USE_DIRECT_THREADING
 Opcode* gOpcodeTable;
 #endif
@@ -273,6 +277,13 @@ void startProgram (size_t cacheSize)
     base = malloc (stackSize);
     if (base == NULL)
         fatalError ("Couldn't allocate stack");
+
+    // Lightspeed: marked, so that the most that has been used can be seen
+    // afterwards, at no cost to the game.
+    gStackBase = gStackPointer = base;
+    gStackSize = stackSize;
+    for (L1 = 0 ; L1 < (git_sint32) (stackSize / 4) ; ++L1)
+        base [L1] = STACK_MARK;
         
     top = base + (stackSize / 4);
     frame = locals = values = sp = base;

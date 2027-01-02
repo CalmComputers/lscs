@@ -260,7 +260,12 @@ internal sealed partial class StoryWorld(IWorldHost host, string story, Func<str
         }
         if (type != "update") return;
         _awaiting = false;
-        _answers |= root.TryGetProperty("debug", out var debug) && debug.ValueKind == JsonValueKind.True;
+        if (!_answers && root.TryGetProperty("debug", out var debug) && debug.ValueKind == JsonValueKind.True)
+        {
+            _answers = true;
+            // Before anything else is asked, so that what is heard has its name.
+            if (File.Exists(GameNames.Beside(story))) Debug(w => w.WriteString("names", GameNames.Beside(story)), _ => { });
+        }
         if (root.TryGetProperty("gen", out var gen) && gen.TryGetInt64(out var g)) _gen = g;
         if (root.TryGetProperty("windows", out var windows) && windows.ValueKind == JsonValueKind.Array)
             Windows(windows);

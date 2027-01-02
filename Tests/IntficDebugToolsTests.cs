@@ -342,15 +342,13 @@ public sealed class IntficDebugToolsTests
     }
 
     [Fact]
-    public void TheyAreOnlyForCalmAdventure()
+    public void TheyNeedAGame()
     {
         using var sandbox = new IndexSandbox();
         using var ui = new ShellTestUi(IntficProgram.Create(sandbox.Index));
         ui.Spawn("Intfic");
         ui.Press("ctrl+d");
-        ui.Expect(CalmDialogLanguage.IsHere
-            ? "The debug tools only work with CalmAdventure, CalmDialog, Z-machine, and Inform 7 games."
-            : "The debug tools only work with CalmAdventure, Z-machine, and Inform 7 games.");
+        ui.Expect("The debug tools need a game, and don't work with TADS or the \u00c5-machine.");
     }
 
     [Fact]

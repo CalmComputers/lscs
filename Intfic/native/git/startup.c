@@ -72,6 +72,7 @@ void glk_main ()
 {
     if (sProblem)
         fatalError (sProblem);
+    initInspect ();
     gitWithStream (sStory, sCache * 1024 * 1024, sUndo * 1024 * 1024);
 }
 
