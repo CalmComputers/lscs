@@ -21,6 +21,14 @@ extern bool seen_save_undo;
 
 void init_stack(bool first_run);
 
+// Lightspeed: for the debug tools (inspect.cpp).
+struct StackFigures {
+    unsigned long words, most_words, max_words;
+    unsigned long calls, most_calls, max_calls;
+    unsigned long undos, max_undos, undo_bytes;
+};
+StackFigures stack_figures();
+
 uint16_t variable(uint16_t var);
 void store_variable(uint16_t var, uint16_t n);
 

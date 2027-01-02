@@ -13,6 +13,7 @@
 #include "glk.h"
 #include "remglk.h"
 #include "rgdata.h"
+#include "rgdebug.h"
 #include "rgdata_int.h"
 #include "glkstart.h"
 
@@ -1217,18 +1218,86 @@ void data_event_print(data_event_t *data)
     }
 }
 
+/* Lightspeed: the debug tools (rgdebug.h). */
+
+static rgdebug_handler_t debug_handler = NULL;
+
+void rgdebug_set_handler(rgdebug_handler_t handler)
+{
+    debug_handler = handler;
+}
+
+static char *debug_utf8(data_raw_t *dat)
+{
+    int ix, len = 0;
+    char *buf;
+
+    if (!dat || dat->type != rawtyp_Str)
+        return NULL;
+    buf = malloc(4 * dat->count + 5);
+    if (!buf)
+        return NULL;
+    for (ix = 0; ix < dat->count; ix++)
+        len += gli_encode_utf8(dat->str[ix], buf+len, 4 * dat->count + 4 - len);
+    buf[len] = '\0';
+    return buf;
+}
+
+char *rgdebug_string(void *question, const char *name)
+{
+    return debug_utf8(data_raw_struct_field(question, (char *)name));
+}
+
+char *rgdebug_item(void *question, const char *name, int ix)
+{
+    data_raw_t *dat = data_raw_struct_field(question, (char *)name);
+    if (!dat || dat->type != rawtyp_List || ix < 0 || ix >= dat->count)
+        return NULL;
+    return debug_utf8(dat->list[ix]);
+}
+
+int rgdebug_number(void *question, const char *name, long *value)
+{
+    data_raw_t *dat = data_raw_struct_field(question, (char *)name);
+    if (!dat || dat->type != rawtyp_Number)
+        return FALSE;
+    *value = dat->number;
+    return TRUE;
+}
+
+static void debug_answer(data_raw_t *question)
+{
+    long id = 0;
+    char *answer = debug_handler ? debug_handler(question) : NULL;
+
+    rgdebug_number(question, "id", &id);
+    printf("{\"type\":\"debug\", \"id\":%ld, %s}\n\n", id,
+        answer ? answer : "\"error\":\"This game can't be asked about.\"");
+    fflush(stdout);
+    free(answer);
+}
+
 data_event_t *data_event_read()
 {
     data_raw_t *dat;
+    data_raw_t *rawdata;
 
-    data_raw_t *rawdata = data_raw_blockread(stdin);
+    while (TRUE) {
+        rawdata = data_raw_blockread(stdin);
 
-    if (rawdata->type != rawtyp_Struct)
-        gli_fatal_error("data: Input struct not a struct");
+        if (rawdata->type != rawtyp_Struct)
+            gli_fatal_error("data: Input struct not a struct");
 
-    dat = data_raw_struct_field(rawdata, "type");
-    if (!dat)
-        gli_fatal_error("data: Input struct has no type");
+        dat = data_raw_struct_field(rawdata, "type");
+        if (!dat)
+            gli_fatal_error("data: Input struct has no type");
+
+        /* Lightspeed: answered here, and then the wait goes on. */
+        if (!data_raw_string_is(dat, "debug"))
+            break;
+        debug_answer(rawdata);
+        data_raw_free(rawdata);
+    }
 
     data_event_t *input = (data_event_t *)malloc(sizeof(data_event_t));
     input->dtag = dtag_Unknown;
@@ -1578,6 +1647,11 @@ void data_update_print(data_update_t *dat)
     }
 
     gli_sounds_print(stdout);
+
+    /* Lightspeed: there are debug tools to ask (rgdebug.h). */
+    if (debug_handler) {
+        printf(",\n \"debug\":true");
+    }
 
     if (dat->disable) {
         printf(",\n \"disable\":true");

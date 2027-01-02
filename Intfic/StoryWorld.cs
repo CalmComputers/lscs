@@ -70,6 +70,7 @@ internal sealed partial class StoryWorld(IWorldHost host, string story, Func<str
     {
         Stop();
         _gen = 0;
+        _answers = false;
         _windows.Clear();
         _grids.Clear();
         _main = null;
@@ -147,12 +148,19 @@ internal sealed partial class StoryWorld(IWorldHost host, string story, Func<str
     /// <summary>The story has said something, or been changed.</summary>
     public event Action? Updated;
 
-    /// <summary>Ask ca something about the game it is playing, or to
+    // Whether the interpreter has said that it can be asked. To RemGlk a
+    // message it doesn't know is a mistake that ends the game.
+    private bool _answers;
+
+    /// <summary>Whether the debug tools can ask about this game.</summary>
+    public bool CanDebug => Interpreters.CanDebug(story) && (_answers || !Interpreters.ChangerOnly(story));
+
+    /// <summary>Ask the interpreter something about the game it is playing, or to
     /// change it, which is not an input and so waits for no update. False
     /// when nothing is running.</summary>
     public bool Debug(Action<Utf8JsonWriter> body, Action<JsonElement> answer)
     {
-        if (_process is null) return false;
+        if (_process is null || !CanDebug) return false;
         var id = ++_asks;
         _asked[id] = answer;
         Write(w =>
@@ -252,6 +260,7 @@ internal sealed partial class StoryWorld(IWorldHost host, string story, Func<str
         }
         if (type != "update") return;
         _awaiting = false;
+        _answers |= root.TryGetProperty("debug", out var debug) && debug.ValueKind == JsonValueKind.True;
         if (root.TryGetProperty("gen", out var gen) && gen.TryGetInt64(out var g)) _gen = g;
         if (root.TryGetProperty("windows", out var windows) && windows.ValueKind == JsonValueKind.Array)
             Windows(windows);

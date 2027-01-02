@@ -233,6 +233,23 @@ public sealed class IntficIndexTests : IDisposable
     }
 
     [Fact]
+    public void AZMachineGameHasTheInformationChangerAfterIt()
+    {
+        var project = Game(Cave);
+        InformProject.WriteSettings(project, InformProject.ReadSettings(project) with { Glulx = false });
+        _ui.Spawn("Intfic", project);
+        _ui.Spoken();
+        _ui.Press("alt+c"); _ui.Expect("Press F5 to start your game first.");
+        Run("A grand hall.");
+        _ui.Press("ctrl+d"); _ui.Expect("Popped up index and debug tools");
+        _ui.Press("alt+d"); _ui.Expect("Index tree view World (4) with help");
+        _ui.Press("tab");
+        _ui.UntilHeard(s => s.Contains("memory, ") && s.Contains(" of 512 KB, "), "the Information Changer");
+        _ui.Press("ctrl+d");
+        Assert.Contains("Packed away index and debug tools", _ui.Spoken());
+    }
+
+    [Fact]
     public void AnotherBuildKeepsThePlace()
     {
         _ui.Spawn("Intfic", Game("\"Cave\"\n\nThe Hall is a room. \"A grand hall.\" The torch is in the Hall. The lid is in the Hall.\n"));

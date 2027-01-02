@@ -207,11 +207,12 @@ public static class IntficProgram
             _settings = context.Settings(IntficJson.Default.IntficSettings);
             Sounds = new SoundPlayer(context.OpenAudioChannel, () => App.Now,
                 () => (_settings.MasterVolume, VolumeOf(Volume.Music), VolumeOf(Volume.Effects)));
-            _tools = new DebugTools(App, () => Story is { } story && Interpreters.CanDebug(story.Story) ? story : null, () => _dialog || _editor is { InDialog: true }, () => _settings.AutoRetype)
+            _indexTree = new IndexTree(App, place => _editor?.GoTo(place));
+            _tools = new DebugTools(App, () => Story is { CanDebug: true } story ? story : null, () => _dialog || _editor is { InDialog: true }, () => _settings.AutoRetype)
             {
                 IsDialog = () => _editor is null ? Story is { } story && Interpreters.For(story.Story) == Interpreters.CalmDialog : _editor.Language is CalmDialogLanguage,
+                ChangerOnly = () => Story is { } story && Interpreters.ChangerOnly(story.Story),
             };
-            _indexTree = new IndexTree(App, place => _editor?.GoTo(place));
             _files = new FileDialogs(App, index, context.Shell.Bindings);
             _pane.Submitted += Submit;
             _pane.RawInput += RawKey;
@@ -277,7 +278,7 @@ public static class IntficProgram
             foreach (var language in GameLanguage.All.DistinctBy(l => l.Argument))
                 Add(language.CommandName, () => ShowEditor(language), () => true, category: "Game Creator", description: language.CommandDescription);
             Add("Debug Tools", ToggleTools, () => true, KeyCombo.WithCtrl(Key.Char('d')), "Game Creator",
-                $"Show or hide the debug tools for a {DebugTools.Games} game, after the console. The Information Changer lists everything in the game and lets you change it, the Opcode Log{(CalmDialogLanguage.IsHere ? ", or Query Log in CalmDialog," : "")} says what your last turn did, the Mock Command Parser says how the game would read a command, and the Executor runs a line of code. For an Inform 7 game, this shows or hides the index.");
+                $"Show or hide the debug tools for a {DebugTools.Games} game, after the console. The Information Changer lists everything in the game and lets you change it, the Opcode Log{(CalmDialogLanguage.IsHere ? ", or Query Log in CalmDialog," : "")} says what your last turn did, the Mock Command Parser says how the game would read a command, and the Executor runs a line of code. A Z-machine game has only the Information Changer. For an Inform 7 game, this shows or hides the index as well.");
             Add("Go to Index", () => { if (!_indexTree.Hidden || PopUpIndex()) _indexTree.Focus(); }, () => _editor?.Language is Inform7Language, KeyCombo.WithAlt(Key.Char('d')), "Navigation",
                 "Go to the index of the Inform 7 game you are writing: a tree of its rooms, actions, rules, kinds, and scenes, where Enter goes to the source of each. This opens the index if it is packed away.");
             Add("Go to Input", () => _pane.Input.Focus(), () => true, KeyCombo.WithAlt(Key.Char('i')), "Navigation",
@@ -289,7 +290,7 @@ public static class IntficProgram
             Add("Go to Files", () => _editor!.FocusFiles(), () => _editor is not null, KeyCombo.WithAlt(Key.Char('f')), "Navigation",
                 "Go to the list of files in the game you are writing");
             Add("Go to Information Changer", () => GoToTool(_tools.Changer), () => true, KeyCombo.WithAlt(Key.Char('c')), "Navigation",
-                $"Go to the list of everything in a {DebugTools.Games} game, where you can change it. This opens the debug tools if they are packed away.");
+                $"Go to the list of everything in a {DebugTools.ChangerGames} game, where you can change it. This opens the debug tools if they are packed away.");
             Add("Go to Mock Command Parser", () => GoToTool(_tools.Parser), () => true, KeyCombo.WithAlt(Key.Char('m')), "Navigation",
                 $"Go to the box that says how a {DebugTools.Games} game would read a command, without playing it. This opens the debug tools if they are packed away.");
             Add("Go to Executor", () => GoToTool(_tools.Executor), () => true, KeyCombo.WithAlt(Key.Char('e')), "Navigation",
@@ -480,13 +481,20 @@ public static class IntficProgram
         {
             if (_editor?.Language is Inform7Language)
             {
-                if (_indexTree.Hidden)
+                // The index, and for a Z-machine game that is being played,
+                // the Information Changer too.
+                static string Both(bool index, bool tools) => index && tools ? "index and debug tools" : index ? "index" : "debug tools";
+                if (!_indexTree.Hidden || _tools.Shown)
                 {
-                    if (PopUpIndex()) App.Announce("Popped up index");
+                    App.Announce("Packed away " + Both(!_indexTree.Hidden, _tools.Shown));
+                    _indexTree.Hidden = true;
+                    _tools.PackAway();
                     return;
                 }
-                _indexTree.Hidden = true;
-                App.Announce("Packed away index");
+                var tools = Story is { CanDebug: true };
+                if ((_editor.Index is not null || !tools) && !PopUpIndex()) return;
+                if (tools) _tools.PopUp();
+                App.Announce("Popped up " + Both(!_indexTree.Hidden, tools));
                 return;
             }
             if (_tools.Shown)
@@ -505,11 +513,15 @@ public static class IntficProgram
         private bool PopUpTools()
         {
             if (_editor?.Language is not CalmDialogLanguage
-                && (Story is { } story ? !Interpreters.CanDebug(story.Story) : _editor?.Language is not CalmAdventureLanguage))
+                && (Story is { } story ? !story.CanDebug : _editor?.Language is not CalmAdventureLanguage))
             {
-                App.Announce(CalmDialogLanguage.IsHere
-                    ? "The debug tools only work with CalmAdventure, CalmDialog, and Inform 7 games."
-                    : "The debug tools only work with CalmAdventure and Inform 7 games.");
+                App.Announce(Story is null && _editor?.Language is Inform6Language or Inform7Language or DialogLanguage
+                    ? "Press F5 to start your game first."
+                    : Story is { Running: true } other && Interpreters.CanDebug(other.Story)
+                    ? "The interpreter that is playing this game has nothing to tell the debug tools."
+                    : CalmDialogLanguage.IsHere
+                    ? "The debug tools only work with CalmAdventure, CalmDialog, Z-machine, and Inform 7 games."
+                    : "The debug tools only work with CalmAdventure, Z-machine, and Inform 7 games.");
                 return false;
             }
             _tools.PopUp();
@@ -520,6 +532,11 @@ public static class IntficProgram
         /// need be: landing on it says that they are there.</summary>
         private void GoToTool(Widget tool)
         {
+            if (tool != _tools.Changer && Story is { } story && Interpreters.ChangerOnly(story.Story))
+            {
+                App.Announce("A Z-machine game only has the Information Changer.");
+                return;
+            }
             if (_tools.Shown || PopUpTools()) tool.Focus();
         }
 
@@ -1226,6 +1243,9 @@ public static class IntficProgram
             var world = new StoryWorld(this, _path!, _launch);
             world.Updated += _tools.Renew;
             _world = world;
+            // Exported in another format, say: what they show is of a game that
+            // has gone. CalmDialog's Glulx keeps them, for the next F5.
+            if (!Interpreters.CanDebug(_path!) && _editor?.Language is not CalmDialogLanguage) _tools.PackAway();
             _storyRules = new();
             _storyRulesPath = null;
             if (StoryId.Of(_path!) is { } id)

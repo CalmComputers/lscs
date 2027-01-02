@@ -78,10 +78,17 @@ static uint16_t *sp;
 #define BASE_OF_STACK	stack
 static uint16_t *TOP_OF_STACK;
 
+// Lightspeed: the most of each stack there has been, for the debug tools.
+static uint16_t *most_stack;
+static CallFrame *most_frames;
+
 static void push_stack(uint16_t n)
 {
     ZASSERT(sp != TOP_OF_STACK, "stack overflow");
     *sp++ = n;
+    if (sp > most_stack) {
+        most_stack = sp;
+    }
 }
 
 static uint16_t pop_stack()
@@ -176,6 +183,9 @@ static void add_frame(uint32_t pc_, uint16_t *sp_, uint8_t nlocals, uint8_t narg
     fp->internal = internal;
 
     fp++;
+    if (fp > most_frames) {
+        most_frames = fp;
+    }
 }
 
 uint16_t variable(uint16_t var)
@@ -1725,6 +1735,32 @@ private:
     std::optional<std::vector<CallFrame>> m_frames;
 };
 
+// Lightspeed: for the debug tools (inspect.cpp).
+StackFigures stack_figures()
+{
+    StackFigures figures;
+
+    // Less the dummy frame that Quetzal requires.
+    long dummy = zversion != 6 ? 1 : 0;
+
+    figures.words = sp - stack;
+    figures.most_words = std::max(most_stack, sp) - stack;
+    figures.max_words = options.eval_stack_size;
+    figures.calls = std::max(NFRAMES - dummy, 0L);
+    figures.most_calls = std::max(static_cast<long>(std::max(most_frames, fp) - frames) - dummy, 0L);
+    figures.max_calls = options.call_stack_size - dummy;
+
+    const auto &undo = save_stacks[SaveStackType::Game];
+    figures.undos = undo.states.size();
+    figures.max_undos = undo.max;
+    figures.undo_bytes = 0;
+    for (const auto &state : undo.states) {
+        figures.undo_bytes += state.quetzal.size();
+    }
+
+    return figures;
+}
+
 void init_stack(bool first_run)
 {
     // Allocate space for the evaluation and call stacks.
@@ -1760,6 +1796,9 @@ void init_stack(bool first_run)
 
     sp = BASE_OF_STACK;
     fp = BASE_OF_FRAMES;
+
+    most_stack = sp;
+    most_frames = fp;
 
     // Quetzal requires a dummy frame in non-V6 games, so do that here.
     if (zversion != 6) {

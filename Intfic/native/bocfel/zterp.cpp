@@ -25,6 +25,7 @@
 #include "blorb.h"
 #include "branch.h"
 #include "iff.h"
+#include "inspect.h"
 #include "io.h"
 #include "memory.h"
 #include "meta.h"
@@ -1021,6 +1022,7 @@ static void real_main(int argc, char **argv)
         }
 
         setup_opcodes();
+        init_inspect(); // Lightspeed: the debug tools.
         process_loop();
     }
 }

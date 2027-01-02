@@ -265,7 +265,8 @@ internal sealed class DebugTree : TreeView<DebugNode>
 /// Parser, which says how a line would be read; and the Executor, which runs one in any group. ca has all of the answers
 /// (its src/debug.rs), and is asked between turns. For a CalmDialog game they
 /// are dgserve's (src/inspect.c), which has no groups, and whose log is of
-/// queries.</summary>
+/// queries. A Z-machine game has the Information Changer alone, and its answers
+/// are our Bocfel's (native\bocfel\inspect.cpp).</summary>
 internal sealed class DebugTools
 {
     private readonly SruiApp _app;
@@ -281,8 +282,15 @@ internal sealed class DebugTools
     /// <summary>The languages they work with, to say.</summary>
     public static string Games => CalmDialogLanguage.IsHere ? "CalmAdventure or CalmDialog" : "CalmAdventure";
 
+    /// <summary>The same, of the Information Changer.</summary>
+    public static string ChangerGames => CalmDialogLanguage.IsHere ? "CalmAdventure, CalmDialog, or Z-machine" : "CalmAdventure or Z-machine";
+
     /// <summary>Whether the game is a CalmDialog one.</summary>
     public Func<bool> IsDialog { get; init; } = () => false;
+
+    /// <summary>Whether the game is a Z-machine one, which has only the
+    /// Information Changer.</summary>
+    public Func<bool> ChangerOnly { get; init; } = () => false;
 
     /// <summary>All that source can have in it. It isn't a group, and is
     /// always first in the list, whatever groups a game has.</summary>
@@ -327,8 +335,19 @@ internal sealed class DebugTools
     private void Name()
     {
         var dialog = IsDialog();
+        var only = ChangerOnly();
         _log.Name = dialog ? "Query Log" : "Opcode Log";
-        _groups.Hidden = dialog;
+        _log.Hidden = _parser.Hidden = _code.Hidden = only;
+        _groups.Hidden = dialog || only;
+        if (only)
+        {
+            _readings.Hidden = _returned.Hidden = _returnedLines.Hidden = true;
+            _changer.KeyHelp = "This is the memory of your game, its global variables, and its objects, each inside whatever it is in.\n"
+                + "Right Arrow goes into something, and Left Arrow comes back out. In an object are what it holds, then its properties, its attributes, and its size. Each percentage is of whatever the line is inside, or of the limit, if the line says one. Those of variables, objects, and sizes are of the whole game.\n"
+                + "Type the start of a name to go to the closest one, wherever it is. The same letter again goes on to the next.\n"
+                + "Enter changes a variable, a property, or an attribute, or moves an object. The change goes straight into memory, so none of the game's own rules run, and undo won't take back the change alone.";
+            return;
+        }
         _changer.KeyHelp = (dialog
             ? "This is everything in your game: its global variables and flags, and then its objects, each inside whatever it is in.\n"
                 + "Right Arrow goes into something, and Left Arrow comes back out. In an object are its variables, the flags that are true, and what is in it. Then its traits, which can't change, and what it could have but hasn't. An object is also inside whatever has it as a value, so you can keep going for as long as you like.\n"
@@ -368,8 +387,10 @@ internal sealed class DebugTools
     {
         if (!Shown) return;
         Name();
-        _changer.Renew("root", reply => _changer.Description = Is(reply, "whole") ? ""
+        var only = ChangerOnly();
+        _changer.Renew("root", reply => _changer.Description = only || Is(reply, "whole") ? ""
             : "The Pattern Pile might be incomplete, because this game wasn't compiled with the debug tools open");
+        if (only) return;
         Ask("open", "turn", reply =>
         {
             if (!reply.TryGetProperty("nodes", out var nodes)) return;
@@ -471,7 +492,7 @@ internal sealed class DebugTools
         dialog.Closed += () => _editing = false;
         var line = new EditBox(dialog, "Value", text.Contains('\n') ? "" : text) { SelectAllOnFocus = true };
         var lines = new EditBox(dialog, "Value", text, multiline: true);
-        var list = new ListBox(dialog, "Value", [.. objects.Select(o => o.Name)]);
+        var list = new ListBox(dialog, value.TryGetProperty("label", out var label) ? label.GetString() ?? "Value" : "Value", [.. objects.Select(o => o.Name)]);
         list.SelectedIndex = objects.FindIndex(o => o.Id == held) is >= 0 and var at ? at : objects.Count > 0 ? 0 : -1;
         var kinds = new ListBox(dialog, "Type", [.. types.Select(t => string.Concat(t[..1].ToUpperInvariant(), t.AsSpan(1)))])
         { Description = "Automatic works out the type from the value", Hidden = types.Count == 1 };
@@ -512,6 +533,8 @@ internal sealed class DebugTools
                 // Read as the dialog closes, before the tree is asked for.
                 if (node.Key == key) node.Value = reply.GetProperty("text").GetString();
                 dialog.Close();
+                // The others say so with an update.
+                if (Is(reply, "changed")) Renew();
             });
             if (sent != true) _app.Announce(NoGame);
         };

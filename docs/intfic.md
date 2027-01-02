@@ -738,8 +738,8 @@ the console, where it can be read back.
 
 ### 9.5 Debug tools
 
-Ctrl+D pops up the debug tools for a CalmAdventure game, or a CalmDialog one
-(below), or packs them away (`DebugTools.cs`). They are after the console in the tab order, and before
+Ctrl+D pops up the debug tools for a CalmAdventure game, or a CalmDialog or
+Z-machine one (below), or packs them away (`DebugTools.cs`). They are after the console in the tab order, and before
 the source. They work on any `.cax`, not only one being written. For an Inform
 7 game the same key has the index (9.10).
 
@@ -800,6 +800,34 @@ reaches it, when they are asked for; so the count is heard, and Right works
 at once. After each turn the nodes on the way to the cursor are asked for
 again and matched by key, so that the cursor stays where it was. If its node has gone, it
 goes to the next one along.
+
+A Z-machine game has the Information Changer alone, whether it is being
+written or only played, and any will do: the format has the objects in it. Our
+Bocfel answers (`native\bocfel\inspect.cpp`), and has to say first that it
+can, since the settings can name one that isn't ours. For an Inform 7 game
+Ctrl+D has it after the index. At the root are:
+
+- **Memory**, of the most that the version allows. Dynamic memory, static
+  memory, and code and text add up to all of it, and the first two have their
+  tables inside them. Readable memory is the first two together, of the 64 KB
+  that an address can reach, which is what a big game runs out of. Then how much
+  has changed since the start, the two stacks, now and at their most, and undo.
+  The stacks' limits and undo are Bocfel's, not the game's.
+- **Variables**, the 240 globals, by number. To version 3, the first three
+  are the location, and the score and turns or the time.
+- **Objects**, each in whatever it is in. Inside one are what it holds, its
+  properties, its attributes, and its size. How many there are is not in the
+  format, so they are taken to end where the first one's properties begin.
+
+A percentage is of what the line is inside, or of its limit, if it says one;
+for variables, objects, and an object's size it is of the whole story file.
+
+Names are only what the story has, so properties and attributes are numbers.
+A property of several words that are all addresses in the dictionary is shown
+as those words, quoted, and can be typed like that; so is Inform's property 1,
+which is always `name`. A property can't change its length. Enter on an object
+moves it. All of these write straight to memory: no rule of the game's runs, and
+`undo` takes back the turn before along with the change.
 
 CalmDialog has the same tools, from its own evaluator, `dgserve`, which plays a
 game from its source and answers the same messages (its `src\inspect.c`). With
