@@ -145,16 +145,35 @@ internal sealed class SourceBox : EditBox, ICommandOwner
         else Indent(by);
     }
 
-    /// <summary>A new line below the cursor's with the same indent, from
-    /// anywhere in it and without breaking it.</summary>
+    /// <summary>A new line below the cursor's, from anywhere in it and
+    /// without breaking it, indented as Enter at its end would. With
+    /// Autoindent off it has the same indent.</summary>
     private void LineBelow()
     {
         var line = LineTextAt(CursorPosition);
         var end = LineStartAt(CursorPosition) + line.Length;
-        var indent = IndentOf(line);
+        var was = IndentOf(line);
+        var (from, indent) = _autoIndent() ? NextLine(end) : (end, was);
         // The last word is news only to someone who was at the end of it.
         Echo("\n", CursorPosition == end && Selection is null ? line : "");
-        Put(end, end, "\n" + indent, end + 1 + indent.Length);
+        Put(from, end, "\n" + indent, from + 1 + indent.Length);
+        if (indent != was) Tell(indent);
+    }
+
+    /// <summary>The indent of a line started at a place, and where the
+    /// break before it goes: there, or for a line of nothing but its
+    /// indent, in place of that.</summary>
+    private (int From, string Indent) NextLine(int at)
+    {
+        var line = LineTextAt(at);
+        var start = LineStartAt(at);
+        // Enter on a line of nothing but its indent ends the paragraph,
+        // as a blank line does in Inform.
+        if (line.Length > 0 && string.IsNullOrWhiteSpace(line)) return (start, _language.Margin(Text[..start]));
+        var indent = IndentOf(line[..(at - start)]);
+        if (_language.Begins(Text[..at])) indent += Step(indent);
+        else if (_language.Ended(Text[..at]) is { } ended) indent = IndentOf(LineTextAt(ended));
+        return (at, indent);
     }
 
     /// <summary>Say a character as typed after this, with the word it
@@ -196,17 +215,8 @@ internal sealed class SourceBox : EditBox, ICommandOwner
         var start = LineStartAt(CursorPosition);
         var before = line[..Math.Min(CursorPosition - start, line.Length)];
         var was = IndentOf(before);
-        var indent = was;
-        var (from, to) = (CursorPosition, CursorPosition);
-        // Enter on a line of nothing but its indent ends the paragraph,
-        // as a blank line does in Inform.
-        if (line.Length > 0 && string.IsNullOrWhiteSpace(line))
-        {
-            (from, to) = (start, start + line.Length);
-            indent = _language.Margin(Text[..start]);
-        }
-        else if (_language.Begins(Text[..CursorPosition])) indent += Step(was);
-        else if (_language.Ended(Text[..CursorPosition]) is { } ended) indent = IndentOf(LineTextAt(ended));
+        var (from, indent) = NextLine(CursorPosition);
+        var to = line.Length > 0 && string.IsNullOrWhiteSpace(line) ? start + line.Length : from;
         if (indent.Length == 0 && from == to)
         {
             // A line break alone is typing, and is undone with the rest of it.
@@ -491,7 +501,7 @@ internal sealed class GameEditor
         + "F8 and Shift+F8 move through the errors or warnings from the last compile.\n"
         + "Tab moves to the console, and Tab or Shift+Tab brings you back.\n"
         + "Control+Shift+Space locks the keys, so that Tab and Shift+Tab indent the line instead, and releases them again. While the keys are locked, Alt with the arrow keys or a letter still moves you around. The console has a lock of its own.\n"
-        + "Shift+Enter starts a new line below this one, with the same indentation, from anywhere in it. Control+Shift+Enter makes Enter do that and Shift+Enter break the line, or puts them back.\n"
+        + "Shift+Enter starts a new line below this one, from anywhere in it. Control+Shift+Enter makes Enter do that and Shift+Enter break the line, or puts them back.\n"
         + "F1 reads about the name at the cursor or the closest one to it. Shift+F1 opens this help.\n"
         + (_language is Inform7Language ? "Shift+Space lists the names and phrases you can use. Once your game has compiled, Control+D pops up the index, which has everything in your game.\n"
             : _language is CalmAdventureLanguage ? "Shift+Space lists the names and phrases you can use, with what fits where you are first.\n"
@@ -560,7 +570,7 @@ internal sealed class GameEditor
             _settings.AlternateNewline = !_settings.AlternateNewline;
             App.Announce(_settings.AlternateNewline ? "Alternate newline mode" : "Normal newline mode");
         }, KeyCombo.CtrlShift(Key.Enter),
-            "Swap what Enter and Shift+Enter do. Normally Enter breaks the line where you are, and Shift+Enter starts a new line below it with the same indentation. This is remembered the next time you open Intfic.");
+            "Swap what Enter and Shift+Enter do. Normally Enter breaks the line where you are, and Shift+Enter starts a new line below it. This is remembered the next time you open Intfic.");
         Edit("Indent", () => Source.Indent(1), KeyCombo.WithCtrl(Key.Char(']')), _language.IndentDescription);
         Edit("Outdent", () => Source.Indent(-1), KeyCombo.WithCtrl(Key.Char('[')),
             "Remove a tab from the start of this line, or of every selected line. Where your source is indented with spaces, both commands use spaces.");

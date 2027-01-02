@@ -93,14 +93,38 @@ public sealed class IntficLockTests
 
     // ── Enter ──
 
-    [Theory]
-    [InlineData(true)]
-    [InlineData(false)]
-    public void ShiftEnterMakesALineBelowAndLeavesThisOneWhole(bool autoIndent)
+    [Fact]
+    public void ShiftEnterIndentsAsEnterAtTheEndOfTheLineWould()
     {
         using var bench = new Bench();
         var ui = bench.Open("Cave.inform", "Before:\n\tif s|o:\nAfter.");
-        ui.Shell.Settings.Get("intfic", IntficJson.Default.IntficSettings).AutoIndent = autoIndent;
+        ui.Press("shift+enter"); ui.Expect("new line", "2 tabs");
+        Assert.Equal((2, 2), bench.At);
+        ui.Type("stop."); ui.Press("left"); ui.Press("shift+enter"); ui.Expect("new line");
+        Assert.Equal("Before:\n\tif so:\n\t\tstop.\n\t\t\nAfter.", bench.Source.Text);
+        // On a line of only its indentation, it ends the paragraph.
+        ui.Press("shift+enter"); ui.Expect("new line", "No tabs");
+        Assert.Equal("Before:\n\tif so:\n\t\tstop.\n\n\nAfter.", bench.Source.Text);
+        Assert.Equal((4, 0), bench.At);
+        ui.Press("ctrl+z");
+        Assert.Equal("Before:\n\tif so:\n\t\tstop.\n\t\t\nAfter.", bench.Source.Text);
+    }
+
+    [Fact]
+    public void ShiftEnterGoesBackAfterWhatEndsABlock()
+    {
+        using var bench = new Bench();
+        var ui = bench.Open("Cave.inf", "[ Main;\n\tprint \"Hi\";\n];\nObject Lamp \"lamp\"\n\twith name 'lamp',\n\thas li|ght;\n");
+        ui.Press("shift+enter"); ui.Expect("new line", "No tabs");
+        Assert.EndsWith("\thas light;\n\n", bench.Source.Text);
+    }
+
+    [Fact]
+    public void ShiftEnterKeepsTheIndentWhenIndentingIsOff()
+    {
+        using var bench = new Bench();
+        var ui = bench.Open("Cave.inform", "Before:\n\tif s|o:\nAfter.");
+        ui.Shell.Settings.Get("intfic", IntficJson.Default.IntficSettings).AutoIndent = false;
         ui.Press("shift+enter"); ui.Expect("new line");
         Assert.Equal((2, 1), bench.At);
         ui.Type("x"); ui.Press("shift+enter"); ui.Expect("x new line");

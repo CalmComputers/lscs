@@ -398,9 +398,10 @@ line, from anywhere in it, or the selected lines. Past the start of the text in 
 Inform 7 table Tab types a tab instead, since tabs separate its columns
 (`GameLanguage.InTable`).
 
-Shift+Enter, locked or not, makes a new line below the cursor's with the same
-indentation, and doesn't break the one it was pressed in. It never adds a step,
-and keeps the indentation with "Autoindent" off too. Ctrl+Shift+Enter swaps it
+Shift+Enter, locked or not, makes a new line below the cursor's and doesn't
+break the one it was pressed in. It is End and then Enter, with the same
+indentation (`SourceBox.NextLine`), except that it keeps the line's
+indentation with "Autoindent" off. Ctrl+Shift+Enter swaps it
 with Enter, and says "Alternate newline mode" or "Normal newline mode"; that is
 kept in the settings (`AlternateNewline`).
 
