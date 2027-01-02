@@ -46,9 +46,6 @@ internal sealed class InformItem(string name, string description, int rank, IRea
             Head = parts.Exists(p => p.Slot) || block || use != InformUse.Value ? [.. parts.Select(p => new Part(p.Slot, p.Text))] : null,
         };
 
-    /// <summary>What there is to say is from a manual, and long.</summary>
-    public override string? About => null;
-
     /// <summary>Whether it is followed by a colon, and then by what is done.</summary>
     public bool Block { get; init; }
 }

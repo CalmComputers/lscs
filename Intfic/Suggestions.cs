@@ -113,10 +113,10 @@ internal sealed class Suggestions(SourceBox box, Func<List<CompletionItem>?> off
 
     private void Accept(CompletionItem item) => Accept(item, _start, box.CursorPosition, item.Name);
 
-    /// <summary>Put a name in place of what is typed of it, and say what it
-    /// takes.</summary>
-    /// <param name="name">The name, to say it first, or null where the line
-    /// it is in is about to be read.</param>
+    /// <summary>Put a name in place of what is typed of it, and say what
+    /// goes next and where the cursor is. They have heard the name.</summary>
+    /// <param name="name">What to say when there is nothing else, or null
+    /// where the line is about to be read.</param>
     public void Accept(CompletionItem item, int start, int end, string? name)
     {
         var line = box.LineStartAt(start);
@@ -126,15 +126,28 @@ internal sealed class Suggestions(SourceBox box, Func<List<CompletionItem>?> off
         box.Put(line + put.From, line + put.To, put.Text, line + put.SelectTo);
         if (put.SelectFrom != put.SelectTo) box.Selection = (line + put.SelectFrom, line + put.SelectTo);
         _called = closed ? line : null;
-        var said = string.Join(", ", new[] { name, item.Call?.Spoken, item.About }.Where(s => !string.IsNullOrEmpty(s)));
+        var next = put.SelectFrom != put.SelectTo ? put.Text[(put.SelectFrom - put.From)..(put.SelectTo - put.From)].Trim('(', ')') : item.Call?.Parameters.FirstOrDefault();
+        var said = string.Join(", ", new[] { next, put.Place }.OfType<string>());
+        if (said.Length == 0) said = name ?? "";
         if (said.Length > 0) box.Say(said);
     }
 
     /// <summary>Whether this types the parenthesis we put in already,
     /// which it then only goes past.</summary>
-    public bool Closes(in InputEvent input)
+    public bool Closes(in InputEvent input) => input.IsChar(')') && AtOurs();
+
+    /// <summary>Tab right before that parenthesis goes past it too.</summary>
+    public bool Leaves(in InputEvent input)
     {
-        if (input.Kind != InputKind.TypeChar || input.Ch != ')' || box.Selection is not null) return false;
+        if (input.Kind != InputKind.NavigateNext || !AtOurs()) return false;
+        box.CursorPosition++;
+        box.Say("after autoparen");
+        return true;
+    }
+
+    private bool AtOurs()
+    {
+        if (box.Selection is not null) return false;
         var line = box.LineStartAt(box.CursorPosition);
         var text = box.LineTextAt(line);
         var column = box.CursorPosition - line;

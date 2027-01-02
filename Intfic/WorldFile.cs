@@ -80,6 +80,10 @@ internal sealed class IntficSettings
     /// makes; off, it is a line break and nothing else.</summary>
     public bool AutoIndent { get; set; } = true;
 
+    /// <summary>Whether Enter makes a line below and Shift+Enter breaks
+    /// the line, and not the other way around.</summary>
+    public bool AlternateNewline { get; set; }
+
     /// <summary>Whether names are offered as they are typed, while the
     /// keys are locked.</summary>
     public bool Autocomplete { get; set; }

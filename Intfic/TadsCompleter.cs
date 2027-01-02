@@ -50,23 +50,34 @@ internal sealed partial class TadsCompleter : Completer
     protected override CompletionContext Context(FileSymbols file, string text, int start, IReadOnlyDictionary<string, List<string>> supers)
     {
         var inner = file.Innermost(start);
-        var within = file.Innermost(start, ScopeKind.Object);
+        // The objects around the place, the innermost last. A property set
+        // is no object.
+        var around = file.Scopes.FindAll(s => s.Kind == ScopeKind.Object && s.Name != "propertyset" && s.Start < start && start <= s.End);
+        var within = around.LastOrDefault();
         var before = text[..start].TrimEnd();
         var last = before.Length == 0 ? '\0' : before[^1];
         if (last == '.' || (last == '&' && !before.EndsWith("&&", StringComparison.Ordinal)))
         {
             var receiver = last == '.' ? before[WordAt(before, before.Length - 1).Start..^1] : "self";
+            // In what an object does as the one acted on, that is itself.
+            var role = receiver switch { "gDobj" => "dobjFor", "gIobj" => "iobjFor", _ => null };
+            if (role is not null && within is not null && file.Scopes.Exists(s => s.Kind == ScopeKind.Handler && s.Name == role && s.Start > within.Start && s.Start < start && start <= s.End))
+                receiver = "self";
+            var here = receiver switch { "self" => within, "lexicalParent" => around.ElementAtOrDefault(around.Count - 2), _ => null };
             var (self, from) = receiver switch
             {
-                "self" => (within?.Name, within?.Supers ?? []),
+                "self" or "lexicalParent" => (here?.Name, here?.Supers ?? []),
                 "inherited" => (null, within?.Supers ?? []),
                 _ when supers.TryGetValue(receiver, out var known) => (receiver, known),
                 _ => (null, ClassOf(receiver) is { } known ? [known] : []),
             };
-            return new(s => s.Kind == SymbolKind.Member ? 0 : null, self, from, []);
+            return new(s => s.Kind == SymbolKind.Member ? 0 : null, self, from, []) { Here = here };
         }
 
         var line = text[(text.LastIndexOf('\n', Math.Max(0, start - 1)) + 1)..start];
+        // What is before a brace or a semicolon is another property's.
+        var piece = line[(line.LastIndexOfAny(['{', '}', ';']) + 1)..];
+        var (naming, beyond) = (false, 1);
         Func<Symbol, int?> rank;
         if (ActionPlace().IsMatch(before))
             rank = s => s.Kind == SymbolKind.Action ? 0 : 2;
@@ -76,18 +87,29 @@ internal sealed partial class TadsCompleter : Completer
             rank = s => s.Kind is SymbolKind.Class ? 0 : s.Kind is SymbolKind.Directive or SymbolKind.Macro ? 1 : 2;
         else if (inner.Kind == ScopeKind.Handler)
             rank = s => s.Kind == SymbolKind.Handler ? 0 : 2;
-        else if (inner.Kind == ScopeKind.Object && !line.Contains('='))
+        else if (inner.Kind == ScopeKind.Object && !piece.Contains('='))
+        {
+            naming = true;
             rank = s => s.Kind == SymbolKind.Member ? 0 : s.Kind == SymbolKind.Macro ? 1 : 2;
+        }
         else
+        {
+            // A name by itself is a property only of the object it is in.
+            beyond = 3;
             rank = s => s.Kind switch
             {
-                SymbolKind.Local => 0,
-                SymbolKind.Member or SymbolKind.Object or SymbolKind.Function or SymbolKind.Macro or SymbolKind.Keyword => 1,
-                _ => 2,
+                SymbolKind.Local or SymbolKind.Keyword => 0,
+                SymbolKind.Member => 1,
+                SymbolKind.Object or SymbolKind.Function or SymbolKind.Macro => 2,
+                _ => 3,
             };
+        }
         var handler = inner?.Kind == ScopeKind.Handler;
-        return new(s => s.Kind == SymbolKind.Handler && !handler ? null : rank(s), within?.Name, within?.Supers ?? [], Locals(file, text, start));
+        return new(s => s.Kind == SymbolKind.Handler && !handler ? null : rank(s), within?.Name, within?.Supers ?? [], Locals(file, text, start))
+            { Here = within, Naming = naming, Beyond = beyond };
     }
+
+    protected override Func<int, string?> Telling(CompletionRequest request) => TellingNames(request);
 
     /// <summary>A function always, and a method or a macro that takes
     /// something, but not after "&amp;", which is a pointer to one.</summary>
@@ -328,9 +350,9 @@ internal sealed partial class TadsCompleter : Completer
 
         /// <param name="at">Its first token, which may have a comment above
         /// it.</param>
-        private void Define(string name, SymbolKind kind, string what, string? owner = null, string? takes = null, int? at = null)
+        private void Define(string name, SymbolKind kind, string what, string? owner = null, string? takes = null, int? at = null, Scope? body = null)
         {
-            if (_mute == 0) _out.Symbols.Add(new(name, kind, what, owner, takes, at is { } i ? _out.Above(text, Place(i)) : null));
+            if (_mute == 0) _out.Symbols.Add(new(name, kind, what, owner, takes, at is { } i ? _out.Above(text, Place(i)) : null, body));
         }
 
         // ── Statements ──
@@ -473,7 +495,38 @@ internal sealed partial class TadsCompleter : Completer
             var end = Skip(open);
             // One left open goes on to whatever is next.
             scope.End = At(end - 1) == '}' ? Place(end - 1) : Place(end);
+            Inside(open + 1, end);
             return end;
+        }
+
+        // ── Objects in the middle of code or a value ──
+
+        /// <summary>Whether "object { ... }" or "object: Thing { ... }" is
+        /// here. Without a brace it is still being written, or is none.</summary>
+        private bool IsInline(int i)
+        {
+            if (Word(i) != "object") return false;
+            if (At(i + 1) == ':') i = Supers(i + 2, out _) - 1;
+            for (i++; At(i) == '"'; i++) { }
+            return At(i) == '{';
+        }
+
+        private int Inline(int i)
+        {
+            List<string> supers = [];
+            i = At(i + 1) == ':' ? Supers(i + 2, out supers) : i + 1;
+            // In a handler, its properties are still its own.
+            var mute = _mute;
+            _mute = 0;
+            var end = Body(i, null, supers);
+            _mute = mute;
+            return end;
+        }
+
+        /// <summary>Read the objects that are between two tokens.</summary>
+        private void Inside(int i, int end)
+        {
+            while (i < end) i = IsInline(i) ? Inline(i) : i + 1;
         }
 
         // ── Objects ──
@@ -511,30 +564,37 @@ internal sealed partial class TadsCompleter : Completer
                     scope.End = token.Start;
                     return i + 1;
                 }
-                if (token.Type is '(' or '[' or '{') { i = Skip(i); continue; }
+                if (token.Type is '(' or '[' or '{')
+                {
+                    var past = Skip(i);
+                    Inside(i + 1, past);
+                    i = past;
+                    continue;
+                }
                 if (token.Type != 'i') { i++; continue; }
+                if (IsInline(i)) { i = Inline(i); continue; }
                 var name = Word(i);
                 var fresh = token.First || At(i - 1) is '}' or ';' or '{';
                 if (name == "propertyset" && At(i + 1) == '"') { i = Handler(i + 2, name, ScopeKind.Object); continue; }
                 switch (At(i + 1))
                 {
                     case '=':
-                        Define(name, SymbolKind.Member, "property", owner, at: i);
+                        Define(name, SymbolKind.Member, "property", owner, at: i, body: scope);
                         i += 2;
                         continue;
                     case '(' when fresh:
                         var close = Skip(i + 1);
                         if (At(close) != '{') { i = close; continue; }
                         if (IsHandler(name)) { i = Handler(close, name, ScopeKind.Handler); continue; }
-                        Define(name, SymbolKind.Member, "method", owner, Takes(i + 1, close), i);
+                        Define(name, SymbolKind.Member, "method", owner, Takes(i + 1, close), i, scope);
                         i = Code(name, close, Parameters(i + 1, close));
                         continue;
                     case '{' when fresh:
-                        Define(name, SymbolKind.Member, "method", owner, at: i);
+                        Define(name, SymbolKind.Member, "method", owner, at: i, body: scope);
                         i = Code(name, i + 1, []);
                         continue;
                     case ':' when fresh && At(i + 2) == 'i':
-                        Define(name, SymbolKind.Member, "property", owner, at: i);
+                        Define(name, SymbolKind.Member, "property", owner, at: i, body: scope);
                         var at = Supers(i + 2, out var supers);
                         i = Body(at, null, supers);
                         continue;

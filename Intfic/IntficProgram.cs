@@ -71,7 +71,7 @@ public static class IntficProgram
             { Keywords = ["intfic", "autoindent", "automatic", "indentation", "tabs", "inform", "tads", "dialog", "editor"] },
             new SettingDescriptor.Toggle(
                 "Autocomplete in lock mode",
-                "When you write a game, Intfic suggests names from your game and its library once you have typed three letters of one. You hear the rest of the name. Tab puts it in, Up and Down Arrow go through the others, and Escape stops the suggestions for that word. Inside the parentheses of a call, you also hear what goes there. F1 reads more about a name, with or without this setting. This works while the source's keys are locked, which Control+Shift+Space does when you are in it.",
+                "When you write a game, Intfic suggests names from your game and its library once you have typed three letters of one. You hear the rest of the name. Tab puts it in and says what to type next, Up and Down Arrow go through the others, and Escape stops the suggestions for that word. Inside the parentheses of a call, you also hear what goes there, and Tab before the closing one goes past it. F1 reads more about a name, with or without this setting. This works while the source's keys are locked, which Control+Shift+Space does when you are in it.",
                 Get: () => s.Autocomplete,
                 Set: on => { s.Autocomplete = on; return null; })
             { Keywords = ["intfic", "autocomplete", "completion", "suggestions", "lock", "names", "tab", "editor"] },

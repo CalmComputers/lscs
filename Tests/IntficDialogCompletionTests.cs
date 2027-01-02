@@ -55,7 +55,7 @@ public sealed class IntficDialogCompletionTests
         Assert.Equal("(par), intrinsic", Said(predicates, "(par)"));
         // The game's own come first.
         Assert.True(predicates.FindIndex(i => i.Name == "($Obj has been bitten)") < predicates.FindIndex(i => i.Name == "($Obj is closed)"));
-        Assert.Equal("Whether it has a bite out.", predicates.Find(i => i.Name == "($Obj has been bitten)")!.About);
+        Assert.Equal("Whether it has a bite out.", predicates.Find(i => i.Name == "($Obj has been bitten)")!.About());
     }
 
     private const string House = "#attic\n(room *)\n\n#hall\n(room *)\n\n#apple\n(item *)\n(* is #in #hall)\n\n#bowl\n(item *)\n(supporter *)\n(* is #on #table)\n\n"
@@ -168,11 +168,11 @@ public sealed class IntficDialogCompletionTests
         source.CursorPosition = source.Text.Length - 1;
         ui.Press("ctrl+shift+space"); ui.Expect("Lock");
 
-        ui.Type("(bitt"); ui.Press("tab");
+        ui.Type("(bitt"); ui.Spoken(); ui.Press("tab"); ui.Expect("$Obj, inside autoparen");
         ui.Type("#ga"); ui.Press("tab");
         Assert.EndsWith("\t(#gala has been bitten)\n", source.Text);
         // All its words typed, Tab still closes it, as the shorter of two.
-        ui.Press("end"); ui.Type(" (par"); ui.Press("tab"); ui.Expect("(par)");
+        ui.Press("end"); ui.Type(" (par"); ui.Press("tab"); ui.Expect("after autoparen");
         Assert.EndsWith("\t(#gala has been bitten) (par)\n", source.Text);
     }
 }

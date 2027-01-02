@@ -8,13 +8,15 @@ namespace Lightspeed.Intfic;
 /// and indentation, which in Inform 7 is in tabs and means something.
 /// Tab itself moves to the console unless the keys are locked, so Enter
 /// keeps the line's indent and adds to it after what opens a block, and
-/// two commands change it.</summary>
+/// two commands change it. Shift+Enter makes a line below and leaves this
+/// one whole, or the two are the other way around.</summary>
 internal sealed class SourceBox : EditBox, ICommandOwner
 {
     public CommandSet Commands { get; }
 
     private readonly GameLanguage _language;
     private readonly Func<bool> _autoIndent;
+    private readonly Func<bool> _alternate;
     private readonly KeyLock _lock;
 
     /// <summary>The names offered while the keys are locked, in a
@@ -23,10 +25,13 @@ internal sealed class SourceBox : EditBox, ICommandOwner
 
     /// <param name="autoIndent">Whether Enter indents, asked at each one,
     /// so the Settings screen's toggle applies to a box already open.</param>
-    public SourceBox(IWidgetContainer parent, CommandBindings? bindings, GameLanguage language, Func<bool> autoIndent, KeyLock keys, string name) : base(parent, name, multiline: true)
+    /// <param name="alternate">Whether Enter and Shift+Enter have changed
+    /// places, asked at each one.</param>
+    public SourceBox(IWidgetContainer parent, CommandBindings? bindings, GameLanguage language, Func<bool> autoIndent, Func<bool> alternate, KeyLock keys, string name) : base(parent, name, multiline: true)
     {
         _language = language;
         _autoIndent = autoIndent;
+        _alternate = alternate;
         _lock = keys;
         SkipIndentation = true;
         Commands = new CommandSet(bindings, "Game Creator");
@@ -110,6 +115,7 @@ internal sealed class SourceBox : EditBox, ICommandOwner
             return true;
         }
         if (_lock.On && Suggestions?.Take(input) == true) return true;
+        if (_lock.On && Suggestions?.Leaves(input) == true) return true;
         var handled = true;
         if (_lock.On && input.Kind is (InputKind.NavigateNext or InputKind.NavigatePrev)) TabKey(input.Kind == InputKind.NavigateNext ? 1 : -1);
         else if (Suggestions?.Closes(input) == true)
@@ -128,23 +134,27 @@ internal sealed class SourceBox : EditBox, ICommandOwner
     /// <summary>Put in a name chosen from the list of them.</summary>
     public void PutName(CompletionItem item, int start, int end) => Suggestions?.Accept(item, start, end, null);
 
-    /// <summary>Tab, or Shift+Tab, while the keys are locked. Up to the
-    /// start of a line's text it changes the indent of the line; past it,
-    /// it goes on to a new line that is a step further in or out, from
-    /// anywhere in this one and without breaking it.</summary>
+    /// <summary>Tab, or Shift+Tab, while the keys are locked: the indent of
+    /// the line, from anywhere in it. Past the start of a row's text in an
+    /// Inform 7 table, Tab is what separates the columns.</summary>
     private void TabKey(int by)
     {
+        var column = CursorPosition - LineStartAt(CursorPosition);
+        if (by > 0 && Selection is null && column > IndentOf(LineTextAt(CursorPosition)).Length && _language.InTable(LinesUp()))
+            base.OnInput(InputEvent.TypeChar('\t'));
+        else Indent(by);
+    }
+
+    /// <summary>A new line below the cursor's with the same indent, from
+    /// anywhere in it and without breaking it.</summary>
+    private void LineBelow()
+    {
         var line = LineTextAt(CursorPosition);
-        var start = LineStartAt(CursorPosition);
+        var end = LineStartAt(CursorPosition) + line.Length;
         var indent = IndentOf(line);
-        if (Selection is not null || CursorPosition - start <= indent.Length) { Indent(by); return; }
-        if (by > 0 && _language.InTable(LinesUp())) { base.OnInput(InputEvent.TypeChar('\t')); return; }
-        var next = by > 0 ? indent + Step(indent) : Less(indent);
-        var end = start + line.Length;
         // The last word is news only to someone who was at the end of it.
-        Echo("\n", CursorPosition == end ? line : "");
-        Put(end, end, "\n" + next, end + 1 + next.Length);
-        if (next != indent) Tell(next);
+        Echo("\n", CursorPosition == end && Selection is null ? line : "");
+        Put(end, end, "\n" + indent, end + 1 + indent.Length);
     }
 
     /// <summary>Say a character as typed after this, with the word it
@@ -165,6 +175,14 @@ internal sealed class SourceBox : EditBox, ICommandOwner
 
     /// <summary>What a key does that is neither a command nor the lock's.</summary>
     private bool Write(in InputEvent input)
+    {
+        if (input.Kind is not (InputKind.Activate or InputKind.SecondaryActivate)) return Typed(input);
+        if (input.Kind == InputKind.SecondaryActivate == _alternate()) return Typed(InputEvent.Simple(InputKind.Activate));
+        LineBelow();
+        return true;
+    }
+
+    private bool Typed(in InputEvent input)
     {
         if (Selection is not null || !_autoIndent()) return base.OnInput(input);
         if (input.Kind == InputKind.TypeChar)
@@ -257,7 +275,7 @@ internal sealed class SourceBox : EditBox, ICommandOwner
         Tell(IndentOf(changed[0]));
     }
 
-    public override bool ReservesKey(KeyCombo combo) => Commands.Reserves(combo) || base.ReservesKey(combo);
+    public override bool ReservesKey(KeyCombo combo) => Commands.Reserves(combo) || combo == KeyCombo.WithShift(Key.Enter) || base.ReservesKey(combo);
 }
 
 /// <summary>A game's files: a list, each with a source box that shows
@@ -472,10 +490,12 @@ internal sealed class GameEditor
     private string Help(GameLanguage language) => _language.BuildHelp
         + "F8 and Shift+F8 move through the errors or warnings from the last compile.\n"
         + "Tab moves to the console, and Tab or Shift+Tab brings you back.\n"
-        + "Control+Shift+Space locks the keys, so that Tab and Shift+Tab indent instead, and releases them again. From inside a line's text they start a new line, one step further in or out. While the keys are locked, Alt with the arrow keys or a letter still moves you around. The console has a lock of its own.\n"
-        + (_language is Inform7Language ? "Shift+Space lists the names and phrases you can use, and F1 on one reads about it. Once your game has compiled, Control+D pops up the index, which has everything in your game.\n"
-            : _language is CalmAdventureLanguage ? "Shift+Space lists the names and phrases you can use, with what fits where you are first, and F1 on one reads about it. Anywhere else, F1 opens this help.\n"
-            : _language.Completer is null ? "" : "Shift+Space lists the names you can use. F1 on a name, or inside a call's parentheses, reads about it; anywhere else, it opens this help.\n")
+        + "Control+Shift+Space locks the keys, so that Tab and Shift+Tab indent the line instead, and releases them again. While the keys are locked, Alt with the arrow keys or a letter still moves you around. The console has a lock of its own.\n"
+        + "Shift+Enter starts a new line below this one, with the same indentation, from anywhere in it. Control+Shift+Enter makes Enter do that and Shift+Enter break the line, or puts them back.\n"
+        + "F1 reads about the name at the cursor or the closest one to it. Shift+F1 opens this help.\n"
+        + (_language is Inform7Language ? "Shift+Space lists the names and phrases you can use. Once your game has compiled, Control+D pops up the index, which has everything in your game.\n"
+            : _language is CalmAdventureLanguage ? "Shift+Space lists the names and phrases you can use, with what fits where you are first.\n"
+            : _language.Completer is null ? "" : "Shift+Space lists the names you can use.\n")
         + language.KeyHelp;
 
     /// <summary>A file's box, and its line in the list.</summary>
@@ -483,7 +503,7 @@ internal sealed class GameEditor
     {
         var tab = _list.InsertTab(at, name);
         var language = _language is Inform7Language && _language.FilePath(Home, name) is { } place && InformExtension.IsSource(place) ? Inform7ExtensionLanguage.Instance : _language;
-        var box = new SourceBox(tab.Panel!,_context.Shell.Bindings, language, () => _settings.AutoIndent, _lock, name)
+        var box = new SourceBox(tab.Panel!,_context.Shell.Bindings, language, () => _settings.AutoIndent, () => _settings.AlternateNewline, _lock, name)
         {
             Offered = Offer,
             Wanted = Want,
@@ -522,15 +542,25 @@ internal sealed class GameEditor
         Edit("Smart Jump", OutlineDialog, KeyCombo.WithCtrl(Key.Char('j')), _language.OutlineDescription + ". Type to narrow the list.");
         // In a string or a comment it is a space: Shift is often still
         // down between two capitals.
-        // With nothing there to explain, F1 is the box's own help.
+        // The box's own help is Shift+F1.
         if (_language.Completer is { } explainer)
-            Edit("Explain", () => { if (Explanation(explainer) is { } text) { Source.HoldOffer(); ExplainDialog(text); } }, KeyCombo.Plain(Key.F(1)),
-                "Read what the name at the cursor is, what it takes, and the comment written above it. Inside a call's parentheses, this includes what is being called. While autocomplete is offering a name, it is about that one.",
-                () => Explanation(explainer) is not null);
+            Edit("Explain", () =>
+            {
+                if (Explanation(explainer) is not { } text) { App.Announce("Nothing to explain"); return; }
+                Source.HoldOffer();
+                ExplainDialog(text);
+            }, KeyCombo.Plain(Key.F(1)),
+                "Read what the name at the cursor is, what it takes, and the comment written above it. Inside a call's parentheses, this includes what is being called. With neither at the cursor, it is about the closest name on the line, or on the lines beside it. While autocomplete is offering a name, it is about that one.");
         if (_language.Completer is { } completer)
             Edit("Complete", () => CompleteDialog(completer), KeyCombo.WithShift(Key.Space),
                 "List the names you can use where the cursor is, from your game and its library, and put in the one you choose. Type to narrow the list.",
                 () => (!_language.HasProjectFile || Current != Makefile) && !completer.InText(Source.Text, Source.CursorPosition));
+        Edit("Newline Mode", () =>
+        {
+            _settings.AlternateNewline = !_settings.AlternateNewline;
+            App.Announce(_settings.AlternateNewline ? "Alternate newline mode" : "Normal newline mode");
+        }, KeyCombo.CtrlShift(Key.Enter),
+            "Swap what Enter and Shift+Enter do. Normally Enter breaks the line where you are, and Shift+Enter starts a new line below it with the same indentation. This is remembered the next time you open Intfic.");
         Edit("Indent", () => Source.Indent(1), KeyCombo.WithCtrl(Key.Char(']')), _language.IndentDescription);
         Edit("Outdent", () => Source.Indent(-1), KeyCombo.WithCtrl(Key.Char('[')),
             "Remove a tab from the start of this line, or of every selected line. Where your source is indented with spaces, both commands use spaces.");
@@ -1817,7 +1847,7 @@ internal sealed class GameEditor
     {
         if (_language.HasProjectFile && Current == Makefile) return null;
         if (Source.Offering is { } item) return item.Explained();
-        try { return completer.Explain(Completing()); }
+        try { return completer.Nearest(Completing()); }
         catch (Exception e) when (FileError(e)) { return null; }
     }
 

@@ -79,20 +79,60 @@ public sealed class IntficLockTests
     }
 
     [Fact]
-    public void TabInsideALineGoesOnToANewOneAndLeavesItWhole()
+    public void TabIndentsTheLineFromAnywhereInIt()
     {
         using var bench = new Bench();
         var ui = bench.Open("Cave.inform", "Before:\n\tif s|o:\nAfter.");
         ui.Host.Verbosity.Indent = IndentReading.SpeechAndTones;
-        ui.Press("tab"); ui.Expect("new line", "2 tabs");
+        ui.Press("tab"); ui.Expect("2 tabs");
         Assert.Equal(new Indentation(2, IndentUnit.Tab), bench.Source.HeardIndent);
-        ui.Type("stop.");
-        Assert.Equal("Before:\n\tif so:\n\t\tstop.\nAfter.", bench.Source.Text);
-        ui.Press("left"); ui.Press("shift+tab"); ui.Expect("new line", "1 tab");
-        ui.Type("x"); ui.Press("shift+tab"); ui.Expect("x new line", "No tabs");
-        // With none to take off, it is only a new line.
-        ui.Type("y"); ui.Press("shift+tab"); ui.Expect("y new line");
-        Assert.Equal("Before:\n\tif so:\n\t\tstop.\n\tx\ny\n\nAfter.", bench.Source.Text);
+        Assert.Equal((1, 6), bench.At);
+        ui.Press("shift+tab"); ui.Press("shift+tab"); ui.Expect("No tabs");
+        Assert.Equal("Before:\nif so:\nAfter.", bench.Source.Text);
+    }
+
+    // ── Enter ──
+
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public void ShiftEnterMakesALineBelowAndLeavesThisOneWhole(bool autoIndent)
+    {
+        using var bench = new Bench();
+        var ui = bench.Open("Cave.inform", "Before:\n\tif s|o:\nAfter.");
+        ui.Shell.Settings.Get("intfic", IntficJson.Default.IntficSettings).AutoIndent = autoIndent;
+        ui.Press("shift+enter"); ui.Expect("new line");
+        Assert.Equal((2, 1), bench.At);
+        ui.Type("x"); ui.Press("shift+enter"); ui.Expect("x new line");
+        Assert.Equal("Before:\n\tif so:\n\tx\n\t\nAfter.", bench.Source.Text);
+        ui.Press("ctrl+z");
+        Assert.Equal("Before:\n\tif so:\n\tx\nAfter.", bench.Source.Text);
+        // Without the lock too.
+        ui.Press("ctrl+shift+space");
+        ui.Press("home"); ui.Press("shift+enter");
+        Assert.Equal("Before:\n\tif so:\n\tx\n\t\nAfter.", bench.Source.Text);
+    }
+
+    [Fact]
+    public void EnterAndShiftEnterCanBeSwapped()
+    {
+        using var bench = new Bench();
+        var ui = bench.Open("Cave.inform", "say| 1;\nAfter.");
+        ui.Press("ctrl+shift+enter"); ui.Expect("Alternate newline mode");
+        Assert.True(ui.Shell.Settings.Get("intfic", IntficJson.Default.IntficSettings).AlternateNewline);
+        ui.Press("enter");
+        Assert.Equal("say 1;\n\nAfter.", bench.Source.Text);
+        ui.Press("up"); ui.Press("end"); ui.Press("left"); ui.Press("shift+enter");
+        Assert.Equal("say 1\n;\n\nAfter.", bench.Source.Text);
+        // A new instance has it too.
+        ui.Press("ctrl+s");
+        ui.Spawn("Intfic", bench.Sandbox.Path("Cave.inform"));
+        bench.Source.CursorPosition = 1;
+        ui.Press("enter");
+        Assert.StartsWith("say 1\n\n;", bench.Source.Text);
+        ui.Press("ctrl+shift+enter"); ui.Expect("Normal newline mode");
+        ui.Press("enter");
+        Assert.StartsWith("say 1\n\n\n;", bench.Source.Text);
     }
 
     [Fact]
@@ -103,7 +143,7 @@ public sealed class IntficLockTests
         ui.Press("tab"); ui.Expect("name tab");
         ui.Type("size");
         Assert.Equal("Table of Fish\nname\tsize\n\"cod\"\n\nBefore:", bench.Source.Text);
-        ui.Press("ctrl+end"); ui.Press("tab"); ui.Expect("new line", "1 tab");
+        ui.Press("ctrl+end"); ui.Press("tab"); ui.Expect("1 tab");
     }
 
     [Fact]
@@ -113,9 +153,9 @@ public sealed class IntficLockTests
         var ui = bench.Open("a.inf", "[ Main;\n  if (x) {\n    y();\n  }\n];\n|z();");
         ui.Press("tab"); ui.Expect("2 spaces");
         ui.Press("ctrl+]"); ui.Expect("4 spaces");
-        ui.Press("end"); ui.Press("tab"); ui.Expect("new line", "6 spaces");
+        ui.Press("end"); ui.Press("tab"); ui.Expect("6 spaces");
         ui.Press("ctrl+["); ui.Expect("4 spaces");
-        Assert.EndsWith("\n    z();\n    ", bench.Source.Text);
+        Assert.EndsWith("\n    z();", bench.Source.Text);
     }
 
     [Fact]
@@ -305,12 +345,15 @@ public sealed class IntficLockTests
         var ui = bench.Open("a.t", "#include <tads.h>\nmain(args)\n{\n\t|\n}\n");
         ui.Type("rand");
         ui.Press("tab");
-        var said = Assert.Single(ui.Spoken());
-        Assert.StartsWith("rand, any number of values, Select a random number or a random value. ", said);
+        ui.Expect("any number of values, inside autoparen");
         Assert.Contains("\n\trand()\n", bench.Source.Text);
         ui.Type("5"); ui.Type(")"); ui.Expect("5 right paren");
+        // Tab goes past it too, and after that is the line's.
+        ui.Type("; rand"); ui.Press("tab"); ui.Spoken();
+        ui.Type("6"); ui.Press("tab"); ui.Expect("after autoparen");
+        ui.Press("tab"); ui.Expect("2 tabs"); ui.Press("shift+tab");
         // By hand, it is said as the parenthesis is.
-        ui.Type("; toString"); ui.Type("("); ui.Expect("toString left paren", "val, optional radix, optional isSigned");
+        ui.Type("; toString"); ui.Type("("); ui.Expect("toString left paren", "val");
         ui.Type("1"); ui.Type(","); ui.Expect("1 comma", "optional radix");
         ui.Type(" 2"); ui.Type(","); ui.Expect("2 comma", "optional isSigned");
         ui.Type(" 3"); ui.Type(","); ui.Expect("3 comma");
@@ -321,9 +364,9 @@ public sealed class IntficLockTests
     {
         using var bench = new Bench();
         var ui = bench.Open("a.t", "#include <tads.h>\nmain(args)\n{\n\ttoString()|;\n}\n");
-        ui.Press("left"); ui.Expect("right paren", "val, optional radix, optional isSigned");
+        ui.Press("left"); ui.Expect("right paren", "val");
         ui.Press("left"); ui.Expect("left paren");
-        ui.Press("right"); ui.Expect("right paren", "val, optional radix, optional isSigned");
+        ui.Press("right"); ui.Expect("right paren", "val");
         ui.Press("ctrl+shift+space");
         ui.Press("left"); ui.Press("right"); ui.Expect("right paren");
     }
@@ -337,7 +380,7 @@ public sealed class IntficLockTests
         ui.Press("f1"); ui.Expect("edit read only multi line wibbling, global variable");
         ui.Press("down"); ui.Expect("Odder.");
         ui.Press("escape");
-        ui.Press("tab"); ui.Expect("wibbling, Odder.");
+        ui.Press("tab"); ui.Expect("wibbling");
         // In the list, and without the lock.
         ui.Press("ctrl+shift+space");
         ui.Press("shift+space");
@@ -345,9 +388,15 @@ public sealed class IntficLockTests
         ui.Press("escape"); ui.Press("escape");
         ui.Press("f1"); ui.Expect("edit read only multi line wibbling, global variable");
         ui.Press("escape");
-        // With nothing to explain, it is the box's own help.
-        ui.Press("home"); ui.Press("up"); ui.Press("home"); ui.Press("f1");
+        // With nothing at the cursor, it is about the nearest thing.
+        ui.Press("end"); ui.Type(" ! x "); ui.Press("f1"); ui.Expect("edit read only multi line wibbling, global variable");
+        ui.Press("escape");
+        ui.Press("shift+f1");
         Assert.StartsWith("Help", ui.Spoken()[0]);
+        ui.Press("escape");
+        ui.Press("ctrl+end"); for (var i = 0; i < 4; i++) ui.Press("enter");
+        ui.Press("f1");
+        Assert.Equal("Nothing to explain", ui.Spoken()[^1]);
     }
 
     [Fact]
@@ -379,9 +428,9 @@ public sealed class IntficLockTests
         var ui = bench.Open("a.inf", Parser6
             + "! Weighs a thing, and\n! all that is in it.\n!\n! Slowly.\n[ WeighAll thing i;\n  i = thing;\n];\n\n[ WeighNone;\n];\n[ Main;\n|\n];\n");
         ui.Type("weigh"); ui.Type("a"); ui.Expect("a", "ll");
-        ui.Press("tab"); ui.Expect("WeighAll, thing, Weighs a thing, and all that is in it.");
+        ui.Press("tab"); ui.Expect("thing, inside autoparen");
         ui.Type("x"); ui.Type(")"); ui.Expect("x right paren");
-        ui.Type("; weighn"); ui.Press("tab"); ui.Expect("WeighNone");
+        ui.Type("; weighn"); ui.Press("tab"); ui.Expect("after autoparen");
         ui.Type(";");
         Assert.Contains("[ Main;\nWeighAll(x); WeighNone();\n", bench.Source.Text);
         // As a value it is its name.
@@ -398,10 +447,10 @@ public sealed class IntficLockTests
             + "! Weighs a thing.\n[ WeighAll thing;\n];\n[ WeighNone;\n];\n[ Main;\n|\n];\n");
         ui.Press("ctrl+shift+space");
         ui.Type("weighall"); ui.Press("shift+space"); ui.Press("enter");
-        ui.Expect("thing, Weighs a thing.", "a.inf edit multi line WeighAll() with help");
+        ui.Expect("thing, inside autoparen", "a.inf edit multi line WeighAll() with help");
         ui.Type("x"); ui.Type(")"); ui.Expect("x right paren");
         ui.Type("; weighn"); ui.Press("shift+space"); ui.Press("enter");
-        ui.Expect("a.inf edit multi line WeighAll(x); WeighNone() with help");
+        ui.Expect("after autoparen", "a.inf edit multi line WeighAll(x); WeighNone() with help");
         ui.Type(";");
         Assert.Contains("[ Main;\nWeighAll(x); WeighNone();\n", bench.Source.Text);
         // From inside a name that has its parentheses, only the name goes.

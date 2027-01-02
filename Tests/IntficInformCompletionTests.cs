@@ -145,7 +145,7 @@ public sealed class IntficInformCompletionTests
         ui.Press("ctrl+shift+space"); ui.Expect("Lock");
         ui.Type("Instead of po"); ui.Spoken();
         ui.Type("l"); ui.Expect("l", "polishing (something)");
-        ui.Press("tab"); ui.Expect("polishing (something)");
+        ui.Press("tab"); ui.Expect("something");
         ui.Type("the br"); ui.Spoken();
         ui.Type("a"); ui.Expect("a", "ss lamp");
         ui.Press("tab"); ui.Expect("brass lamp");

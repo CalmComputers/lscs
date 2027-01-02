@@ -237,7 +237,7 @@ internal sealed partial class DialogCompleter(bool calm = false) : Completer
         text.Append(')');
         var to = cursor < line.Length && line[cursor] == ')' ? cursor + 1 : cursor;
         var after = start + text.Length;
-        return new(start, to, text.ToString(), empty?.From ?? after, empty?.To ?? after);
+        return new(start, to, text.ToString(), empty?.From ?? after, empty?.To ?? after, to > cursor ? "paren" : "autoparen");
     }
 
     // ── Reading a source ──
@@ -552,6 +552,8 @@ internal sealed partial class DialogCompleter(bool calm = false) : Completer
                 { Kind = SymbolKind.Function, Head = parts, Comment = best.About ?? rules.Select(r => r.Head.About).FirstOrDefault(a => a is not null) };
         }
     }
+
+    protected override bool Begins(string text, int at) => text[at] is '#' or '(';
 
     /// <summary>The object at a place, or the innermost predicate around it
     /// that is a known one, and which of its places the cursor is in. One

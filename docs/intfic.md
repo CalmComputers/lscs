@@ -393,12 +393,16 @@ Braces and semicolons in strings and comments don't count. The move is an
 edit of its own, so one undo takes it back and leaves the character. A line
 Enter makes and its indentation are one edit.
 
-While the source's keys are locked, Tab and Shift+Tab indent and outdent when the
-cursor is at or before the start of the line's text, or when there is a
-selection. Further along they make a new line below, one step further in or
-out, without breaking the line they were pressed in. In an Inform 7 table
-Tab types a tab there instead, since tabs separate its columns
+While the source's keys are locked, Tab and Shift+Tab indent and outdent the
+line, from anywhere in it, or the selected lines. Past the start of the text in an
+Inform 7 table Tab types a tab instead, since tabs separate its columns
 (`GameLanguage.InTable`).
+
+Shift+Enter, locked or not, makes a new line below the cursor's with the same
+indentation, and doesn't break the one it was pressed in. It never adds a step,
+and keeps the indentation with "Autoindent" off too. Ctrl+Shift+Enter swaps it
+with Enter, and says "Alternate newline mode" or "Normal newline mode"; that is
+kept in the settings (`AlternateNewline`).
 
 Up, Down, and Home land at a line's text, after its
 indentation, and Shift+Up and Shift+Down from there select whole lines
@@ -834,9 +838,22 @@ Everything is offered nearly everywhere, and what fits the place comes first
 (`Completer.Context`): an object's own and inherited properties in its body,
 attributes after `has` and `give`, classes after `lamp:`, actions in
 `dobjFor(` and at the start of a rule in `before`, local variables in a
-routine. Only after a full stop is the rest left out, and there the object's
+routine, and in TADS the object's own properties right after those and the
+keywords. Only after a full stop is the rest left out, and there the object's
 own properties are first when it is `self` or an object we know. A property that several
 classes define is said to be of the one the others are made from.
+
+Among properties as likely, the object's own are first, then the others by how
+often the libraries give them a value, and then by how near the class is that has them
+(`CompletionItem.Order`). The game's own don't count towards that, or the order
+would change while it is written. Where a property is being given a value, those
+the body has already are after all the others (`CompletionContext.Naming`).
+A body is known by its `Scope`, since two unnamed objects have
+no name to tell them apart. In TADS `object: Thing { }` in a value or in code is
+an object like any other, `lexicalParent.` is the one around it, and `gDobj.` in
+`dobjFor` is the object itself. An Inform 6 object made by `Object` has no class,
+so its attributes say which of the library's properties suit it, and one with a
+way out of it is a room (`Inform6Completer.Suited`).
 
 `Completion.cs` has what the languages share, and `Inform6Completer.cs` and
 `TadsCompleter.cs` a parser each, which wants only names. They ignore
@@ -862,8 +879,7 @@ stopped, and isn't asked about for half a minute.
 the same names unasked while the source's keys are locked (`Suggestions.cs`). From
 the third character of a word, the best name that begins with it is said,
 without the part already typed. The focus stays in the source. Up and Down
-go through the names, each said whole with what it is; Tab puts one in and
-says it; Enter is still a new line. Backspace into any word offers the rest of
+go through the names, each said whole with what it is; Tab puts one in; Enter is still a new line. Backspace into any word offers the rest of
 it. Escape ends it for that word, until fewer than three characters of it are
 left. A word that is a whole name closes the list, so that the
 arrows are for lines again, and typing more opens it; Tab still finishes a
@@ -873,10 +889,13 @@ something being defined (`Completer.Offer`). The names are looked up once
 for each word, then narrowed.
 
 Tab puts parentheses after a function, with the cursor between them if it
-takes anything, and says its parameters. After any name it says the first
-paragraph of the comment directly above its definition, if there is one
-(`FileSymbols.Above`). A closing parenthesis typed over the one put in goes
-past it. `Completer.Calling` says what is called: in TADS functions, and
+takes anything. It says what to type and where the cursor is, in every language:
+"min, inside autoparen", or "after autoparen" when there is nothing to type
+(`Insertion.Place`). Inform 7 has "autobracket" and "autocolon" too, and a
+parenthesis that was there already is a "paren". A name with nothing after it is
+said, so that Tab is never silent. The comment above its definition
+(`FileSymbols.Above`) is for F1. A closing parenthesis typed over the one put in goes
+past it, and so does Tab right before it. `Completer.Calling` says what is called: in TADS functions, and
 methods and macros that take something, but nothing after `&`; in Inform 6
 routines, in code, but not in `print (name)`, and after a full stop
 properties that are routines and take something. Enter in the Shift+Space list
@@ -890,7 +909,7 @@ stop at the first that the code gives a value before it reads it, so one that
 is never used may be said as a parameter.
 
 The same setting and lock have a call say what goes in it (`Completer.Wanted`):
-all of it when an opening parenthesis is typed, or the cursor moves in between
+the first parameter when an opening parenthesis is typed, or the cursor moves in between
 two with nothing in them, and the next one after a comma. The call may be over
 several lines. In TADS `new Fuse(` is its constructor, and `inherited(` the
 method it is in. A call still open is closed for the parser
@@ -900,11 +919,16 @@ F1 opens a read-only box about the name at the cursor and the call around it,
 with the whole comment above each (`Completer.Explain`), locked or not and
 whatever the setting. While a name is offered it is about that one, which is
 still offered after; in the Shift+Space list, about the one selected. In Dialog
-it is about an object, or the innermost predicate that is a known one. With
-nothing to explain, F1 is the box's own help.
+it is about an object, or the innermost predicate that is a known one. On a local
+variable it says only that.
 
-CalmAdventure has none: `GameLanguage.Completer` is null, and the command is
-not there. Inform 7's is at the end of this section.
+With neither there, it looks along the line, ahead and then behind, then along
+the next line, and then the one before (`Completer.Nearest`), passing over
+strings, comments, keywords, and local variables. So from inside `desc = "..."`
+it is about `desc`. Past that it says "Nothing to explain". The box's own help
+is Shift+F1, which SRUI has for every widget.
+
+Inform 7's is at the end of this section.
 
 Dialog (`DialogCompleter.cs`) offers three things by place. After `#`,
 objects. After `$`, the variables of the rule around the cursor, which is from

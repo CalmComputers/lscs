@@ -61,17 +61,23 @@ internal sealed partial class Inform6Completer : Completer
         var inner = file.Innermost(start);
         var within = file.Innermost(start, ScopeKind.Object);
         var before = text[..start].TrimEnd();
+        (string?, List<string>, Scope?) Of(string receiver) => receiver.Equals("self", StringComparison.OrdinalIgnoreCase) ? (within?.Name, within?.Supers ?? [], within)
+            : supers.TryGetValue(receiver, out var known) ? (receiver, known, null) : (null, [], null);
         if (MemberPlace().Match(before[Math.Max(0, before.Length - 200)..]) is { Success: true } member)
         {
-            var receiver = member.Groups["name"].Value;
-            var (self, from) = receiver.Equals("self", StringComparison.OrdinalIgnoreCase) ? (within?.Name, within?.Supers ?? [])
-                : supers.TryGetValue(receiver, out var known) ? (receiver, known) : (null, new List<string>());
-            return new(s => s.Kind == SymbolKind.Member ? 0 : null, self, from, []);
+            var (self, from, here) = Of(member.Groups["name"].Value);
+            return new(s => s.Kind == SymbolKind.Member ? 0 : null, self, from, []) { Here = here };
         }
 
         var last = before.Length == 0 ? '\0' : before[^1];
         var word = before[WordAt(before, before.Length).Start..].ToLowerInvariant();
         var locals = inner?.Kind == ScopeKind.Code ? inner.Locals : [];
+        if (ProvidesPlace().Match(before[Math.Max(0, before.Length - 200)..]) is { Success: true } provides)
+        {
+            var (self, from, here) = Of(provides.Groups["name"].Value);
+            return new(s => s.Kind == SymbolKind.Member ? 0 : s.Kind == SymbolKind.Local ? 1 : 2, self, from, locals) { Here = here };
+        }
+        var naming = false;
         Func<Symbol, int?> rank;
         if (before.EndsWith("##", StringComparison.Ordinal))
             rank = s => s.Kind == SymbolKind.Action ? 0 : null;
@@ -84,7 +90,8 @@ internal sealed partial class Inform6Completer : Completer
         else if (inner.Kind == ScopeKind.Object)
         {
             // A property's name comes after a comma, and its value after that.
-            if (last == ',' || word is "with" or "private")
+            naming = last == ',' || word is "with" or "private";
+            if (naming)
                 rank = s => s.Kind == SymbolKind.Member ? 0 : 2;
             else
                 rank = s => s.Kind is SymbolKind.Object or SymbolKind.Function or SymbolKind.Constant or SymbolKind.Directive ? 0 : 2;
@@ -102,7 +109,45 @@ internal sealed partial class Inform6Completer : Completer
                 _ => 1,
             };
         }
-        return new(rank, within?.Name, within?.Supers ?? [], locals);
+        return new(rank, within?.Name, within?.Supers ?? [], locals) { Here = within, Naming = naming };
+    }
+
+    protected override Func<int, string?> Telling(CompletionRequest request) => TellingNames(request);
+
+    // ── What an object is likely to have ──
+
+    /// <summary>The libraries' properties that go with an attribute. An
+    /// object made by "Object" has no class to tell us.</summary>
+    private static readonly Dictionary<string, string> Fitting = new(StringComparer.OrdinalIgnoreCase)
+    {
+        ["animate"] = "life orders grammar",
+        ["talkable"] = "life orders grammar",
+        ["container"] = "capacity when_open when_closed",
+        ["supporter"] = "capacity",
+        ["enterable"] = "inside_description",
+        ["openable"] = "when_open when_closed",
+        ["lockable"] = "with_key",
+        ["door"] = "door_to door_dir when_open when_closed found_in",
+        ["switchable"] = "when_on when_off",
+        ["scenery"] = "found_in",
+        ["static"] = "found_in",
+        ["pluralname"] = "articles",
+    };
+
+    private const string Ways = "n_to s_to e_to w_to ne_to nw_to se_to sw_to u_to d_to in_to out_to cant_go";
+
+    /// <summary>By the attributes that the object and its classes have. One
+    /// with a way out of it is a room.</summary>
+    protected override IEnumerable<string> Suited(CompletionContext context, IReadOnlyList<string> chain, IEnumerable<FileSymbols> files)
+    {
+        if (context.Here is null && chain.Count == 0) return [];
+        var all = files.ToList();
+        var scopes = all.SelectMany(f => f.Scopes).Where(s => s.Kind == ScopeKind.Object && s.Name is { } name && chain.Contains(name, Names)).ToList();
+        if (context.Here is { } here) scopes.Add(here);
+        var suited = scopes.SelectMany(s => s.Attributes).SelectMany(a => Fitting.TryGetValue(a, out var with) ? with.Split(' ') : []).ToHashSet(Names);
+        var ways = Ways.Split(' ');
+        if (all.SelectMany(f => f.Symbols).Any(s => s is { Kind: SymbolKind.Member, Body: { } body } && scopes.Contains(body) && ways.Contains(s.Name, Names))) suited.UnionWith(ways);
+        return suited;
     }
 
     /// <summary>In a routine's code, by parentheses. Elsewhere a routine's
@@ -123,6 +168,9 @@ internal sealed partial class Inform6Completer : Completer
 
     [GeneratedRegex(@"(?<name>\w*)\s*\.\s*[&#]?$")]
     private static partial Regex MemberPlace();
+
+    [GeneratedRegex(@"(?<name>\w*)\s+provides$", RegexOptions.IgnoreCase)]
+    private static partial Regex ProvidesPlace();
 
     [GeneratedRegex(@"\bgive\s+[\w.]+(?:\s+~?\w+)*$", RegexOptions.IgnoreCase)]
     private static partial Regex GivePlace();
@@ -201,9 +249,9 @@ internal sealed partial class Inform6Completer : Completer
 
         /// <param name="at">The token a comment would be above, when it is
         /// not the first of the statement.</param>
-        private void Define(string name, SymbolKind kind, string what, string? owner = null, string? takes = null, int? at = null)
+        private void Define(string name, SymbolKind kind, string what, string? owner = null, string? takes = null, int? at = null, Scope? body = null)
         {
-            if (name.Length > 0) _out.Symbols.Add(new(name, kind, what, owner, takes, _out.Above(text, Place(at ?? _from))));
+            if (name.Length > 0) _out.Symbols.Add(new(name, kind, what, owner, takes, _out.Above(text, Place(at ?? _from)), body));
         }
 
         // ── Directives ──
@@ -298,9 +346,10 @@ internal sealed partial class Inform6Completer : Completer
                 }
                 else if (naming)
                 {
-                    Define(Written(i), SymbolKind.Member, "property", owner, at: i);
+                    Define(Written(i), SymbolKind.Member, "property", owner, at: i, body: scope);
                     naming = false;
                 }
+                else if (part == "has" && At(i - 1) != '~') scope.Attributes.Add(Written(i));
                 else if (part == "class") supers.Add(Written(i));
             }
             scope.End = Place(i);

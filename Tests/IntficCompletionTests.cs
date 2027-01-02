@@ -165,13 +165,13 @@ public sealed class IntficCompletionTests(ITestOutputHelper output)
         var items = At(Tads, Game3);
         CompletionItem Item(string name) => items.Find(i => i.Name == name)!;
         Assert.Equal("newContainer", Item("moveInto").Call!.Spoken);
-        Assert.StartsWith("Move this object to a new container. ", Item("moveInto").About);
-        Assert.EndsWith("containment trees, respectively.", Item("moveInto").About);
+        Assert.StartsWith("Move this object to a new container. ", Item("moveInto").About());
+        Assert.EndsWith("containment trees, respectively.", Item("moveInto").About());
         Assert.Equal("a, b", Item("foo").Call!.Spoken);
-        Assert.Null(Item("foo").About);
+        Assert.Null(Item("foo").About());
         Assert.Equal("val, optional radix, optional isSigned", Item("toString").Call!.Spoken);
         Assert.Equal("any number of values", Item("rand").Call!.Spoken);
-        Assert.StartsWith("Select a random number or a random value. ", Item("rand").About);
+        Assert.StartsWith("Select a random number or a random value. ", Item("rand").About());
         Assert.Contains("\nIf no arguments are supplied, ", Item("rand").Comment);
         Assert.Equal("val1, any number more", Item("max").Call!.Spoken);
         // A method that takes nothing is written as a property is.
@@ -181,13 +181,13 @@ public sealed class IntficCompletionTests(ITestOutputHelper output)
         Assert.Empty(At(Tads, "foo()\n{\n}\nmain(args)\n{\n\t|\n}\n", TadsLibrary.None).Find(i => i.Name == "foo")!.Call!.Parameters);
         Assert.Equal("optional b = [1, 2], any number of rest", At(Tads, "foo(b = [1, 2], [rest])\n{\n}\nmain(args)\n{\n\t|\n}\n", TadsLibrary.None).Find(i => i.Name == "foo")!.Call!.Spoken);
         // The comment of a line before it is that line's.
-        Assert.Null(At(Tads, "x: object\n\ta = 1 // one\n\tb(c) { }\n\t|\n;\n", TadsLibrary.None).Find(i => i.Name == "b")!.About);
+        Assert.Null(At(Tads, "x: object\n\ta = 1 // one\n\tb(c) { }\n\t|\n;\n", TadsLibrary.None).Find(i => i.Name == "b")!.About());
         Assert.Equal("object", At(Inform, "[ Main x; |").Find(i => i.Name == "child")!.Call!.Spoken);
         // A property and a class have their comments too.
-        Assert.Equal("Big.", At(Tads, "// Big.\nclass Box: object\n\t// How big.\n\tsize = 1\n\t|\n;\n", TadsLibrary.None).Find(i => i.Name == "Box")!.About);
-        Assert.Equal("How big.", At(Tads, "// Big.\nclass Box: object\n\t// How big.\n\tsize = 1\n\t|\n;\n", TadsLibrary.None).Find(i => i.Name == "size")!.About);
-        Assert.Equal("Turns left.", At(Inform, "! Turns left.\nGlobal turns;\n[ Main x; |").Find(i => i.Name == "turns")!.About);
-        output.WriteLine(string.Join("\n", items.Where(i => i.About is not null).Take(4000).Where((_, i) => i % 60 == 0).Select(i => $"{i.Name}: {i.About}")));
+        Assert.Equal("Big.", At(Tads, "// Big.\nclass Box: object\n\t// How big.\n\tsize = 1\n\t|\n;\n", TadsLibrary.None).Find(i => i.Name == "Box")!.About());
+        Assert.Equal("How big.", At(Tads, "// Big.\nclass Box: object\n\t// How big.\n\tsize = 1\n\t|\n;\n", TadsLibrary.None).Find(i => i.Name == "size")!.About());
+        Assert.Equal("Turns left.", At(Inform, "! Turns left.\nGlobal turns;\n[ Main x; |").Find(i => i.Name == "turns")!.About());
+        output.WriteLine(string.Join("\n", items.Where(i => i.About() is not null).Take(4000).Where((_, i) => i % 60 == 0).Select(i => $"{i.Name}: {i.About()}")));
     }
 
     private static CompletionRequest Request(Completer completer, string marked)
@@ -217,8 +217,8 @@ public sealed class IntficCompletionTests(ITestOutputHelper output)
     private const string Tads3 ="class Fuse: object\n\tconstruct(obj, prop, turns) { }\n\thit(who, how?) { }\n;\nclass Bomb: Fuse\n\thit(who, how?) { @ }\n;\nfoo(a, b?, [c])\n{\n}\nnone()\n{\n}\n";
 
     [Theory]
-    [InlineData("foo(|)", "a, optional b, any number of c")]
-    [InlineData("foo(|", "a, optional b, any number of c")]
+    [InlineData("foo(|)", "a")]
+    [InlineData("foo(|", "a")]
     [InlineData("foo(1,|)", "optional b")]
     [InlineData("foo('x, (', [1, 2],|)", "any number of c")]
     [InlineData("foo(1, /* , */\n\t\t2,|)", "any number of c")]
@@ -230,24 +230,24 @@ public sealed class IntficCompletionTests(ITestOutputHelper output)
     [InlineData("local a,|", null)]
     [InlineData("\"foo(|)\"", null)]
     [InlineData("\"It's <<foo(1,|)>>.\"", "optional b")]
-    [InlineData("inherited(|)", "who, optional how")]
-    [InlineData("new Bomb(|)", "obj, prop, turns")]
+    [InlineData("inherited(|)", "who")]
+    [InlineData("new Bomb(|)", "obj")]
     [InlineData("new Nothing(|)", null)]
     [InlineData("self.hit(1,|)", "optional how")]
     public void ACallSaysWhatGoesNextInTads(string marked, string? said) =>
         Assert.Equal(said, Tads.Wanted(Request(Tads, Tads3.Replace("@", marked))));
 
     [Theory]
-    [InlineData("Foo(|)", "a b")]
+    [InlineData("Foo(|)", "a")]
     [InlineData("Foo(1,|)", "b")]
-    [InlineData("random(|)", "range, any number more")]
+    [InlineData("random(|)", "range")]
     [InlineData("print (Foo) x,|", null)]
     [InlineData("lamp.hit(|)", "who")]
     [InlineData("lamp.size(|)", null)]
     [InlineData("while (|)", null)]
     public void ACallSaysWhatGoesNextInInform6(string marked, string? said) =>
         // Those that are given a value before they are read are not parameters.
-        Assert.Equal(said?.Replace("a b", "a, b"), Inform.Wanted(Request(Inform,
+        Assert.Equal(said, Inform.Wanted(Request(Inform,
             "[ Foo a b i j;\n  if (a == b) return;\n  for (i = 0 : i < 5 : i++) j = i;\n];\nObject lamp with size 3, hit [ who i; i = who; ];\n[ Main; " + marked + "; ];\n")));
 
     [Fact]
@@ -260,8 +260,115 @@ public sealed class IntficCompletionTests(ITestOutputHelper output)
         Assert.Equal("lamp, object\n\nfoo, function, takes a, optional b\nNow at: a\nAdds.\nSlowly.", Tell("foo(la|mp)"));
         // A local variable needs no explaining.
         Assert.Equal("foo, function, takes a, optional b\nNow at: a\nAdds.\nSlowly.", Tell("foo(args|)"));
+        Assert.Equal("args, local variable", Tell("ar|gs = 1"));
         Assert.Null(Tell("return |"));
         Assert.Null(Tell("'foo|'"));
+    }
+
+    [Theory]
+    // Ahead on the line, then behind, then the next line, then the last.
+    [InlineData("| foo;", "foo")]
+    [InlineData("lamp |  = foo;", "foo")]
+    [InlineData("foo(args);  |", "foo")]
+    [InlineData("foo;\n\t|\n\tlamp;", "lamp")]
+    [InlineData("foo;\n\t|\n\n\tlamp;", "foo")]
+    [InlineData("foo;\n\n\t|\n\n\tlamp;", null)]
+    // Past words, strings, and comments, and out of them.
+    [InlineData("return | 'foo' /* foo */ + lamp;", "lamp")]
+    [InlineData("foo = 'the lamp i|s lit'; // lamp", "foo")]
+    [InlineData("\"The lamp |is <<foo>>.\";", "foo")]
+    [InlineData("nothng| + foo;", "foo")]
+    // On a name it is about that, and a local variable is one.
+    [InlineData("lam|p = foo;", "lamp")]
+    [InlineData("ar|gs = foo;", "args")]
+    public void F1FindsTheNearestThing(string marked, string? name) =>
+        Assert.Equal(name, Tads.Nearest(Request(Tads, "foo(a)\n{\n}\nlamp: object\n;\nmain(args)\n{\n\n\t" + marked + "\n\n}\n"))?.Split(", ")[0]);
+
+    [Fact]
+    public void F1IsQuickWhereThereIsMuchToLookAt()
+    {
+        var line = string.Concat(Enumerable.Repeat("'Thing location Room lamp desc name' + 3 + ", 30)) + "3";
+        var request = Request(Tads, Game3.Replace("|", "a = " + line + "\n\tb = |" + line + "\n\tc = " + line)) with { Makefile = TadsProject.New("Game", "Source", TadsLibrary.Adv3) };
+        Tads.Nearest(request);
+        var watch = Stopwatch.StartNew();
+        Assert.StartsWith("b, property of lamp", Tads.Nearest(request));
+        output.WriteLine($"{watch.ElapsedMilliseconds} ms");
+        Assert.InRange(watch.ElapsedMilliseconds, 0, 1000);
+    }
+
+    private static List<string> Names(List<CompletionItem> items, params string[] of) => [.. items.Select(i => i.Name).Where(of.Contains)];
+
+    [Fact]
+    public void AnObjectsOwnPropertiesAreFirstAndLastWhereTheyAreGiven()
+    {
+        const string source = "class Base: object\n\tbb = 1\n;\nother: object\n\taa = 1\n;\nbox: Base\n\tzz = 1\n\t@\n;\naaa() { }\n";
+        List<CompletionItem> In(string marked) => At(Tads, source.Replace("@", marked), TadsLibrary.None);
+        // Bare in code, after a full stop, and where one is being named.
+        Assert.Equal(["zz", "bb", "aaa", "aa"], Names(In("hit() { | }"), "zz", "bb", "aa", "aaa"));
+        Assert.Equal(["zz", "bb", "aa"], Names(In("hit() { self.| }"), "zz", "bb", "aa"));
+        Assert.Equal(["bb", "aa", "zz"], Names(In("|"), "zz", "bb", "aa"));
+        // One with no name has its own too, and not those of another.
+        var unnamed = At(Tads, "+ object\n\taa = 1\n;\n+ object\n\tzz = 1\n\thit() { self.| }\n;\n", TadsLibrary.None);
+        Assert.Equal(["zz", "aa"], Names(unnamed, "zz", "aa"));
+        Assert.Equal("zz, property of an unnamed object", Said(unnamed, "zz"));
+        Assert.Equal(["Zz", "Aa"], Names(At(Inform, "Object with Aa 1;\nObject with Zz 1, hit [; self.|; ];"), "Zz", "Aa"));
+        // A class that is changed still has all its properties to give.
+        Assert.Equal(0, At(Tads, Game3.Replace("\t|\n", "") + "modify Thing\n\t|\n;\n").Find(i => i.Name == "desc")!.Rank);
+    }
+
+    [Theory]
+    [InlineData("x = object: Base { @ }")]
+    [InlineData("x =\n\t\tobject: Base\n\t\t{\n\t\t\t@\n\t\t}")]
+    [InlineData("x: Base { @ }")]
+    [InlineData("x = [1, object: Base { @ }]")]
+    [InlineData("hit(a) { local b = object: Base { @ }; foo(b); }")]
+    [InlineData("hit(a) { foo(object: Base { @ }); }")]
+    [InlineData("dobjFor(Take) { action() { foo(object: Base { @ }); } }")]
+    public void AnInlineObjectIsAnObject(string inline)
+    {
+        List<CompletionItem> In(string marked) => At(Tads, "class Base: object\n\tbb = 1\n;\nbox: object\n\taa = 1\n\t"
+            + inline.Replace("@", "zz = 1; " + marked) + "\n\tcc = 1\n;\nfoo(a) { }\n", TadsLibrary.None);
+        var items = In("yy() { self.| }");
+        Assert.Equal("zz, property of an unnamed Base", Said(items, "zz"));
+        Assert.Equal(0, items.Find(i => i.Name == "zz")!.Rank);
+        Assert.Equal("bb, inherited property of Base", Said(items, "bb"));
+        Assert.Equal("aa, property of box", Said(items, "aa"));
+        Assert.Equal(1, items.Find(i => i.Name == "aa")!.Rank);
+        Assert.Equal("cc, property of box", Said(items, "cc"));
+        Assert.Equal(0, In("yy() { lexicalParent.| }").Find(i => i.Name == "cc")!.Rank);
+        // Where a property is named, what it has is before what it lacks.
+        Assert.Equal(["bb", "aa"], Names(In("|"), "aa", "bb"));
+    }
+
+    [Fact]
+    public void TheObjectActedOnIsTheOneThatSaysWhatHappens()
+    {
+        var items = At(Tads, "box: object\n\tzz = 1\n\tdobjFor(Take) { action() { gDobj.|; } }\n;\n", TadsLibrary.None);
+        Assert.Equal(0, items.Find(i => i.Name == "zz")!.Rank);
+    }
+
+    [Fact]
+    public void AnInform6ObjectsAttributesSayWhatSuitsIt()
+    {
+        const string head = "Include \"Parser\";\nInclude \"VerbLib\";\nClass Chest has container lockable;\n";
+        int Rank(string marked, string name) => At(Inform, head + marked).Find(i => i.Name == name)!.Rank;
+        Assert.Equal(0, Rank("Object box with | has container;", "capacity"));
+        Assert.Equal(1, Rank("Object box with | has container;", "door_to"));
+        Assert.Equal(1, Rank("Object box with | has ~container;", "capacity"));
+        Assert.Equal(0, Rank("Chest box with |;", "with_key"));
+        Assert.Equal(0, Rank("Object lab with n_to 0, |;", "s_to"));
+        Assert.Equal(1, Rank("Object lab with number 0, |;", "s_to"));
+        // Given already, it is after all that could be.
+        Assert.Equal(2, Rank("Object box with capacity 3, | has container;", "capacity"));
+        Assert.Equal(0, Rank("Object box with capacity 3; [ Main; if (box provides |) ; ];", "capacity"));
+    }
+
+    [Fact]
+    public void WhatTheLibrarySetsMostIsOfferedFirst()
+    {
+        var items = At(Tads, Game3).FindAll(i => i.Kind == SymbolKind.Member && i.Name.StartsWith("des", StringComparison.Ordinal));
+        output.WriteLine(string.Join(", ", items.Select(i => i.Name)));
+        Assert.Equal("desc", items[0].Name);
     }
 
     [Fact]
@@ -291,4 +398,10 @@ public sealed class IntficCompletionTests(ITestOutputHelper output)
         output.WriteLine($"{count} names in {watch.ElapsedMilliseconds} ms");
         Assert.InRange(watch.ElapsedMilliseconds, 0, 500);
     }
+}
+
+internal static class CompletionItemExtensions
+{
+    /// <summary>The first paragraph of its comment.</summary>
+    public static string? About(this CompletionItem item) => item.Comment?.Split('\n')[0];
 }

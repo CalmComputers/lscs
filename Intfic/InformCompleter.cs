@@ -357,10 +357,13 @@ internal sealed class InformCompleter : Completer
             }
         }
         var rest = line.AsSpan(cursor);
-        if (item.Block && !rest.TrimStart().StartsWith(":")) text.Append(':');
-        if (item.Use == InformUse.Say && !(rest.IndexOf(']') is >= 0 and var close && rest[..close].IndexOfAny('[', '"') < 0)) text.Append(']');
+        string? closer = null;
+        if (item.Block && !rest.TrimStart().StartsWith(":")) { text.Append(':'); closer = "autocolon"; }
+        if (item.Use == InformUse.Say && !(rest.IndexOf(']') is >= 0 and var close && rest[..close].IndexOfAny('[', '"') < 0)) { text.Append(']'); closer = "autobracket"; }
         var after = from + text.Length;
-        return new(from, cursor, text.ToString(), empty?.From ?? after, empty?.To ?? after);
+        // Nothing is inside a colon.
+        if (closer == "autocolon" && empty is not null) closer = null;
+        return new(from, cursor, text.ToString(), empty?.From ?? after, empty?.To ?? after, closer);
     }
 
     // ── Names ──
