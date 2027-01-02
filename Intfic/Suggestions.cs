@@ -162,12 +162,13 @@ internal sealed class Suggestions(SourceBox box, Func<List<CompletionItem>?> off
     }
 
     /// <summary>Whether a key has put the cursor where a call wants
-    /// something: it typed the parenthesis or a comma, or moved in between
+    /// something: it typed the parenthesis or a comma, or in assembly
+    /// language a space, or moved in between
     /// two parentheses with nothing in them.</summary>
     private bool Enters(in InputEvent input, string text, int column)
     {
         if (box.Selection is not null || column == 0) return false;
-        if (input.Kind == InputKind.TypeChar) return input.Ch is '(' or ',';
+        if (input.Kind == InputKind.TypeChar) return input.Ch is '(' or ',' || (input.Ch == ' ' && language.Separates(text[..column]));
         return input.Kind is >= InputKind.MoveUp and <= InputKind.MoveLineDown
             && text[column - 1] == '(' && text.AsSpan(column).TrimStart().StartsWith(")");
     }

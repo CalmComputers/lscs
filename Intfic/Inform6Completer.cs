@@ -56,13 +56,16 @@ internal sealed partial class Inform6Completer : Completer
 
     // ── The place ──
 
-    protected override CompletionContext Context(FileSymbols file, string text, int start, IReadOnlyDictionary<string, List<string>> supers)
+    protected override CompletionContext Context(CompletionRequest request, FileSymbols file, string text, int start, IReadOnlyDictionary<string, List<string>> supers)
     {
         var inner = file.Innermost(start);
         var within = file.Innermost(start, ScopeKind.Object);
         var before = text[..start].TrimEnd();
         (string?, List<string>, Scope?) Of(string receiver) => receiver.Equals("self", StringComparison.OrdinalIgnoreCase) ? (within?.Name, within?.Supers ?? [], within)
             : supers.TryGetValue(receiver, out var known) ? (receiver, known, null) : (null, [], null);
+        // A label's own name is new.
+        if (before.EndsWith('.') && inner?.Kind == ScopeKind.Code && before[..^1].TrimEnd() is [.., ';' or '{' or '}' or ':'])
+            return new(_ => null, null, [], []);
         if (MemberPlace().Match(before[Math.Max(0, before.Length - 200)..]) is { Success: true } member)
         {
             var (self, from, here) = Of(member.Groups["name"].Value);
@@ -77,6 +80,11 @@ internal sealed partial class Inform6Completer : Completer
             var (self, from, here) = Of(provides.Groups["name"].Value);
             return new(s => s.Kind == SymbolKind.Member ? 0 : s.Kind == SymbolKind.Local ? 1 : 2, self, from, locals) { Here = here };
         }
+        var labels = (inner?.Labels ?? []).Select(l => new Symbol(l, SymbolKind.Label, "label")).ToList();
+        if (!before.EndsWith("##", StringComparison.Ordinal) && AssemblyAt(text, start, request.Files[0].Text) is { } assembly)
+            return Assembling(assembly, labels, locals) with { Here = within };
+        if (word == "jump" && inner?.Kind == ScopeKind.Code)
+            return new(s => s.Kind == SymbolKind.Label ? 0 : null, null, [], []) { Only = labels };
         var naming = false;
         Func<Symbol, int?> rank;
         if (before.EndsWith("##", StringComparison.Ordinal))
@@ -112,7 +120,175 @@ internal sealed partial class Inform6Completer : Completer
         return new(rank, within?.Name, within?.Supers ?? [], locals) { Here = within, Naming = naming };
     }
 
-    protected override Func<int, string?> Telling(CompletionRequest request) => TellingNames(request);
+    protected override Func<int, string?> Telling(CompletionRequest request)
+    {
+        var text = request.Files[request.Current].Text;
+        var names = TellingNames(request);
+        return at => at > 0 && text[at - 1] == '@' ? Explain(request with { Cursor = at }) : names(at);
+    }
+
+    // ── Assembly language ──
+
+    /// <summary>A place in a statement that starts with "@".</summary>
+    /// <param name="Name">Where its opcode's name starts.</param>
+    /// <param name="Opcode">Null for one we don't know, and for a custom
+    /// one or bytes.</param>
+    /// <param name="Wanted">What goes at the place, as the opcode has it, or
+    /// null when it has all it takes.</param>
+    /// <param name="After">What is right before the place: '@', '>' for an
+    /// arrow, '?' for a branch, or otherwise a space.</param>
+    private sealed record Assembly(int Name, bool Glulx, int Version, Opcode? Opcode, string? Wanted, char After);
+
+    /// <summary>The assembly language a place is in, if it is in any. The
+    /// place is the start of a word.</summary>
+    /// <param name="main">The source that says what the game is compiled
+    /// for, unless the place is in what is only compiled for one.</param>
+    private static Assembly? AssemblyAt(string text, int at, string main)
+    {
+        // Nearly every place has none near it.
+        if (text.LastIndexOf('@', Math.Max(0, at - 1)) < 0) return null;
+        var tokens = Parser.Tokens(text[..at]);
+        char Type(int i) => i >= 0 && i < tokens.Count ? tokens[i].Type : '\0';
+        string Word(int i) => Type(i) == 'i' ? text[tokens[i].Start..tokens[i].End] : "";
+        var first = tokens.Count - 1;
+        while (first >= 0 && Type(first) is not ('@' or ';')) first--;
+        if (Type(first) != '@') return null;
+
+        var (glulx, version) = Inform6Language.Target(main);
+        var conditions = new List<bool?>();
+        for (var i = 0; i < first; i++)
+        {
+            switch (Word(i).ToLowerInvariant())
+            {
+                case "ifdef" or "ifndef":
+                    bool? only = Word(i + 1).ToUpperInvariant() switch { "TARGET_GLULX" => true, "TARGET_ZCODE" => false, _ => null };
+                    conditions.Add(Word(i).Equals("ifndef", StringComparison.OrdinalIgnoreCase) ? !only : only);
+                    break;
+                case "iftrue" or "iffalse" or "ifv3" or "ifv5": conditions.Add(null); break;
+                case "ifnot" when conditions.Count > 0: conditions[^1] = !conditions[^1]; break;
+                case "endif" when conditions.Count > 0: conditions.RemoveAt(conditions.Count - 1); break;
+            }
+        }
+        glulx = conditions.FindLast(c => c is not null) ?? glulx;
+
+        if (first == tokens.Count - 1) return new(at, glulx, version, null, null, '@');
+        var opcode = Opcode.Find(Word(first + 1), glulx, version);
+        var (operands, depth, stored, branched) = (0, 0, false, false);
+        var after = ' ';
+        for (var i = first + 2; i < tokens.Count; i++)
+        {
+            var was = after;
+            after = ' ';
+            var type = Type(i);
+            if (type == '(') depth++;
+            else if (type == ')') { if (depth > 0 && --depth == 0) operands++; }
+            else if (depth > 0) continue;
+            else if (type == '-' && Type(i + 1) == '>') { i++; stored = true; after = '>'; }
+            else if (type == '?') { branched = true; after = '?'; }
+            else if (type == '~' && was == '?') after = '?';
+            // A number with a point in it, and the "g" of "#g$name".
+            else if (type == '.') i++;
+            else if (type == 'i' && Type(i + 1) == '$' && tokens[i + 1].Start == tokens[i].End) continue;
+            else if (type is 'i' or 'n' or '"' && (glulx || was == ' ')) operands++;
+        }
+        string? wanted = null;
+        if (opcode is not null)
+        {
+            string? Of(char mark) => opcode.Takes.FirstOrDefault(t => t[0] == mark);
+            if (after != ' ') wanted = Of(after);
+            else if (glulx) wanted = opcode.Takes.ElementAtOrDefault(operands);
+            else wanted = opcode.Takes.Where(t => t[0] is not ('>' or '?')).ElementAtOrDefault(operands)
+                ?? (stored ? null : Of('>')) ?? (branched ? null : Of('?'));
+        }
+        return new(tokens[first + 1].Start, glulx, version, opcode, wanted, after);
+    }
+
+    private static readonly Symbol Stack = new("sp", SymbolKind.Local, "top of the stack");
+
+    private static CompletionContext Assembling(Assembly at, List<Symbol> labels, IReadOnlyList<string> locals)
+    {
+        if (at.After == '@')
+            return new(s => s.Kind == SymbolKind.Opcode ? 0 : null, null, [], [])
+            {
+                Only = [.. Opcode.Of(at.Glulx, at.Version).Select(o => new Symbol(o.Name, SymbolKind.Opcode, "opcode",
+                    Takes: o.Takes.Length == 0 ? null : string.Join(' ', at.Glulx ? o.Takes.Select(t => t.TrimStart('>')) : o.Takes), Comment: o.About))],
+            };
+        if (at.After == '?' || at.Wanted == "label")
+        {
+            // In the Z-machine a branch can be to one of these.
+            if (at.After == '?' && !at.Glulx) labels = [.. labels, new("rtrue", SymbolKind.Label, "return true"), new("rfalse", SymbolKind.Label, "return false")];
+            return new(s => s.Kind == SymbolKind.Label ? 0 : null, null, [], []) { Only = labels };
+        }
+        static bool IsVariable(Symbol s) => s.Kind == SymbolKind.Local || (s.Kind == SymbolKind.Variable && s.What != "array");
+        var wanted = at.Wanted?.TrimEnd('?');
+        if (at.After == '>' || wanted is "variable" || wanted?[0] == '>')
+            return new(s => !IsVariable(s) ? null : s.Kind == SymbolKind.Local ? 0 : 1, null, [], locals) { Only = [Stack] };
+        SymbolKind? first = wanted switch
+        {
+            "attribute" => SymbolKind.Attribute, "property" => SymbolKind.Member, "routine" => SymbolKind.Function,
+            "object" or "parent" or "destination" => SymbolKind.Object, _ => null,
+        };
+        return new(s => s.Kind == first ? 0 : s.Kind switch
+        {
+            SymbolKind.Local => first is null or SymbolKind.Object ? 0 : 1,
+            SymbolKind.Keyword or SymbolKind.Directive => null,
+            SymbolKind.Attribute or SymbolKind.Member or SymbolKind.Action or SymbolKind.Class => 2,
+            _ => 1,
+        }, null, [], locals) { Only = [Stack] };
+    }
+
+    /// <summary>An operand as it is said, with the signs it is written
+    /// after.</summary>
+    private static string Said(string operand) => operand[0] switch
+    {
+        '>' => $"arrow {operand[1..]}",
+        '?' => $"question mark {operand[1..]}",
+        _ => operand.EndsWith('?') ? $"optional {operand[..^1]}" : operand,
+    };
+
+    private Assembly? AssemblyAt(CompletionRequest request)
+    {
+        var text = request.Files[request.Current].Text;
+        var at = request.Cursor;
+        return AssemblyAt(text, WordAt(text, at < text.Length && IsName(text[at]) ? at + 1 : at).Start, request.Files[0].Text);
+    }
+
+    public override bool Separates(string before) => AfterOperand().IsMatch(before);
+
+    /// <summary>In assembly language, what the next operand is, once there
+    /// is a space for it.</summary>
+    public override string? Wanted(CompletionRequest request)
+    {
+        var text = request.Files[request.Current].Text;
+        if (InText(text, request.Cursor)) return null;
+        if (AssemblyAt(text, request.Cursor, request.Files[0].Text) is not { } at) return base.Wanted(request);
+        return at is { After: ' ', Wanted: { } wanted } && char.IsWhiteSpace(text[request.Cursor - 1]) ? Said(at.Glulx ? wanted.TrimStart('>') : wanted) : null;
+    }
+
+    /// <summary>In assembly language, of the name and the opcode.</summary>
+    public override string? Explain(CompletionRequest request)
+    {
+        if (InText(request.Files[request.Current].Text, request.Cursor) || AssemblyAt(request) is not { } at) return base.Explain(request);
+        var named = NamedAt(request);
+        if (at.After == '@') return named?.Explained();
+        var opcode = at.Opcode is null ? null : NamedAt(request with { Cursor = at.Name });
+        var parts = new[]
+        {
+            named is { Kind: not SymbolKind.Local } || opcode is null ? named?.Explained() : null,
+            opcode?.Explained(at.Wanted is { } wanted ? Said(at.Glulx ? wanted.TrimStart('>') : wanted) : null),
+        }.OfType<string>().ToList();
+        return parts.Count == 0 ? null : string.Join("\n\n", parts);
+    }
+
+    /// <summary>An opcode has a space after it, if it takes anything.</summary>
+    public override Insertion Insert(CompletionItem item, string line, int start, int cursor)
+    {
+        if (item.Kind != SymbolKind.Opcode) return base.Insert(item, line, start, cursor);
+        var takes = item.Call is not null;
+        var spaced = cursor < line.Length && line[cursor] == ' ';
+        var at = start + item.Name.Length + (takes ? 1 : 0);
+        return new(start, cursor, item.Name + (takes && !spaced ? " " : ""), at, at);
+    }
 
     // ── What an object is likely to have ──
 
@@ -156,12 +332,16 @@ internal sealed partial class Inform6Completer : Completer
     protected override Func<Symbol, Call?> Calling(FileSymbols file, string text, int start)
     {
         var before = text[Math.Max(0, start - 200)..start].TrimEnd();
+        if (AssemblyAt(text, start, "") is not null) return s => s is { Kind: SymbolKind.Opcode, Takes: not null } ? CallOf(s) : null;
         if (file.Innermost(start)?.Kind != ScopeKind.Code || before.EndsWith('#') || PrintRulePlace().IsMatch(before)) return _ => null;
         return s => s.Kind == SymbolKind.Function || (s is { Kind: SymbolKind.Member, Takes: not null } && before.EndsWith('.')) ? CallOf(s) : null;
     }
 
     protected override IReadOnlyList<string> Parameters(string takes) =>
-        [.. takes.Split(' ').Select((name, i) => name == "..." ? Rest(i == 0) : name)];
+        [.. takes.Split(' ').Select((name, i) => name == "..." ? Rest(i == 0) : Said(name))];
+
+    [GeneratedRegex("""@[^;!"]*[^\s;!"] $""")]
+    private static partial Regex AfterOperand();
 
     [GeneratedRegex(@"\bprint(?:_ret)?\b(?:[^;]*,)?\s*\($", RegexOptions.IgnoreCase)]
     private static partial Regex PrintRulePlace();
@@ -187,6 +367,13 @@ internal sealed partial class Inform6Completer : Completer
             Tokenize();
             for (var i = 0; i < _tokens.Count;) i = Math.Max(i + 1, Statement(i));
             return _out;
+        }
+
+        public static List<Token> Tokens(string text)
+        {
+            var parser = new Parser(text);
+            parser.Tokenize();
+            return parser._tokens;
         }
 
         private void Tokenize()
@@ -366,7 +553,15 @@ internal sealed partial class Inform6Completer : Completer
             if (named) i++;
             var locals = i;
             for (; i < _tokens.Count && At(i) is not (';' or ']'); i++) if (At(i) == 'i') scope.Locals.Add(Written(i));
-            while (i < _tokens.Count && At(i) != ']' && !Starts(i)) i++;
+            for (var assembling = false; i < _tokens.Count && At(i) != ']' && !Starts(i); i++)
+            {
+                if (At(i) == '@') assembling = true;
+                else if (At(i) == ';') assembling = false;
+                // "[x]" is a variable whose number is in x.
+                else if (At(i) == '[' && assembling && At(i + 2) == ']') i += 2;
+                // The statement above may have no semicolon yet.
+                else if (At(i) == '.' && (_tokens[i].First || At(i - 1) is ';' or '{' or '}' or ':') && At(i + 1) == 'i' && At(i + 2) == ';') scope.Labels.Add(Written(i + 1));
+            }
             scope.End = Place(i);
             if (named) Define(name, SymbolKind.Function, "routine", takes: Takes(locals, i));
             if (At(i) != ']') return i;
@@ -381,15 +576,36 @@ internal sealed partial class Inform6Completer : Completer
         {
             var locals = new List<string>();
             for (; i < end && At(i) is not (';' or ']'); i++) if (At(i) == 'i') locals.Add(Written(i));
+            // The compiler's name for having them on the stack.
+            if (locals is ["_vararg_count", ..]) return "...";
             var unseen = locals.ToHashSet(StringComparer.OrdinalIgnoreCase);
             var set = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+            var stores = new HashSet<int>();
             for (; i < end && unseen.Count > 0; i++)
             {
+                if (At(i) == '@') { Stores(++i, stores); continue; }
                 if (At(i) != 'i' || !unseen.Remove(Written(i))) continue;
-                if ((At(i + 1) == '=' && At(i + 2) != '=') || (At(i - 1) == '(' && Word(i - 2) == "objectloop")) set.Add(Written(i));
+                if ((At(i + 1) == '=' && At(i + 2) != '=') || (At(i - 1) == '(' && Word(i - 2) == "objectloop") || stores.Contains(i)) set.Add(Written(i));
             }
             var takes = locals.TakeWhile(l => !set.Contains(l)).ToList();
             return takes.Count == 0 ? null : string.Join(' ', takes);
+        }
+
+        /// <summary>Find the operands that assembly language gives a value:
+        /// after an arrow, or without one, at the end.</summary>
+        /// <param name="i">The opcode's name.</param>
+        private void Stores(int i, HashSet<int> stores)
+        {
+            var end = i;
+            while (end < _tokens.Count && At(end) != ';') end++;
+            var arrow = false;
+            for (var at = i; at < end; at++)
+                if (At(at) == '-' && At(at + 1) == '>') { stores.Add(at + 2); arrow = true; }
+            if (arrow) return;
+            var name = Written(i);
+            if (name is "store" or "pull") stores.Add(i + 1);
+            var results = Opcode.Glulx.Concat(Opcode.ZMachine).FirstOrDefault(o => o.Name == name && o.Takes is [.., ['>', ..]])?.Takes.Count(t => t[0] == '>') ?? 0;
+            for (var at = end - results; at < end; at++) stores.Add(at);
         }
     }
 }

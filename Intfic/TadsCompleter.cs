@@ -47,7 +47,7 @@ internal sealed partial class TadsCompleter : Completer
         _ => null,
     };
 
-    protected override CompletionContext Context(FileSymbols file, string text, int start, IReadOnlyDictionary<string, List<string>> supers)
+    protected override CompletionContext Context(CompletionRequest request, FileSymbols file, string text, int start, IReadOnlyDictionary<string, List<string>> supers)
     {
         var inner = file.Innermost(start);
         // The objects around the place, the innermost last. A property set

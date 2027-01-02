@@ -28,7 +28,7 @@ internal sealed class CalmAdventureCompleter : Completer
     protected override string ReadFile(string path) => "";
     protected override IReadOnlyList<Symbol> BuiltIn => [];
     protected override (List<string> Files, List<string> Folders) Libraries(CompletionRequest request) => ([], []);
-    protected override CompletionContext Context(FileSymbols file, string text, int start, IReadOnlyDictionary<string, List<string>> supers) =>
+    protected override CompletionContext Context(CompletionRequest request, FileSymbols file, string text, int start, IReadOnlyDictionary<string, List<string>> supers) =>
         new(_ => null, null, [], []);
     protected override Func<Symbol, Call?> Calling(FileSymbols file, string text, int start) => _ => null;
     protected override IReadOnlyList<string> Parameters(string takes) => [];

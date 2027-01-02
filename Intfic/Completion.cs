@@ -4,7 +4,7 @@ using Srui.Core;
 
 namespace Lightspeed.Intfic;
 
-internal enum SymbolKind { Local, Keyword, Directive, Handler, Member, Attribute, Object, Class, Function, Variable, Constant, Action, Macro }
+internal enum SymbolKind { Local, Keyword, Directive, Handler, Member, Attribute, Object, Class, Function, Variable, Constant, Action, Macro, Label, Opcode }
 
 /// <summary>A name that can be written in a source.</summary>
 /// <param name="What">What it is, as it is read out: "global variable".</param>
@@ -42,6 +42,9 @@ internal sealed class Scope(ScopeKind kind, int start, string? name)
 
     /// <summary>What an Inform 6 object "has".</summary>
     public List<string> Attributes { get; } = [];
+
+    /// <summary>The places in an Inform 6 routine that have names.</summary>
+    public List<string> Labels { get; } = [];
 }
 
 /// <summary>What one file defines, and the files it includes.</summary>
@@ -86,6 +89,8 @@ internal sealed class FileSymbols
             var (start, stop, _) = Texts[i];
             var piece = text[start..Math.Min(stop, text.Length)].TrimEnd();
             var end = start + piece.Length;
+            // An Inform 6 header line is for the compiler.
+            if (piece.StartsWith("!%", StringComparison.Ordinal)) break;
             if (end > from || !Blank(end, from) || text.AsSpan(end, from - end).Count('\n') > 1 || !Blank(LineOf(start), start)) break;
             comment = piece + "\n" + comment;
             from = LineOf(start);
@@ -143,6 +148,9 @@ internal sealed record CompletionContext(Func<Symbol, int?> Rank, string? Self, 
     /// <summary>How much less likely a property is that the object doesn't
     /// have.</summary>
     public int Beyond { get; init; } = 1;
+
+    /// <summary>Names there are only at this place, before any others.</summary>
+    public IReadOnlyList<Symbol> Only { get; init; } = [];
 }
 
 /// <summary>A line of the list: the name, then what it is.</summary>
@@ -237,7 +245,7 @@ internal abstract class Completer
     /// <summary>The name of an included file, as it is on disk.</summary>
     protected virtual string Included(string name) => name;
 
-    protected abstract CompletionContext Context(FileSymbols file, string text, int start, IReadOnlyDictionary<string, List<string>> supers);
+    protected abstract CompletionContext Context(CompletionRequest request, FileSymbols file, string text, int start, IReadOnlyDictionary<string, List<string>> supers);
 
     /// <summary>How each name would be called at a place.</summary>
     protected abstract Func<Symbol, Call?> Calling(FileSymbols file, string text, int start);
@@ -382,7 +390,7 @@ internal abstract class Completer
         var supers = new Dictionary<string, List<string>>(Names);
         foreach (var (name, from) in files.SelectMany(f => f.Symbols.Supers)) supers.TryAdd(name, from);
         var start = WordAt(text, request.Cursor).Start;
-        var context = Context(files[request.Current].Symbols, text, start, supers);
+        var context = Context(request, files[request.Current].Symbols, text, start, supers);
         var calling = Calling(files[request.Current].Symbols, text, start);
 
         var items = new List<CompletionItem>();
@@ -403,6 +411,8 @@ internal abstract class Completer
         var taken = new HashSet<string>(Names);
         foreach (var local in context.Locals)
             if (taken.Add(local)) Add(new Symbol(local, SymbolKind.Local, "local variable"), null);
+        foreach (var only in context.Only)
+            if (taken.Add(only.Name)) Add(only, null);
         var members = new Dictionary<string, List<(Symbol Symbol, string? Where)>>(Names);
         // How often the libraries give each a value. The game's own don't
         // count, or the order would change as it is written.
@@ -557,6 +567,11 @@ internal abstract class Completer
             .Find(i => i.Call is not null && Same(i.Name, text[start..at]) && (own || i.Rank == 0));
     }
 
+    /// <summary>Whether a space typed at the end of this much of a line
+    /// comes before something that <see cref="Wanted"/> knows, as a comma in
+    /// a call does.</summary>
+    public virtual bool Separates(string before) => false;
+
     /// <summary>What goes at a place in a call, or null when that is
     /// nothing.</summary>
     public virtual string? Wanted(CompletionRequest request)
@@ -592,7 +607,7 @@ internal abstract class Completer
 
     /// <summary>What the name at a place is, or null when it is no name we
     /// know, or a word of the language's.</summary>
-    private CompletionItem? NamedAt(CompletionRequest request)
+    protected CompletionItem? NamedAt(CompletionRequest request)
     {
         var text = request.Files[request.Current].Text;
         var at = request.Cursor;

@@ -464,6 +464,23 @@ public sealed class IntficLockTests
     }
 
     [Fact]
+    public void AnOpcodeIsOfferedAndSaysWhatItTakes()
+    {
+        using var bench = new Bench();
+        var ui = bench.Open("a.inf", "[ Main key;\n|\n.again;\n];\n");
+        ui.Type("@read"); ui.Type("_"); ui.Expect("read line", "char");
+        ui.Press("tab"); ui.Expect("device");
+        ui.Type("1"); ui.Type(" "); ui.Expect("1 space", "optional time");
+        ui.Type("-> "); ui.Spoken();
+        ui.Type("ke"); ui.Type("y"); ui.Expect("y");
+        ui.Type("; @jz key ?ag"); ui.Spoken(); ui.Type("a"); ui.Expect("a", "in");
+        ui.Press("tab"); ui.Expect("again");
+        ui.Type("; @new"); ui.Spoken(); ui.Press("tab"); ui.Expect("new_line");
+        ui.Type(";");
+        Assert.Equal("[ Main key;\n@read_char 1 -> key; @jz key ?again; @new_line;\n.again;\n];\n", bench.Source.Text);
+    }
+
+    [Fact]
     public void TheListOfNamesPutsInACallAsTabDoes()
     {
         using var bench = new Bench();

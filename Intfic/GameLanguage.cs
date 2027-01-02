@@ -1011,18 +1011,24 @@ internal sealed partial class Inform6Language : IncludingLanguage
 
     private static bool IsFormat(string s) => s == "G" || s.StartsWith('v');
 
-    /// <summary>What the source says. Told nothing, the compiler makes
-    /// version 5.</summary>
+    /// <summary>What a source is compiled for. Told nothing, the compiler
+    /// makes version 5.</summary>
+    internal static (bool Glulx, int Version) Target(string source)
+    {
+        // Failing the header, the directive it replaced.
+        var format = Header(source).Lines.SelectMany(l => l.Switches).LastOrDefault(IsFormat)
+            ?? (SwitchesDirective().Match(source) is { Success: true } match ? Switches(match).LastOrDefault(IsFormat) : null);
+        return (format == "G", format is not null && int.TryParse(format.AsSpan(1), out var version) ? version : 5);
+    }
+
     public override GameSettings Settings(string? project, string source)
     {
         var header = Header(source).Lines.SelectMany(l => l.Switches).ToList();
-        // Failing the header, the directive it replaced.
-        var format = header.LastOrDefault(IsFormat)
-            ?? (SwitchesDirective().Match(source) is { Success: true } match ? Switches(match).LastOrDefault(IsFormat) : null);
+        var (glulx, version) = Target(source);
         return new GameSettings
         {
-            Blorb = false, Glulx = format == "G",
-            Version = format is not null && int.TryParse(format.AsSpan(1), out var version) ? version : 5,
+            Blorb = false, Glulx = glulx,
+            Version = version,
             TestingCommands = header.LastOrDefault(s => s is "D" or "~D") == "D",
         };
     }

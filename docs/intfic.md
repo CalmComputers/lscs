@@ -985,6 +985,20 @@ is Shift+F1, which SRUI has for every widget.
 
 Inform 7's is at the end of this section.
 
+In Inform 6 assembly language, only opcodes are offered after `@`, and each is
+said with its operands: "read_char, opcode, takes device, optional time, optional
+routine, arrow key". "Arrow" and "question mark" are the `->` and `?` it is
+written with; Glulx has no arrows. They are those of the Z-machine version or
+Glulx that the game is compiled for, or that an `#Ifdef TARGET_GLULX` or
+`TARGET_ZCODE` around the cursor is for (`Inform6Completer.AssemblyAt`). Tab
+puts a space after one and says its first operand, and a space typed after that
+says the next. F1 says what it does, and which operand the cursor is at.
+What fits the operand is first: variables and `sp` after an arrow, and nothing
+else; labels after `?`, with `rtrue` and `rfalse` in the Z-machine; attributes,
+properties, or routines where one goes. Labels are offered after `jump` too.
+The opcodes are a table, `Inform6Opcodes.cs`; `IntficAssemblyTests` has the
+compiler assemble each as it is described there.
+
 Dialog (`DialogCompleter.cs`) offers three things by place. After `#`,
 objects. After `$`, the variables of the rule around the cursor, which is from
 one line at the margin to the next. Inside an open parenthesis, predicates,
